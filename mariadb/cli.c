@@ -17,7 +17,7 @@
 #include <time.h>
 
 #include "engine.h"
-#include "core/cmp.h"
+#include "core/cachebudget.h"
 
 static char err[1024];
 

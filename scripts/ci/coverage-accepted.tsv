@@ -38,7 +38,7 @@ f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:108	598374d3c8	r
 f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:111	598374d3c8	reconcile rework
 f2	col/f2/perf_scope_build_refresh	src/col/f2/scope/ent_batch.c:278-282	598374d3c8	reconcile rework
 f2	col/f2/perf_scope_build_refresh	src/col/f2/store/ops_ext.c:532	598374d3c8	reconcile rework
-f2	col/f2/perf_scope_build_refresh	src/core/cmp.h:421	598374d3c8	reconcile rework
+f2	col/f2/perf_scope_build_refresh	src/core/cachebudget.h:421	598374d3c8	reconcile rework
 f2	col/f2/perf_scope_build_refresh	src/core/f2/fsm/rehome.c:72	598374d3c8	reconcile rework
 f2	agg/stats	src/core/f2/fsm/rehome.c:72	787fde40c5	fsm quarantine guard changed path
 f2	col/advice_connect_keycut	src/col/track_hear.c:272-277	0805307ef2	track_hear single-open trigger evidence

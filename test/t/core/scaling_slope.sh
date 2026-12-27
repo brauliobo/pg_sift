@@ -32,7 +32,7 @@ if [[ $(knob SIFT_SCALING_GRID full quick) == quick ]]; then
 		--sizes partitions=416,832,1664 --sizes pointkeys=1024,2048,4096 --sizes units=512,1024,2048)
 fi
 out=$(PGHOST=$(dir sg)/sock PGPORT=$(port sg) PGUSER=postgres PGDATABASE=postgres SCALING_UNIT_PAGES=8 \
-	python3 "$REPO/bench/scaling/scaling.py" run --gate "${args[@]}" 2>"$(dir sg)/scaling.err")
+	python3 "$REPO/bench/scaling/run.py" run --gate "${args[@]}" 2>"$(dir sg)/scaling.err")
 echo "# $(grep -c '^SLOPE' <<<"$out") slope lines; the points are in $(dir sg)/scaling.err and the CSV below" >&2
 grep -v '^SLOPE\|^CHECK' <<<"$out" | sed 's/^/# /' >&2
 grep ': psql:' "$(dir sg)/scaling.err" | cut -c1-300 | sed 's/^/# /' >&2	# a case that failed says why in the log of the test

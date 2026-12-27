@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 ROOTS = ('src/', 'ports/', 'sqlite/', 'mariadb/', 'test/', 'scripts/', 'bench/', 'tools/')
-SPEC93_ROOTS = ('src/', 'tools/vk/tests/')
+SPEC93_ROOTS = ('src/', 'postgres/', 'tools/vk/tests/')
 V6_EXEMPT = ('docs/releases/', 'bench/test/records_samples/')
 V6_NAME = re.compile(r'(^|[_-])v6($|[_-])')
 RULES = ('prefix', 'suffix', 'exact-stem', 'priv', 'milestone', 'area', 'folder', 'length', 'v6')
@@ -87,7 +87,7 @@ def spec93_findings(path):
 	root = next((r for r in SPEC93_ROOTS if path.startswith(r)), None)
 	if root is None:
 		return
-	comps = path[len(root):].split('/')[:-1] if root == 'src/' else ['vk']
+	comps = path[len(root):].split('/')[:-1] if root in ('src/', 'postgres/') else ['vk']
 	if not comps:
 		return
 	base = os.path.basename(path)
@@ -114,7 +114,10 @@ def ancestors(comps):
 
 def is_exempt(path):
 	base = os.path.basename(path)
-	return base in CONTRACT or re.match(r'test/fixtures/compat[^/]*/', path) or re.match(r'sql/pg_sift(_test|_helpers)?--', path)
+	return (base in CONTRACT or path == 'bench/bench'
+		or re.match(r'bench/examples/examples/[^/]+/sift\.sql$', path)
+		or re.match(r'test/fixtures/compat[^/]*/', path)
+		or re.match(r'sql/pg_sift(_test|_helpers)?--', path))
 
 
 def name_findings(path):

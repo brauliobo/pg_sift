@@ -4,7 +4,7 @@
 #ifndef SIFT_REGEX_INT_H
 #define SIFT_REGEX_INT_H
 
-#include "host.h"
+#include "core.h"
 
 #include <setjmp.h>
 

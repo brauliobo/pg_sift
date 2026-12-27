@@ -1,0 +1,72 @@
+use crate::plan::common::{c_slice, c_slice_mut};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_planner::join::exec::{jpar_buf_append, jpar_buf_cap, jpar_next_rec, jpar_worker_budget};
+pub fn sift_rs_jpar_worker_budget(total_budget: u64, nparticipants: u32) -> u64 {
+    jpar_worker_budget(total_budget, nparticipants)
+}
+pub fn sift_rs_jpar_buf_cap(est_build_bytes: u64, total_budget: u64, nparticipants: u32) -> u64 {
+    jpar_buf_cap(est_build_bytes, total_budget, nparticipants)
+}
+pub unsafe fn sift_rs_jpar_buf_append(
+    data_base: *mut u8,
+    buf_cap: u64,
+    buf_used: *mut u64,
+    rec_count: *mut u64,
+    key: *const u8,
+    klen: u32,
+    key_null: bool,
+    payload: *const u8,
+    plen: u32,
+) -> bool {
+    let (buf, used, count, ks, ps) = unsafe {
+        (
+            c_slice_mut(data_base, buf_cap as usize),
+            &mut *buf_used,
+            &mut *rec_count,
+            c_slice(key, klen as usize),
+            c_slice(payload, plen as usize),
+        )
+    };
+    jpar_buf_append(buf, used, count, ks, key_null, ps)
+}
+pub unsafe fn sift_rs_jpar_next_rec(
+    data_base: *const u8,
+    buf_used: u64,
+    off_io: &mut u64,
+    key_out: &mut *const u8,
+    klen_out: &mut u32,
+    key_null_out: &mut bool,
+    pay_out: &mut *const u8,
+    plen_out: &mut u32,
+) -> bool {
+    unsafe {
+        let (buf, off, ko, klo, kno, po, plo) = (
+            c_slice(data_base, buf_used as usize),
+            &mut *off_io,
+            &mut *key_out,
+            &mut *klen_out,
+            &mut *key_null_out,
+            &mut *pay_out,
+            &mut *plen_out,
+        );
+        let Some(rec) = jpar_next_rec(buf, off) else {
+            return false;
+        };
+        {
+            *ko = data_base.add(rec.key_off);
+            *po = data_base.add(rec.pay_off);
+        }
+        *klo = rec.klen;
+        *kno = rec.key_null;
+        *plo = rec.plen;
+        true
+    }
+}
+pub unsafe fn sift_rs_jpar_atomic_max_u64(dst: *mut u64, val: u64) {
+    let atom = unsafe { &*dst.cast::<AtomicU64>() };
+    let _ = atom.fetch_max(val, Ordering::AcqRel);
+}
+pub unsafe fn sift_rs_jpar_atomic_max_u32(dst: *mut u32, val: u32) {
+    let atom = unsafe { &*dst.cast::<AtomicU32>() };
+    let _ = atom.fetch_max(val, Ordering::AcqRel);
+}

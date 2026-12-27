@@ -33,11 +33,11 @@
 #   scripts/check/memory.sh [--selftest|--strict]
 set -euo pipefail
 
-SRC=$(cd "$(dirname "$0")/../../src" && pwd)
+SRC=$(cd "$(dirname "$0")/../.." && pwd)/include
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "bm25/wbuf.c", "agg/stub_src.c", "table/f1/store.c", "table/am.c"}
+AMCACHE_FILES = {"col/am/rel.c", "agg/stub_src.c", "table/f1/store.c", "postgres/rel/relcache.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
@@ -55,10 +55,13 @@ STATIC_RULES = {
                          r"SIFT_COLW_(?:BUILD|MERGE)_(?:PCT|BASE)|WINDOW_MIN|PART_MIN_KB|SCOPE_SORT_MIN_KB|GROUP_NOSPILL_BASE|GROUP_NOSPILL_FACTOR|GROUP_PAR_FACTOR|"
                          r"SPILL_RUN_BYTES|SIFT_ARRAY_UNLIMITED|sift_rows_alloc|sift_colw_memory|sift_colw_budget|sift_colw_row_memory|sift_colw_leaves_memory)\b"),
 }
-STATIC_EXEMPT = {"toplevel": {"core/cachebudget.c"}, "raw_mwm": {"core/memtrack.c"}}
+STATIC_EXEMPT = {
+    "toplevel": {"core/cachebudget.c", "postgres/mem/memory.c"},
+    "raw_mwm": {"core/memtrack.c"},
+}
 ROWBUF = re.compile(r"\bsift_rowbuf_new\s*\(")
 ROWBUF_BUDGET = re.compile(r"\b(mem_bytes|sift_mem_budget_bytes|sift_mem_pressure)\b")
-ROWBUF_OWNER = "col/f2/rowbuf/rowbuf.c"
+ROWBUF_OWNERS = {"col/f2/rowbuf/rowbuf.c", "col/f2/rowbuf/pg.c"}
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 BLOCK_COMMENT = re.compile(r"/\*.*?(\*/|$)")
 STRICT_RULES = ("raw_mwm", "rowbuf_unbudgeted", "rowbuf_notrim")
@@ -138,12 +141,15 @@ def code_of(line):
 def scan(src, allow=None, strict=False):
     bad, files = [], 0
     sites = collections.Counter()
-    for root, _, names in os.walk(src):
+    pg_dir = os.path.join(os.path.dirname(src), "postgres")
+    for base in (src, pg_dir):
+      if not os.path.isdir(base): continue
+      for root, _, names in os.walk(base):
         for name in sorted(names):
             if not name.endswith((".c", ".h")):
                 continue
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, src)
+            rel = os.path.relpath(path, os.path.dirname(src) if base != src else src)
             with open(path, encoding="utf-8") as f:
                 lines = f.read().split("\n")
             files += 1
@@ -161,7 +167,7 @@ def scan(src, allow=None, strict=False):
                 for rule, rx in STATIC_RULES.items():
                     if rx.search(BLOCK_COMMENT.sub("", code) if rule == "raw_mwm" else code) and rel not in STATIC_EXEMPT.get(rule, ()):
                         sites[(rule, rel)] += 1
-                if ROWBUF.search(code) and name.endswith(".c") and not name.endswith("_test.c") and name != "test.c" and rel != ROWBUF_OWNER and not (budgeted and trims):
+                if ROWBUF.search(code) and name.endswith(".c") and not name.endswith("_test.c") and name != "test.c" and rel not in ROWBUF_OWNERS and not (budgeted and trims):
                     sites[("rowbuf_unbudgeted" if not budgeted else "rowbuf_notrim", rel)] += 1
                 if amcache.search(code) and rel not in AMCACHE_FILES:
                     bad.append(f"{rel}:{i + 1}: rd_amcache outside its accessors ({', '.join(sorted(AMCACHE_FILES))}): the relcache frees it on every reload, ask the accessor where it is used")

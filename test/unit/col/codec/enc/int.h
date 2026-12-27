@@ -3,7 +3,7 @@
 
 #include "common/pg_prng.h"
 
-#include "col/f1/enc/enc.h"
+#include "col/f1/portable.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

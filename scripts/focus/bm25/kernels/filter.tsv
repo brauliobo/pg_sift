@@ -1,1 +1,1 @@
-bm25/kernels/filter	src/core/compat.h:sift_tbm_next src/core/filter.c:exact_before src/core/filter.c:new_row src/core/filter.c:open_sb src/core/filter.c:sift_filter_block src/core/filter.c:sift_filter_build src/core/filter.c:sift_filter_has src/core/filter.c:sift_filter_sb src/core/filter_test.c:block_has src/core/filter_test.c:sift_test_filter
+bm25/kernels/filter	src/core/compat.h:sift_tbm_next src/core/filter_test.c:block_has src/core/filter_test.c:sift_test_filter src/host_pg/core_sql_misc.c:sift_filter_build

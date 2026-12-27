@@ -5,12 +5,14 @@
  */
 #include "postgres.h"
 
-#include "agg/par/tseries.h"
-#include "agg/tseries_fast.h"
-#include "core/hash.h"
-#include "core/par/pool.h"
-#include "core/popcount.h"
-#include "core/testrng.h"
+#include "agg/par/ffi.h"
+#include "agg/vec.h"
+#include "agg/planning.h"
+#include "agg/engine.h"
+#include "core/host.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
+#include "test/common/testrng.h"
 #include "host.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -185,7 +187,6 @@ fallback(void *arg, uint32 item)
 {
 	SIFT_CHECK(false);
 }
-
 
 static int
 cmp_rec(const void *a, const void *b)

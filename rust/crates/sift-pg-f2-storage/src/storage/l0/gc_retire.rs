@@ -1,0 +1,238 @@
+use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
+use crate::f2::storage::abi::structs::CSiftL0Flush;
+use crate::f2::storage::common::corrupt_err;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_pg_base::pg::frame::global as pg_global;
+const SIFT_L0_GC_MAX_SHARDS: usize = 8;
+use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
+const SIFT_PEND_DEL_PAGES_MAX: u32 = 255;
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CL0Totals {
+    pub rows: u64,
+    pub pages: u32,
+    pub pd_pages: u32,
+}
+pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
+const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
+const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
+use crate::f2::storage::build::granule_hooks::{
+    sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
+    sift_f2d_uniq_filter_finish,
+};
+use crate::f2::storage::build::hooks::{
+    sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe,
+};
+use crate::f2::storage::root::stor::{
+    sift_f2d_l0_gc_submit_try, sift_f2d_l0_io_release_one_try, sift_f2d_l0_pd_prev_try,
+    sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
+};
+/* ---- 1. l0/group_commit.c ---- */
+pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut c_void) {
+    unsafe { sift_f2d_l0_gc_init(gc) };
+}
+pub unsafe fn sift_l0_gc_submit(
+    p_0: *mut c_void,
+    p_1: *const c_void,
+    p_2: *const c_void,
+    p_3: *mut c_void,
+) -> u32 {
+    unsafe { pg_global::result_out(0, |out| sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)) }
+}
+pub unsafe fn sift_rs_l0_gc_submit(
+    gc: *mut c_void,
+    req: *const c_void,
+    apply: *const c_void,
+    ctx: *mut c_void,
+    res_out: *mut u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
+    Ok(())
+}
+pub unsafe fn sift_l0_gc_lock_shards(
+    _gc: *mut c_void,
+    loc: *const CRelFileLocator,
+    part_id: u64,
+    nshards: u32,
+    held: *mut u32,
+) -> u32 {
+    unsafe {
+        let mut stripes = [0u32; SIFT_L0_GC_MAX_SHARDS];
+        let ns = (nshards as usize).min(SIFT_L0_GC_MAX_SHARDS);
+        for (s, slot) in stripes.iter_mut().enumerate().take(ns) {
+            *slot = sift_f2d_part_shard_stripe(&*loc, part_id, s as u32);
+        }
+        stripes[..ns].sort_unstable();
+        let mut n = 0usize;
+        for i in 0..ns {
+            if i == 0 || stripes[i] != stripes[i - 1] {
+                *held.add(n) = stripes[i];
+                n += 1;
+            }
+        }
+        for i in 0..n {
+            sift_f2d_part_stripe_lock(*held.add(i));
+        }
+        n as u32
+    }
+}
+pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld: u32) {
+    for i in (0..(nheld as usize)).rev() {
+        unsafe { sift_f2d_part_stripe_unlock(*held.add(i)) };
+    }
+}
+/* ---- 2. l0/shard_retire.c ---- */
+pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
+    unsafe { pg_global::result(|| sift_rs_l0_dir_release(p_0, p_1, p_2)) };
+}
+pub unsafe fn sift_rs_l0_dir_release(
+    io: *const c_void,
+    anchor: u32,
+    follow_draining: bool,
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_f2d_l0_dir_release_try(io, anchor, follow_draining, &mut eb) };
+    sift_pg_base::pg::error::check_status(st, &eb)?;
+    Ok(())
+}
+pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
+    unsafe { pg_global::result(|| sift_rs_l0_flush_retire(p_0)) };
+}
+pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let fl = &*f.cast::<CSiftL0Flush>();
+        let io = fl.io;
+        let old_dir = fl.old_dir;
+        let active_dir = fl.active_dir;
+        let repl = fl.replacement;
+        let mut eb = SiftErrBuf::default();
+        let st = sift_f2d_l0_dir_release_try(io, old_dir, true, &mut eb);
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let mut eb2 = SiftErrBuf::default();
+        let st2 = if repl == INVALID_BLOCK_NUMBER {
+            sift_f2d_l0_dir_release_try(io, active_dir, false, &mut eb2)
+        } else {
+            sift_f2d_l0_io_release_one_try(io, active_dir, &mut eb2)
+        };
+        sift_pg_base::pg::error::check_status(st2, &eb2)?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_l0_dir_totals(
+    io: *const c_void,
+    anchor: u32,
+    dir: CL0ShardDirData,
+    follow_draining: bool,
+) -> CL0Totals {
+    unsafe {
+        pg_global::result_out(CL0Totals::default(), |t| {
+            sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t)
+        })
+    }
+}
+pub unsafe fn sift_rs_l0_dir_totals(
+    io: *const c_void,
+    anchor: u32,
+    dir_in: *const CL0ShardDirData,
+    follow_draining: bool,
+    out: *mut CL0Totals,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut dir = *dir_in;
+        let mut totals = CL0Totals::default();
+        let mut dirs = 0u32;
+        loop {
+            totals.pages += 1;
+            let raw = (&raw const dir).cast::<u8>();
+            let nshards = usize::from(ptr::read_unaligned(raw.add(4).cast::<u16>()));
+            let (dir_flags, draining) = (
+                ptr::read_unaligned(raw.add(6).cast::<u16>()),
+                ptr::read_unaligned(raw.add(16).cast::<u32>()),
+            );
+            for s in 0..nshards {
+                let stail = ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>());
+                let spages = u32::from(ptr::read_unaligned(raw.add(56 + s * 2).cast::<u16>()));
+                let ptail = ptr::read_unaligned(raw.add(104 + s * 4).cast::<u32>());
+                let mut pd_pages =
+                    u32::from(ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()));
+                if (dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
+                    let mut pages = 0u32;
+                    let mut blk = ptail;
+                    while blk != INVALID_BLOCK_NUMBER {
+                        pages += 1;
+                        if pages > u32::from(u16::MAX) {
+                            return Err(corrupt_err(format!(
+                                "sift: the L0 pending-delete chain through block {blk} loops back on itself"
+                            )));
+                        }
+                        let mut prev = INVALID_BLOCK_NUMBER;
+                        sift_f2d_l0_pd_prev_try(io, blk, &mut prev)?;
+                        blk = prev;
+                    }
+                    pd_pages = pages;
+                }
+                let mut crows = 0u64;
+                sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows)?;
+                totals.rows += crows;
+                totals.pages += spages + pd_pages;
+                totals.pd_pages += pd_pages;
+            }
+            if !follow_draining || draining == INVALID_BLOCK_NUMBER {
+                break;
+            }
+            dirs += 1;
+            if dirs > u32::from(u16::MAX) {
+                return Err(corrupt_err(format!(
+                    "sift: the L0 directory chain through block {anchor} loops back on itself"
+                )));
+            }
+            sift_f2d_l0_dir_read_try(io, draining, (&raw mut dir).cast())?;
+        }
+        *out = totals;
+        Ok(())
+    }
+}
+/* ---- 3. uniq/bloom.c ---- */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_uniq_filter_begin(
+    p_0: *mut sift_abi::HostRel,
+    p_1: u64,
+    p_2: *mut HostMemCtx,
+) -> *mut c_void {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_uniq_filter_begin(p_0, p_1, p_2, out)
+        })
+    }
+}
+pub unsafe fn sift_rs_uniq_filter_begin(
+    rel: *mut HostRel,
+    est_rows: u64,
+    cx: *mut HostMemCtx,
+    out_ptr: *mut *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr, &mut eb) };
+    sift_pg_base::pg::error::check_status(st, &eb)?;
+    Ok(())
+}
+pub unsafe fn sift_rs_uniq_filter_add_cols(
+    b: *mut c_void,
+    cols: *const c_void,
+    ncols: c_int,
+    nrows: u32,
+) -> Result<(), sift_host::SiftError> {
+    if b.is_null() || nrows == 0 {
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_f2d_uniq_filter_add_cols_try(b, cols, ncols, nrows, &mut eb) };
+    sift_pg_base::pg::error::check_status(st, &eb)?;
+    Ok(())
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_uniq_filter_finish(b: *mut c_void, len_out: *mut u64) -> *mut c_void {
+    unsafe { sift_f2d_uniq_filter_finish(b, len_out) }
+}

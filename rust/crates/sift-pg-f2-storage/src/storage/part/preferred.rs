@@ -1,0 +1,169 @@
+use crate::f2::storage::abi::base::{
+    CExtent, CRelFileLocator, pg_alloc, sift_f2d_fsm_release_try, sift_f2d_register_preferred_cbs,
+    sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
+};
+use crate::f2::storage::common::oom_err;
+use core::cell::RefCell;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::guard::opt_slice;
+struct PreferredState {
+    ptr: *mut CExtent,
+    n: c_int,
+    locator: CRelFileLocator,
+    registered: bool,
+}
+sift_pg_base::pg_backend_local! {
+    static PREFERRED: RefCell<PreferredState> = const {
+        RefCell::new(PreferredState {
+            ptr: ptr::null_mut(),
+            n: 0,
+            locator: CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 },
+            registered: false,
+        })
+    };
+}
+extern "C" fn preferred_clear_cb() {
+    PREFERRED.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.ptr = ptr::null_mut();
+        st.n = 0;
+    });
+}
+#[inline]
+fn rel_matches(rel: *mut HostRel, st: &PreferredState) -> bool {
+    if st.n <= 0 || rel.is_null() {
+        return false;
+    }
+    let mut loc = CRelFileLocator::default();
+    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
+    loc == st.locator
+}
+pub fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
+    PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
+}
+pub unsafe fn sift_rs_part_prefer_extents(
+    rel: *mut HostRel,
+    ext: *const CExtent,
+    n: c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
+        if need_reg {
+            sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb)?;
+            PREFERRED.with(|cell| cell.borrow_mut().registered = true);
+        }
+        let count = n.max(0) as usize;
+        let top_cx = sift_f2d_top_xact_mcxt();
+        let copy = pg_alloc(
+            top_cx,
+            count.max(1) * core::mem::size_of::<CExtent>(),
+            false,
+        )
+        .cast::<CExtent>();
+        if copy.is_null() {
+            return Err(oom_err());
+        }
+        if count > 0 && !ext.is_null() {
+            ptr::copy_nonoverlapping(ext, copy, count);
+        }
+        let mut loc = CRelFileLocator::default();
+        sift_f2d_rel_locator(rel, &mut loc);
+        PREFERRED.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.ptr = copy;
+            st.n = n;
+            st.locator = loc;
+        });
+        Ok(())
+    }
+}
+pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
+    if locator.is_null() {
+        return;
+    }
+    let target = unsafe { *locator };
+    PREFERRED.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if st.n > 0 && st.locator == target {
+            st.ptr = ptr::null_mut();
+            st.n = 0;
+        }
+    });
+}
+pub unsafe fn sift_rs_part_release_preferred(
+    rel: *mut HostRel,
+) -> Result<(), sift_host::SiftError> {
+    let held = PREFERRED.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if rel_matches(rel, &st) {
+            let (p, n) = (st.ptr, st.n);
+            st.ptr = ptr::null_mut();
+            st.n = 0;
+            Some((p, n))
+        } else {
+            None
+        }
+    });
+    if let Some((ptr_ext, n)) = held {
+        let mut eb = SiftErrBuf::default();
+        let st =
+            unsafe { sift_f2d_fsm_release_try(rel, opt_slice(ptr_ext, n as usize), n, &mut eb) };
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+    }
+    Ok(())
+}
+pub unsafe fn sift_part_take_preferred(
+    rel: *mut HostRel,
+    want: &mut u64,
+    chunk: u64,
+    out: *mut CExtent,
+) -> c_int {
+    unsafe {
+        if out.is_null() {
+            return 0;
+        }
+        PREFERRED.with(|cell| {
+            let mut st = cell.borrow_mut();
+            let (mut taken, mut rem) = (0usize, *want);
+            while rem > 0 && rel_matches(rel, &st) && !st.ptr.is_null() {
+                let head = &mut *st.ptr;
+                let take = u64::from(head.nblocks).min(rem).min(chunk);
+                *out.add(taken) = CExtent {
+                    start: head.start,
+                    nblocks: take as u32,
+                };
+                taken += 1;
+                rem -= take;
+                head.start += take as u32;
+                head.nblocks -= take as u32;
+                if head.nblocks == 0 {
+                    st.ptr = st.ptr.add(1);
+                    st.n -= 1;
+                    if st.n == 0 {
+                        st.ptr = ptr::null_mut();
+                    }
+                }
+            }
+            *want = rem;
+            let _ = slice::from_raw_parts::<CExtent>;
+            taken as c_int
+        })
+    }
+}
+pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
+    unsafe {
+        if blk.is_null() {
+            return false;
+        }
+        let (mut want, mut one) = (1u64, CExtent::default());
+        if !sift_part_preferred_of(rel)
+            || sift_part_take_preferred(rel, &mut want, 1, &mut one) == 0
+        {
+            return false;
+        }
+        *blk = one.start;
+        true
+    }
+}

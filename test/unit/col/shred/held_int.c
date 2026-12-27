@@ -11,7 +11,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/shred/pg.h"
+#include "col/pg.h"
 #include "utils/jsonb.h"
 
 typedef struct Held

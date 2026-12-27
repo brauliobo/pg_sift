@@ -8,10 +8,8 @@
  */
 #include "postgres.h"
 
-#include "col/fsst.h"
-#include "col/granule/cfilt/str_simd.h"
+#include "col/col.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

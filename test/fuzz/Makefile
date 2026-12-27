@@ -1,18 +1,21 @@
 # The fuzz targets of scripts/run/fuzz.sh (colchunk, bm25, shred, f2granule; test/fuzz/README.md). No backend is linked: test/common/pgshim.c, test/common/mcxtshim.c and c/shim.c stand in for it.
-#   nice make -j4 -C test/fuzz OUT=/tmp/x all         build the four targets
-#   make FZ_DRIVER=1 ...                              the portable coverage-guided driver (c/driver.c) instead of libFuzzer
+# nice make -j4 -C test/fuzz OUT=/tmp/x all build the four targets
+# make FZ_DRIVER=1 ... the portable coverage-guided driver (c/driver.c) instead of libFuzzer
 #
 # With clang (and its libFuzzer runtime) the targets are libFuzzer binaries; with gcc, or FZ_DRIVER=1, c/driver.c is main() and the
 # edges come from -fsanitize-coverage=trace-pc. Both take the libFuzzer command line (-max_total_time=SEC, -runs=N, a corpus
 # directory), so scripts/run/fuzz.sh does not care. Always ASan + UBSan, any report aborts (-fno-sanitize-recover=all). No -fwrapv: signed
 # overflow is a finding here, where the extension itself is built -fwrapv like the server.
-OUT     ?= /tmp/sift-fuzz-build
+OUT ?= /tmp/sift-fuzz-build
+SIFT_TESTING := 1
 include ../common/rules.mk
-KT       = ../../tools/kernels
-PGLIB   += -L$(shell $(PG_CONFIG) --pkglibdir)
+$(eval $(call sift_rs_harness,$(OUT),host-pg))
+RS_LINK = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
+KT = ../../tools/kernels
+PGLIB += -L$(shell $(PG_CONFIG) --pkglibdir)
 
 ifndef FZ_DRIVER
-FZ_CC   := $(shell command -v clang 2>/dev/null)
+FZ_CC := $(shell command -v clang 2>/dev/null)
 ifneq ($(FZ_CC),)
 ifeq ($(shell echo 'int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) { return 0; }' | $(FZ_CC) -fsanitize=fuzzer -x c - -o /dev/null 2>/dev/null && echo ok),ok)
 FZ_LIBFUZZER = 1
@@ -20,53 +23,60 @@ endif
 endif
 endif
 ifdef FZ_LIBFUZZER
-CC       = $(FZ_CC)
-COV      = -fsanitize=fuzzer-no-link
-LINKFZ   = -fsanitize=fuzzer
+CC = $(FZ_CC)
+COV = -fsanitize=fuzzer-no-link
+LINKFZ = -fsanitize=fuzzer
 else
-CC      ?= gcc
-COV      = -fsanitize-coverage=trace-pc
+CC ?= gcc
+COV = -fsanitize-coverage=trace-pc
 endif
 
 # SAN, DSAN (the driver's) and DEFS/COLZ can be replaced: MSan needs SAN='-fsanitize=memory -fsanitize-memory-track-origins' DEFS= COLZ= (lz4 and zstd are
 # not instrumented), valgrind needs SAN='-fno-omit-frame-pointer' DSAN= COV= FZ_DRIVER=1 (docs/SAFETY.md)
-FZ_UAR  := $(call san_uar,$(CC))
-SAN     ?= -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer $(FZ_UAR)
-DSAN    ?= -fsanitize=address,undefined $(FZ_UAR)
+FZ_UAR := $(call san_uar,$(CC))
+SAN ?= -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all -fno-omit-frame-pointer $(FZ_UAR)
+DSAN ?= -fsanitize=address,undefined $(FZ_UAR)
 # gcc before 13 miscompiles the AVX-512 kernels at -O1 under pointer-overflow: it spills a 16 bit mask with kmovw and reloads 64 bits
 ifneq ($(shell printf '\043if defined(__GNUC__) && !defined(__clang__) && __GNUC__ < 13\nyes\n\043endif\n' | $(CC) -E -x c - 2>/dev/null | grep -x yes),)
-SAN     += -fno-sanitize=pointer-overflow
-DSAN    += -fno-sanitize=pointer-overflow
+SAN += -fno-sanitize=pointer-overflow
+DSAN += -fno-sanitize=pointer-overflow
 endif
-DEFS    ?= -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
-COLZ    ?= -lzstd -llz4
+DEFS ?= -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
+COLZ ?= -lzstd -llz4
 # Clang compiling against GCC-configured PostgreSQL headers rejects gnu_printf in pg_attribute_printf (expanded in our own headers too).
 FZ_CLANG_WARN := $(if $(shell $(CC) -dM -E -x c /dev/null 2>/dev/null | grep -w __clang__),-Wno-ignored-attributes)
 FZ_USE_LLD := $(and $(filter Linux,$(shell uname -s)),$(FZ_LIBFUZZER),$(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok))
-FZ_GC_LDFLAGS := $(GC_LDFLAGS)
+FZ_GC_LDFLAGS := $(GC_LDFLAGS) -Wl,--allow-multiple-definition
 ifneq ($(FZ_USE_LLD),)
 FZ_GC_LDFLAGS += -fuse-ld=lld -Wl,--error-limit=0
 endif
-CFLAGS  += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
-           -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
-LDLIBS   = -lm $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
+SIFT_RS_SHIM_CFLAGS += $(FZ_CLANG_WARN) -DSIFT_RS_SHIM_STANDALONE
+CFLAGS += -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
+ -Wno-sign-compare $(FZ_CLANG_WARN) -I$(OUT) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
+LDLIBS = -lm -lpthread $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS) $(SIFT_RS_LINK_FLAGS)
 
-# every source the three targets decode with (the portable core, SRC/portable-col.list and portable.list members), and the stand-ins
-CORE     = col/codec/codec col/codec/filter col/codec/get col/codec/policy col/codec/write col/codec/parse col/codec/blob col/codec/cold col/codec/kern col/codec/avx2 col/codec/avx512 col/codec/neon col/compress core/par/arena col/f1/kern/kern col/f1/kern/avx2 \
-           col/f1/kern/avx512 col/f1/kern/neon col/f1/enc/enc col/schema col/f1/dict/dict col/f1/dict/order col/f1/dict/parse col/f1/dict/serialize col/f1/batch/batch col/f1/batch/unit col/f1/chunk col/f1/ctest col/f1/unit col/f1/unit_find col/shred/shred col/shred/dec col/shred/spec col/shred/kern col/shred/avx2 col/shred/avx512 col/shred/neon \
-           bm25/kernels/kernels bm25/kernels/avx2 bm25/kernels/avx512 bm25/kernels/neon bm25/analyze/analyze bm25/analyze/config bm25/analyze/stem bm25/posting/posting bm25/posting/bmw128 bm25/posting/keys bm25/postw/postw bm25/postw/spool bm25/posblk bm25/pos bm25/bitmap/bitmap bm25/blob bm25/bitmap/scalar \
-           bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/bitmap/neon core/span core/par/arena core/spool
-OBJ      = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
-HDR      = $(wildcard $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
+BRIDGE   =
+BM25BR   =
+BM25OBJ  = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(BM25BR)))
+SHREDOBJ =
+# every source the three targets decode with, and the stand-ins (arena/spool/codec bridge live in libsift_rs.a + core_util_pg.o)
+CORE =
+OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
+HDR = $(wildcard $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
 ifndef FZ_LIBFUZZER
-DRIVER   = $(OUT)/c/driver.o
+DRIVER = $(OUT)/c/driver.o
 endif
 
 all: $(addprefix $(OUT)/,colchunk bm25 shred f2granule)
 
-$(OUT)/obj/%.o: $(SRC)/%.c $(HDR)
+$(OUT)/core/code_id.h:
 	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
+	@printf '#define SIFT_CODE_ID "fuzz"\n' > $@.new && (cmp -s $@.new $@ || mv $@.new $@) && rm -f $@.new
+	@printf '#define SIFT_BUILD_ID "fuzz"\n' > $(@D)/build_id.h.new && (cmp -s $(@D)/build_id.h.new $(@D)/build_id.h || mv $(@D)/build_id.h.new $(@D)/build_id.h) && rm -f $(@D)/build_id.h.new
+
+$(OUT)/obj/postgres/%.o: $(ROOT)/postgres/%.c $(HDR) | $(OUT)/core/code_id.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING -c -o $@ $<
 
 # the cpu stand-in of test/common, instrumented; it leaves sift_k to the real one of bm25/bitmap/bitmap.c
 CFLAGS_cpushim = $(COV) -DSIFT_CPUSHIM_NO_SIFT_K
@@ -89,24 +99,35 @@ $(OUT)/c/driver.o: c/driver.c
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) -O1 -g -Wall -Werror $(DSAN) $(SIFT_PREFIX_MAP) -c -o $@ $<
 
-$(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER)
-	$(CC) $(CFLAGS) $(LINKFZ) -o $@ $^ $(LDLIBS)
+$(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/obj))
 
-$(OUT)/bm25: $(OUT)/c/bm25.o $(OBJ) $(DRIVER)
-	$(CC) $(CFLAGS) $(LINKFZ) -o $@ $^ $(LDLIBS)
+AUTOSTUB_INDEX = $(OUT)/.autostub-index.json
+AUTOSTUB_DEPS  = $(COMMON)/autostub.sh $(wildcard $(COMMON)/*.c) \
+                 $(wildcard $(shell $(PG_CONFIG) --bindir 2>/dev/null)/postgres) \
+                 $(wildcard $(ROOT)/postgres/*.c $(ROOT)/postgres/*/*.c \
+                            $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h \
+                            $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h \
+                            c/*.c)
 
-$(OUT)/shred: $(OUT)/c/shred.o $(OBJ) $(DRIVER)
-	$(CC) $(CFLAGS) $(LINKFZ) -o $@ $^ $(LDLIBS)
+$(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
+	@mkdir -p $(@D)
+	$(COMMON)/autostub.sh --build-index $@
+
+fzlink = $(CC) $(CFLAGS) $(LINKFZ) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
+fzautolink = LC_ALL=C $(fzlink) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(fzlink) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+
+$(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
+
+$(OUT)/bm25: $(OUT)/c/bm25.o $(BM25OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
+
+$(OUT)/shred: $(OUT)/c/shred.o $(SHREDOBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
 
 # the Format 2 decoders, which include the server's headers: the symbols of the server they do not reach link as stubs (test/common/autostub.sh: functions trap, variables are zeroed),
 # with the granule fixture and its storage stand-ins of test/unit/col/granule
-F2SRC    = col/fsst col/codec/a $(basename $(GRANULE_WRITE) $(GRANULE_READ) $(F2_CUBE_READ) $(PREAGG_SOA)) col/f2/del/delvec col/f2/del/delvec_delta col/f2/del/delvec_v2 col/f2/del/delvec_write \
-           col/f2/del/delvec_append core/f2/col_delta/col_delta core/f2/col_delta/batch_enc col/f2/cube/tstride \
-           col/f2/part/format col/f2/part/read col/f2/part/sec_comp col/f2/preagg/v2_read col/f2/preagg/distinct_read col/skip/probe col/skip/build core/sbbf col/f2/aux_budget \
-           col/granule/filter col/granule/filter_a col/granule/cfilt/cc col/granule/cfilt/kern \
-           col/f2/pred/pred col/f2/pred/ext col/arr_img core/f2/bitscatter \
-           col/f2/cube/build_run col/f2/cube/part_contrib core/collation
-F2OBJ    = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(F2SRC))) $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o
+F2OBJ    = $(OUT)/fx/fixture.o $(OUT)/fx/stubs.o $(OUT)/fx/crc.o $(OUT)/c/f2sec.o
 
 $(OUT)/fx/%.o: ../unit/col/granule/%.c $(HDR)
 	@mkdir -p $(@D)
@@ -116,9 +137,85 @@ $(OUT)/fx/crc.o: ../unit/lib/crc.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-f2link   = $(CC) $(CFLAGS) $(LINKFZ) $(FZ_GC_LDFLAGS) -o $@ $^
-$(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER)
-	LC_ALL=C $(f2link) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh $@.log $@.stubs.c && $(f2link) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+$(OUT)/obj/col/f2/preagg/pg_engine_bridge.o $(OUT)/c/f2sec.o: CFLAGS += -DSIFT_TESTING
+
+$(OUT)/f2granule: $(OUT)/c/f2granule.o $(F2OBJ) $(OBJ) $(DRIVER) $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+	$(fzautolink)
+
+# Standalone sanitizer harnesses built for scripts/run/fuzz.sh, sharing libsift_rs.a and rs_shim without libFuzzer coverage hooks
+TOOL_CFLAGS = -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wno-unused-function -Wno-unused-parameter \
+ -Wno-sign-compare $(FZ_CLANG_WARN) $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -isystem $(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
+TOOL_LINK = $(CC) $(TOOL_CFLAGS) $(FZ_GC_LDFLAGS) -o $@ $(filter-out $(AUTOSTUB_INDEX) $(RS_LINK) $(HOST_PG_LIB),$^) $(RS_GROUP)
+TOOL_AUTOLINK = LC_ALL=C $(TOOL_LINK) $(LDLIBS) 2>$@.log || { $(COMMON)/autostub.sh --index $(AUTOSTUB_INDEX) $@.log $@.stubs.c && $(TOOL_LINK) $@.stubs.c $@.stubs.vars.c $(LDLIBS); }
+TOOL_SHIM = $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(RS_LINK) $(HOST_PG_LIB) $(AUTOSTUB_INDEX)
+
+$(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -DSIFT_CPUSHIM_NO_SIFT_K -c -o $@ $<
+
+$(OUT)/tool/codec-%.o: ../../tools/codec/%.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/kernels-test.o: ../../tools/kernels/test.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/colwide-test.o: ../../tools/colwide/test.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/gquant-test.o: ../../tools/gquant/test.c $(INC)/col/f1/portable.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC) $(SIFT_TEST_INC) -c -o $@ $<
+
+$(OUT)/tool/analyze.o: ../../tools/analyze/harness.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
+
+$(OUT)/tool/query.o: c/query.c $(HDR)
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) $(TOOL_CFLAGS) -fwrapv -fno-strict-aliasing -c -o $@ $<
+
+$(OUT)/tool/bench_on-%.o: ../bench_on/%.c ../bench_on/host.h
+	@mkdir -p $(@D)
+	$(CCACHE) $(CC) -std=gnu17 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -Wall -Wextra -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -I../.. $(SIFT_INC) -isystem $(PGINC) -c -o $@ $<
+
+$(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/codec-fuzz: $(OUT)/tool/codec-fuzz.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/kernels-test: $(OUT)/tool/kernels-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/colwide-test: $(OUT)/tool/colwide-test.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/gquant-test: $(OUT)/tool/gquant-test.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/analyze: $(OUT)/tool/analyze.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/query: $(OUT)/tool/query.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
+	@mkdir -p $(@D)
+	$(TOOL_AUTOLINK)
+
+$(OUT)/tools/bench_on-u64set: $(OUT)/tool/bench_on-u64set.o $(OUT)/tool/bench_on-host.o
+	@mkdir -p $(@D)
+	$(CC) -std=gnu17 -O1 -g $(SAN) $(FZ_GC_LDFLAGS) -o $@ $^
+
+$(OUT)/tools/bench_on-f1_keyidx: $(OUT)/tool/bench_on-f1_keyidx.o $(OUT)/tool/bench_on-host.o
+	@mkdir -p $(@D)
+	$(CC) -std=gnu17 -O1 -g $(SAN) $(FZ_GC_LDFLAGS) -o $@ $^
 
 # every file of regress/ is an input that crashed a target before its fix, named TARGET-what: replays them, fails if one comes back
 # (FZ_STRICT: an error of a class other than corruption is a failure too)

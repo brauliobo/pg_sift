@@ -191,6 +191,7 @@ SELECT sift.verify('mf_idx', true);
 -- failing: they go on, and the failing step is tried once, not at every seal
 CREATE TABLE mr (id serial, body text) WITH (autovacuum_enabled = off);
 CREATE INDEX mr_idx ON mr USING sift (body) WITH (write_buffer_limit = 64);
+SET sift.test_room_segments = 112;
 SET sift.test_fail_pages = 1;
 SET client_min_messages = error;
 DO $$

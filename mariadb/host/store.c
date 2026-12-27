@@ -1,7 +1,7 @@
 /*
- * store.c - the storage layer of src/core/f1/store/store.h on segment files instead of an index relation (store.h).
+ * store.c - the storage layer of src/core/f1/page.h on segment files instead of an index relation (store.h).
  *
- * An index is a directory of immutable segment files, each a sequence of 8 KiB pages in the layout of src/core/page.h (block 0
+ * An index is a directory of immutable segment files, each a sequence of 8 KiB pages in the layout of src/core/sift.h (block 0
  * unused). Each file is mapped on its own, at the address the kernel gives it, and the process keeps that address per mapped
  * slot, so a block number resolves to a pointer and the "buffer" of a block is its page. There is no metapage, directory, free
  * list or WAL: the directory is the manifest of engine.c.

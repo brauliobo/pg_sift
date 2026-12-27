@@ -1,0 +1,375 @@
+pub mod tail;
+pub use self::tail::{
+    sift_r3_dv_extents, sift_r3_dv_extents_push, sift_r3_dv_gran_bits, sift_r3_dv_image_merge,
+    sift_r3_dv_image_read, sift_r3_dv_read_masks, sift_r3_dv_read_stream, sift_r3_dv_release,
+    sift_r3_dv_settle_part, sift_r3_dv_walk_begin, sift_r3_dv_walk_next,
+};
+use super::*;
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::common::{
+    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
+use crate::f2::storage::l0::delvec::write::{
+    dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv, sift_dvb_new,
+};
+use crate::storage::l0::delvec::dv::*;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::pg_result;
+pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
+    unsafe {
+        let dv = &*dv;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = dv.ndirty - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let g = dv.gran.add(mid as usize);
+            let gid = (*g).granule_id;
+            if gid == granule {
+                return g;
+            }
+            if gid < granule {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        ptr::null()
+    }
+}
+pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
+    unsafe {
+        let a = if !left.is_null() {
+            sift_dv_granule(left, lg)
+        } else {
+            ptr::null()
+        };
+        let b = if !right.is_null() {
+            sift_dv_granule(right, rg)
+        } else {
+            ptr::null()
+        };
+        if a == b {
+            return true;
+        }
+        if a.is_null() || b.is_null() {
+            return false;
+        }
+        let (ar, br) = (&*a, &*b);
+        if ar.ndead != br.ndead {
+            return false;
+        }
+        let n = ar.ndead as usize;
+        slice::from_raw_parts(ar.rows, n) == slice::from_raw_parts(br.rows, n)
+    }
+}
+pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
+    unsafe {
+        let (dv, mut n) = (&*dv, 0u64);
+        for i in 0..dv.ndirty as usize {
+            n += (*dv.gran.add(i)).ndead as u64;
+        }
+        n
+    }
+}
+pub unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry {
+    unsafe {
+        let g = &*g;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = g.ndead - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let r = *g.rows.add(mid as usize);
+            if r == row {
+                *dead = true;
+                return if g.xmax.is_null() {
+                    ptr::null()
+                } else {
+                    g.xmax.add(mid as usize)
+                };
+            }
+            if r < row {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        *dead = false;
+        ptr::null()
+    }
+}
+pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
+    let (dv_blk, flags, dv_max_xid) = unsafe {
+        (
+            *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF),
+            *desc_u16_mut(d.cast_mut(), DESC_FLAGS_OFF),
+            *desc_u64_mut(d.cast_mut(), DESC_DV_MAX_XID_OFF),
+        )
+    };
+    dv_blk != INVALID_BLOCK_NUMBER
+        && (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0
+        && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
+}
+pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {
+    unsafe { (*image).bytes.cast::<CDvHeaderData>() }
+}
+pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
+    unsafe {
+        let img = &*img;
+        let mut lo: c_int = 0;
+        let mut hi: c_int = img.n as c_int - 1;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let s = &*img.g.add(mid as usize);
+            if s.granule_id == granule {
+                if !s.ent.is_null() {
+                    return raw_dead(&*s.ent, img.bytes, row);
+                }
+                let mut dead = false;
+                let _ = sift_dv_find(&s.patch, row, &mut dead);
+                return dead;
+            }
+            if s.granule_id < granule {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        false
+    }
+}
+pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
+    unsafe {
+        let g = &*g;
+        scope_free(g.rows);
+        scope_free(g.xmax);
+    }
+}
+pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
+    unsafe {
+        let w = &*w;
+        let tail = &*w.tail;
+        for i in 0..tail.ndirty as usize {
+            sift_dv_gran_free(tail.gran.add(i));
+        }
+        scope_free(tail.gran);
+        scope_free(w.tail);
+        if !w.bytes.is_null() {
+            scope_free(w.bytes.cast_mut());
+        }
+    }
+}
+pub unsafe fn sift_r3_dv_row_deleted(
+    g: *const CDvGran,
+    row: u16,
+    xc: *mut CXidCacheBuf,
+    out: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut dead = false;
+        let x = sift_dv_find(g, row, &mut dead);
+        let res = if !dead {
+            false
+        } else if xc.is_null() || (*g).xmax.is_null() {
+            true
+        } else {
+            let mut seen = false;
+            let mut eb = SiftErrBuf::default();
+            let xv = *x;
+            let st = sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen, &mut eb);
+            sift_pg_base::pg::error::check_status(st, &eb)?;
+            seen
+        };
+        *out = res;
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_r3_dv_mask64(
+    g: *const CDvGran,
+    snap: *mut HostSnap,
+    words128: *mut u64,
+    out: *mut u16,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS);
+            if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {
+                *out = 0;
+                return Ok(());
+            }
+            let g = &*g;
+            let mut xc = CXidCacheBuf([0; 536]);
+            if !snap.is_null() && !g.xmax.is_null() {
+                sift_r3_dv_xid_cache_init(&mut xc, snap);
+            }
+            let mut n = 0u16;
+            for i in 0..g.ndead as usize {
+                if dv_row_seen(g, i, snap, &mut xc)? {
+                    let r = *g.rows.add(i);
+                    *words128.add((r >> 6) as usize) |= 1u64 << (r & 63);
+                    n += 1;
+                }
+            }
+            *out = n;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_r3_dv_visible_rows(
+    g: *const CDvGran,
+    snap: *mut HostSnap,
+    out_rows: *mut u16,
+    max: u16,
+    out: *mut u16,
+) -> Result<(), SiftError> {
+    unsafe {
+        let g = &*g;
+        let mut xc = CXidCacheBuf([0; 536]);
+        if !snap.is_null() && !g.xmax.is_null() {
+            sift_r3_dv_xid_cache_init(&mut xc, snap);
+        }
+        let mut n = 0u16;
+        for i in 0..g.ndead as usize {
+            if dv_row_seen(g, i, snap, &mut xc)? {
+                if n < max {
+                    *out_rows.add(n as usize) = *g.rows.add(i);
+                }
+                n += 1;
+            }
+        }
+        *out = n;
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_dv_conflict_out(
+    p_0: *const CDvGran,
+    p_1: *mut c_void,
+    p_2: *mut HostSnap,
+) {
+    unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1.cast(), p_2)) };
+}
+pub unsafe fn sift_r3_dv_conflict_out(
+    g: *const CDvGran,
+    rel: *mut HostRel,
+    snap: *mut HostSnap,
+) -> Result<(), SiftError> {
+    unsafe {
+        let g = &*g;
+        if g.xmax.is_null() {
+            return Ok(());
+        }
+        let mut xc = CXidCacheBuf([0; 536]);
+        sift_r3_dv_xid_cache_init(&mut xc, snap);
+        let mut last = 0u32;
+        for i in 0..g.ndead as usize {
+            let xmax = (*g.xmax.add(i)).xmax;
+            if xmax == last
+                || !xid_is_normal(xmax)
+                || dv_row_seen(g, i, snap, &mut xc)?
+                || sift_r3_dv_xid_is_current(xmax)
+            {
+                continue;
+            }
+            sift_r3_dv_conflict_out_try(rel, xmax, snap)?;
+            last = xmax;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_dv_settle(
+    dv: *const CDv,
+    horizon: u64,
+    stripped: &mut u64,
+    out_dv: *mut *mut CDv,
+) -> Result<(), SiftError> {
+    unsafe {
+        let dv = &*dv;
+        let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
+        let mut hc = CXidHorizonCacheBuf([0; 528]);
+        sift_r3_dv_horizon_init_try(&mut hc, horizon)?;
+        let mut strip = 0u64;
+        *out = *dv;
+        (*out).ndirty = 0;
+        (*out).gran = scope_alloc(
+            (dv.ndirty.max(1) as usize) * core::mem::size_of::<CDvGran>(),
+            true,
+        )?
+        .cast();
+        for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) {
+            let o = &mut *(*out).gran.add((*out).ndirty as usize);
+            *o = *g;
+            o.ndead = 0;
+            o.rows = scope_alloc((g.ndead as usize) * 2, false)?.cast();
+            o.xmax = scope_alloc(
+                (g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(),
+                false,
+            )?
+            .cast();
+            for r in 0..g.ndead as usize {
+                let mut x = *g.xmax.add(r);
+                if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
+                    let mut hst = 0;
+                    let mut eb2 = SiftErrBuf::default();
+                    let st2 = sift_r3_dv_horizon_status_try(&mut hc, x.xmax, &mut hst, &mut eb2);
+                    sift_pg_base::pg::error::check_status(st2, &eb2)?;
+                    if hst == SIFT_H_COMMITTED_OLD {
+                        let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
+                        if !fxid_is_valid(strip) || fxid_follows(f, strip) {
+                            strip = f;
+                        }
+                        x = CDvXmaxEntry { xmax: 0, cmax: 0 };
+                    } else if hst == SIFT_H_ABORTED {
+                        continue;
+                    }
+                }
+                *o.rows.add(o.ndead as usize) = *g.rows.add(r);
+                *o.xmax.add(o.ndead as usize) = x;
+                o.ndead += 1;
+            }
+            if o.ndead > 0 {
+                let (_, hi) = xmax_bounds(o, hc.next_fxid());
+                o.xid_max = hi;
+                (*out).ndirty += 1;
+            }
+        }
+        *stripped = strip;
+        *out_dv = out;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_dv_write(
+    rel: *mut HostRel,
+    dv: *const CDv,
+    part_id: u32,
+    desc: *mut CPartDesc,
+    out_ext: &mut CExtent,
+) -> Result<(), sift_host::SiftError> {
+    let hz = dv_horizon_open()?;
+    let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
+    let stream = CDvStream {
+        bytes,
+        len: len32,
+        _pad: 0,
+        dv_gen: unsafe { (*dv).dv_gen },
+    };
+    let mut dp = desc;
+    let mut eb2 = SiftErrBuf::default();
+    let st2 = unsafe {
+        sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut(), &mut eb2)
+    };
+    unsafe { scope_free(bytes) };
+    sift_pg_base::pg::error::check_status(st2, &eb2)?;
+    unsafe {
+        *out_ext = CExtent {
+            start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),
+            nblocks: *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF),
+        };
+    }
+    Ok(())
+}

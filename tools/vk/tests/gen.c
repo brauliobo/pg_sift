@@ -7,7 +7,7 @@
 
 #include <lz4.h>
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "ccshim.h"
 #include "common.h"
 

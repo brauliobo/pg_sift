@@ -1,0 +1,599 @@
+use crate::common::{SK_SEARCHARRAY, pg_alloc_in};
+pub use crate::host::sift_col_wbuf_lookup_ok;
+use crate::types::SiftColPred;
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::ptr;
+pub use sift_abi::col::{
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN,
+    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_NOIMAGE,
+    SIFT_COLD_SHAPE, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BYTEA, SIFT_COLT_NUMERIC,
+    SIFT_COLT_TEXT, SIFT_COLT_UUID,
+};
+pub use sift_abi::pg::{
+    BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID,
+    NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+};
+use sift_col_am::preds::{
+    BT_EQ_STRATEGY, BT_GE_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_NE,
+    DATEVAL_NOBEGIN, DATEVAL_NOEND, SIFT_LIKE_INFIX_MIN, USECS_PER_DAY, is_xtime_pair,
+};
+use sift_col_api::ColType;
+use sift_pg_base::abi::sift_types::SiftColDef;
+pub use sift_pg_core::shred::sift_like_parse;
+use sift_pg_core::sys::root::col::abi::{SiftColValUnion, SiftColValue};
+pub const SIFT_LIKE_CONTAINS: u32 = 1;
+pub const SIFT_LIKE_EQUAL: u32 = 4;
+pub const SIFT_COL_ROUND_DOWN: c_int = 1;
+pub const SIFT_COL_ROUND_UP: c_int = 2;
+pub use sift_pg_col::am::predicate_values::{
+    sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
+    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
+    sift_r3_pred_hash_bytes, sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try,
+    sift_r3_pred_ts_to_tz_try, sift_r3_pred_tz_to_date_try,
+};
+pub use sift_pg_col::host::types::{CColKeys, CScanKeyView};
+#[inline]
+pub const fn oid_to_col_type(oid: u32) -> ColType {
+    match oid {
+        INT2OID => ColType::Int2,
+        INT4OID => ColType::Int4,
+        INT8OID => ColType::Int8,
+        DATEOID => ColType::Date,
+        TIMESTAMPOID => ColType::Timestamp,
+        TIMESTAMPTZOID => ColType::Timestamptz,
+        _ => ColType::Other,
+    }
+}
+#[inline]
+pub const fn empty_col_value() -> SiftColValue {
+    SiftColValue {
+        v: SiftColValUnion { i: 0 },
+        len: 0,
+        lo: 0,
+        isnull: false,
+        overflow: false,
+        xp: ptr::null(),
+        xplen: 0,
+        tag: 0,
+    }
+}
+#[inline]
+pub const fn def_shape(def: &SiftColDef) -> c_int {
+    if def.lane != 0 || def.col_type != 19 || (def.flags & SIFT_COLD_SHAPE) == 0 {
+        return 0;
+    }
+    if (def.flags & SIFT_COLD_NET) != 0 {
+        2
+    } else if def.lanes == 3 {
+        1
+    } else {
+        0
+    }
+}
+#[inline]
+pub const fn strategy_op(s: u16) -> u32 {
+    match s {
+        BT_LT_STRATEGY => SIFT_COL_CMP_LT,
+        BT_LE_STRATEGY => SIFT_COL_CMP_LE,
+        BT_EQ_STRATEGY => SIFT_COL_CMP_EQ,
+        BT_GE_STRATEGY => SIFT_COL_CMP_GE,
+        BT_GT_STRATEGY => SIFT_COL_CMP_GT,
+        COL_STRAT_NE => SIFT_COL_CMP_NE,
+        _ => 0,
+    }
+}
+#[inline]
+pub fn key_any(p: &mut SiftColPred, k: &mut CColKeys) {
+    p.op = SIFT_COL_CMP_NOTNULL;
+    p.nvals = 0;
+    p.vals = ptr::null();
+    k.recheck = true;
+}
+#[inline]
+pub const fn key_is_float(t: u32) -> bool {
+    t == FLOAT4OID || t == FLOAT8OID
+}
+#[inline]
+fn int_bound(floor: i64, exact: bool, strat: &mut c_int, v: &mut i64) -> c_int {
+    if !exact && *strat == c_int::from(BT_EQ_STRATEGY) {
+        return 3;
+    }
+    let bump =
+        !exact && (*strat == c_int::from(BT_LT_STRATEGY) || *strat == c_int::from(BT_GE_STRATEGY));
+    *v = floor.wrapping_add(i64::from(bump));
+    1
+}
+pub fn xtime_bound_impl(
+    coltype: u32,
+    argtype: u32,
+    d: usize,
+    strat: &mut c_int,
+    v: &mut i64,
+) -> Result<c_int, sift_host::SiftError> {
+    unsafe {
+        if !is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype)) {
+            return Ok(0);
+        }
+        if coltype == DATEOID {
+            let t = d as i64;
+            if t == i64::MIN || t == i64::MAX {
+                let bound = if t == i64::MIN {
+                    i64::from(DATEVAL_NOBEGIN)
+                } else {
+                    i64::from(DATEVAL_NOEND)
+                };
+                return Ok(int_bound(bound, true, strat, v));
+            }
+            let day: i64 = if argtype == TIMESTAMPOID {
+                t / USECS_PER_DAY - i64::from(t % USECS_PER_DAY < 0)
+            } else {
+                let mut d_out = 0i32;
+                let valid_neighbors = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_r3_pred_tz_to_date_try(d, &mut d_out, output, eb)
+                })?;
+                if !valid_neighbors {
+                    return Ok(2);
+                }
+                let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
+                    sift_r3_pred_date_midnight_try(TIMESTAMPTZOID, d_out, output, eb)
+                })?;
+                i64::from(d_out) - i64::from(mid > t)
+            };
+            let mid = sift_pg_base::guard::host_out(0i64, |output, eb| {
+                sift_r3_pred_date_midnight_try(argtype, day as i32, output, eb)
+            })?;
+            return Ok(int_bound(day, mid == t, strat, v));
+        }
+        if argtype != DATEOID {
+            if coltype == TIMESTAMPOID {
+                return Ok(2);
+            }
+            let mut tz = 0i64;
+            let ovf = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_pred_ts_to_tz_try(d, &mut tz, output, eb)
+            })?;
+            *v = tz;
+            return Ok(if ovf == 0 { 1 } else { 2 });
+        }
+        let x = d as i32;
+        let t = sift_pg_base::guard::host_out(0i64, |output, eb| {
+            sift_r3_pred_date_midnight_try(coltype, x, output, eb)
+        })?;
+        if x == DATEVAL_NOBEGIN || x == DATEVAL_NOEND || (t != i64::MIN && t != i64::MAX) {
+            return Ok(int_bound(t, true, strat, v));
+        }
+        let floor = if t == i64::MAX {
+            i64::MAX - 1
+        } else {
+            i64::MIN
+        };
+        Ok(int_bound(floor, false, strat, v))
+    }
+}
+pub fn like_prefix_bytes(pat: &[u8], buf: &mut [u8], rest: &mut usize) -> isize {
+    if !unsafe { sift_r3_pred_db_encoding_allows_like() } {
+        return -1;
+    }
+    let (mut n, mut i) = (0usize, 0usize);
+    while i < pat.len() && pat[i] != b'%' && pat[i] != b'_' {
+        if pat[i] == b'\\' {
+            if i + 1 >= pat.len() {
+                return -1;
+            }
+            i += 1;
+        }
+        buf[n] = pat[i];
+        n += 1;
+        i += 1;
+    }
+    *rest = i;
+    n as isize
+}
+#[inline]
+pub const fn like_prefix_exact(pat: &[u8], rest: usize) -> bool {
+    rest == pat.len() || (rest + 1 == pat.len() && pat[rest] == b'%')
+}
+pub fn like_pred_impl(
+    k: &mut CColKeys,
+    p: &mut SiftColPred,
+    v: *mut SiftColValue,
+    starts_with: bool,
+    infix: bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let pat = if pat_ptr.is_null() || len == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(pat_ptr.cast::<u8>(), len)
+        };
+        let buf = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
+        let buf_slice = core::slice::from_raw_parts_mut(buf, len + 1);
+        let mut rest = len;
+        let n = if starts_with {
+            if len > 0 {
+                buf_slice[..len].copy_from_slice(pat);
+            }
+            len as isize
+        } else {
+            like_prefix_bytes(pat, buf_slice, &mut rest)
+        };
+        if n < 0 {
+            key_any(p, k);
+            return Ok(());
+        }
+        if n == 0 && infix {
+            let mut run = 0u32;
+            let shape = sift_like_parse(pat.as_ptr(), len as u32, buf, &mut run);
+            if (run as usize) >= SIFT_LIKE_INFIX_MIN {
+                (*v).v.s = buf.cast::<c_char>();
+                (*v).len = run;
+                p.op = SIFT_COL_CMP_CONTAINS;
+                p.nvals = 1;
+                p.vals = v.cast_const();
+                k.recheck |= (shape as u32) != SIFT_LIKE_CONTAINS;
+                return Ok(());
+            }
+        }
+        if n == 0 {
+            key_any(p, k);
+            return Ok(());
+        }
+        (*v).v.s = buf.cast::<c_char>();
+        (*v).len = n as u32;
+        p.op = if !starts_with && rest == len {
+            SIFT_COL_CMP_EQ
+        } else {
+            SIFT_COL_CMP_PREFIX
+        };
+        p.nvals = 1;
+        p.vals = v.cast_const();
+        if !like_prefix_exact(pat, rest) {
+            k.recheck = true;
+        }
+        Ok(())
+    }
+}
+pub fn not_like_pred_impl(
+    p: &mut SiftColPred,
+    v: *mut SiftColValue,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let (pat_ptr, len) = ((*v).v.s, (*v).len as usize);
+        let lit = pg_alloc_in(ptr::null_mut(), len + 1, false)?.cast::<u8>();
+        let mut litlen = 0u32;
+        let shape = sift_like_parse(pat_ptr.cast::<u8>(), len as u32, lit, &mut litlen);
+        debug_assert!((shape as u32) == SIFT_LIKE_CONTAINS || (shape as u32) == SIFT_LIKE_EQUAL);
+        (*v).v.s = lit.cast::<c_char>();
+        (*v).len = litlen;
+        p.op = if (shape as u32) == SIFT_LIKE_CONTAINS {
+            SIFT_COL_CMP_NOTCONTAINS
+        } else {
+            SIFT_COL_CMP_NE
+        };
+        p.nvals = 1;
+        p.vals = v.cast_const();
+        Ok(())
+    }
+}
+pub fn numeric_preds_impl(
+    def: &SiftColDef,
+    key: &CScanKeyView,
+    p: &mut SiftColPred,
+    k: &mut CColKeys,
+) -> Result<bool, sift_host::SiftError> {
+    let st_num = key.sk_strategy;
+    let typmod_held = key.att_typmod >= 0;
+    if (key.sk_flags as u32 & SK_SEARCHARRAY) != 0 {
+        unsafe {
+            if st_num != BT_EQ_STRATEGY {
+                key_any(p, k);
+                return Ok(true);
+            }
+            let (_elemtype, elems, nulls, count) = deconstruct_array_arg(key.sk_argument)?;
+            let vals = pg_alloc_in(
+                ptr::null_mut(),
+                count.max(1) * size_of::<SiftColValue>(),
+                false,
+            )?
+            .cast::<SiftColValue>();
+            let mut m = 0usize;
+            for j in 0..count {
+                if *nulls.add(j) {
+                    continue;
+                }
+                let el = *elems.add(j);
+                let Some((lo, up)) = numeric_round_bounds(c_int::from(def.scale), el)? else {
+                    key_any(p, k);
+                    return Ok(true);
+                };
+                if lo != up {
+                    if typmod_held {
+                        continue;
+                    }
+                    key_any(p, k);
+                    return Ok(true);
+                }
+                let mut cv = empty_col_value();
+                cv.v.i = lo;
+                *vals.add(m) = cv;
+                m += 1;
+            }
+            if m == 0 {
+                return Ok(false);
+            }
+            p.op = SIFT_COL_CMP_IN;
+            p.nvals = m as c_int;
+            p.vals = vals.cast_const();
+            return Ok(true);
+        }
+    }
+    let Some((down, up)) = numeric_round_bounds(c_int::from(def.scale), key.sk_argument)? else {
+        key_any(p, k);
+        return Ok(true);
+    };
+    if st_num == BT_EQ_STRATEGY && down != up {
+        if typmod_held {
+            return Ok(false);
+        }
+        key_any(p, k);
+        return Ok(true);
+    }
+    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), false)?.cast::<SiftColValue>();
+    let mut cv = empty_col_value();
+    cv.v.i = if st_num == BT_GT_STRATEGY || st_num == BT_LE_STRATEGY || st_num == BT_EQ_STRATEGY {
+        down
+    } else {
+        up
+    };
+    unsafe { *v = cv };
+    p.op = strategy_op(st_num);
+    p.nvals = 1;
+    p.vals = v.cast_const();
+    Ok(true)
+}
+pub fn leaf_decides(
+    def: &SiftColDef,
+    base: u32,
+    collid: u32,
+) -> Result<bool, sift_host::SiftError> {
+    if base == NUMERICOID {
+        return Ok(def.lanes <= 1 && def.store == SIFT_COLS_INT);
+    }
+    if base == BPCHAROID && (def.flags & SIFT_COLD_LOSSY) != 0 {
+        return Ok(false);
+    }
+    if base == TEXTOID || base == VARCHAROID || base == BPCHAROID {
+        if collid == 0 {
+            return Ok(true);
+        }
+        let det = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_pred_coll_deterministic_try(collid, output, eb)
+        })?;
+        return Ok(det);
+    }
+    Ok(true)
+}
+#[inline]
+const fn is_bytes_type(def: &SiftColDef) -> bool {
+    def.col_type == SIFT_COLT_TEXT
+        || def.col_type == SIFT_COLT_UUID
+        || def.col_type == SIFT_COLT_BYTEA
+}
+#[inline]
+fn same_constant(def: &SiftColDef, a: &SiftColValue, b: &SiftColValue) -> bool {
+    unsafe {
+        if is_bytes_type(def) {
+            if a.len != b.len {
+                return false;
+            }
+            if a.len == 0 {
+                return true;
+            }
+            let (aslice, bslice) = (
+                core::slice::from_raw_parts(a.v.s.cast::<u8>(), a.len as usize),
+                core::slice::from_raw_parts(b.v.s.cast::<u8>(), b.len as usize),
+            );
+            return aslice == bslice;
+        }
+        a.v.i == b.v.i
+    }
+}
+#[inline]
+fn constant_hash(def: &SiftColDef, v: &SiftColValue) -> u32 {
+    unsafe {
+        if is_bytes_type(def) {
+            return sift_r3_pred_hash_bytes(v.v.s.cast::<u8>(), v.len as c_int);
+        }
+        let x = v.v.i as u64;
+        ((x.wrapping_mul(11_400_714_819_323_198_485u64)) >> 32) as u32
+    }
+}
+fn common_constants(
+    def: &SiftColDef,
+    cut: &mut SiftColPred,
+    by: &SiftColPred,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let ncut = cut.nvals.max(0) as usize;
+        let nby = by.nvals.max(0) as usize;
+        if ncut == 0 || nby == 0 {
+            return Ok(false);
+        }
+        let (cslice, bslice) = (
+            core::slice::from_raw_parts(cut.vals, ncut),
+            core::slice::from_raw_parts(by.vals, nby),
+        );
+        let kept = pg_alloc_in(ptr::null_mut(), ncut * size_of::<SiftColValue>(), false)?
+            .cast::<SiftColValue>();
+        let mut m = 0usize;
+        if (ncut as i64) * (nby as i64) <= 256 {
+            for cv in cslice {
+                if bslice.iter().any(|bv| same_constant(def, cv, bv)) {
+                    *kept.add(m) = *cv;
+                    m += 1;
+                }
+            }
+        } else {
+            let cap = (ncut.saturating_mul(2).max(32)).next_power_of_two();
+            let mask = cap - 1;
+            let mut ht = vec![0usize; cap];
+            let mut emitted = vec![false; ncut];
+            for (a, cv) in cslice.iter().enumerate() {
+                let mut at = (constant_hash(def, cv) as usize) & mask;
+                while ht[at] != 0 {
+                    at = (at + 1) & mask;
+                }
+                ht[at] = a + 1;
+            }
+            for bv in bslice {
+                let mut at = (constant_hash(def, bv) as usize) & mask;
+                while ht[at] != 0 {
+                    let idx = ht[at] - 1;
+                    if same_constant(def, &cslice[idx], bv) {
+                        emitted[idx] = true;
+                    }
+                    at = (at + 1) & mask;
+                }
+            }
+            for (a, &keep) in emitted.iter().enumerate() {
+                if keep {
+                    *kept.add(m) = cslice[a];
+                    m += 1;
+                }
+            }
+        }
+        Ok(commit_narrowed_vals(cut, kept, m, ncut))
+    }
+}
+pub(super) fn deconstruct_array_arg(
+    arg: usize,
+) -> Result<(u32, *mut usize, *mut bool, usize), sift_host::SiftError> {
+    let (elemtype, elems, nulls, n) = sift_pg_base::guard::host_out(
+        (0u32, ptr::null_mut(), ptr::null_mut(), 0),
+        |(elemtype, elems, nulls, n), eb| unsafe {
+            sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb)
+        },
+    )?;
+    Ok((elemtype, elems, nulls, n.max(0) as usize))
+}
+fn numeric_round_bounds(
+    scale: c_int,
+    datum: usize,
+) -> Result<Option<(i64, i64)>, sift_host::SiftError> {
+    unsafe {
+        let fits = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_pred_numeric_fits_try(scale, datum, output, eb)
+        })?;
+        if !fits {
+            return Ok(None);
+        }
+        let mut up = 0i64;
+        let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
+            sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb)
+        })?;
+        sift_pg_base::host_result!(sift_r3_pred_numeric_key_try(
+            scale,
+            datum,
+            SIFT_COL_ROUND_UP,
+            &mut up
+        ))?;
+        Ok(Some((down, up)))
+    }
+}
+fn commit_narrowed_vals(
+    pred: &mut SiftColPred,
+    kept: *mut SiftColValue,
+    m: usize,
+    orig_n: usize,
+) -> bool {
+    if m == 0 || m == orig_n {
+        unsafe { sift_r3_pred_pfree(kept.cast()) };
+        return m > 0;
+    }
+    pred.nvals = m as c_int;
+    pred.vals = kept.cast_const();
+    true
+}
+#[inline]
+fn within_bound(bound: &SiftColPred, v: i64) -> bool {
+    let c = unsafe { (*bound.vals).v.i };
+    match bound.op {
+        SIFT_COL_CMP_LT => v < c,
+        SIFT_COL_CMP_LE => v <= c,
+        SIFT_COL_CMP_GT => v > c,
+        _ => v >= c,
+    }
+}
+fn bounded_constants(
+    list: &mut SiftColPred,
+    bound: &SiftColPred,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let n = list.nvals.max(0) as usize;
+        if n == 0 {
+            return Ok(false);
+        }
+        let lslice = core::slice::from_raw_parts(list.vals, n);
+        let kept = pg_alloc_in(ptr::null_mut(), n * size_of::<SiftColValue>(), false)?
+            .cast::<SiftColValue>();
+        let mut m = 0usize;
+        for item in lslice {
+            if within_bound(bound, item.v.i) {
+                *kept.add(m) = *item;
+                m += 1;
+            }
+        }
+        Ok(commit_narrowed_vals(list, kept, m, n))
+    }
+}
+pub fn narrow_lists(k: &CColKeys, preds: &mut [SiftColPred]) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let n = preds.len();
+        for i in 0..n {
+            let col = preds[i].col;
+            if col < 0 {
+                continue;
+            }
+            let def = &*k.defs.add(col as usize);
+            if !sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const preds[i]).cast()) {
+                continue;
+            }
+            for j in 0..n {
+                if i == j || preds[j].col != col {
+                    continue;
+                }
+                let other = preds[j];
+                if sift_col_wbuf_lookup_ok(ptr::from_ref(def), (&raw const other).cast())
+                    && !common_constants(def, &mut preds[i], &other)?
+                {
+                    return Ok(false);
+                }
+                let is_bound = matches!(
+                    other.op,
+                    SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE
+                );
+                if is_bound
+                    && other.nvals == 1
+                    && def.col_type != SIFT_COLT_TEXT
+                    && def.col_type != SIFT_COLT_UUID
+                    && !bounded_constants(&mut preds[i], &other)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+pub fn def_is_present(def: &SiftColDef) -> bool {
+    if def.path.is_null() {
+        return false;
+    }
+    let bytes = unsafe { core::ffi::CStr::from_ptr(def.path) }.to_bytes();
+    bytes.len() > 8 && bytes.ends_with(b"#present")
+}
+pub use crate::types::sift_cpg_pfree as sift_r3_pred_pfree;

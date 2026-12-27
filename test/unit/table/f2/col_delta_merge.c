@@ -16,9 +16,7 @@
 
 bool		sift_test_col_delta = true;
 
-#include "core/f2/col_delta/col_delta.c"
-#include "core/f2/col_delta/batch_enc.c"
-#include "core/f2/col_delta/coalesce.c"
+#include "core/f2/ffi.h"
 
 enum { MAX_ATT = 24, ROUNDS = 400 };
 

@@ -1,0 +1,18 @@
+[package]
+name = "sift-agg-two"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sift-abi = { workspace = true }
+sift-host = { workspace = true }
+sift-vec = { workspace = true }
+sift-ht = { workspace = true }
+sift-agg-group = { workspace = true }
+sift-agg-exec = { workspace = true }
+
+[lints]
+workspace = true

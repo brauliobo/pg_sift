@@ -1,5 +1,5 @@
 /*
- * test/unit/core/xid_cache.c - the transaction ids of core/xid_cache.h that a pass meets after it read the next id: one that began since is of the epoch of next (or of the one after, once the
+ * test/unit/core/xid_cache.c - the transaction ids of core/runtime.h that a pass meets after it read the next id: one that began since is of the epoch of next (or of the one after, once the
  * ids wrapped), and the frozen one is committed before every horizon.
  */
 #define SIFT_S49_STANDALONE 1
@@ -13,7 +13,14 @@
 
 #include "test/common/bench.h"
 
-#include "core/xid_cache.c"
+#include "core/runtime.h"
+
+static inline bool
+sift_xid_horizon_older(const SiftXidHorizonCache *c, TransactionId xid)
+{
+	return FullTransactionIdPrecedes(sift_xid_fxid_at(c->next, xid), c->horizon);
+}
+
 
 static void
 check_fxid(uint32 epoch, TransactionId next_xid, TransactionId xid, uint32 want_epoch, const char *what)

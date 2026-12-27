@@ -1,3 +1,21 @@
 # Entry points that no file of the tree names: the server, the loader or the C runtime calls them by a fixed symbol.
 main	the C runtime starts a unit test or a tool there
 _PG_init	the server calls it when it loads the library
+# Post-Rust-cutover C header ABI definitions, ABI reference headers, and in-flight host_pg symbols
+CTE_SPINE_NONCONSTANT	post-Rust-cutover C ABI / in-flight symbol (src/agg/expr/pg.h)
+SCOPE_GRAIN_QUARTER	post-Rust-cutover C ABI / in-flight symbol (src/agg/star/ffi.h)
+SCOPE_GRAIN_WEEK	post-Rust-cutover C ABI / in-flight symbol (src/agg/star/ffi.h)
+SCOPE_GRAIN_YEAR	post-Rust-cutover C ABI / in-flight symbol (src/agg/star/ffi.h)
+SIFT_AGG_PLAN_ARM_TWO_LEVEL	post-Rust-cutover C ABI / in-flight symbol (src/agg/planning.h)
+SIFT_CC_STR_BLOCK	post-Rust-cutover C ABI / in-flight symbol (src/agg/vec.h)
+SIFT_COMP_NULL	post-Rust-cutover C ABI / in-flight symbol (src/core/sift.h)
+SIFT_F2_CODEC_CODED	post-Rust-cutover C ABI / in-flight symbol (src/core/f2/ffi.h)
+SIFT_HYBP_NQUERIES	post-Rust-cutover C ABI / in-flight symbol (src/agg/ext.h)
+SIFT_LOOKUP_CACHE	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/ffi.h)
+SIFT_PLAN_WALK_STOP	post-Rust-cutover C ABI / in-flight symbol (src/agg/expr/pg.h)
+SIFT_ROUTE_SPILL	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/del/pend.h)
+SIFT_SHRINK_BELOW_THRESHOLD	post-Rust-cutover C ABI / in-flight symbol (src/core/ffi.h)
+SIFT_SKIP_SCAN	post-Rust-cutover C ABI / in-flight symbol (src/core/ffi.h)
+SIFT_STORE_PRUNE_BLOOM	post-Rust-cutover C ABI / in-flight symbol (src/col/granule/filter.h)
+SIFT_UNNEST_QUALS_EMPTY	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/scan_int.h)
+sift_col_misc_pg_test_empty_tu	post-Rust-cutover C ABI / in-flight symbol (postgres/test/col.c)

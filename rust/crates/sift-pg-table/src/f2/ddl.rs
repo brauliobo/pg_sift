@@ -1,0 +1,144 @@
+use crate::common::{
+    TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
+};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_ATTNUM;
+use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_PROMO;
+use sift_pg_base::pg::externs::sift_r3_host_rel_name;
+const SIFT_COL_PROMO_SIZE: usize = 8;
+const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
+use crate::leaf::ddl::{
+    ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
+};
+use sift_abi::align::align8;
+pub unsafe fn sift_rs_tbl_f2_schema_identities(
+    schema: *const c_char,
+    len: u64,
+    n_out: *mut c_int,
+    out: *mut *const c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let len_us = len as usize;
+        if schema.is_null() || len_us < 4 {
+            return Err(crate::leaf::aux::damage_other(
+                "the schema section of a part of a sift_table is shorter than its header",
+            ));
+        }
+        let bytes = core::slice::from_raw_parts(schema.cast::<u8>(), len_us);
+        let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
+        let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
+        if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
+            *out = ptr::null();
+            return Ok(());
+        }
+        let nsort = usize::from(flags & 0x00FF);
+        let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
+        if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
+            off = align8(off);
+            if off + 2 > len_us {
+                return Err(crate::leaf::aux::damage_other(
+                    "the schema section of a part of a sift_table is shorter than its promotions",
+                ));
+            }
+            let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
+            off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
+        }
+        off = align8(off);
+        if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
+            return Err(crate::leaf::aux::damage_other(
+                "the schema section of a part of a sift_table is shorter than its columns",
+            ));
+        }
+        *n_out = c_int::from(ncols);
+        *out = schema.add(off).cast();
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_tbl_f2_define_leaves(
+    rel: *mut HostRel,
+    store: *mut crate::types::CSiftF2Store,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || ddl_define_leaves_try(rel, store)) }
+}
+pub unsafe fn sift_rs_tbl_f2_build_col_map(
+    store: *const crate::types::CSiftF2Store,
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    cx: *mut sift_abi::HostMemCtx,
+    out: *mut *mut c_void,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            sift_r3_ddl_build_col_map_try(store.cast(), rel, part, cx, out)
+        })
+    }
+}
+pub unsafe fn sift_rs_tbl_f2_ddl_before(
+    rel: *mut HostRel,
+    stmt: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut err_kind: c_int = 0;
+        let (mut col_p, mut opt_or_what_p, mut type_p) = (ptr::null(), ptr::null(), ptr::null());
+        let (mut qcol_p, mut is_str) = (ptr::null(), false);
+        ddl_before_try(
+            rel,
+            stmt,
+            &mut err_kind,
+            &mut col_p,
+            &mut opt_or_what_p,
+            &mut type_p,
+            &mut qcol_p,
+            &mut is_str,
+        )?;
+        if err_kind == 0 {
+            return Ok(());
+        }
+        let (rname, col, extra) = (
+            cstr_str(sift_r3_host_rel_name(rel)),
+            cstr_str(col_p),
+            cstr_str(opt_or_what_p),
+        );
+        match err_kind {
+            1 => Err(raise_pg_err(
+                TABLE_ERR_DEPENDENT_OBJECTS,
+                &format!(
+                    "cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"
+                ),
+                None,
+                Some(&format!(
+                    "Update or reset the option first with SELECT sift.table_reset_option('{rname}'::regclass, '{extra}')."
+                )),
+            )),
+            2 => Err(raise_pg_err(
+                TABLE_ERR_DEPENDENT_OBJECTS,
+                &format!("cannot {extra} column \"{col}\" of table \"{rname}\": its TTL names it"),
+                None,
+                Some(&format!(
+                    "Clear the TTL first with SELECT sift.set_ttl('{rname}'::regclass, '{col}', NULL)."
+                )),
+            )),
+            3 => {
+                let (tname, qcol) = (cstr_str(type_p), cstr_str(qcol_p));
+                let suffix = if is_str { " || ''" } else { " + 0" };
+                Err(raise_pg_err(
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
+                    &format!(
+                        "cannot change the type of column \"{col}\" of sift_table \"{rname}\" to {tname} without rewriting it"
+                    ),
+                    Some(
+                        "The parts of a sift_table keep the values of the two types in different forms, and PostgreSQL changes this type without rewriting the rows.",
+                    ),
+                    Some(&format!(
+                        "Give a USING expression that computes each value, such as USING {qcol}{suffix}."
+                    )),
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+}

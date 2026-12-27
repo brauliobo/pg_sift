@@ -1,0 +1,349 @@
+use super::{CLockRelId, INVALID_OID, copy_cstr, set_err, sift_r3_host_check_interrupts};
+pub(crate) use crate::crt::host::memory_transactions::{
+    sift_r3_host_catalog_prime, sift_r3_host_check_dispatch_rel, sift_r3_host_check_is_problem,
+    sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata,
+    sift_r3_host_check_run_direct, sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked,
+    sift_r3_host_errctx_can_lookup, sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report,
+    sift_r3_host_errctx_stack_get, sift_r3_host_errctx_stack_set, sift_r3_host_ext_held,
+    sift_r3_host_extend_by_batch, sift_r3_host_extend_zeroed_to_bas, sift_r3_host_lock_rel_ext,
+    sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
+    sift_r3_host_unlock_rel_ext,
+};
+pub(crate) use crate::crt::host::runtime::sift_r3_host_rel_lock_id;
+use core::cell::Cell;
+use core::ffi::{c_char, c_void};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+/* ---- errctx.c ---- */
+pub use sift_pg_base::abi::engine::{CErrCtx, CErrorContextCallback, SIFT_ERRCTX_NAME_LEN};
+static WHAT_INDEX: &[u8] = b"index\0";
+static WHAT_TABLE: &[u8] = b"table\0";
+fn describe_into(relid: u32, buf: &mut [c_char]) -> *const c_char {
+    let mut kind: c_char = 0;
+    let ok = unsafe {
+        sift_r3_host_errctx_can_lookup()
+            && sift_r3_host_errctx_lookup_name(relid, &mut kind, buf.as_mut_ptr(), buf.len())
+    };
+    if !ok {
+        let fallback = format!("OID {relid}");
+        copy_cstr(buf, &fallback);
+    }
+    if kind == b'i' as c_char || kind == 0 {
+        WHAT_INDEX.as_ptr().cast::<c_char>()
+    } else {
+        WHAT_TABLE.as_ptr().cast::<c_char>()
+    }
+}
+#[inline(never)]
+unsafe fn run_errctx_cb(arg: *mut c_void, _diag_marker: u8) {
+    unsafe {
+        let _ = core::hint::black_box(_diag_marker);
+        let ctx = &*arg.cast::<CErrCtx>();
+        let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
+        let (what, name_ptr) = if ctx.name[0] != 0 {
+            (ctx.what, ctx.name.as_ptr())
+        } else {
+            let w = describe_into(ctx.relid, &mut tmp);
+            (w, tmp.as_ptr())
+        };
+        sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment);
+    }
+}
+#[inline(never)]
+unsafe extern "C" fn errctx_callback(arg: *mut c_void) {
+    unsafe { run_errctx_cb(arg, 0) };
+}
+#[inline(never)]
+unsafe extern "C" fn errctx_diagnostic_callback(arg: *mut c_void) {
+    unsafe { run_errctx_cb(arg, 1) };
+}
+#[inline]
+fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
+    let Some(func) = cb.callback else {
+        return (false, false);
+    };
+    let normal = core::ptr::fn_addr_eq(func, errctx_callback as unsafe extern "C" fn(*mut c_void));
+    let diag = core::ptr::fn_addr_eq(
+        func,
+        errctx_diagnostic_callback as unsafe extern "C" fn(*mut c_void),
+    );
+    (normal || diag, diag)
+}
+pub(crate) unsafe fn sift_rs_r3_errctx_name(
+    relid: u32,
+    out_ptr: *mut *mut c_char,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
+        let _ = describe_into(relid, &mut tmp);
+        let p = sift_r3_host_pstrdup_in_cur(tmp.as_ptr(), err);
+        if p.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        *out_ptr = p;
+        SiftStatus::Ok
+    }
+}
+pub unsafe extern "C" fn sift_errctx_push(ctx: *mut CErrCtx, relid: u32) {
+    unsafe {
+        let prev = sift_r3_host_errctx_stack_get();
+        (*ctx).cb = CErrorContextCallback {
+            previous: prev,
+            callback: Some(errctx_callback),
+            arg: ctx.cast::<c_void>(),
+        };
+        (*ctx).relid = relid;
+        (*ctx).segmented = false;
+        (*ctx).owner = core::ptr::null();
+        (*ctx).name[0] = 0;
+        sift_r3_host_errctx_stack_set(&raw mut (*ctx).cb);
+    }
+}
+pub unsafe extern "C" fn sift_errctx_push_diagnostic(ctx: *mut CErrCtx, relid: u32) {
+    unsafe {
+        sift_errctx_push(ctx, relid);
+        (*ctx).cb.callback = Some(errctx_diagnostic_callback);
+    }
+}
+pub unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool {
+    unsafe {
+        let (mut found, mut diag) = (false, false);
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, is_diag) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &*(*cb).arg.cast::<CErrCtx>();
+                if !found {
+                    *relid = ctx.relid;
+                }
+                found = true;
+                diag |= is_diag;
+            }
+            cb = (*cb).previous;
+        }
+        *diagnostic = diag;
+        found
+    }
+}
+pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &mut *(*cb).arg.cast::<CErrCtx>();
+                if ctx.name[0] == 0 {
+                    ctx.what = describe_into(ctx.relid, &mut ctx.name);
+                    ctx.owner = owner;
+                }
+            }
+            cb = (*cb).previous;
+        }
+    }
+}
+pub unsafe extern "C" fn sift_errctx_frozen_name(relid: u32) -> *const c_char {
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &*(*cb).arg.cast::<CErrCtx>();
+                if ctx.name[0] != 0 && ctx.relid == relid {
+                    return ctx.name.as_ptr();
+                }
+            }
+            cb = (*cb).previous;
+        }
+        core::ptr::null()
+    }
+}
+pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
+    unsafe {
+        let mut cb = sift_r3_host_errctx_stack_get();
+        while !cb.is_null() {
+            let (ours, _) = is_our_cb(&*(cb));
+            if ours {
+                let ctx = &mut *(*cb).arg.cast::<CErrCtx>();
+                if ctx.owner == owner {
+                    ctx.name[0] = 0;
+                    ctx.owner = core::ptr::null();
+                }
+            }
+            cb = (*cb).previous;
+        }
+    }
+}
+pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
+    unsafe {
+        debug_assert_eq!(sift_r3_host_errctx_stack_get(), &raw mut (*ctx).cb);
+        sift_r3_host_errctx_stack_set((*ctx).cb.previous);
+    }
+}
+/* ---- extlock.c ---- */
+sift_pg_base::pg_backend_local! {
+    static LAST_EXTENSION: Cell<CLockRelId> = const {
+        Cell::new(CLockRelId { rel_id: 0, db_id: 0 })
+    };
+}
+static EXTEND_OWNER_MARKER: u8 = 0;
+pub(crate) unsafe fn sift_rs_r3_extension_prepare(
+    rel: *mut HostRel,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_errctx_freeze(rel.cast());
+        sift_r3_host_catalog_prime(err)
+    }
+}
+pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        st_try!(sift_rs_r3_extension_prepare(rel, &mut *err));
+        st_try!(sift_r3_host_lock_rel_ext(rel, &mut *err));
+        let lr = sift_r3_host_rel_lock_id(rel);
+        LAST_EXTENSION.with(|c| c.set(lr));
+        SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
+    unsafe { sift_r3_host_ext_held(sift_r3_host_rel_lock_id(rel)) }
+}
+pub extern "C" fn sift_extension_any_held() -> bool {
+    let last = LAST_EXTENSION.with(Cell::get);
+    last.rel_id != INVALID_OID && sift_r3_host_ext_held(last)
+}
+pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
+    unsafe {
+        sift_r3_host_unlock_rel_ext(rel);
+        sift_errctx_thaw(rel.cast());
+        sift_r3_host_dir_test_unlocked();
+    }
+}
+pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
+    unsafe {
+        if sift_extension_held(rel) {
+            sift_extension_unlock(rel);
+        } else {
+            sift_errctx_thaw(rel.cast());
+        }
+    }
+}
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
+    rel: *mut HostRel,
+    nblocks: u32,
+    bas: *mut c_void,
+    out_buf: *mut i32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        st_try!(sift_r3_host_test_disk_full(nblocks, err));
+        let owner = (&raw const EXTEND_OWNER_MARKER).cast::<c_void>();
+        sift_errctx_freeze(owner);
+        let st = sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err);
+        sift_errctx_thaw(owner);
+        st
+    }
+}
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(
+    rel: *mut HostRel,
+    nblocks: u32,
+    out_buf: *mut i32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let bas = sift_r3_host_maint_ring();
+        sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas, out_buf, err)
+    }
+}
+pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
+    rel: *mut HostRel,
+    mut eof: u32,
+    nblocks: u32,
+    out_eof: *mut u32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        st_try!(sift_r3_host_test_disk_full(nblocks, err));
+        while eof < nblocks {
+            let want = (nblocks - eof).min(64);
+            let mut got = 0u32;
+            st_try!(sift_r3_host_extend_by_batch(rel, want, &mut got, err));
+            eof += got;
+        }
+        *out_eof = eof;
+        SiftStatus::Ok
+    }
+}
+/* ---- check.c & subxact.c ---- */
+pub use sift_pg_base::abi::engine::CCheck;
+pub type CCheckStepFn = unsafe extern "C" fn(*mut c_void);
+pub unsafe fn sift_rs_r3_check_step(
+    ck: *mut CCheck,
+    segment: u64,
+    step: CCheckStepFn,
+    arg: *mut c_void,
+    out_ok: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        st_try!(sift_r3_host_check_interrupts(err));
+        if ck.is_null() {
+            let st = sift_r3_host_check_run_direct(step, arg, &mut *err);
+            if st == SiftStatus::Ok {
+                *out_ok = true;
+            }
+            return st;
+        }
+        let c = &mut *ck;
+        if c.nproblems >= c.max_problems {
+            *out_ok = false;
+            return SiftStatus::Ok;
+        }
+        let (mut edata, mut sqlerrcode) = (core::ptr::null_mut(), 0i32);
+        st_try!(sift_r3_host_check_run_subxact(
+            step,
+            arg,
+            c.cx.cast(),
+            &mut edata,
+            &mut sqlerrcode,
+            &mut *err
+        ));
+        if edata.is_null() {
+            *out_ok = true;
+            return SiftStatus::Ok;
+        }
+        if !sift_r3_host_check_is_problem(sqlerrcode) {
+            return sift_r3_host_check_rethrow_edata(edata, &mut *err);
+        }
+        st_try!(sift_r3_host_check_put_problem_and_free(
+            ck, segment, edata, &mut *err
+        ));
+        c.nproblems += 1;
+        *out_ok = false;
+        SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn sift_rs_r3_check_relation(
+    ck: *mut CCheck,
+    relid: u32,
+    heapallindexed: bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_r3_host_check_dispatch_rel(ck, relid, heapallindexed, &mut *err) }
+}
+pub(crate) unsafe fn sift_rs_r3_check_validate_max(
+    max_problems: i32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    if max_problems < 1 {
+        return unsafe {
+            set_err(
+                err,
+                SiftStatus::ErrInvalidParam,
+                "max_problems must be at least 1",
+                None,
+                None,
+            )
+        };
+    }
+    SiftStatus::Ok
+}

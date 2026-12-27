@@ -1,0 +1,556 @@
+use crate::f2::storage::abi::base::{
+    CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
+    sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
+};
+use crate::f2::storage::abi::consts::{
+    SIFT_F2_MAX_RANGES, SIFT_KEY_BYTES_MAX, SIFT_MANIFEST_TIME_COLS,
+};
+use crate::f2::storage::abi::granule::CZone;
+use crate::f2::storage::abi::structs::{
+    CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+};
+use crate::f2::storage::common::oom_err;
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
+};
+use sift_abi::format::{
+    SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST,
+    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_ZONE_NONE,
+};
+use sift_abi::pg::USECS_PER_DAY;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+const SIFT_HOT_WINDOW_DAYS: i64 = 30;
+use crate::abi::consts::SIFT_KEY_PLAN_RANGES;
+use crate::f2::consts::SEC_ZONES;
+use crate::f2::consts::{SIFT_EPOCH_NONE, SIFT_KEY_PLAN_EMPTY};
+use crate::f2::storage::abi::consts::{
+    SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY,
+    SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1,
+};
+pub use crate::f2::storage::col_delta::CF2KeyRange;
+pub use sift_pg_table::types::{CF2KeySet, CKeySetExtra};
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CF2Spans {
+    pub items: *mut [u32; 2],
+    pub local: [[u32; 2]; SIFT_F2_MAX_RANGES],
+}
+pub use sift_pg_table::types::{CCompactCut, CF2TimeWin};
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CScanSpan {
+    pub lo: i64,
+    pub hi: i64,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CScanSpans {
+    pub n: c_int,
+    pub _pad: c_int,
+    pub span: [CScanSpan; 32],
+}
+const _: () = assert!(core::mem::size_of::<CF2Spans>() == 136);
+const _: () = assert!(core::mem::size_of::<CScanSpans>() == 520);
+#[derive(Copy, Clone)]
+struct LeadRange {
+    lo: i64,
+    hi: i64,
+    ints_only: bool,
+    null_only: bool,
+    nan: bool,
+}
+use crate::f2::storage::build::hooks::{
+    sift_f2d_get_current_timestamp, sift_f2d_key_marks_spans, sift_f2d_key_plan_overlaps,
+    sift_f2d_key_span_capacity, sift_f2d_manifest_overlaps, sift_f2d_part_key_marks_try,
+    sift_f2d_spec_int_keys,
+};
+use crate::f2::storage::build::metadata_hooks::{
+    sift_f2d_key_bound_image, sift_f2d_key_trusted_gen_try, sift_f2d_mf_leaf_search,
+    sift_f2d_pack_prefix, sift_f2d_row_key_prefix_next,
+};
+#[inline]
+fn lead_empty(r: &mut LeadRange) {
+    r.lo = i64::MAX;
+    r.hi = i64::MIN;
+    r.ints_only = true;
+}
+pub fn sift_f2_nan_passes(op: i32) -> bool {
+    op == (SIFT_COL_CMP_GT as i32)
+        || op == (SIFT_COL_CMP_GE as i32)
+        || op == (SIFT_COL_CMP_NOTNULL as i32)
+}
+fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
+    let v = if p.nvals > 0 && !p.vals.is_null() {
+        unsafe { (*p.vals).i64_val() }
+    } else {
+        0
+    };
+    match p.op as u32 {
+        SIFT_COL_CMP_EQ => {
+            r.lo = r.lo.max(v);
+            r.hi = r.hi.min(v);
+        }
+        SIFT_COL_CMP_LT => {
+            if v == i64::MIN {
+                lead_empty(r);
+            } else {
+                r.hi = r.hi.min(v - 1);
+            }
+        }
+        SIFT_COL_CMP_LE => {
+            r.hi = r.hi.min(v);
+        }
+        SIFT_COL_CMP_GT => {
+            if v == i64::MAX {
+                lead_empty(r);
+            } else {
+                r.lo = r.lo.max(v + 1);
+            }
+        }
+        SIFT_COL_CMP_GE => {
+            r.lo = r.lo.max(v);
+        }
+        SIFT_COL_CMP_IN => {
+            let mut lo = i64::MAX;
+            let mut hi = i64::MIN;
+            for &cv in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
+                if !cv.is_null() {
+                    let iv = cv.i64_val();
+                    lo = lo.min(iv);
+                    hi = hi.max(iv);
+                }
+            }
+            r.lo = r.lo.max(lo);
+            r.hi = r.hi.min(hi);
+        }
+        SIFT_COL_CMP_ISNULL => {
+            r.null_only = true;
+            return;
+        }
+        SIFT_COL_CMP_NOTNULL => {}
+        _ => return,
+    }
+    r.ints_only = true;
+    r.nan &= sift_f2_nan_passes(p.op);
+}
+fn range_of(r: &LeadRange, flags: u32) -> CF2KeyRange {
+    unsafe {
+        let desc = (flags & SIFT_KEY_DESC) != 0;
+        let nulls_first = (flags & SIFT_KEY_NULLS_FIRST) != 0;
+        let open_below = if desc {
+            r.hi == i64::MAX
+        } else {
+            r.lo == i64::MIN
+        };
+        let mut k = CF2KeyRange {
+            ilo: r.lo,
+            ihi: r.hi,
+            null_only: r.null_only,
+            ..CF2KeyRange::default()
+        };
+        if r.null_only {
+            k.has_lo = sift_f2d_pack_prefix(0, true, false, flags, k.lo.as_mut_ptr());
+            k.has_hi = sift_f2d_pack_prefix(0, true, true, flags, k.hi.as_mut_ptr());
+        } else if r.ints_only {
+            let want_lo = if nulls_first { !r.nan } else { !open_below };
+            let want_hi = nulls_first || !r.nan;
+            let vlo = if desc { r.hi } else { r.lo };
+            let vhi = if desc { r.lo } else { r.hi };
+            k.has_lo = want_lo && sift_f2d_pack_prefix(vlo, false, false, flags, k.lo.as_mut_ptr());
+            k.has_hi = want_hi && sift_f2d_pack_prefix(vhi, false, true, flags, k.hi.as_mut_ptr());
+        }
+        k
+    }
+}
+unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
+    unsafe {
+        let fr = &*f.cast::<CSiftF2Rel>();
+        let spec = ptr::from_ref(&fr.spec).cast::<c_void>();
+        let nkey = fr.nkey;
+        let sort_cols = fr.spec.sort_cols;
+        let lead_col = if nkey > 0 && !sort_cols.is_null() {
+            c_int::from(*sort_cols)
+        } else {
+            0
+        };
+        let hints = fr.hints.cast_const();
+        let nan = nkey > 0 && !hints.is_null() && *hints.add(lead_col as usize) == SIFT_CHINT_NUM64;
+        let flags = if nkey > 0 {
+            u32::from(fr.spec.sort_flags[0])
+        } else {
+            0
+        };
+        if sift_f2d_spec_int_keys(spec) == 0 {
+            ks.n = 1;
+            return true;
+        }
+        let mut r = LeadRange {
+            lo: i64::MIN,
+            hi: i64::MAX,
+            ints_only: false,
+            null_only: false,
+            nan,
+        };
+        for p in preds {
+            if p.col == lead_col {
+                lead_narrow(&mut r, p);
+            }
+        }
+        if (r.null_only && r.ints_only) || (r.lo > r.hi && !r.nan) {
+            return false;
+        }
+        if r.lo > r.hi {
+            r = LeadRange {
+                lo: 0,
+                hi: 0,
+                ints_only: false,
+                null_only: true,
+                nan: false,
+            };
+        }
+        ks.hull = range_of(&r, flags);
+        let mut in_pred: Option<&CColPred> = None;
+        for p in preds {
+            if p.col == lead_col
+                && p.op == (SIFT_COL_CMP_IN as i32)
+                && in_pred.is_none_or(|cur| p.nvals < cur.nvals)
+            {
+                in_pred = Some(p);
+            }
+        }
+        let Some(inp) = in_pred else {
+            ks.n = 1;
+            ks.range[0] = ks.hull;
+            return true;
+        };
+        let mut vals = Vec::with_capacity(inp.nvals.max(0) as usize);
+        for &cv in sift_pg_base::guard::opt_slice(inp.vals, inp.nvals.max(0) as usize) {
+            if !cv.is_null() && cv.i64_val() >= r.lo && cv.i64_val() <= r.hi {
+                vals.push(cv.i64_val());
+            }
+        }
+        if (flags & SIFT_KEY_DESC) != 0 {
+            sift_host::sort::sort_unstable_by(&mut vals[..], &mut |a, b| b.cmp(a));
+        } else {
+            vals.sort_unstable();
+        }
+        vals.dedup();
+        if vals.is_empty() {
+            return false;
+        }
+        if (inp.nvals as usize) > SIFT_F2_MAX_RANGES {
+            let buf = pg_alloc(ptr::null_mut(), vals.len() * 8, false).cast::<i64>();
+            if buf.is_null() {
+                return false;
+            }
+            sift_pg_base::guard::write_slice(buf, vals.as_ref());
+            ks.extra.in_vals = buf;
+            ks.n_in_vals = vals.len() as u32;
+            ks.flags = flags;
+            return true;
+        }
+        for &v in &vals {
+            let lr = LeadRange {
+                lo: v,
+                hi: v,
+                ints_only: true,
+                null_only: false,
+                nan: false,
+            };
+            ks.range[ks.n as usize] = range_of(&lr, flags);
+            ks.n += 1;
+        }
+        true
+    }
+}
+pub unsafe extern "C" fn sift_f2_key_set(
+    p_0: *mut HostRel,
+    p_1: *const c_void,
+    p_2: *const CColPred,
+    p_3: c_int,
+    p_4: *mut CF2KeySet,
+) -> bool {
+    unsafe {
+        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
+            sift_rs_f2_key_set(p_0, p_1, p_2, p_3, p_4, out, eb)
+        })
+    }
+}
+pub unsafe fn sift_rs_f2_key_set(
+    rel: *mut HostRel,
+    f: *const c_void,
+    preds: *const CColPred,
+    npreds: c_int,
+    ks: *mut CF2KeySet,
+    ok_out: *mut bool,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            ptr::write_bytes(ks, 0, 1);
+            let spec = (f.cast::<u8>().add(136)).cast::<c_void>();
+            let sig = sift_f2_spec_key_sig(spec.cast());
+            let mut tgen = 0u64;
+            sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen)?;
+            let ksr = &mut *ks;
+            ksr.trusted_gen = tgen;
+            let pslice = if npreds <= 0 || preds.is_null() {
+                &[]
+            } else {
+                slice::from_raw_parts(preds, npreds as usize)
+            };
+            let ok = key_ranges(f, pslice, ksr);
+            if ok && ksr.trusted_gen != 0 {
+                ksr.hull = CF2KeyRange {
+                    ilo: i64::MIN,
+                    ihi: i64::MAX,
+                    ..CF2KeyRange::default()
+                };
+            }
+            *ok_out = ok;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe extern "C" fn sift_f2_key_set_union(
+    f: *const c_void,
+    ranges: *const CScanSpans,
+    keys: *mut CF2KeySet,
+    cx: *mut HostMemCtx,
+) {
+    unsafe {
+        let flags = u32::from((*f.cast::<CSiftF2Rel>()).spec.sort_flags[0]);
+        let desc = (flags & SIFT_KEY_DESC) != 0;
+        let (rr, kr) = (&*ranges, &mut *keys);
+        let n = rr.n.max(0) as usize;
+        let encoded: *mut CF2KeyRange = if n > SIFT_F2_MAX_RANGES {
+            let p =
+                pg_alloc(cx, n * core::mem::size_of::<CF2KeyRange>(), false).cast::<CF2KeyRange>();
+            kr.extra.overflow = p;
+            p
+        } else {
+            kr.range.as_mut_ptr()
+        };
+        kr.n = rr.n;
+        kr.n_in_vals = 0;
+        for i in 0..n {
+            let sp = &rr.span[if desc { n - i - 1 } else { i }];
+            let lr = LeadRange {
+                lo: sp.lo,
+                hi: sp.hi - 1,
+                ints_only: true,
+                null_only: false,
+                nan: false,
+            };
+            *encoded.add(i) = range_of(&lr, flags);
+        }
+        if kr.trusted_gen == 0 && n > 0 {
+            let lr = LeadRange {
+                lo: rr.span[0].lo,
+                hi: rr.span[n - 1].hi - 1,
+                ints_only: true,
+                null_only: false,
+                nan: false,
+            };
+            kr.hull = range_of(&lr, flags);
+        }
+    }
+}
+#[inline]
+fn key_range_at(ks: &CF2KeySet, i: usize) -> &CF2KeyRange {
+    if (ks.n as usize) > SIFT_F2_MAX_RANGES {
+        unsafe { &*ks.extra.overflow.add(i) }
+    } else {
+        &ks.range[i]
+    }
+}
+pub unsafe fn sift_rs_f2_row_key_range(
+    spec: *const c_void,
+    cells: *const c_void,
+    rr: &mut CF2KeyRange,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let mut has_hi = false;
+    let mut ok = false;
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe {
+        sift_f2d_row_key_prefix_next(
+            spec,
+            cells,
+            rr.lo.as_mut_ptr(),
+            rr.hi.as_mut_ptr(),
+            &mut has_hi,
+            &mut ok,
+            &mut eb,
+        )
+    };
+    sift_pg_base::pg::error::check_status(st, &eb)?;
+    if ok {
+        rr.has_lo = true;
+        rr.has_hi = has_hi;
+    }
+    *ok_out = ok;
+    Ok(())
+}
+pub unsafe fn sift_f2_key_partitions(
+    entries: *const c_void,
+    n: c_int,
+    range: *const CF2KeyRange,
+    end: &mut c_int,
+) -> c_int {
+    unsafe {
+        *end = n;
+        if range.is_null() || n == 0 {
+            return 0;
+        }
+        let rr = &*range;
+        if rr.has_hi {
+            let last = sift_f2d_mf_leaf_search(entries, n, rr.hi.as_ptr());
+            let key_lo = slice::from_raw_parts(
+                entries.cast::<u8>().add((last as usize) * 192 + 8),
+                SIFT_BOUND_BYTES,
+            );
+            *end = last + c_int::from(key_lo < &rr.hi[..]);
+        }
+        sift_f2d_mf_leaf_search(entries, n, rr.lo.as_ptr())
+    }
+}
+pub unsafe fn sift_f2_key_range_meets(d: *const c_void, k: *const CF2KeyRange) -> bool {
+    let (kr, d_lo, d_hi) = unsafe {
+        (
+            &*k,
+            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
+            slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES),
+        )
+    };
+    !(kr.has_lo && d_hi < &kr.lo[..]) && !(kr.has_hi && d_lo >= &kr.hi[..])
+}
+fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
+    let mut hi = [0u8; SIFT_BOUND_BYTES];
+    let ok = unsafe { sift_f2d_pack_prefix(v, false, true, flags, hi.as_mut_ptr()) };
+    ok && &hi[..] <= key
+}
+unsafe fn part_meets_list(d: *const c_void, ks: &CF2KeySet) -> bool {
+    unsafe {
+        let (vals, d_lo) = (
+            slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize),
+            slice::from_raw_parts(d.cast::<u8>().add(80), SIFT_BOUND_BYTES),
+        );
+        let d_hi = slice::from_raw_parts(d.cast::<u8>().add(120), SIFT_BOUND_BYTES);
+        let lo = vals.partition_point(|&v| prefix_before(v, ks.flags, d_lo));
+        if lo == vals.len() {
+            return false;
+        }
+        let mut key = [0u8; SIFT_BOUND_BYTES];
+        sift_f2d_pack_prefix(vals[lo], false, false, ks.flags, key.as_mut_ptr());
+        &key[..] <= d_hi
+    }
+}
+fn key_bounds_overlap(lo: *const u8, hi: *const u8, ks: &CF2KeySet) -> bool {
+    if ks.bound_plan.is_null() {
+        return true;
+    }
+    let mut first = [0u8; SIFT_KEY_BYTES_MAX];
+    let mut last = [0u8; SIFT_KEY_BYTES_MAX];
+    unsafe {
+        sift_f2d_key_bound_image(
+            lo,
+            ks.bound_flags.as_ptr(),
+            c_int::from(ks.nbound_keys),
+            false,
+            first.as_mut_ptr(),
+        );
+        sift_f2d_key_bound_image(
+            hi,
+            ks.bound_flags.as_ptr(),
+            c_int::from(ks.nbound_keys),
+            true,
+            last.as_mut_ptr(),
+        );
+        sift_f2d_key_plan_overlaps(
+            ks.bound_plan,
+            first.as_ptr(),
+            last.as_ptr(),
+            SIFT_KEY_BYTES_MAX as u32,
+        )
+    }
+}
+pub unsafe fn sift_f2_key_range_plan(
+    f: *const c_void,
+    range: *const CF2KeyRange,
+    plan: *mut c_void,
+) -> bool {
+    unsafe {
+        let spec = (f.cast::<u8>().add(136)).cast::<c_void>();
+        let nbound = sift_f2d_spec_int_keys(spec).min(SIFT_BOUND_COMPS as i32);
+        if range.is_null() || nbound == 0 {
+            return false;
+        }
+        let rr = &*range;
+        if !rr.has_lo && !rr.has_hi {
+            return false;
+        }
+        ptr::write_bytes(plan.cast::<u8>(), 0, 1368);
+        ptr::write_unaligned(plan.cast::<c_int>(), SIFT_KEY_PLAN_RANGES);
+        ptr::write_unaligned(plan.byte_add(4).cast::<c_int>(), 1);
+        let r0 = plan.cast::<u8>().add(8);
+        let sflags = f.cast::<u8>().add(168);
+        if rr.has_lo {
+            sift_f2d_key_bound_image(rr.lo.as_ptr(), sflags, nbound, false, r0);
+            *r0.add(80) = 1;
+        }
+        if rr.has_hi {
+            sift_f2d_key_bound_image(rr.hi.as_ptr(), sflags, nbound, true, r0.add(40));
+            *r0.add(81) = 1;
+            *r0.add(82) = 0;
+        }
+        true
+    }
+}
+pub unsafe fn sift_f2_entry_overlaps(e: *const c_void, ks: *const CF2KeySet) -> bool {
+    unsafe {
+        let ksr = &*ks;
+        let elo = e.cast::<u8>().add(8);
+        let ehi = e.cast::<u8>().add(48);
+        let klo = if ksr.hull.has_lo {
+            ksr.hull.lo.as_ptr()
+        } else {
+            ptr::null()
+        };
+        let khi = if ksr.hull.has_hi {
+            ksr.hull.hi.as_ptr()
+        } else {
+            ptr::null()
+        };
+        let overlaps = sift_f2d_manifest_overlaps(elo, ehi, klo, khi);
+        overlaps && (ksr.trusted_gen != 0 || key_bounds_overlap(elo, ehi, ksr))
+    }
+}
+pub unsafe extern "C" fn sift_f2_part_overlaps(d: *const c_void, ks: *const CF2KeySet) -> bool {
+    unsafe {
+        let (ksr, dr) = (&*ks, &*d.cast::<CSiftPartDesc>());
+        if dr.part_gen < ksr.trusted_gen {
+            return true;
+        }
+        let dlo = dr.key_lo.as_ptr();
+        let dhi = dr.key_hi.as_ptr();
+        if ksr.n_in_vals > 0 {
+            return part_meets_list(d, ksr) && key_bounds_overlap(dlo, dhi, ksr);
+        }
+        for i in 0..(ksr.n.max(0) as usize) {
+            let kr = key_range_at(ksr, i);
+            if sift_f2_key_range_meets(d, kr) {
+                return key_bounds_overlap(dlo, dhi, ksr);
+            }
+        }
+        false
+    }
+}
+pub mod time_bounds;
+pub use time_bounds as ext;
+pub use time_bounds::*;

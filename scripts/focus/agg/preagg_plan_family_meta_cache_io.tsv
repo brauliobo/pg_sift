@@ -1,1 +1,1 @@
-agg/preagg_plan_family_meta_cache_io	src/col/f2/agg/preagg_cost.c:read_cost_facts_cb src/col/f2/agg/preagg_cost_hdr.c:hdr_sample_family_meta src/col/f2/agg/preagg_cost_hdr.c:sift_agg_preagg_cached_family_meta
+agg/preagg_plan_family_meta_cache_io	src/col/f2/agg/preagg_cost.c:read_cost_facts_cb

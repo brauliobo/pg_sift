@@ -1,0 +1,152 @@
+use super::{active_kernels, swar_pc64};
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_bm25::posting::phrase::pos_next_record;
+use sift_bm25::posting::posblk_stream::{
+    PosStreamBits, PosblkStreamPlan, posblk_stream_plan, posblk_stream_put_gap,
+    posblk_stream_write_preamble,
+};
+pub unsafe fn sift_rs_pos_next(
+    p: *const u8,
+    end: *const u8,
+    n_out: &mut u32,
+    last_out: &mut u32,
+) -> *const u8 {
+    unsafe {
+        if p.is_null() || end.is_null() || p >= end {
+            return ptr::null();
+        }
+        let data = slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let Some((consumed, cnt, last)) = pos_next_record(data) else {
+            return ptr::null();
+        };
+        *n_out = cnt;
+        *last_out = last;
+        p.add(consumed)
+    }
+}
+pub unsafe fn sift_rs_posctx_rank(
+    pages: *const u64,
+    off_bytes: *const u8,
+    w: u32,
+    base: u32,
+    page: c_int,
+    off: c_int,
+    wpage_io: *mut c_int,
+    widx_io: *mut u32,
+    wrank_io: *mut u32,
+) -> u32 {
+    unsafe {
+        if page < *wpage_io {
+            *wpage_io = 0;
+            *widx_io = 0;
+            *wrank_io = 0;
+        }
+        let page_u = page as usize;
+        let (wd, mut idx) = (page_u / 64, 0u32);
+        for j in 0..wd {
+            idx += swar_pc64(*pages.add(j));
+        }
+        let mask = (1u64 << (page_u & 63)) - 1;
+        idx += swar_pc64(*pages.add(wd) & mask);
+        let widx = *widx_io;
+        let pop = active_kernels().popcount;
+        if idx > widx {
+            let delta = pop(
+                off_bytes.add((widx as usize) * (w as usize)),
+                ((idx - widx) as usize) * (w as usize),
+            ) as u32;
+            *wrank_io += delta;
+        }
+        *widx_io = idx;
+        *wpage_io = page;
+        let m = off_bytes.add((idx as usize) * (w as usize));
+        let off_u = off as usize;
+        let full_bytes = pop(m, off_u >> 3) as u32;
+        let rem_bits = swar_pc64(u64::from(*m.add(off_u >> 3) & ((1u8 << (off_u & 7)) - 1)));
+        base + *wrank_io + full_bytes + rem_bits
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_posblk_stream_plan(
+    fs: &[u32],
+    cs: &[u32],
+    ngaps: u32,
+    sum: u64,
+    raw_len: usize,
+    header_out: *mut u8,
+    width_out: &mut u32,
+    multi_out: &mut u32,
+    kr_out: &mut c_int,
+) -> bool {
+    unsafe {
+        let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
+            return false;
+        };
+        sift_pg_base::guard::write_opt(header_out, plan.header);
+        *width_out = plan.width;
+        *multi_out = plan.multi;
+        *kr_out = plan.kr as c_int;
+        true
+    }
+}
+pub fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {
+    Box::into_raw(Box::new(PosStreamBits::with_capacity(8192)))
+}
+pub unsafe fn sift_rs_posblk_bits_free(w: *mut PosStreamBits) {
+    if !w.is_null() {
+        drop(unsafe { Box::from_raw(w) });
+    }
+}
+pub unsafe fn sift_rs_posblk_bits_preamble(
+    w: *mut PosStreamBits,
+    header: u8,
+    width: u32,
+    multi: u32,
+    kr: c_int,
+    first: &[u32],
+    count: &[u32],
+) {
+    if w.is_null() {
+        return;
+    }
+    let (wr, fs, cs) = unsafe { (&mut *w, first, count) };
+    let plan = PosblkStreamPlan {
+        header,
+        width,
+        multi,
+        kr: kr.max(0) as u32,
+    };
+    posblk_stream_write_preamble(wr, plan, fs, cs);
+}
+pub unsafe fn sift_rs_posblk_bits_gap(
+    w: *mut PosStreamBits,
+    gap: u32,
+    kr: c_int,
+    upper: bool,
+) -> usize {
+    if w.is_null() {
+        return 0;
+    }
+    let wr = unsafe { &mut *w };
+    posblk_stream_put_gap(wr, gap, kr.max(0) as u32, upper);
+    wr.buffered_len()
+}
+pub unsafe fn sift_rs_posblk_bits_take(
+    w: *mut PosStreamBits,
+    flush_pad: bool,
+    ptr_out: &mut *mut u8,
+    len_out: &mut usize,
+    cap_out: &mut usize,
+) {
+    unsafe {
+        if w.is_null() {
+            return;
+        }
+        let wr = &mut *w;
+        if flush_pad {
+            wr.flush_pad();
+        }
+        crate::guard::export_vec_parts(wr.take_bytes(), ptr_out, len_out, cap_out);
+    }
+}

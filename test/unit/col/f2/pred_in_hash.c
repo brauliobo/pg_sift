@@ -2,7 +2,7 @@
  * test/unit/col/f2/pred_in_hash.c - verifies that sift_f2_in_i64() uses the O(1) hash table
  * (ps->slots) for nvals > SIFT_F2_MAX_RANGES (e.g. 5000 and 107000 values) instead of binary search,
  * while sift_f2_pred_i64_set() retains the sorted array for zone/range checks; also verifies
- * scattered IN granule hit probability and random_page_cost spillover in cost_model.h.
+ * scattered IN granule hit probability and random_page_cost spillover.
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -16,8 +16,16 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/pred/pred.c"
-#include "col/f2/cost_model.h"
+#include "col/f2/ffi.h"
+
+static inline SiftScanCost
+sift_scan_cost(const SiftScanCostIn *in)
+{
+	SiftScanCost out;
+
+	sift_scan_cost_of(in, &out);
+	return out;
+}
 
 static void
 test_in_i64_hash_scale(int nvals)

@@ -42,43 +42,43 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(picked['plangate_lanes'], ['stock', 'stock-4t'])
 
     def test_single_star_edit(self):
-        self.check(['src/agg/sip_scan.c'], ['star'])
-        self.check(['src/agg/star/plan.c'], ['star'])
+        self.check(['rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs'], ['star'])
+        self.check(['rust/crates/sift-agg-two/src/lib.rs'], ['star'])
 
     def test_single_clickbench_edit(self):
-        self.check(['src/agg/topn/topn.c'], ['clickbench'])
+        self.check(['rust/crates/sift-pg-agg-exec/src/topn/node.rs'], ['clickbench'])
 
     def test_single_coexist_cost_edit(self):
-        self.check(['src/agg/cost/cost.c'], ['coexist', 'smoke'])
+        self.check(['rust/crates/sift-cost/src/model.rs'], ['coexist', 'smoke'])
 
     def test_single_jsonb_edit(self):
-        self.check(['src/col/shred/shred.c'], ['jsonb'])
+        self.check(['rust/crates/sift-shred/src/lib.rs'], ['jsonb'])
 
     def test_single_table_edit(self):
-        self.check(['src/table/f2/bulk_ins.c'], ['table'])
+        self.check(['rust/crates/sift-pg-table/src/lib.rs'], ['table'])
 
     def test_single_bm25_edit(self):
-        self.check(['src/bm25/rank/search.c'], ['bm25'])
+        self.check(['rust/crates/sift-pg-bm25/src/rank_search/topk.rs'], ['bm25'])
 
     def test_single_gpu_edit(self):
-        self.check(['src/agg/gpu/scan.c'], ['gpu'])
+        self.check(['rust/crates/sift-gpu/src/lib.rs'], ['gpu'])
 
     def test_parallel_framework_edit(self):
-        self.check(['src/agg/par/morsel.c'], ['star', 'clickbench'])
+        self.check(['rust/crates/sift-pg-agg-exec/src/par/keytab.rs'], ['star', 'clickbench'])
 
     def test_shared_core_bounded_smoke(self):
-        picked = self.check(['src/core/f1/store/store.c', 'Makefile', 'sql/pg_sift--6.0.sql'], ['smoke'])
+        picked = self.check(['rust/crates/sift-pg-runtime/src/lib.rs', 'Makefile', 'sql/pg_sift--6.0.sql'], ['smoke'])
         self.assertEqual(picked['plangate_lanes'], ['stock', 'stock-4t'])
 
     def test_unmapped_new_src_failsafe(self):
         self.check(['src/new_subsystem/foo.c'], ['smoke'])
-        self.check(['src/agg/exec/run.c'], ['smoke'])
+        self.check(['rust/crates/sift-pg-agg-exec/src/lib.rs'], ['smoke'])
 
     def test_multi_subsystem_union(self):
-        self.check(['src/table/f2/scan.c', 'src/col/shred/shred.c', 'docs/USAGE.md'], ['jsonb', 'table'])
+        self.check(['rust/crates/sift-pg-table/src/lib.rs', 'rust/crates/sift-shred/src/lib.rs', 'docs/USAGE.md'], ['jsonb', 'table'])
 
     def test_harness_never_hides_a_source_change(self):
-        self.check(['scripts/ci.sh', 'bench/perf/catalog.py', 'test/sql/col/search.sql', 'src/table/am.c'], ['table'])
+        self.check(['scripts/ci.sh', 'bench/perf/catalog.py', 'test/sql/col/search.sql', 'rust/crates/sift-table-am/src/lib.rs'], ['table'])
 
     def test_git_rename_deletion_no_renames(self):
         with tempfile.TemporaryDirectory(prefix='perf-select-test-') as tmp:
@@ -87,15 +87,15 @@ class SelectionTest(unittest.TestCase):
             git('init', '-q')
             git('config', 'user.email', 'test@example.invalid')
             git('config', 'user.name', 'Selector test')
-            (Path(tmp) / 'src/table').mkdir(parents=True)
-            (Path(tmp) / 'src/table/old.c').write_text('source\n')
-            git('add', 'src/table/old.c')
+            (Path(tmp) / 'postgres/am/table').mkdir(parents=True)
+            (Path(tmp) / 'postgres/am/table/old.c').write_text('source\n')
+            git('add', 'postgres/am/table/old.c')
             git('commit', '-qm', 'test: initial fixture')
             baseline = git('rev-parse', 'HEAD')
-            git('mv', 'src/table/old.c', 'README.md')
+            git('mv', 'postgres/am/table/old.c', 'README.md')
             git('commit', '-qm', 'test: rename fixture')
             paths = SELECT.changed_paths(tmp, baseline, 'HEAD')
-            self.assertEqual(sorted(paths), ['README.md', 'src/table/old.c'])
+            self.assertEqual(sorted(paths), ['README.md', 'postgres/am/table/old.c'])
             self.check(paths, ['table'])
             git('rm', 'README.md')
             git('commit', '-qm', 'test: delete fixture')
@@ -110,19 +110,19 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(SELECT.commands(picked)['gate'], [['python3', '-I', 'scripts/perf/gate.py', '--all']])
 
     def test_scaling_checks_follow_the_files_that_need_them(self):
-        self.assertEqual(SELECT.select(['src/table/f2/dml.c'], MAP)['scaling_checks'], ['check-scaling-ops.sh --sql-only'])
-        self.assertEqual(SELECT.select(['src/core/page.h'], MAP)['scaling_checks'], ['tap-shell-core/scaling_slope'])
-        self.assertEqual(SELECT.select(['src/agg/sip_scan.c'], MAP)['scaling_checks'], [])
+        self.assertEqual(SELECT.select(['postgres/am/table/dml.c'], MAP)['scaling_checks'], ['check-scaling-ops.sh --sql-only'])
+        self.assertEqual(SELECT.select(['include/core/f1/page.h'], MAP)['scaling_checks'], ['tap-shell-core/scaling_slope'])
+        self.assertEqual(SELECT.select(['rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs'], MAP)['scaling_checks'], [])
 
     def test_commands_run_only_the_area(self):
         gate = ['python3', '-I', 'scripts/perf/gate.py']
         for paths, expected in {
-            ('src/agg/sip_scan.c',): {'gate': [gate + ['--areas', 'star']],
+            ('rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs',): {'gate': [gate + ['--areas', 'star']],
                                        'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--slice', 'star'],
                                                     ['scripts/run/plangate.sh', '--runs', '0', '--lane', 'stock-4t', '--slice', 'star']]},
-            ('src/table/f2/scan.c',): {'gate': [gate + ['--areas', 'table']], 'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--table', '--slice', 'table']]},
-            ('src/agg/gpu/scan.c',): {'gate': [gate + ['--areas', 'gpu']], 'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--lane', 'gpu', '--slice', 'gpu']]},
-            ('src/agg/cost/cost.c',): {'gate': [gate + ['--areas', 'coexist'], gate + ['--smoke']],
+            ('rust/crates/sift-pg-table/src/lib.rs',): {'gate': [gate + ['--areas', 'table']], 'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--table', '--slice', 'table']]},
+            ('rust/crates/sift-gpu/src/lib.rs',): {'gate': [gate + ['--areas', 'gpu']], 'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--lane', 'gpu', '--slice', 'gpu']]},
+            ('rust/crates/sift-cost/src/model.rs',): {'gate': [gate + ['--areas', 'coexist'], gate + ['--smoke']],
                                        'plangate': [['scripts/run/plangate.sh', '--runs', '0', '--slice', 'coexist,smoke'],
                                                     ['scripts/run/plangate.sh', '--runs', '0', '--lane', 'stock-4t', '--slice', 'coexist,smoke']]},
         }.items():
@@ -130,13 +130,13 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual(SELECT.commands(SELECT.select(paths, MAP)), expected)
 
     def test_the_catalog_groups_of_the_paired_runs(self):
-        for path, expected in {'src/agg/sip_scan.c': ['smoke', 'agg'], 'src/table/am.c': ['smoke', 'storage'], 'src/bm25/rank/search.c': ['smoke', 'bm25'],
-                               'src/core/f1/store/store.c': ['smoke'], 'README.md': []}.items():
+        for path, expected in {'rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs': ['smoke', 'agg'], 'rust/crates/sift-pg-table/src/lib.rs': ['smoke', 'storage'], 'rust/crates/sift-pg-bm25/src/rank_search/topk.rs': ['smoke', 'bm25'],
+                               'rust/crates/sift-pg-runtime/src/lib.rs': ['smoke'], 'README.md': []}.items():
             with self.subTest(path=path):
                 self.assertEqual(SELECT.select([path], MAP)['ab_groups'], expected)
 
     def test_ci_runs_the_perf_job_of_the_area_and_every_correctness_job_of_the_stack(self):
-        regex = bash(ROOT / 'scripts/ci.sh', '--areas-regex', MAP, 'src/agg/sip_scan.c').strip()
+        regex = bash(ROOT / 'scripts/ci.sh', '--areas-regex', MAP, 'rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs').strip()
         jobs = ['perf-gate-star', 'perf-gate-table', 'perf-gate-smoke', 'installcheck-agg/semi_lut', 'installcheck-col/search', 'installcheck-table/cap', 'difftest-col', 'isolation', 'fuzz']
         picked = bash('-c', 're=$1; shift; for j in "$@"; do [[ $j =~ $re ]] && echo "$j"; done; :', 'x', regex, *jobs).split()
         self.assertEqual(picked, ['perf-gate-star', 'installcheck-agg/semi_lut', 'installcheck-col/search', 'installcheck-table/cap', 'difftest-col', 'isolation'])
@@ -166,7 +166,7 @@ class SelectionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='perf-select-output-') as tmp:
             output = Path(tmp) / 'selection.json'
             for argv, groups in ((['--baseline-ref', sha, '--candidate-ref', sha], []), (['--baseline-ref', sha, '--candidate-ref', sha, '--tier', 'nightly'], SEVEN),
-                                 (['--files', 'src/agg/sip_scan.c'], ['star']), (['--files', 'README.md'], [])):
+                                 (['--files', 'rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs'], ['star']), (['--files', 'README.md'], [])):
                 with self.subTest(argv=argv):
                     stdout = subprocess.check_output(['python3', str(script), *argv, '--output', str(output)], text=True)
                     selection = json.loads(output.read_text())
@@ -220,7 +220,7 @@ class EreEngineTest(unittest.TestCase):
             self.assertEqual(self.run_map(groups, rows, 'sharedsharedshared', {'shared'}, keys)[0], ['bm', 'col', 'tbl'])
 
     def test_owners_are_printed_for_each_path(self):
-        out = bash(ROOT / 'scripts/ci/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'src/agg/sip_scan.c', 'README.md', 'src/table/am.c', 'src/core/f1/store/store.c')
+        out = bash(ROOT / 'scripts/ci/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs', 'README.md', 'rust/crates/sift-pg-table/src/lib.rs', 'include/core/sift.h')
         self.assertEqual(out.split(), ['perf_star', '--', '-', '--', 'perf_table', '--', '*', '--'])
 
 

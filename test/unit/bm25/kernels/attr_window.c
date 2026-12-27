@@ -10,9 +10,23 @@
 
 #include "common/pg_prng.h"
 
-#include "bm25/kernels/int.h"
+#include "bm25/query/query.h"
 
 #include "test/common/check.h"
+
+static inline uint8 *
+sift_simd_window(MemoryContext cx, uint8 **buf, Size *cap, Size n)
+{
+	if (n + SIFT_KERN_PAD > *cap)
+	{
+		const Size	grown = Max(2 * *cap, n + SIFT_KERN_PAD);
+
+		sift_regrow_safe(cx, *buf, *cap, grown, 1);
+	}
+	memset(*buf + n, 0, SIFT_KERN_PAD);
+	return *buf;
+}
+
 
 #define ROW_BYTES	(512 * 16 / 8 + SIFT_KERN_PAD)
 

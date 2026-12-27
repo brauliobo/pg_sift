@@ -176,25 +176,47 @@ mutate(uint8_t *buf, size_t *n, size_t cap)
 		switch (rnd() % 11)
 		{
 			case 0:
-				if (len) buf[i] ^= (uint8_t) (1u << (rnd() % 8));
+				if (len)
+					buf[i] ^= (uint8_t) (1u << (rnd() % 8));
 				break;
 			case 1:
-				if (len) buf[i] = (uint8_t) rnd();
+				if (len)
+					buf[i] = (uint8_t) rnd();
 				break;
 			case 2:
-				if (len) buf[i] += (uint8_t) (rnd() % 35) - 17;
+				if (len)
+					buf[i] += (uint8_t) (rnd() % 35) - 17;
 				break;
 			case 3:
-				if (len >= 4) { uint32_t v = interesting[rnd() % (sizeof(interesting) / 4)]; memcpy(buf + i % (len - 3), &v, 4); }
+				if (len >= 4)
+				{
+					uint32_t v = interesting[rnd() % (sizeof(interesting) / 4)];
+					memcpy(buf + i % (len - 3), &v, 4);
+				}
 				break;
 			case 4:
-				if (len >= 2) { uint16_t v = (uint16_t) interesting[rnd() % (sizeof(interesting) / 4)]; memcpy(buf + i % (len - 1), &v, 2); }
+				if (len >= 2)
+				{
+					uint16_t v = (uint16_t) interesting[rnd() % (sizeof(interesting) / 4)];
+					memcpy(buf + i % (len - 1), &v, 2);
+				}
 				break;
 			case 5:
-				if (len >= 8) { uint64_t v = rnd() % 2 ? ~0ull : (uint64_t) interesting[rnd() % (sizeof(interesting) / 4)]; memcpy(buf + i % (len - 7), &v, 8); }
+				if (len >= 8)
+				{
+					uint64_t v = rnd() % 2 ? ~0ull : (uint64_t) interesting[rnd() % (sizeof(interesting) / 4)];
+					memcpy(buf + i % (len - 7), &v, 8);
+				}
 				break;
 			case 6:				/* delete a block */
-				if (len > 1) { size_t d = 1 + rnd() % (len / 2 + 1); if (d > len - i) d = len - i; memmove(buf + i, buf + i + d, len - i - d); *n = len - d; }
+				if (len > 1)
+				{
+					size_t d = 1 + rnd() % (len / 2 + 1);
+					if (d > len - i)
+						d = len - i;
+					memmove(buf + i, buf + i + d, len - i - d);
+					*n = len - d;
+				}
 				break;
 			case 7:				/* insert random bytes */
 				{
@@ -203,27 +225,43 @@ mutate(uint8_t *buf, size_t *n, size_t cap)
 					if (len + d <= cap && len)
 					{
 						memmove(buf + i + d, buf + i, len - i);
-						for (j = 0; j < d; j++) buf[i + j] = (uint8_t) rnd();
+						for (j = 0; j < d; j++)
+							buf[i + j] = (uint8_t) rnd();
 						*n = len + d;
 					}
 				}
 				break;
 			case 8:				/* copy a block of itself over another place */
-				if (len > 2) { size_t d = 1 + rnd() % 32, s = rnd() % len; if (d > len - s) d = len - s; if (d > len - i) d = len - i; memmove(buf + i, buf + s, d); }
+				if (len > 2)
+				{
+					size_t d = 1 + rnd() % 32, s = rnd() % len;
+					if (d > len - s)
+						d = len - s;
+					if (d > len - i)
+						d = len - i;
+					memmove(buf + i, buf + s, d);
+				}
 				break;
 			case 9:				/* splice a block of another input */
 				if (o->len && len)
 				{
 					size_t s = rnd() % o->len, d = 1 + rnd() % 64;
 
-					if (d > o->len - s) d = o->len - s;
-					if (d > len - i) d = len - i;
+					if (d > o->len - s)
+						d = o->len - s;
+					if (d > len - i)
+						d = len - i;
 					memcpy(buf + i, o->data + s, d);
 				}
 				break;
 			default:			/* truncate or extend with zeros */
-				if (len > 1 && rnd() % 2) *n = 1 + rnd() % len;
-				else if (len + 8 <= cap) { memset(buf + len, 0, 8); *n = len + 8; }
+				if (len > 1 && rnd() % 2)
+					*n = 1 + rnd() % len;
+				else if (len + 8 <= cap)
+				{
+					memset(buf + len, 0, 8);
+					*n = len + 8;
+				}
 				break;
 		}
 	}
@@ -255,19 +293,27 @@ main(int argc, char **argv)
 		const char *s = argv[a];
 		struct stat st;
 
-		if (!strncmp(s, "-max_total_time=", 16)) max_time = atol(s + 16);
-		else if (!strncmp(s, "-runs=", 6)) max_runs = atol(s + 6);
-		else if (!strncmp(s, "-seed=", 6)) rng ^= (uint64_t) atol(s + 6) * 0x9E3779B97F4A7C15ull;
-		else if (!strncmp(s, "-max_len=", 9)) max_len = (size_t) atol(s + 9);
-		else if (!strncmp(s, "-timeout=", 9)) timeout_s = (unsigned) atoi(s + 9);
-		else if (!strncmp(s, "-artifact_prefix=", 17)) prefix = s + 17;
-		else if (s[0] == '-') continue;			/* libFuzzer options with no meaning here */
+		if (!strncmp(s, "-max_total_time=", 16))
+			max_time = atol(s + 16);
+		else if (!strncmp(s, "-runs=", 6))
+			max_runs = atol(s + 6);
+		else if (!strncmp(s, "-seed=", 6))
+			rng ^= (uint64_t) atol(s + 6) * 0x9E3779B97F4A7C15ull;
+		else if (!strncmp(s, "-max_len=", 9))
+			max_len = (size_t) atol(s + 9);
+		else if (!strncmp(s, "-timeout=", 9))
+			timeout_s = (unsigned) atoi(s + 9);
+		else if (!strncmp(s, "-artifact_prefix=", 17))
+			prefix = s + 17;
+		else if (s[0] == '-')
+			continue; /* libFuzzer options with no meaning here */
 		else if (stat(s, &st) == 0 && S_ISDIR(st.st_mode))
 		{
 			DIR		   *d = opendir(s);
 			struct dirent *e;
 
-			if (!outdir) outdir = s;
+			if (!outdir)
+				outdir = s;
 			while (d && (e = readdir(d)))
 			{
 				char path[1024];
@@ -280,14 +326,19 @@ main(int argc, char **argv)
 				add(p, n > max_len ? max_len : n);
 				free(p);
 			}
-			if (d) closedir(d);
+			if (d)
+				closedir(d);
 		}
 		else
 		{
 			size_t n;
 			uint8_t *p = slurp(s, &n);
 
-			if (!p) { fprintf(stderr, "cannot read %s\n", s); return 2; }
+			if (!p)
+			{
+				fprintf(stderr, "cannot read %s\n", s);
+				return 2;
+			}
 			run(p, n);
 			fprintf(stderr, "Executed %s\n", s);
 			free(p);
@@ -311,7 +362,8 @@ main(int argc, char **argv)
 		if (max_time)
 		{
 			clock_gettime(CLOCK_MONOTONIC, &t1);
-			if (t1.tv_sec - t0.tv_sec >= max_time) break;
+			if (t1.tv_sec - t0.tv_sec >= max_time)
+				break;
 		}
 		else if (max_runs < 0 && runs > 1000000)
 			break;
@@ -322,7 +374,8 @@ main(int argc, char **argv)
 		if (newbits != before)
 		{
 			add(buf, n);
-			if (outdir) save(outdir, "/", buf, n, 0);
+			if (outdir)
+				save(outdir, "/", buf, n, 0);
 			if (ncorpus % 50 == 0)
 				fprintf(stderr, "#%ld\tNEW\tcorpus %zu\tedges %u\n", runs, ncorpus, newbits);
 		}

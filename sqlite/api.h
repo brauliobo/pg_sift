@@ -11,11 +11,9 @@
 
 #include "core/sift.h"
 #include "core/f1/page.h"
-#include "core/f1/store/store.h"
-#include "bm25/analyze/analyze.h"
-#include "bm25/posting/posting.h"
+#include "core/f1/page.h"
+#include "bm25/query/query.h"
 #include "bm25/segment/segment.h"
-#include "bm25/merge/merge.h"
 
 /* rowid <-> document key: block = rowid >> SQ_ROWID_SHIFT, offset = (rowid & mask) + 1; rowids 0 .. 2^37 - 1 */
 /* STOR[STOR-PORT-04]: SQ_ROWID_SHIFT=5 (32 docs/pg -> 8x SBs + 50% zero-padded LIVE2 bitmaps; v7 shift=8) */

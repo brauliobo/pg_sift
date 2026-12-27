@@ -11,7 +11,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/shred/int.h"
+#include "col/pg.h"
 
 static void
 check_float(const char *text, bool is4)

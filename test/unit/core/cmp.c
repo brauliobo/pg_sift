@@ -4,9 +4,29 @@
  */
 #include "postgres.h"
 
-#include "core/cmp.h"
-#include "core/testrng.h"
+#include "core/cachebudget.h"
+#include "test/common/testrng.h"
 #include "test/common/check.h"
+
+static inline uint32_t
+sift_i64_lower_bound(const int64_t *v, uint32_t n, int64_t x)
+{
+	uint32_t	lo = 0,
+				hi = n;
+
+	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
+	return lo;
+}
+
+static inline uint32_t
+sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
+{
+	uint32_t	lo = 0,
+				hi = n;
+
+	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
+	return lo;
+}
 
 #define MAXN 64
 

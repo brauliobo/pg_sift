@@ -4,10 +4,9 @@
  */
 #include "postgres.h"
 
-#include "agg/par/distinct.h"
-#include "agg/par/group.h"
-#include "core/par/pool.h"
-#include "core/popcount.h"
+#include "agg/par/ffi.h"
+#include "core/scan_types.h"
+#include "core/cpu.h"
 #include "ref.h"
 #include "host.h"
 #include "test/common/pgshim.h"

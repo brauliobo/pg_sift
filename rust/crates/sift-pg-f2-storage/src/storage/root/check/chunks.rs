@@ -1,0 +1,456 @@
+use super::prims::{
+    decode_chunk, sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_open_try,
+    sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_mcxt_switch,
+    sift_f2s3_chk_visit_wide_try,
+};
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::consts::{
+    SIFT_CENC_KEY_PRESENT, SIFT_CENC_LIST_LEN, SIFT_KEY_BYTES_MAX,
+};
+use crate::f2::storage::abi::granule::{
+    CChunk, CChunkRef, CFsstChunk, CGranuleView, SIFT_CENC_ALL_NULL, SIFT_CENC_STR_FSST,
+    SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_FSST_CHECKPOINT_ROWS,
+};
+use crate::f2::storage::abi::granule_gp::CKeyPresentHdr;
+use crate::f2::storage::common::{corrupt_err, pg_mcxt_reset};
+use crate::f2::storage::compact::hybrid::ops::CSiftZone;
+use crate::f2::storage::granule::dec::exports::sift_chunk_close;
+use crate::f2::storage::granule::fsst::sift_fsst_chunk_close;
+use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_key_val_encodable};
+use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
+use crate::f2::storage::part::marks::CKeySpec;
+use crate::guard::opt_slice;
+use core::ffi::c_int;
+use core::mem::zeroed;
+use core::{ptr, slice};
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+use sift_abi::ffi::CSiftArrayLayout;
+use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_agg::f2_root::check_chunks::{
+    check_f8_zone_values, check_fsst_integrity, check_int_zone_values, check_key_present_rows,
+    check_list_len_body, check_zone_header_meta, chunk_val_class,
+};
+use sift_host::SiftError;
+pub(super) struct ChunkCheckState {
+    pub rel: *mut HostRel,
+    pub part_gen: u64,
+    pub kinds: *const i32,
+    pub ngranules: u32,
+    pub zones: *const CSiftZone,
+    pub tid_ends: *const u32,
+    pub has_marks: bool,
+    pub marks: SiftKeyMarksC,
+    pub km_spec: CKeySpec,
+    pub sort_cols: *const u16,
+    pub exc: *const CVariantExcSummary,
+    pub nexc: u32,
+    pub exc_at: u32,
+    pub read_wide: Option<super::prims::ReadWideBlob>,
+    pub col_cx: *mut sift_abi::HostMemCtx,
+}
+#[inline]
+fn chunk_err(cc: &ChunkCheckState, g: u32, c: usize, detail: impl core::fmt::Display) -> SiftError {
+    corrupt_err(format!(
+        "Part {}: column {c} of granule {g}: {detail}.",
+        cc.part_gen
+    ))
+}
+#[inline]
+unsafe fn granule_tid_end(rec: *const core::ffi::c_char) -> u32 {
+    let tid_ref = unsafe { &*rec.add(16).cast::<CChunkRef>() };
+    tid_ref.off.wrapping_add(tid_ref.len)
+}
+#[inline]
+fn key_marks_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
+    let kb = km.key_bytes as usize;
+    let stride = kb * if km.has_hi { 2 } else { 1 };
+    unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
+}
+#[inline]
+fn key_marks_hi(km: &SiftKeyMarksC, g: u32) -> &[u8] {
+    let kb = km.key_bytes as usize;
+    let stride = kb * 2;
+    unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) }
+}
+unsafe fn check_fsst(
+    cc: &ChunkCheckState,
+    g: u32,
+    c: usize,
+    ck: &CChunk,
+    lens: *const u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut f: CFsstChunk = zeroed();
+        let mut ok = false;
+        let mut eb = SiftErrBuf::default();
+        let st = sift_f2s3_chk_fsst_open_try(ck, &mut f, &mut ok, &mut eb);
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        if !ok {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                "the symbol table of its strings is damaged",
+            ));
+        }
+        let nn = usize::try_from(ck.nnonnull).unwrap_or(0);
+        let ncp = if nn == 0 {
+            0
+        } else {
+            nn.div_ceil(SIFT_FSST_CHECKPOINT_ROWS as usize)
+        };
+        let (cp_sl, off_sl, len_sl) = (
+            opt_slice(f.checkpoint, ncp),
+            opt_slice(f.off, nn + 1),
+            opt_slice(lens, nn),
+        );
+        let cp_opt = if f.checkpoint.is_null() {
+            None
+        } else {
+            Some(cp_sl)
+        };
+        let fsst_res = check_fsst_integrity(
+            nn,
+            SIFT_FSST_CHECKPOINT_ROWS as usize,
+            cp_opt,
+            off_sl,
+            len_sl,
+            f.raw_bytes,
+        );
+        let raw_bytes = f.raw_bytes;
+        sift_fsst_chunk_close((&raw mut f));
+        if let Err((rc, detail)) = fsst_res {
+            if rc == 1 {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    format!(
+                        "the checkpoint of string {detail} is not where the coded lengths put it"
+                    ),
+                ));
+            }
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                format!("its strings decode to {detail} bytes and it records {raw_bytes}"),
+            ));
+        }
+        Ok(())
+    }
+}
+fn check_list_len(
+    cc: &ChunkCheckState,
+    v: &CGranuleView,
+    g: u32,
+    c: usize,
+    ck: &CChunk,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut layout: CSiftArrayLayout = zeroed();
+        let mut eb = SiftErrBuf::default();
+        let st = sift_f2s3_chk_array_layout_try(v, c as c_int, &mut layout, &mut eb);
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let nrows = u32::try_from(ck.nrows).unwrap_or(0);
+        let nblocks = (nrows as usize).div_ceil(64);
+        let (body, boff) = (
+            opt_slice(ck.body.cast::<u8>(), ck.body_len as usize),
+            opt_slice(layout.block_elem_off, nblocks + 1),
+        );
+        let rc = check_list_len_body(nrows, body, layout.n_elems, SIFT_GRANULE_ROWS as u32, boff);
+        if rc == 1 {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                "its lengths of arrays are shorter than their blocks",
+            ));
+        }
+        if rc == 2 {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                "the lengths of its arrays do not add up to the blocks and the total it records",
+            ));
+        }
+        Ok(())
+    }
+}
+fn check_key_rows(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Result<(), SiftError> {
+    unsafe {
+        let h_ptr = ck._f56.cast::<CKeyPresentHdr>();
+        if h_ptr.is_null() {
+            return Ok(());
+        }
+        let h = *h_ptr;
+        let nrows = u32::try_from(ck.nrows).unwrap_or(0);
+        let body_bytes = if h.mode == 0 || h.mode == 1 {
+            (h.count as usize) * 2
+        } else {
+            (nrows as usize).div_ceil(8)
+        };
+        let body = opt_slice(h_ptr.add(1).cast::<u8>(), body_bytes);
+        if let Err((rc, n)) = check_key_present_rows(nrows, h.mode, h.count, h.npresent, body) {
+            if rc == 1 {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    format!("its rows of a key name a row past its {}", ck.nrows),
+                ));
+            }
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                format!(
+                    "its rows of a key are {n} and its header counts {}",
+                    h.npresent
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
+fn check_exceptions(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Result<(), SiftError> {
+    unsafe {
+        let mut listed = 0u32;
+        if !cc.exc.is_null() {
+            let mut i = cc.exc_at;
+            while i < cc.nexc {
+                let ex = *cc.exc.add(i as usize);
+                if ex.granule != g {
+                    break;
+                }
+                if ex.col as usize == c {
+                    listed = ex.n_entries;
+                    break;
+                }
+                i += 1;
+            }
+        }
+        let (held, flags) = {
+            let h = if ck.exc.is_null() {
+                0u32
+            } else {
+                (*ck.exc).n_entries as u32
+            };
+            (h, (*ck.ref_).flags)
+        };
+        let flag_zero = (flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0;
+        if listed != held || (held == 0) != flag_zero {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                format!("it holds {held} exceptions and the part lists {listed}"),
+            ));
+        }
+        Ok(())
+    }
+}
+unsafe fn check_zone(
+    cc: &ChunkCheckState,
+    g: u32,
+    c: usize,
+    ck: &CChunk,
+    ints: *const i64,
+    f8s: *const f64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (z, ref_enc) = (
+            *cc.zones.add(c * (cc.ngranules as usize) + (g as usize)),
+            (*ck.ref_).enc,
+        );
+        let rc = check_zone_header_meta(
+            z.nnull,
+            z.flags,
+            ref_enc,
+            u32::try_from(ck.nrows).unwrap_or(0),
+            u32::try_from(ck.nnonnull).unwrap_or(0),
+        );
+        if rc == 1 {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                format!(
+                    "its zone counts {} nulls and it holds {}",
+                    z.nnull,
+                    ck.nrows - ck.nnonnull
+                ),
+            ));
+        }
+        if rc == 2 {
+            return Err(chunk_err(
+                cc,
+                g,
+                c,
+                "its zone says another presence of its key than it does",
+            ));
+        }
+        if (z.flags & SIFT_ZONE_PROMO) != 0 {
+            return Ok(());
+        }
+        let kind = *cc.kinds.add(c);
+        let nn = usize::try_from(ck.nnonnull).unwrap_or(0);
+        if kind == SIFT_CELL_INT as i32 && !ints.is_null() && ck.enc != SIFT_CENC_KEY_PRESENT {
+            let vals = opt_slice(ints, nn);
+            if !check_int_zone_values(z.flags, z.lo_bits as i64, z.hi_bits as i64, vals) {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    "its zone is not the range of its values",
+                ));
+            }
+        } else if kind == SIFT_CELL_F8 as i32 && (!f8s.is_null() || ck.enc == SIFT_CENC_ALL_NULL) {
+            let vals = opt_slice(f8s, nn);
+            let zmin = f64::from_bits(z.lo_bits);
+            let zmax = f64::from_bits(z.hi_bits);
+            if !check_f8_zone_values(z.flags, zmin, zmax, vals) {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    "its zone is not the range of its doubles",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Result<(), SiftError> {
+    unsafe {
+        let mut ck: CChunk = zeroed();
+        let mut eb = SiftErrBuf::default();
+        sift_f2s3_chk_chunk_open_try(v, (c + 1) as c_int, &mut ck)?;
+        let res = (|| -> Result<(), SiftError> {
+            let vc = chunk_val_class(ck.enc);
+            if vc == 0 {
+                return Err(chunk_err(
+                    cc,
+                    g,
+                    c,
+                    format!("its encoding {} is none a column is kept in", ck.enc),
+                ));
+            }
+            let decoded = decode_chunk(&ck, i32::from(vc))?;
+            if vc == 3 && ck.enc == SIFT_CENC_STR_FSST {
+                check_fsst(cc, g, c, &ck, decoded.lengths)?;
+            }
+            if ck.enc == SIFT_CENC_LIST_LEN {
+                check_list_len(cc, v, g, c, &ck)?;
+            }
+            check_key_rows(cc, g, c, &ck)?;
+            check_exceptions(cc, g, c, &ck)?;
+            if !cc.zones.is_null() {
+                check_zone(cc, g, c, &ck, decoded.ints, decoded.floats)?;
+            }
+            if let Some(read_wide) = cc.read_wide
+                && !ck.exc.is_null()
+            {
+                let st = sift_f2s3_chk_visit_wide_try(
+                    cc.rel, read_wide, v, c as c_int, ck.nrows, &mut eb,
+                );
+                sift_pg_base::pg::error::check_status(st, &eb)?;
+            }
+            Ok(())
+        })();
+        sift_chunk_close((&raw mut ck));
+        res
+    }
+}
+fn row_mark(
+    cc: &ChunkCheckState,
+    v: &CGranuleView,
+    row: u16,
+    out: &mut [u8; SIFT_KEY_BYTES_MAX],
+) -> Result<(), SiftError> {
+    unsafe {
+        let nk = cc.km_spec.ncols as usize;
+        let mut kvs = [SiftKeyValC {
+            isnull: true,
+            i: 0,
+            f: 0.0,
+            p: ptr::null(),
+            len: 0,
+        }; sift_abi::format::SIFT_KEY_ORDER_MAX];
+        let mut eb = SiftErrBuf::default();
+        for (k, kv_slot) in kvs.iter_mut().enumerate().take(nk) {
+            let col = (*cc.sort_cols.add(k)) as usize;
+            let kind = *cc.kinds.add(col);
+            let st = sift_f2s3_chk_key_val_try(v, col as c_int, kind, row, kv_slot, &mut eb);
+            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let ok = sift_key_val_encodable((&raw const cc.km_spec.cols[k]).cast(), kv_slot);
+            if !ok {
+                return Err(corrupt_err(format!(
+                    "Part {}: row {row} of a granule holds a value of key column {k} its kind cannot have.",
+                    cc.part_gen
+                )));
+            }
+        }
+        let mut cut = false;
+        let _ = sift_key_enc_tuple(
+            (&raw const cc.km_spec).cast(),
+            kvs.as_ptr(),
+            nk as c_int,
+            out.as_mut_ptr(),
+            &mut cut,
+        );
+        Ok(())
+    }
+}
+pub(super) fn check_chunks(
+    cc: &mut ChunkCheckState,
+    v: &CGranuleView,
+    g: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        if !cc.tid_ends.is_null() {
+            let expected = *cc.tid_ends.add(g as usize);
+            let actual = granule_tid_end(v.rec);
+            if expected != actual {
+                return Err(corrupt_err(format!(
+                    "Part {}: the addresses of granule {g} end at byte {actual} and SEC_TID_OFFSETS says {expected}.",
+                    cc.part_gen
+                )));
+            }
+        }
+        let (nrows, nchunks) = ((*v.hdr).nrows, (*v.hdr).nchunks);
+        if cc.has_marks && nrows > 0 {
+            let mut lo = [0u8; SIFT_KEY_BYTES_MAX];
+            let mut hi = [0u8; SIFT_KEY_BYTES_MAX];
+            row_mark(cc, v, 0, &mut lo)?;
+            row_mark(cc, v, nrows - 1, &mut hi)?;
+            let kb = cc.marks.key_bytes as usize;
+            let lo_ref = key_marks_lo(&cc.marks, g);
+            let hi_bad = cc.marks.has_hi && { hi[..kb] != *key_marks_hi(&cc.marks, g) };
+            if lo[..kb] != *lo_ref || hi_bad {
+                return Err(corrupt_err(format!(
+                    "Part {}: the key marks of granule {g} are not the keys of its first and its last row.",
+                    cc.part_gen
+                )));
+            }
+        }
+        if !cc.exc.is_null() {
+            while cc.exc_at < cc.nexc {
+                if (*cc.exc.add(cc.exc_at as usize)).granule >= g {
+                    break;
+                }
+                cc.exc_at += 1;
+            }
+        }
+        for c in 0..(nchunks as usize).saturating_sub(1) {
+            let old = sift_f2s3_chk_mcxt_switch(cc.col_cx);
+            let res = check_column(cc, v, g, c);
+            sift_f2s3_chk_mcxt_switch(old);
+            pg_mcxt_reset(cc.col_cx);
+            res?;
+        }
+        Ok(())
+    }
+}

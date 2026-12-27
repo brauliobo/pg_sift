@@ -1,8 +1,38 @@
 #include "postgres.h"
 
-#include "col/f1/enc/enc.h"
+#include "col/f1/portable.h"
 #include "int.h"
-#include "core/popcount.h"
+#include "core/cpu.h"
+
+static inline bool
+sift_cchunk_istr_codes(const SiftCChunk *c, MemoryContext mcxt, const uint32 *idx, uint32 m, SiftCDict **dict, SiftCChunk *out)
+{
+	SiftErrBuf	eb = {0};
+	bool		hit = false;
+
+	sift_f1_enc_raise(sift_rs_cchunk_istr_codes(c, mcxt, idx, m, dict, out, &hit, &eb), &eb);
+	return hit;
+}
+
+static inline void
+sift_cunit_keyed_walk_begin(const SiftCUnitView *v, SiftCKeyedWalk *w)
+{
+	SiftErrBuf	eb = {0};
+
+	sift_cunit_keyed_ensure_body(v);
+	sift_f1_enc_raise(sift_rs_cunit_keyed_walk_begin(v, w, &eb), &eb);
+}
+
+static inline uint32
+sift_cunit_keyed_walk_batch(SiftCKeyedWalk *w, BlockNumber *blk, uint32 *row, uint32 *cnt)
+{
+	SiftErrBuf	eb = {0};
+	uint32		n = 0;
+
+	sift_f1_enc_raise(sift_rs_cunit_keyed_walk_batch(w, blk, row, cnt, &n, &eb), &eb);
+	return n;
+}
+
 
 /* bits 0..7: CONST, PACK of up to 7 / 9..15 / 17..31 bits, FOR 8 / 16 / 32 / 64; bit 8: a text leaf with codes of 16 bits or more */
 static void

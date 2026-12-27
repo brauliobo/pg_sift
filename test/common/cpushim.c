@@ -9,16 +9,15 @@
 #include <cpuid.h>
 #endif
 
-#include "bm25/kernels/int.h"
+#include "bm25/query/query.h"
 
-#include "bm25/bitmap/kern.h"
 #include "core/cpu.h"
 
-SiftCpu		sift_cpu;
+__attribute__((weak)) SiftCpu sift_cpu;
 
 #ifndef SIFT_CPUSHIM_NO_SIFT_K
 /* The bitmap kernels reach their own table only through count_mask, which no tool calls */
-const sift_kernels *sift_k = &sift_kern_scalar;
+__attribute__((weak)) const sift_kernels *sift_k = &sift_kern_scalar;
 #endif
 #if defined(SIFT_HAVE_NEON)
 const char *const kt_level_name[] = {"scalar", "neon"};
@@ -26,13 +25,13 @@ const char *const kt_level_name[] = {"scalar", "neon"};
 const char *const kt_level_name[] = {"scalar", "avx2", "avx512"};
 #endif
 
-const char *
+__attribute__((weak)) const char *
 sift_simd_level_name(SiftSimdLevel level)
 {
 	return kt_level_name[Min(level, SIFT_SIMD_TOP)];
 }
 
-void
+__attribute__((weak)) void
 sift_cpu_register(SiftDispatchRebind fn)
 {
 	fn(&sift_cpu);

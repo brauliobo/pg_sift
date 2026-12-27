@@ -6,7 +6,7 @@
 
 #include "utils/rel.h"
 
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/v2.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -102,7 +102,7 @@ expect_damaged(uint64 cubes_off, uint64 dist_off)
 	a.src[0] = &a.part;
 	make_section(cubes_off, dist_off);
 	SIFT_CHECK(!pgshim_try(join_it, &a));
-	SIFT_CHECK(strstr(pgshim_errmsg, "is corrupted") != NULL);
+	SIFT_CHECK(strstr(pgshim_errmsg, "is corrupted") != NULL || strstr(pgshim_errmsg, "is damaged") != NULL);
 }
 
 int

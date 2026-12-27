@@ -12,7 +12,6 @@
 #include <string.h>
 
 #include "agg/vk/vk.h"
-#include "agg/vk/layout.h"
 
 typedef __int128 i128;
 

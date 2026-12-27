@@ -1,0 +1,507 @@
+use sift_pg_agg_abi::host_rt::VexprHostOp;
+use sift_pg_base::host_result;
+#[cfg(feature = "host-pg")]
+pub mod conv;
+#[cfg(feature = "host-pg")]
+pub mod conv_ops;
+#[cfg(feature = "host-pg")]
+pub mod string_lowering;
+pub use crate::abi::consts::{INDEX_MAX_KEYS, SIFT_AGG_MAX_COLS};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::hooks::sift_agg_inset_filter;
+pub use crate::plan::abi::unnest::CSiftAggInCol;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+pub use sift_abi::pg::{
+    BOOLOID as PG_BOOLOID, JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID,
+    TEXTOID as PG_TEXTOID, VARCHAROID as PG_VARCHAROID,
+};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
+use sift_agg_vexpr::agg_root::agg_vec_type_decode;
+use sift_agg_vexpr::vexpr_plan::{
+    SAGG_C_DATUM, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_DATUM, SVEC_STRVIEW, cmp_op_of,
+    decode_const_datum, input_attno, input_col, plan_value_vec, prep_filter_mask,
+};
+use sift_host::SiftError;
+use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
+use sift_pg_agg_abi::externs::vector_leaf;
+use sift_pg_agg_abi::host_rt::CTgvIo;
+pub use sift_pg_agg_abi::input::{CSiftAggInMask, CSiftAggInput};
+use sift_pg_agg_abi::vector::CSiftVec;
+pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
+use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
+use sift_vec::VEC_WORDS;
+#[derive(Default)]
+struct ExprArgs {
+    ptr_a: *mut c_void,
+    ptr_b: *mut c_void,
+    ptr_c: *mut c_void,
+    ptr_d: *mut c_void,
+    str_a: *const c_char,
+    u64_a: u64,
+    u64_b: u64,
+    i64_a: i64,
+    u32_a: u32,
+    u32_b: u32,
+    u32_c: u32,
+    u32_d: u32,
+    i32_a: c_int,
+    i32_b: c_int,
+    i32_c: c_int,
+    flag_a: bool,
+    flag_b: bool,
+    flag_c: bool,
+}
+#[inline]
+fn text_const(node: *const c_void) -> Result<Option<*const c_char>, SiftError> {
+    let mut io = CTgvIo::default();
+    io.p[0] = node.cast_mut();
+    unsafe { host_result!(vector_leaf(VexprHostOp::TextConst as u32, &mut io)) }?;
+    Ok(io.b[0].then_some(io.p[1].cast::<c_char>().cast_const()))
+}
+fn vx_op(op: VexprHostOp, a: &mut ExprArgs) -> Result<(), SiftError> {
+    let mut io = CTgvIo::default();
+    io.p[0] = a.ptr_a;
+    io.p[1] = if op == VexprHostOp::ZoneResolve {
+        a.str_a.cast_mut().cast()
+    } else {
+        a.ptr_b
+    };
+    io.p[2] = a.ptr_c;
+    io.p[3] = a.ptr_d;
+    io.i[0] = if op == VexprHostOp::NumericConst {
+        a.i64_a
+    } else {
+        i64::from(a.i32_a)
+    };
+    io.u[0] = match op {
+        VexprHostOp::InputHolds | VexprHostOp::QualPrepass => u64::from(a.u32_a),
+        _ => a.u64_a,
+    };
+    io.u[1] = a.u64_a;
+    io.b[0] = a.flag_a;
+    unsafe { host_result!(vector_leaf(op as u32, &mut io)) }?;
+    match op {
+        VexprHostOp::Inspect => {
+            (a.i32_a, a.i32_b, a.i32_c) = (io.i[0] as c_int, io.i[1] as c_int, io.i[2] as c_int);
+            (a.u32_a, a.u32_b, a.u32_c, a.u32_d) = (
+                io.u[0] as u32,
+                io.u[1] as u32,
+                io.u[2] as u32,
+                io.u[3] as u32,
+            );
+            (a.u64_a, a.ptr_b, a.ptr_c, a.ptr_d) = (io.u[4], io.p[1], io.p[2], io.p[3]);
+            a.str_a = io.p[4].cast::<c_char>().cast_const();
+            (a.flag_a, a.flag_b) = (io.b[0], io.b[1]);
+        }
+        VexprHostOp::InputHolds | VexprHostOp::QualPrepass => a.flag_a = io.b[0],
+        VexprHostOp::DatumCopyVarlena => a.u64_b = io.u[1],
+        VexprHostOp::NumericConst => {
+            (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (io.b[0], io.b[1], io.i[1] as c_int, io.i[2]);
+        }
+        VexprHostOp::ParamEval | VexprHostOp::UnwrapConst => {
+            (a.flag_a, a.flag_b, a.u64_a) = (io.b[0], io.b[1], io.u[0])
+        }
+        VexprHostOp::ZoneResolve => (a.flag_b, a.flag_c, a.ptr_b) = (io.b[1], io.b[2], io.p[2]),
+        VexprHostOp::DateCoerced => (a.u32_a, a.ptr_b) = (io.u[0] as u32, io.p[1]),
+        VexprHostOp::ListNth => a.ptr_b = io.p[1],
+        VexprHostOp::CaseWhenNth => (a.ptr_b, a.ptr_c) = (io.p[1], io.p[2]),
+        _ => {}
+    }
+    Ok(())
+}
+pub use sift_pg_base::guard::opt_cstr as cstr_opt;
+pub fn input_add_inner(
+    input: *mut CSiftAggInput,
+    attno: i16,
+    mut col: CSiftAggInCol,
+    cls: u32,
+) -> Result<c_int, SiftError> {
+    let inp = unsafe { &mut *input };
+    let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
+    if i < 0 {
+        return Ok(-1);
+    }
+    col.attno = (i + 1) as i16;
+    let ncols = (inp.ncols.max(0) as usize).min(SIFT_AGG_MAX_COLS);
+    for (k, existing) in inp.col.iter().enumerate().take(ncols) {
+        if existing.attno == col.attno {
+            return Ok(k as c_int);
+        }
+    }
+    if ncols >= SIFT_AGG_MAX_COLS {
+        return Ok(-1);
+    }
+    let mut ha = ExprArgs {
+        ptr_a: input.cast(),
+        i32_a: i32::from(col.attno),
+        u32_a: cls,
+        ..ExprArgs::default()
+    };
+    vx_op(VexprHostOp::InputHolds, &mut ha)?;
+    if !ha.flag_a {
+        return Ok(-1);
+    }
+    inp.col[ncols] = col;
+    inp.ncols += 1;
+    Ok(ncols as c_int)
+}
+pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int) -> bool {
+    unsafe {
+        let (Some(s), Some(out)) = (cstr_opt(name), op.as_mut()) else {
+            return false;
+        };
+        let Some(code) = cmp_op_of(s) else {
+            return false;
+        };
+        *out = code;
+        true
+    }
+}
+pub unsafe extern "C" fn sift_vexpr_const_set(n: *mut CSiftVexprNode, typid: u32, d: u64) {
+    let Some(node) = (unsafe { n.as_mut() }) else {
+        return;
+    };
+    let (is_f64, iv, fv) = decode_const_datum(typid, d);
+    if is_f64 {
+        node.f64_val = fv;
+    } else {
+        node.i64_val = iv;
+    }
+}
+pub unsafe extern "C" fn sift_agg_vec_type(
+    typid: u32,
+    typmod: i32,
+    out: *mut CSiftAggInCol,
+) -> bool {
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return false;
+    };
+    *dst = CSiftAggInCol {
+        typid,
+        ..CSiftAggInCol::default()
+    };
+    let Some((vtype, prec, scale)) = agg_vec_type_decode(typid, typmod) else {
+        return false;
+    };
+    dst.r#type = vtype;
+    dst.prec = prec as u8;
+    dst.scale = scale;
+    true
+}
+pub unsafe extern "C" fn sift_agg_input_bind(
+    input: *mut CSiftAggInput,
+    estate: *mut sift_abi::PgExecutorState,
+) {
+    if let Some(inp) = unsafe { input.as_mut() } {
+        inp.estate = estate;
+    }
+}
+pub unsafe extern "C" fn sift_agg_input_attno(input: *const CSiftAggInput, col: c_int) -> c_int {
+    let Some(inp) = (unsafe { input.as_ref() }) else {
+        return 0;
+    };
+    input_attno(inp.is_table, &inp.keys, col)
+}
+pub unsafe fn sift_rs_vexpr_input_add(
+    input: *mut CSiftAggInput,
+    attno: i16,
+    base_oid: u32,
+    typmod: i32,
+    mode: u8,
+    slot_out: *mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    let slot = match mode {
+        0 => {
+            if let Some((vtype, prec, scale)) = agg_vec_type_decode(base_oid, typmod) {
+                let cls = sift_agg_vexpr::vexpr_plan::agg_class_of(base_oid);
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: vtype,
+                        prec: prec as u8,
+                        scale,
+                        ..CSiftAggInCol::default()
+                    },
+                    cls,
+                )?
+            } else {
+                -1
+            }
+        }
+        1 => {
+            if base_oid == PG_TEXTOID || base_oid == PG_VARCHAROID {
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: SVEC_STRVIEW,
+                        ..CSiftAggInCol::default()
+                    },
+                    SAGG_C_TEXT,
+                )?
+            } else {
+                -1
+            }
+        }
+        _ => {
+            let mut s = -1;
+            if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
+                s = input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: vtype,
+                        prec: prec as u8,
+                        scale,
+                        ..CSiftAggInCol::default()
+                    },
+                    cls,
+                )?;
+            }
+            if s >= 0 {
+                s
+            } else {
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: SVEC_DATUM,
+                        scale: SIFT_AGG_SCALE_DATUM,
+                        ..CSiftAggInCol::default()
+                    },
+                    SAGG_C_DATUM,
+                )?
+            }
+        }
+    };
+    if let Some(o) = unsafe { slot_out.as_mut() } {
+        *o = slot;
+    }
+    Ok(())
+}
+pub unsafe fn sift_rs_vexpr_filter_prep(
+    src_mask: *const u64,
+    n: u16,
+    out: *mut u64,
+    need_count: bool,
+) -> u16 {
+    unsafe {
+        let words = (n as usize).div_ceil(64).min(VEC_WORDS);
+        let same = !src_mask.is_null() && src_mask == out.cast_const();
+        let mut buf = [0u64; VEC_WORDS];
+        let out_s = opt_slice_mut(out, VEC_WORDS);
+        if same && out_s.len() == VEC_WORDS {
+            buf[..words].copy_from_slice(&out_s[..words]);
+        }
+        let src_opt = if src_mask.is_null() {
+            None
+        } else if same {
+            Some(&buf[..words])
+        } else {
+            Some(opt_slice(src_mask, words))
+        };
+        let mut dst = [0u64; VEC_WORDS];
+        if same {
+            dst[..words].copy_from_slice(&buf[..words]);
+        }
+        let left = prep_filter_mask(src_opt, same, n, &mut dst, need_count);
+        if out_s.len() == VEC_WORDS {
+            out_s.copy_from_slice(&dst);
+        }
+        left
+    }
+}
+pub unsafe fn sift_rs_vexpr_compile(
+    keep: *mut HostMemCtx,
+    expr: *const c_void,
+    relid: u32,
+    params: *mut c_void,
+    input: *mut CSiftAggInput,
+    out: *mut c_void,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let ok = conv::compile_single(keep, expr, relid, params, input, out)?;
+    if let Some(o) = unsafe { ok_out.as_mut() } {
+        *o = ok;
+    }
+    Ok(())
+}
+pub unsafe fn sift_rs_vexpr_quals(
+    keep: *mut HostMemCtx,
+    clauses: *const sift_abi::PgList,
+    nclauses: c_int,
+    relid: u32,
+    params: *mut c_void,
+    input: *mut CSiftAggInput,
+    out: *mut c_void,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
+    if let Some(o) = unsafe { ok_out.as_mut() } {
+        *o = ok;
+    }
+    Ok(())
+}
+unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) {
+    unsafe {
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            ptr::write_bytes(inp, 0, 1);
+            let mut io = CTgvIo::default();
+            io.i[0] = mode;
+            io.p[0] = inp.cast();
+            io.p[1] = src;
+            vector_leaf(VexprHostOp::InputInit as u32, &mut io, eb)
+        });
+    }
+}
+pub unsafe extern "C" fn sift_agg_input_init_info(inp: *mut CSiftAggInput, ix: *const c_void) {
+    unsafe { input_init_mode(inp, ix.cast_mut(), 0) };
+}
+pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut HostRel) {
+    unsafe { input_init_mode(inp, index.cast(), 1) };
+}
+pub unsafe extern "C" fn sift_agg_input_init_table(inp: *mut CSiftAggInput, tbl: *mut c_void) {
+    unsafe { input_init_mode(inp, tbl, 2) };
+}
+unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8) -> c_int {
+    let mut slot: c_int = -1;
+    unsafe {
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            let mut io = CTgvIo::default();
+            io.p[0] = v.cast_mut();
+            sift_pg_base::try_status!(vector_leaf(VexprHostOp::VarInfo as u32, &mut io, eb));
+            crate::guard::run_ffi(eb, || {
+                sift_rs_vexpr_input_add(
+                    inp,
+                    io.i[0] as i16,
+                    io.u[0] as u32,
+                    io.i[1] as i32,
+                    mode,
+                    &mut slot,
+                )
+            })
+        });
+    }
+    slot
+}
+pub unsafe extern "C" fn sift_agg_input_add_var(
+    inp: *mut CSiftAggInput,
+    v: *const c_void,
+) -> c_int {
+    unsafe { input_add_var_mode(inp, v, 0) }
+}
+pub unsafe extern "C" fn sift_agg_input_add_text(
+    inp: *mut CSiftAggInput,
+    v: *const c_void,
+) -> c_int {
+    unsafe { input_add_var_mode(inp, v, 1) }
+}
+pub unsafe extern "C" fn sift_agg_input_add_value(
+    inp: *mut CSiftAggInput,
+    v: *const c_void,
+) -> c_int {
+    unsafe { input_add_var_mode(inp, v, 2) }
+}
+pub unsafe extern "C" fn sift_agg_vexpr_compile(
+    cxt: *mut HostMemCtx,
+    e: *const c_void,
+    relid: u32,
+    params: *mut c_void,
+    inp: *mut CSiftAggInput,
+    out: *mut c_void,
+) -> bool {
+    let mut ok = false;
+    unsafe {
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            crate::guard::run_ffi(eb, || {
+                sift_rs_vexpr_compile(cxt, e, relid, params, inp, out, &mut ok)
+            })
+        });
+    }
+    ok
+}
+pub unsafe extern "C" fn sift_agg_vexpr_quals(
+    cxt: *mut HostMemCtx,
+    clauses: *const sift_abi::PgList,
+    relid: u32,
+    params: *mut c_void,
+    inp: *mut CSiftAggInput,
+    out: *mut c_void,
+) -> bool {
+    let mut ok = false;
+    unsafe {
+        tgv_pg_rs_call(ptr::null_mut(), |eb| {
+            let mut li = CTgvIo::default();
+            li.p[0] = clauses.cast_mut().cast();
+            sift_pg_base::try_status!(vector_leaf(VexprHostOp::ListLen as u32, &mut li, eb));
+            crate::guard::run_ffi(eb, || {
+                sift_rs_vexpr_quals(
+                    cxt,
+                    clauses,
+                    li.i[0] as c_int,
+                    relid,
+                    params,
+                    inp,
+                    out,
+                    &mut ok,
+                )
+            })
+        });
+    }
+    ok
+}
+/// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggBatchFull {
+    pub n: u16,
+    pub _pad: [u8; 6],
+    pub col: *const CSiftVec,
+    pub masks: *const c_void,
+    pub mask: *const u64,
+    pub tag: *const u64,
+    pub raises: *const *const u64,
+}
+pub unsafe extern "C" fn sift_agg_vexpr_filter(
+    ctx: *mut c_void,
+    quals: *const sift_abi::PgList,
+    b: *const CSiftAggBatchFull,
+    out: *mut u64,
+) -> u16 {
+    unsafe {
+        let br = &*b;
+        let q_opt = quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref();
+        let has_prog = q_opt.is_some_and(|q| q.prog.n_ops > 0);
+        let mut left = sift_rs_vexpr_filter_prep(br.mask, br.n, out, !has_prog);
+        if let Some(q) = q_opt {
+            if has_prog {
+                tgv_pg_rs_call(ptr::null_mut(), |eb| {
+                    let mut io = CTgvIo::default();
+                    io.p[0] = ctx;
+                    io.p[1] = (&raw const q.prog).cast_mut().cast();
+                    io.p[2] = br.col.cast_mut().cast();
+                    io.p[3] = br.masks.cast_mut();
+                    io.p[4] = out.cast();
+                    io.u[0] = u64::from(br.n);
+                    let st = vector_leaf(VexprHostOp::VexprFilter as u32, &mut io, eb);
+                    if st == SiftStatus::Ok {
+                        left = io.u[1] as u16;
+                    }
+                    st
+                });
+            }
+            let nin = (q.ninsets.max(0) as usize).min(4);
+            for i in 0..nin {
+                let slot = q.inset[i].slot as usize;
+                left = sift_agg_inset_filter(&q.inset[i], br.col.add(slot), br.n, out, left);
+            }
+        }
+        left
+    }
+}

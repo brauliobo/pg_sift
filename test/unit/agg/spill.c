@@ -5,7 +5,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/spill.h"
+#include "agg/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -61,3 +61,8 @@ main(void)
 	test_512mib_doubling();
 	return sift_check_summary();
 }
+
+/* Explicit unreached in-tree test doubles (not autostubbed) */
+void sift_agg_rescan_child(PlanState *node, PlanState *child) { pgshim_unreached("sift_agg_rescan_child"); }
+void *sift_dsm_try(const char *name, Size size, SiftDsmInit init) { pgshim_unreached("sift_dsm_try"); }
+void sift_maint_aux_workers(int change) { pgshim_unreached("sift_maint_aux_workers"); }

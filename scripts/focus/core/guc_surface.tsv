@@ -1,1 +1,1 @@
-core/guc_surface	src/agg/scope/match.c:pairs_subquery src/col/am/options.c:show_open_stats
+core/guc_surface	src/agg/scope/match.c:pairs_subquery src/col/am/options_test.c:show_open_stats

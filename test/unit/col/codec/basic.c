@@ -3,7 +3,7 @@
 #include <math.h>
 
 #include "common/hashfn.h"
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 extern void kt_cpu_init(void);
@@ -26,16 +26,36 @@ fill(Shape shape, int64 *keys)
 
 		switch (shape)
 		{
-			case CONSTANT: key = 42; break;
-			case RAMP: key = 1000 + i * 3; break;
-			case NARROW: key = i * 7919 % 1000; break;
-			case RUNS: key = i / 100 * 1000003 + INT64CONST(5000000000); break;
-			case LOWCARD: key = i * 7919 % 5 * INT64CONST(1000000007); break;
-			case OUTLIERS: key = i % 400 == 0 ? i * INT64CONST(4611686018427) : i % 100; break;
-			case EXTREMES: key = i % 3 == 0 ? INT64_MIN : i % 3 == 1 ? INT64_MAX : 0; break;
-			case SECONDS: key = INT64CONST(1700000000000000) + (i * 7919 % 86400) * INT64CONST(1000000); break;
-			case DECIMALS: key = sift_col_f8_key(value); break;
-			case MIXED: key = sift_col_f8_key(i % 50 == 0 ? NAN : i % 51 == 0 ? -INFINITY : value); break;
+			case CONSTANT:
+				key = 42;
+				break;
+			case RAMP:
+				key = 1000 + i * 3;
+				break;
+			case NARROW:
+				key = i * 7919 % 1000;
+				break;
+			case RUNS:
+				key = i / 100 * 1000003 + INT64CONST(5000000000);
+				break;
+			case LOWCARD:
+				key = i * 7919 % 5 * INT64CONST(1000000007);
+				break;
+			case OUTLIERS:
+				key = i % 400 == 0 ? i * INT64CONST(4611686018427) : i % 100;
+				break;
+			case EXTREMES:
+				key = i % 3 == 0 ? INT64_MIN : i % 3 == 1 ? INT64_MAX : 0;
+				break;
+			case SECONDS:
+				key = INT64CONST(1700000000000000) + (i * 7919 % 86400) * INT64CONST(1000000);
+				break;
+			case DECIMALS:
+				key = sift_col_f8_key(value);
+				break;
+			case MIXED:
+				key = sift_col_f8_key(i % 50 == 0 ? NAN : i % 51 == 0 ? -INFINITY : value);
+				break;
 			case SHAPES: abort();
 		}
 		keys[i - 1] = key;
@@ -91,9 +111,12 @@ check_filter(SiftCc *cc, const int64 *keys, uint32 n, int64 lo, int64 hi)
 static void
 check_shapes(void)
 {
-	static const struct {int tag, bytes, plain;} expected[] = {
-		{1,   48,    48}, {4,   64,  4048}, {2, 2608,  4048}, {5,  112,  8048}, {9,  840,  8048},
-		{6, 2608, 16048}, {6,  616, 16048}, {9, 4424, 16048}, {7, 4432, 16048}, {7, 5216, 16048},
+	static const struct
+	{
+		int tag, bytes, plain;
+	} expected[] = {
+		{ 1, 48, 48 },		{ 4, 64, 4048 },   { 2, 2608, 4048 },  { 5, 112, 8048 },   { 9, 840, 8048 },
+		{ 6, 2608, 16048 }, { 6, 616, 16048 }, { 9, 4424, 16048 }, { 7, 4432, 16048 }, { 7, 5216, 16048 },
 	};
 	static const char *const policies[] = {
 		"auto", "none", "lz4", "lz4:9", "zstd", "zstd:19", "for", "delta", "rle", "dict", "alp", "for+lz4",
@@ -222,13 +245,17 @@ check_odd_widths(void)
 static void
 check_policy(void)
 {
-	static const struct {const char *text, *error;} invalid[] = {
-		{"gzip", "unknown compression: expected auto, none, lz4[:N], zstd[:N] or for, delta, rle, dict, alp joined by '+'"},
-		{"zstd:23", "zstd level must be a number between 1 and 22"},
-		{"lz4:0", "lz4 level must be a number between 1 and 12"},
-		{"lz4+zstd", "more than one general-purpose algorithm"},
-		{"none+for", "none cannot be combined with other compression settings"},
-		{"auto; auto", "more than one default compression"},
+	static const struct
+	{
+		const char *text, *error;
+	} invalid[] = {
+		{ "gzip",
+		  "unknown compression: expected auto, none, lz4[:N], zstd[:N] or for, delta, rle, dict, alp joined by '+'" },
+		{ "zstd:23", "zstd level must be a number between 1 and 22" },
+		{ "lz4:0", "lz4 level must be a number between 1 and 12" },
+		{ "lz4+zstd", "more than one general-purpose algorithm" },
+		{ "none+for", "none cannot be combined with other compression settings" },
+		{ "auto; auto", "more than one default compression" },
 	};
 	const int64 keys[] = {1, 2};
 	StringInfoData a, b;

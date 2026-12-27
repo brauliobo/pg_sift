@@ -26,6 +26,6 @@ if [[ -z ${CI:-} && -z ${SIFT_LINT_NOCACHE:-} ]]; then
 	pg_inc=$("$pg_config" --includedir-server 2>/dev/null || true)
 	cc_ver=$("${CC:-gcc}" --version 2>/dev/null | head -n 1 || true)
 	digest=$(printf '%s\n' "$pg_config" "$pg_ver" "$pg_inc" "$cc_ver" | "$ROOT/scripts/build/sha256.sh" | cut -c1-64)
-	exec "$ROOT/scripts/check/lint-cache.sh" unit-compile --digest "$digest" src test/unit test/common scripts/check/unit-compile.sh -- "$ROOT/scripts/check/unit-compile.sh" --run
+	exec "$ROOT/scripts/check/lint-cache.sh" unit-compile --digest "$digest" include postgres shaders test/unit test/common scripts/check/unit-compile.sh -- "$ROOT/scripts/check/unit-compile.sh" --run
 fi
 do_compile

@@ -52,6 +52,10 @@ def anon_kb(pid):
 def build_tables(n):
     script(f"""
 drop table if exists f{n}, d{n} cascade;
+create table d{n} as select g as id, g % 7 as cls, 'dim' || g as label from generate_series(1, {n}) g;
+alter table d{n} add primary key (id);
+create index d{n}_col on d{n} using sift_col (id, cls);
+vacuum (freeze, analyze) d{n};
 create table f{n} as
 select g as id, g as k_hi, g % 5000 as k_mid, g % 10 as k_lo, (array['DE','FR','US','BR','JP','AR','CL','PE'])[1 + g % 8] as cat,
        'name' || (g::bigint * 7919) % 1000000 as txt, ((g::bigint * 7919) % 29500)::numeric / 100 as amount, (g::bigint * 7919 % 29500)::float8 / 100 as fl,
@@ -60,13 +64,9 @@ select g as id, g as k_hi, g % 5000 as k_mid, g % 10 as k_lo, (array['DE','FR','
        (array['charger','speaker','headphones','keyboard','lamp','monitor','camera'])[1 + (g / 8) % 7] || ' w' || (g % 20000) as title
 from generate_series(1, {n}) g;
 alter table f{n} add primary key (id);
-create index f{n}_col on f{n} using sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts);
+create index f{n}_col on f{n} using sift_col (k_hi, k_mid, k_lo, cat, txt, amount, fl, ts) with (connect = 'k_hi -> d{n}(id)');
 create index f{n}_bm on f{n} using sift (title);
 vacuum analyze f{n};
-create table d{n} as select g as id, g % 7 as cls, 'dim' || g as label from generate_series(1, {n}) g;
-alter table d{n} add primary key (id);
-create index d{n}_col on d{n} using sift_col (id, cls);
-vacuum analyze d{n};
 """)
 
 
@@ -115,7 +115,8 @@ keys(root, name, level) as (select name, name, level from ctx where name in ({na
 {select};"""
 
 
-CACHES = ("sift cache dictionaries", "sift cache lookup tables", "sift cache segments", "sift cache partition facts", "sift cache value store view")
+CACHES = ("sift cache dictionaries", "sift cache dimensions", "sift cache segments",
+          "sift cache f2 table part pins", "sift cache f2 stores", "sift cache plan snapshots", "sift cache value store view")
 def cache_held_sql():
     return held_sql(CACHES, """select 'HELD', coalesce(sum(c.total_bytes), 0) / 1024 from ctx c
 where c.name in (select root from keys) or exists (select 1 from keys k where c.parent = k.name and c.level = k.level + 1)""")
@@ -174,15 +175,15 @@ def rows_at(n, budget_kb):
 def evict_case(n, a, b):
     """statement a fills one cache, b another: under a budget no case reaches both stay; for some budget b makes a's cache give way to its own, and the rows a budget gives are those of none"""
     free = held_by(n, a, b, FREE_BUDGET_KB)
-    kept = free["A"].get("tables", 0)
-    if not (kept > 0 and free["B"].get("tables") == kept and free["B"].get("segments", 0) > 0):
+    kept = free["A"].get("dimensions", 0)
+    if not (kept > 0 and free["B"].get("dimensions") == kept and free["B"].get("segments", 0) > 0):
         return False, f"a budget no case reaches did not keep both caches: {free}"
     for permille in range(1000, 1100, 4):
         budget = kept * permille // 1000
         got = held_by(n, a, b, budget)
-        if got["A"].get("tables", 0) > 0 and got["B"].get("tables", 0) < got["A"]["tables"] and got["B"].get("segments", 0) > 0:
+        if got["A"].get("dimensions", 0) > 0 and got["B"].get("dimensions", 0) < got["A"]["dimensions"] and got["B"].get("segments", 0) > 0:
             same = rows_at(n, 1024) == rows_at(n, FREE_BUDGET_KB) == rows_at(n, budget)
-            return same, f"budget {budget} kB: lookup {got['A']['tables']} -> {got['B']['tables']} kB for segments {got['B']['segments']} kB; rows {'equal' if same else 'DIFFER'}"
+            return same, f"budget {budget} kB: lookup {got['A']['dimensions']} -> {got['B']['dimensions']} kB for segments {got['B']['segments']} kB; rows {'equal' if same else 'DIFFER'}"
     return False, f"no budget made the segment cache take room from the lookup cache: {free}"
 
 

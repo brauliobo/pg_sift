@@ -1,0 +1,653 @@
+//! `catch_unwind` FFI guard and panic hook.
+//!
+//! Guarantees that no Rust panic ever unwinds across an `extern "C"` boundary
+//! into PostgreSQL, SQLite, or MariaDB.
+
+use core::any::Any;
+use core::cell::{Cell, RefCell, UnsafeCell};
+use core::ffi::{CStr, c_char};
+use core::panic::AssertUnwindSafe;
+use std::panic;
+use std::sync::Once;
+
+use sift_abi::SiftErrBuf;
+#[cfg(feature = "host-pg")]
+use sift_abi::SiftErrBufUninit;
+pub use sift_abi::SiftStatus;
+use sift_host::SiftError;
+
+static PANIC_HOOK_ONCE: Once = Once::new();
+
+thread_local! {
+    static LAST_PANIC: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Installs the process-wide panic hook once during `sift_rs_init()`.
+///
+/// Captures panic payload and file:line into thread-local storage without
+/// writing unstructured noise to the host's stderr.
+pub fn install_panic_hook() {
+    PANIC_HOOK_ONCE.call_once(|| {
+        panic::set_hook(Box::new(|info| {
+            let mut out = String::with_capacity(192);
+            if let Some(loc) = info.location() {
+                use core::fmt::Write;
+                let _ = write!(out, "{}:{}: ", loc.file(), loc.line());
+            }
+            if let Some(s) = info.payload().downcast_ref::<&str>() {
+                out.push_str(s);
+            } else if let Some(s) = info.payload().downcast_ref::<String>() {
+                out.push_str(s);
+            } else {
+                out.push_str("rust panic");
+            }
+            LAST_PANIC.with(|cell| {
+                let mut buf = cell.borrow_mut();
+                buf.clear();
+                buf.push_str(&out);
+            });
+        }));
+    });
+}
+
+/// Non-generic core of [`run_ffi`] so `catch_unwind` and error-reporting glue
+/// are monomorphized once across the workspace without emitting vtables.
+///
+/// # Safety
+/// - `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
+/// - `call(data)` must be valid to invoke once.
+#[inline(never)]
+pub unsafe fn run_ffi_raw(
+    err_out: *mut SiftErrBuf,
+    data: *mut core::ffi::c_void,
+    call: unsafe fn(*mut core::ffi::c_void) -> Result<(), SiftError>,
+) -> SiftStatus {
+    match panic::catch_unwind(AssertUnwindSafe(|| unsafe { call(data) })) {
+        Ok(Ok(())) => SiftStatus::Ok,
+        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
+        Ok(Err(e)) => unsafe { report_error(err_out, e) },
+        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
+        Err(payload) => unsafe { report_panic(err_out, payload) },
+    }
+}
+
+/// Executes `f` inside `catch_unwind`, translating `Result<(), SiftError>` and
+/// panics into `(SiftStatus, SiftErrBuf)`.
+///
+/// # Safety
+/// `err_out` must be either null or a valid, writable, properly aligned
+/// `*mut SiftErrBuf` for the duration of this call.
+#[inline]
+pub unsafe fn run_ffi<F>(err_out: *mut SiftErrBuf, f: F) -> SiftStatus
+where
+    F: FnOnce() -> Result<(), SiftError>,
+{
+    unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(
+        data: *mut core::ffi::c_void,
+    ) -> Result<(), SiftError> {
+        // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked at most once.
+        let func = unsafe { core::ptr::read(data.cast::<F>()) };
+        func()
+    }
+    let mut f = core::mem::ManuallyDrop::new(f);
+    // SAFETY: `f` is read and consumed exactly once by `invoke::<F>` inside `run_ffi_raw`.
+    unsafe {
+        run_ffi_raw(
+            err_out,
+            (&raw mut f).cast::<core::ffi::c_void>(),
+            invoke::<F>,
+        )
+    }
+}
+
+/// Out-of-line core for `SIFT_HOST_TRY` wrappers (`c_try`, `pg_try`) that lease
+/// a pooled `SiftErrBuf` and invoke a C `try_fn(tramp, arg, err)` without
+/// inlining `HostErrPool` or `SiftErrBuf::default()` into every call site.
+///
+/// # Safety
+/// `try_fn` must invoke `tramp(arg)` at most once and only write errors to `err`.
+#[inline(never)]
+pub unsafe fn call_try_raw(
+    try_fn: unsafe extern "C" fn(
+        unsafe extern "C" fn(*mut core::ffi::c_void),
+        *mut core::ffi::c_void,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
+    tramp: unsafe extern "C" fn(*mut core::ffi::c_void),
+    arg: *mut core::ffi::c_void,
+) -> Result<(), SiftError> {
+    call_host(|eb| unsafe { try_fn(tramp, arg, eb as *mut SiftErrBuf) })
+}
+
+/// # Safety
+/// `err_out` must be null or a valid, writable `SiftErrBuf`.
+#[cold]
+#[inline(never)]
+unsafe fn report_error(err_out: *mut SiftErrBuf, e: SiftError) -> SiftStatus {
+    // SAFETY: caller upholds `err_out` contract.
+    unsafe { write_error(err_out, &e) }
+}
+
+/// Generates compact raw-pointer byte-offset accessor functions for opaque C structs.
+#[macro_export]
+macro_rules! ptr_field_accessors {
+    ($( $vis:vis fn $name:ident ( $p:ident : *mut $base:ty ) -> *mut $ty:ty = @$off:expr ; )*) => {
+        $(
+            #[inline]
+            $vis fn $name($p: *mut $base) -> *mut $ty {
+                // SAFETY: caller guarantees `$p` is valid for byte offset `$off`.
+                unsafe { $p.byte_add($off).cast() }
+            }
+        )*
+    };
+    (val; $( $vis:vis fn $name:ident ( $p:ident : *const $base:ty ) -> $ty:ty = @$off:expr ; )*) => {
+        $(
+            #[inline]
+            $vis fn $name($p: *const $base) -> $ty {
+                // SAFETY: caller guarantees `$p` is valid for byte offset `$off`.
+                unsafe { *$p.byte_add($off).cast() }
+            }
+        )*
+    };
+}
+
+/// Frees `p` via `sift_host_free` if non-null.
+///
+/// # Safety
+/// `p` must be null or a valid host-allocated pointer.
+#[inline]
+pub unsafe fn free_opt<T>(p: *mut T) {
+    if !p.is_null() {
+        // SAFETY: caller upholds `p` allocation contract.
+        unsafe { crate::c::sift_host_free(p.cast::<core::ffi::c_void>()) };
+    }
+}
+
+/// Writes `val` into `out` if non-null.
+///
+/// # Safety
+/// `out` must be null or a valid, aligned, writable pointer to `T`.
+#[inline]
+pub unsafe fn write_opt<T>(out: *mut T, val: T) {
+    if !out.is_null() {
+        // SAFETY: caller upholds `out` contract.
+        unsafe { *out = val };
+    }
+}
+
+/// Writes `e` into `err_out` (if non-null) and returns its `SiftStatus`.
+///
+/// # Safety
+/// `err_out` must be null or a valid, writable `SiftErrBuf`.
+#[cold]
+#[inline(never)]
+pub unsafe fn write_error(err_out: *mut SiftErrBuf, e: &SiftError) -> SiftStatus {
+    // SAFETY: caller upholds `err_out` contract.
+    if let Some(eb) = unsafe { err_out.as_mut() } {
+        e.write_to_buf(eb);
+    }
+    e.status()
+}
+
+/// # Safety
+/// `err_out` must be null or a valid, writable `SiftErrBuf`.
+#[cold]
+#[inline(never)]
+unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) -> SiftStatus {
+    LAST_PANIC.with(|cell| {
+        let msg = cell.borrow();
+        let text = if msg.is_empty() {
+            "unexpected rust panic"
+        } else {
+            msg.as_str()
+        };
+        // SAFETY: caller upholds `err_out` contract.
+        if let Some(eb) = unsafe { err_out.as_mut() } {
+            eb.set(SiftStatus::ErrPanic, text, "", "");
+        }
+    });
+    SiftStatus::ErrPanic
+}
+
+/// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
+#[cold]
+#[inline(never)]
+pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
+    match st {
+        SiftStatus::ErrArenaFull => SiftError::new(sift_host::SiftErrorKind::ArenaFull {
+            requested: eb.arg0,
+            remaining: eb.arg1,
+        }),
+        _ => SiftError::from_err_buf(st, eb),
+    }
+}
+
+/// Materializes a fully-initialized `SiftErrBuf` from a `SiftErrBufUninit` on
+/// the cold error path by copying only the initialized header and written
+/// string prefixes (`0..len`), so uninitialized payload bytes are never read.
+///
+/// # Safety
+/// The C callback that produced a non-`Ok` status must have initialized at
+/// least `eb.msg_len` bytes of `eb.msg`, `eb.detail_len` bytes of `eb.detail`,
+/// and `eb.hint_len` bytes of `eb.hint` (or left the lengths at 0).
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftError {
+    let mut full = SiftErrBuf::default();
+    full.status = eb.status;
+    full.arg0 = eb.arg0;
+    full.arg1 = eb.arg1;
+    let copy_part = |dst: &mut [u8], src: &[core::mem::MaybeUninit<u8>], len: u32| -> u32 {
+        let n = (len as usize).min(dst.len().saturating_sub(1));
+        if n > 0 {
+            // SAFETY: caller guarantees `src[..n]` was written by the C error path.
+            unsafe {
+                core::ptr::copy_nonoverlapping(src.as_ptr().cast::<u8>(), dst.as_mut_ptr(), n);
+            }
+            dst[n] = 0;
+        }
+        n as u32
+    };
+    full.msg_len = copy_part(&mut full.msg, &eb.msg, eb.msg_len);
+    full.detail_len = copy_part(&mut full.detail, &eb.detail, eb.detail_len);
+    full.hint_len = copy_part(&mut full.hint, &eb.hint, eb.hint_len);
+    err_from_buf(st, &full)
+}
+
+const HOST_ERR_POOL_DEPTH: usize = 16;
+
+struct HostErrPool {
+    depth: Cell<usize>,
+    bufs: [UnsafeCell<SiftErrBuf>; HOST_ERR_POOL_DEPTH],
+}
+
+impl HostErrPool {
+    const fn new() -> Self {
+        Self {
+            depth: Cell::new(0),
+            bufs: [const { UnsafeCell::new(SiftErrBuf::zeroed()) }; HOST_ERR_POOL_DEPTH],
+        }
+    }
+}
+
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+// SAFETY: Production PostgreSQL call_host callbacks (SIFT_HOST_TRY -> PG C API) run strictly
+// on the single backend thread; `testing` builds (including multi-threaded `test/unit` TSan)
+// use `thread_local!` below.
+unsafe impl Sync for HostErrPool {}
+
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+static HOST_ERR_POOL: HostErrPool = HostErrPool::new();
+
+#[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+thread_local! {
+    static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
+}
+
+#[cold]
+#[inline(never)]
+fn alloc_overflow_err_buf() -> Box<SiftErrBuf> {
+    Box::<SiftErrBuf>::default()
+}
+
+#[inline]
+pub fn result_out<T>(
+    mut out: T,
+    f: impl FnOnce(&mut T) -> Result<(), SiftError>,
+) -> Result<T, SiftError> {
+    f(&mut out)?;
+    Ok(out)
+}
+
+#[inline]
+pub fn host_out<T>(
+    mut output: T,
+    call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
+) -> Result<T, SiftError> {
+    call_host(|err| call(&mut output, err))?;
+    Ok(output)
+}
+
+/// Calls a status-returning host function with a trailing error buffer.
+/// Arguments are evaluated once, inside the same buffer lease as the call.
+#[macro_export]
+macro_rules! host_result {
+    ($($call:ident)::+($($arg:expr),* $(,)?)) => {
+        $crate::guard::call_host(|err| $($call)::+($($arg,)* err))
+    };
+    (($callee:expr)($($arg:expr),* $(,)?)) => {
+        $crate::guard::call_host(|err| ($callee)($($arg,)* err))
+    };
+    ($recv:ident.$method:ident($($arg:expr),* $(,)?)) => {
+        $crate::guard::call_host(|err| $recv.$method($($arg,)* err))
+    };
+}
+
+/// Reentrant callbacks borrow distinct error buffers until the outer call returns.
+#[inline]
+pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    let eb = acquire_err_buf();
+    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
+    let st = f(unsafe { &mut *eb });
+    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
+    unsafe { release_err_buf(eb, st) }
+}
+
+#[inline(never)]
+fn acquire_err_buf() -> *mut SiftErrBuf {
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+    return HOST_ERR_POOL.acquire();
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+    HOST_ERR_POOL.with(HostErrPool::acquire)
+}
+
+/// # Safety
+/// `eb` must be the pointer returned by the matching [`acquire_err_buf`] call.
+#[inline(never)]
+unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+    return unsafe { HOST_ERR_POOL.release(eb, st) };
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+    HOST_ERR_POOL.with(|pool| unsafe { pool.release(eb, st) })
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn with_err_buf<R>(f: impl FnOnce(&mut SiftErrBuf) -> R) -> R {
+    let eb = acquire_err_buf();
+    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
+    let out = f(unsafe { &mut *eb });
+    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
+    let _ = unsafe { release_err_buf(eb, SiftStatus::Ok) };
+    out
+}
+
+#[cold]
+#[inline(never)]
+fn host_try_err_and_clear(st: SiftStatus, eb: &mut SiftErrBuf) -> SiftError {
+    let err = err_from_buf(st, eb);
+    eb.clear_header();
+    err
+}
+
+#[cold]
+#[inline(never)]
+unsafe fn release_overflow_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+    // SAFETY: `eb` was allocated via `Box::into_raw(alloc_overflow_err_buf())`.
+    let eb = unsafe { Box::from_raw(eb) };
+    if st.is_ok() {
+        Ok(())
+    } else {
+        Err(err_from_buf(st, &eb))
+    }
+}
+
+impl HostErrPool {
+    #[inline]
+    fn acquire(&self) -> *mut SiftErrBuf {
+        let depth = self.depth.get();
+        match self.bufs.get(depth) {
+            Some(slot) => {
+                self.depth.set(depth + 1);
+                slot.get()
+            }
+            None => Box::into_raw(alloc_overflow_err_buf()),
+        }
+    }
+
+    /// # Safety
+    /// `eb` must be the pointer returned by the matching [`Self::acquire`] call.
+    #[inline]
+    unsafe fn release(&self, eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+        let base = self.bufs.as_ptr() as usize;
+        let size = core::mem::size_of_val(&self.bufs);
+        let addr = eb as usize;
+        if addr >= base && addr < base + size {
+            let idx = (addr - base) / core::mem::size_of::<UnsafeCell<SiftErrBuf>>();
+            self.depth.set(idx);
+            if st.is_ok() {
+                Ok(())
+            } else {
+                // SAFETY: `eb` is the leased pool slot for this depth.
+                Err(host_try_err_and_clear(st, unsafe { &mut *eb }))
+            }
+        } else {
+            // SAFETY: `eb` is outside `self.bufs`, so it was heap-allocated in `acquire`.
+            unsafe { release_overflow_err_buf(eb, st) }
+        }
+    }
+}
+
+/// Runs a single `SIFT_HOST_TRY` callback inside `run_ffi`, forwarding errors to `err_out`.
+///
+/// # Safety
+/// `err_out` must be null or a valid, writable `SiftErrBuf`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn run_host_try(
+    err_out: *mut SiftErrBuf,
+    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
+) -> SiftStatus {
+    // SAFETY: caller upholds `err_out` contract.
+    unsafe { run_ffi(err_out, || call_host(f)) }
+}
+
+/// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null or zero-length).
+///
+/// # Safety
+/// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` readable `T` elements.
+#[inline]
+pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+    if len == 0 || ptr.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller guarantees `ptr` holds `len` valid readable elements.
+        unsafe { core::slice::from_raw_parts(ptr, len) }
+    }
+}
+
+/// Converts a nullable `(ptr, len)` pair into a mutable slice (`&mut []` if null or zero-length).
+///
+/// # Safety
+/// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` writable `T` elements.
+#[inline]
+pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
+    if len == 0 || ptr.is_null() {
+        &mut []
+    } else {
+        // SAFETY: caller guarantees `ptr` holds `len` valid writable elements.
+        unsafe { core::slice::from_raw_parts_mut(ptr, len) }
+    }
+}
+
+/// Initializes a host output buffer from a Rust slice.
+///
+/// # Safety
+/// For nonempty input, dst must be aligned and exclusively writable for src.len() elements.
+#[inline]
+pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
+    if !src.is_empty() {
+        // SAFETY: the caller supplies storage, which need not be initialized.
+        unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
+    }
+}
+
+/// # Safety
+/// dst must be exclusively writable for src.len() bytes and a trailing NUL.
+#[inline]
+pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
+    // SAFETY: the caller supplies storage for both the bytes and terminator.
+    let slots = unsafe {
+        core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), src.len() + 1)
+    };
+    for (slot, byte) in slots.iter_mut().zip(src.iter().copied().chain([0])) {
+        slot.write(byte);
+    }
+}
+
+/// # Safety
+/// A non-null pointer must reference a NUL-terminated string readable for `'a`.
+#[inline]
+pub unsafe fn opt_cstr<'a>(ptr: *const c_char) -> Option<&'a str> {
+    if ptr.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
+}
+
+/// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
+/// when `ptr` is null or contains invalid UTF-8.
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string
+/// readable for `'a`.
+#[inline]
+pub unsafe fn cstr_or_empty<'a>(ptr: *const c_char) -> &'a str {
+    unsafe { opt_cstr(ptr) }.unwrap_or("")
+}
+
+/// Transfers an owned `Vec<u8>` buffer to C via `(out_ptr, out_len, out_cap)`.
+///
+/// # Safety
+/// `out_ptr`, `out_len`, and `out_cap` must be valid writable pointers.
+#[inline]
+pub unsafe fn export_vec_parts(
+    mut buf: Vec<u8>,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+    out_cap: *mut usize,
+) {
+    let ptr = buf.as_mut_ptr();
+    let len = buf.len();
+    let cap = buf.capacity();
+    core::mem::forget(buf);
+    // SAFETY: caller provides valid writable out pointers.
+    unsafe {
+        *out_ptr = ptr;
+        *out_len = len;
+        *out_cap = cap;
+    }
+}
+
+/// Reads an unaligned little-endian `u64` from `b[off..off + 8]`.
+#[inline]
+pub fn read_le_u64(b: &[u8], off: usize) -> u64 {
+    let mut a = [0u8; 8];
+    a.copy_from_slice(&b[off..off + 8]);
+    u64::from_le_bytes(a)
+}
+
+/// Rate-limits per-relation warnings in a small fixed LRU slot table.
+pub fn warn_due_in_slots(
+    slots: &mut [(u32, i64)],
+    relid: u32,
+    now_us: i64,
+    interval_us: i64,
+) -> bool {
+    let mut at = 0usize;
+    for i in 0..slots.len() {
+        if slots[i].0 == relid {
+            at = i;
+            break;
+        }
+        if slots[i].1 < slots[at].1 {
+            at = i;
+        }
+    }
+    if slots[at].0 == relid && now_us.saturating_sub(slots[at].1) < interval_us {
+        return false;
+    }
+    slots[at] = (relid, now_us);
+    true
+}
+
+/// Selects the active SIMD kernel table pointer for effective level `eff`.
+#[inline]
+pub fn select_simd_table<T>(
+    eff: u32,
+    avx2_lvl: u32,
+    avx512_lvl: u32,
+    neon_lvl: u32,
+    scalar: *const T,
+    avx2: *const T,
+    avx512: *const T,
+    neon: *const T,
+) -> *const T {
+    #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
+    if eff >= neon_lvl {
+        return neon;
+    }
+    #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+    {
+        if eff == avx512_lvl {
+            return avx512;
+        }
+        if eff == avx2_lvl {
+            return avx2;
+        }
+    }
+    let _ = (eff, avx2_lvl, avx512_lvl, neon_lvl, avx2, avx512, neon);
+    scalar
+}
+
+/// Wraps an `extern "C"` entrypoint body in `run_ffi`.
+#[macro_export]
+macro_rules! ffi_guard {
+    ($err:expr, $body:block) => {{
+        let _err_out = $err;
+        let _f = || $body;
+        // SAFETY: the enclosing `unsafe extern "C" fn` upholds the C caller's
+        // contract that `_err_out` is null or a valid writable `SiftErrBuf`.
+        unsafe { $crate::guard::run_ffi(_err_out, _f) }
+    }};
+}
+
+/// Evaluates `$expr` to a [`SiftStatus`] and returns early when it is not `Ok`.
+///
+/// - `try_status!(value, expr)` unwraps a result or returns its error status.
+/// - `try_status!(expr)` returns the non-`Ok` status directly.
+/// - `try_status!(expr => ret)` returns `$ret` on any non-`Ok` status.
+#[macro_export]
+macro_rules! try_status {
+    (value, $expr:expr $(,)?) => {
+        match $expr {
+            Ok(value) => value,
+            Err(status) => return status,
+        }
+    };
+    ($expr:expr) => {{
+        let _st: $crate::guard::SiftStatus = $expr;
+        if _st != $crate::guard::SiftStatus::Ok {
+            return _st;
+        }
+    }};
+    ($expr:expr => $ret:expr) => {{
+        let _st: $crate::guard::SiftStatus = $expr;
+        if _st != $crate::guard::SiftStatus::Ok {
+            return $ret;
+        }
+    }};
+}
+
+/// Runs an infallible FFI callback body inside `catch_unwind`, returning
+/// `$fallback` if a panic occurs so unwinding never crosses `extern "C"`.
+#[macro_export]
+macro_rules! ffi_catch_or {
+    ($fallback:expr, $body:expr) => {{
+        ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| $body))
+            .unwrap_or_else(|_| $fallback)
+    }};
+}
+
+/// Stably compact a host buffer and return the length of its retained prefix.
+#[inline]
+pub fn retain_prefix<T: Copy>(items: &mut [T], mut keep: impl FnMut(&T) -> bool) -> usize {
+    let mut len = 0;
+    for i in 0..items.len() {
+        if keep(&items[i]) {
+            items[len] = items[i];
+            len += 1;
+        }
+    }
+    len
+}

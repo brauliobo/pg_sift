@@ -236,7 +236,7 @@ CREATE FUNCTION sift._test_row_key_bytes(idx regclass, n int) RETURNS int8
 -- n syntax checks of the value of an option (preagg, rollup_leaves, calendar_columns), asked in a context of their own (src/col/f1/test/alloc.c): the bytes that context holds, exact
 CREATE FUNCTION sift._test_option_syntax_bytes(option text, opt text, n int) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_option_syntax_bytes' LANGUAGE C STRICT;
--- Memory trackers (src/core/memtrack.h): the trackers this backend ran and the most memory each held at a measurement; reset clears the marks.
+-- Memory trackers (src/core/cachebudget.h): the trackers this backend ran and the most memory each held at a measurement; reset clears the marks.
 CREATE FUNCTION sift._test_mem_highwater(reset bool DEFAULT false, OUT scope text, OUT peak int8, OUT budget int8, OUT begins int8, OUT checks int8, OUT parent text) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_mem_highwater' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_member_probes(reset bool DEFAULT false) RETURNS int8

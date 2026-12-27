@@ -1,0 +1,72 @@
+use core::ffi::c_int;
+use sift_agg_two::cohort_exec::{
+    cohort_effective_dead_dim, cohort_non_stream_fold_action, cohort_plan_stream,
+    cohort_star_route_shareable,
+};
+pub fn sift_rs_two_cohort_star_route_ok(
+    lead_has_star: bool,
+    cand_has_star: bool,
+    lead_ndims: c_int,
+    cand_ndims: c_int,
+    lead_has_route: bool,
+    lead_route_has_keys: bool,
+    lead_route_dim: c_int,
+    cand_has_route: bool,
+    cand_route_has_keys: bool,
+    cand_route_dim: c_int,
+) -> bool {
+    cohort_star_route_shareable(
+        lead_has_star,
+        cand_has_star,
+        lead_ndims,
+        cand_ndims,
+        lead_has_route,
+        lead_route_has_keys,
+        lead_route_dim,
+        cand_has_route,
+        cand_route_has_keys,
+        cand_route_dim,
+    )
+}
+pub fn sift_rs_two_effective_dead_dim(
+    dead_left_dim: c_int,
+    guard_blocks: bool,
+    lookup_relid_valid: bool,
+    lookup_skip_unsafe: bool,
+) -> c_int {
+    cohort_effective_dead_dim(
+        dead_left_dim,
+        guard_blocks,
+        lookup_relid_valid,
+        lookup_skip_unsafe,
+    )
+}
+pub fn sift_rs_two_cohort_plan_stream(
+    ok_multi: bool,
+    cohort_stream_ok: bool,
+    h: &[bool],
+    ns: &[bool],
+    sp: &mut [c_int],
+    nstream_out: &mut c_int,
+) -> bool {
+    let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
+    *nstream_out = nstream as c_int;
+    any
+}
+pub fn sift_rs_two_cohort_fold_action(
+    fold_was_null: bool,
+    fold_non_null: bool,
+    any_non_disj_ok: bool,
+    n_handled: c_int,
+    all_handled_disj: bool,
+    any_bailed: bool,
+) -> u8 {
+    cohort_non_stream_fold_action(
+        fold_was_null,
+        fold_non_null,
+        any_non_disj_ok,
+        n_handled,
+        all_handled_disj,
+        any_bailed,
+    ) as u8
+}

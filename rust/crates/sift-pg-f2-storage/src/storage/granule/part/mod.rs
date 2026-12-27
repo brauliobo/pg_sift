@@ -1,0 +1,286 @@
+pub use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
+pub mod join;
+pub mod read;
+pub mod read_exports;
+pub mod read_tids;
+pub mod write;
+pub mod write_abi;
+pub mod write_stream;
+pub use crate::f2::consts::SEC_ZONES;
+pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
+use crate::f2::storage::abi::base::CGranuleDesc;
+pub use crate::f2::storage::abi::consts::{
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_TID_OFFSETS,
+    SEC_VARIANT_EXC, SEC_VERS,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_GRANULE_MAGIC,
+};
+use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
+use crate::f2::storage::l0::gbuf::CByteRange;
+use crate::f2::storage::l0::vers_codec::{sift_vers_v2_decode_slice, sift_vers_v2_validate_hdr};
+use crate::f2::storage::part::base::read::{
+    sift_r3_part_read_bytes, sift_r3_part_read_ranges, sift_r3_part_read_section_kept,
+};
+use core::ffi::{c_char, c_int, c_void};
+pub use join::*;
+pub use read::*;
+pub(crate) use read_exports::*;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+pub use write::*;
+pub use write_stream::*;
+pub const MIN_ZSTD_DICTIONARY_BYTES: u64 =
+    sift_pg_base::abi::consts_shared::SIFT_ZSTD_DICT_MIN_BYTES as u64;
+pub use crate::f2::consts::GRANULE_FRAME_ROWS;
+pub use crate::f2::consts::SIFT_ZSTD_DICT_MAX_BYTES;
+pub use crate::f2::storage::abi::base::CRowVer;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_ENC_FRAMED, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, SIFT_IOS_SELECTIVE,
+    SIFT_PART_F24_COMPACT_VERS,
+};
+pub use crate::f2::storage::codec::p1::CDictsEntry;
+pub use sift_pg_col::host::types::part::{CLazyGranule, CPartDict, CPartDicts, SIFT_IOS_FULL_SEQ};
+/// C-ABI mirror of `SiftTStrideHeader` (8 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CTStrideHeader {
+    pub ngranules: u32,
+    pub total_strides: u32,
+}
+pub use crate::f2::storage::build::proj_scan::CTimeStride;
+/// C-ABI mirror of `SiftChunkFrameHdr` (8 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CChunkFrameHdr {
+    pub nframes: u32,
+    pub frame_rows: u32,
+}
+/// C-ABI mirror of `SiftVersV2Hdr` (16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CVersV2Hdr {
+    pub magic: u32,
+    pub version: u16,
+    pub bit_width: u8,
+    pub pad: u8,
+    pub palette_n: u32,
+    pub pad2: u32,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct CPartAux {
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub vers_base: *mut u64,
+    pub vers_palette: *mut CRowVer,
+    pub vers_palette_n: u32,
+    pub vers_bit_width: u8,
+    pub vers_v2_loaded: bool,
+    pub _pad0: [u8; 2],
+    pub vers_indices_off: u64,
+    pub tstride_off: *mut u32,
+    pub tstride_vals: *mut CTimeStride,
+    pub tstride_ng: u32,
+    pub _pad1: u32,
+    pub tstride_data: u64,
+    pub tid_end: *mut u32,
+}
+const _: () = assert!(core::mem::size_of::<CDictsEntry>() == 24);
+const _: () = assert!(core::mem::size_of::<CPartDict>() == 40);
+const _: () = assert!(core::mem::size_of::<CPartDicts>() == 24);
+const _: () = assert!(core::mem::size_of::<CLazyGranule>() == 104);
+const _: () = assert!(core::mem::size_of::<CRowVer>() == 8);
+const _: () = assert!(core::mem::size_of::<CTStrideHeader>() == 8);
+const _: () = assert!(core::mem::size_of::<CTimeStride>() == 16);
+const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
+const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
+#[inline]
+pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    unsafe { *p.byte_add(12).cast::<u32>() }
+}
+#[inline]
+pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
+    unsafe { *p.byte_add(30).cast::<u16>() }
+}
+#[inline]
+pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    unsafe { *p.byte_add(48).cast::<u32>() }
+}
+#[inline]
+pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    unsafe { *p.byte_add(100).cast::<u32>() }
+}
+#[inline]
+pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
+    unsafe { *p.byte_add(104).cast::<*mut c_void>() }
+}
+#[inline]
+pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
+    unsafe { *p.byte_add(176).cast::<*const c_void>() }
+}
+#[inline]
+pub(crate) fn part_wide(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_void {
+    unsafe { *p.byte_add(184).cast::<*const c_void>() }
+}
+#[inline]
+pub(crate) fn part_dicts_slot(
+    p: *const sift_pg_col::host::types::CSiftPart,
+) -> *mut *mut CPartDicts {
+    unsafe { p.cast_mut().byte_add(192).cast() }
+}
+#[inline]
+pub(crate) fn part_aux_slot(p: *const sift_pg_col::host::types::CSiftPart) -> *mut *mut CPartAux {
+    unsafe { p.cast_mut().byte_add(216).cast() }
+}
+#[inline]
+pub(crate) fn part_granule_hdrlen(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
+    16 + (part_ncols(p) as u32 + 1) * 16
+}
+#[inline]
+pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
+    unsafe { *gd.cast::<u64>() }
+}
+#[inline]
+pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
+    unsafe { *gd.byte_add(8).cast::<u32>() }
+}
+#[inline]
+pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
+    unsafe { *gd.byte_add(12).cast::<u16>() }
+}
+#[inline]
+pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
+    unsafe { *gd.byte_add(14).cast::<u16>() }
+}
+#[inline]
+pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
+    unsafe { *gd.byte_add(20).cast::<u32>() }
+}
+#[inline]
+pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
+    unsafe { *gd.byte_add(24).cast::<u64>() }
+}
+#[inline]
+pub(crate) fn sec_off(s: *const c_void) -> u64 {
+    unsafe { *s.byte_add(8).cast::<u64>() }
+}
+#[inline]
+pub fn sec_len(s: *const c_void) -> u64 {
+    unsafe { *s.byte_add(16).cast::<u64>() }
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
+    blob: *const u8,
+    blen: u32,
+    nstr: u32,
+    out: &mut usize,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    let mut total = 0u32;
+    let st = unsafe {
+        crate::guard::run_ffi(err, || {
+            sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)
+        })
+    };
+    if st == SiftStatus::Ok {
+        *out = total as usize;
+    }
+    st
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
+    blob: *const u8,
+    blen: u32,
+    nstr: u32,
+    off: *mut u32,
+    bytes: *mut c_char,
+    cap: usize,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            sift_rs_cc_decode_strs_into(
+                blob,
+                blen as usize,
+                nstr,
+                core::ptr::null(),
+                off,
+                bytes,
+                cap,
+            )
+        })
+    }
+}
+#[inline]
+pub(crate) fn sift_r3_gp_part_read_bytes_try(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    off: u64,
+    len: u64,
+    dst: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    sift_r3_part_read_bytes(rel, part, off, len, dst)
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    ranges: *const CByteRange,
+    n: c_int,
+    dst: *mut c_void,
+    mode: c_int,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst.cast(), mode, err) }
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_part_read_sec_kept_try(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    sec: *const c_void,
+    off: u64,
+    len: u64,
+    cx: *mut sift_abi::HostMemCtx,
+    out: &mut *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_part_read_section_kept(rel, part, sec.cast(), off, len, cx, out) }
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_vers_v2_validate_hdr(
+    buf: *const c_char,
+    sec_len: u64,
+    total_rows: u64,
+    out: *mut CVersV2Hdr,
+) -> *const c_char {
+    unsafe { sift_vers_v2_validate_hdr(buf.cast(), sec_len, total_rows, out.cast()) }
+}
+#[inline]
+pub(crate) fn sift_r3_gp_vers_v2_indices_off(palette_n: u32) -> u64 {
+    16 + u64::from(palette_n) * 8
+}
+#[inline]
+pub(crate) unsafe fn sift_r3_gp_vers_v2_decode_slice(
+    pal: *const CRowVer,
+    pal_n: u32,
+    bw: u8,
+    packed: *const u8,
+    bit_off: u32,
+    nrows: u16,
+    out: *mut CRowVer,
+) -> bool {
+    unsafe {
+        sift_vers_v2_decode_slice(
+            pal.cast(),
+            pal_n,
+            bw,
+            packed,
+            bit_off,
+            u32::from(nrows),
+            out.cast(),
+        )
+    }
+}
+pub use crate::host::{
+    sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load,
+    sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_visit_read_ranges_try,
+    sift_r3_gp_visit_tids_cb_try, sift_r3_gp_zstd_create_ddict_try,
+};

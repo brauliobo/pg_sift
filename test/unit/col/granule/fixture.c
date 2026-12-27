@@ -8,10 +8,10 @@
 #include "access/transam.h"
 #include "lib/stringinfo.h"
 
-#include "col/compress.h"
-#include "col/fsst.h"
-#include "col/granule/int.h"
-#include "core/testrng.h"
+#include "col/ffi.h"
+#include "col/col.h"
+#include "col/granule/filter.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 
 enum

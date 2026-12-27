@@ -8,9 +8,8 @@
 
 #include "core/host.h"
 
-#include "col/f1/enc/enc.h"
-#include "col/codec/codec.h"
-#include "col/f1/seg/int.h"
+#include "col/f1/portable.h"
+#include "col/hll.h"
 
 #define NROWS 5000
 

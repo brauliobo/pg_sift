@@ -1,0 +1,508 @@
+use super::*;
+use sift_pg_base::guard::opt_slice;
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn part_encode_schema_impl(
+    out: *mut CStringInfoData,
+    nc: c_int,
+    cols: *const CColIn,
+    kinds: *const c_int,
+    sort_cols: *const u16,
+    sort_flags: *const u8,
+    nsort: c_int,
+    promos: *const CColPromo,
+    npromo: c_int,
+    col_ids: *const CPartColIdentity,
+    ncol_ids: c_int,
+    has_defaults: bool,
+    defaults_stamp: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        if ncol_ids != 0 && ncol_ids != nc {
+            return Err(invalid_err(format!(
+                "sift: a part names {ncol_ids} column identities for {nc} columns"
+            )));
+        }
+        if has_defaults && ncol_ids == 0 {
+            return Err(invalid_err(
+                "sift: a part has defaults but no column identities",
+            ));
+        }
+        let hdr = [
+            nc as u16,
+            (nsort as u16)
+                | if npromo > 0 { SIFT_SCHEMA_EXT_PROMO } else { 0 }
+                | if ncol_ids > 0 {
+                    SIFT_SCHEMA_EXT_ATTNUM
+                } else {
+                    0
+                }
+                | if has_defaults {
+                    SIFT_SCHEMA_EXT_DEFAULTS
+                } else {
+                    0
+                },
+        ];
+        let mut eb = SiftErrBuf::default();
+        let append = |buf: *const u8, len: c_int, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
+            let rc = crate::c::sift_host_stringinfo_append(out.cast(), buf, len as usize, eb);
+            if rc != SiftStatus::Ok {
+                Err(err_from_buf(rc, eb))
+            } else {
+                Ok(())
+            }
+        };
+        let pad8 = |eb: &mut SiftErrBuf| -> Result<(), SiftError> {
+            let rem = (crate::c::sift_host_stringinfo_len(out.cast()) as usize) & 7;
+            if rem == 0 {
+                return Ok(());
+            }
+            use crate::f2::consts::ZEROS;
+            let rc = crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), 8 - rem, eb);
+            if rc != SiftStatus::Ok {
+                Err(err_from_buf(rc, eb))
+            } else {
+                Ok(())
+            }
+        };
+        append(hdr.as_ptr().cast(), 4, &mut eb)?;
+        for c in 0..nc as usize {
+            let k = if !kinds.is_null() {
+                *kinds.add(c) as u8
+            } else {
+                (*cols.add(c)).kind as u8
+            };
+            append(&k, 1, &mut eb)?;
+        }
+        if ((*out).len % 2) != 0 {
+            let z = 0u8;
+            append(&z, 1, &mut eb)?;
+        }
+        if nsort > 0 {
+            append(sort_cols.cast(), nsort * 2, &mut eb)?;
+        }
+        for k in 0..nsort as usize {
+            let f = if !sort_flags.is_null() {
+                *sort_flags.add(k)
+            } else {
+                0
+            };
+            append(&f, 1, &mut eb)?;
+        }
+        if npromo > 0 {
+            let cnt = npromo as u16;
+            pad8(&mut eb)?;
+            append((&raw const cnt).cast(), 2, &mut eb)?;
+            pad8(&mut eb)?;
+            for p in opt_slice(promos, nc as usize) {
+                if p.kind != SIFT_PROMO_NONE {
+                    append(
+                        (p as *const CColPromo).cast(),
+                        core::mem::size_of::<CColPromo>() as c_int,
+                        &mut eb,
+                    )?;
+                }
+            }
+        }
+        if ncol_ids > 0 {
+            pad8(&mut eb)?;
+            append(
+                col_ids.cast(),
+                ncol_ids * core::mem::size_of::<CPartColIdentity>() as c_int,
+                &mut eb,
+            )?;
+        }
+        if has_defaults {
+            let stamp = defaults_stamp as u64;
+            pad8(&mut eb)?;
+            append((&raw const stamp).cast(), 8, &mut eb)?;
+        }
+        Ok(())
+    }
+}
+pub(crate) fn part_add_tstride_section_impl(
+    secs: *mut CSecInput,
+    nsec: *mut c_int,
+    ng: u32,
+    tstride_off: *mut u32,
+    tstride: *const CPartBuf,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut ts = CPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let total = ((*tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
+        let th = CTStrideHeader {
+            ngranules: ng,
+            total_strides: total,
+        };
+        *tstride_off.add(ng as usize) = total;
+        let mut eb = SiftErrBuf::default();
+        for (p, l) in [
+            (
+                (&raw const th).cast::<c_void>(),
+                core::mem::size_of::<CTStrideHeader>() as u64,
+            ),
+            (tstride_off.cast::<c_void>(), (ng as u64 + 1) * 4),
+        ] {
+            let rc = sift_r3_gpw_buf_append_try(&mut ts, p, l, &mut eb);
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
+        }
+        let rc = sift_r3_gpw_buf_pad8_try(&mut ts, &mut eb);
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let rc =
+            sift_r3_gpw_buf_append_try(&mut ts, (*tstride).data.cast(), (*tstride).len, &mut eb);
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_part_add_section(
+            secs,
+            nsec,
+            SEC_GRANULE_TSTRIDE,
+            0,
+            ts.data.cast(),
+            ts.len,
+            false,
+        );
+        Ok(())
+    }
+}
+pub(super) fn part_promos(
+    rows: &CRows,
+    dicts: *mut *mut c_void,
+    npromo: &mut c_int,
+) -> Result<*mut CColPromo, SiftError> {
+    unsafe {
+        let nc = rows.ncols;
+        let pm = scope_alloc(
+            (nc.max(1) as usize) * core::mem::size_of::<CColPromo>(),
+            true,
+        )?
+        .cast::<CColPromo>();
+        let (cols, decl, nrows) = (rows.cols, rows.preagg_decl, rows.nrows);
+        let mut eb = SiftErrBuf::default();
+        for c in 0..nc as usize {
+            let dict = if !dicts.is_null() {
+                *dicts.add(c)
+            } else {
+                ptr::null_mut()
+            };
+            if !dict.is_null() {
+                let skip_dist = dict_enc_n(dict) <= SIFT_PAG_DIST_BM_BITS as u32
+                    && sift_preagg_decl_distinct(decl.cast(), c as c_int);
+                let skip_dim = sift_preagg_decl_dim(decl.cast(), c as c_int);
+                let skip_index = crate::f2::storage::part::skip_build::needs_dict_bitset(
+                    rows.skip_decl,
+                    c,
+                    dict_enc_n(dict),
+                );
+                if skip_dist || skip_dim || skip_index {
+                    continue;
+                }
+            }
+            let mut matched = false;
+            let rc = sift_r3_gpw_promo_infer_try(
+                cols.add(c),
+                nrows,
+                dict,
+                pm.add(c),
+                &mut matched,
+                &mut eb,
+            );
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            if matched {
+                (*pm.add(c)).col = c as u16;
+                if !dicts.is_null() {
+                    *dicts.add(c) = ptr::null_mut();
+                }
+                *npromo += 1;
+            }
+        }
+        if *npromo == 0 {
+            scope_free(pm);
+            return Ok(ptr::null_mut());
+        }
+        Ok(pm)
+    }
+}
+pub(super) fn write_rows_impl(
+    rel: *mut sift_abi::HostRel,
+    part_id: u32,
+    part_gen: u64,
+    level: u16,
+    tier: c_int,
+    rows: *const c_void,
+    memory: *mut *mut c_void,
+) -> Result<CPartDesc, SiftError> {
+    unsafe {
+        sift_r3_gpw_phase_visit(0);
+        let input = &*rows.cast::<CRows>();
+        let n = input.nrows;
+        if n < 1 {
+            return Err(invalid_err("sift: a part holds at least one row"));
+        }
+        let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
+        let old = sift_r3_mcxt_switch((*w).cx.cast());
+        let res = (|| -> Result<(), SiftError> {
+            let mut eb = SiftErrBuf::default();
+            (*w).single_rows = rows;
+            (*w).single_memory = memory;
+            let rc =
+                sift_r3_gpw_buf_reserve_try(&mut (*w).gstart_buf, ((n as u64) + 1) * 4, &mut eb);
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            (*w).gstart = (*w).gstart_buf.data.cast();
+            let (mut from, mut ng) = (0, 0);
+            while from < n {
+                *(*w).gstart.add(ng as usize) = from;
+                from += rows_granule_len_impl(input, from)?;
+                ng += 1;
+            }
+            *(*w).gstart.add(ng as usize) = n;
+            let summarize = level > 0 && !(input.defer_preagg && ng < 16);
+            if tier >= SIFT_TIER_WARM_L1 {
+                let dicts = part_dict_encs(input)?;
+                let mut npromo = 0;
+                let promos = part_promos(input, dicts, &mut npromo)?;
+                let mut codecs = ptr::null_mut();
+                let rc = sift_r3_gpw_codecs_train_try(
+                    rows,
+                    tier,
+                    dicts,
+                    promos,
+                    input.adopt_dicts.cast::<CPartDicts>(),
+                    &mut codecs,
+                    &mut eb,
+                );
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                (*w).dicts = dicts;
+                (*w).promos = promos;
+                (*w).npromo = npromo;
+                (*w).codecs = codecs;
+                if !dicts.is_null() || (*codecs).nentries > 0 {
+                    put_dicts(input, tier, dicts, codecs, &mut (*w).dictsec)?;
+                }
+            }
+            if summarize && memory.is_null() {
+                let mut dl = ptr::null_mut();
+                let rc = sift_r3_gpw_derived_begin_try(rel, input.ncols, rows, &mut dl, &mut eb);
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                (*w).dl = dl;
+            }
+            if summarize && input.preagg {
+                let mut pa = ptr::null_mut();
+                let rc = sift_r3_gpw_preagg_begin_for_rows_try(
+                    rel,
+                    rows,
+                    (*w).dicts.cast(),
+                    (*w).gstart,
+                    ng,
+                    &mut pa,
+                    &mut eb,
+                );
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                (*w).pa = pa;
+            }
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        res?;
+        part_rows_writer_append_impl(w, input)?;
+        part_rows_writer_finish_impl(w)
+    }
+}
+pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
+    unsafe {
+        let input = &*rows.cast::<CRows>();
+        let (nc, nr, cols) = (input.ncols as usize, input.nrows as u64, input.cols);
+        let mut raw = 0u64;
+        for c in 0..nc {
+            if (*cols.add(c)).hint == SIFT_CHINT_UUID {
+                raw += 16 * nr;
+            }
+        }
+        data_bytes.saturating_sub(raw)
+    }
+}
+pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
+    unsafe {
+        let (mut lo, mut hi, mut frozen) = (0u32, 0u32, true);
+        for &x in xmin {
+            if xid_is_normal(x) {
+                frozen = false;
+                lo = if lo != 0 && xid_precedes(lo, x) {
+                    lo
+                } else {
+                    x
+                };
+                hi = if hi != 0 && xid_follows(hi, x) { hi } else { x };
+            }
+        }
+        gi.all_frozen = frozen;
+        gi.min_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { lo });
+        gi.max_xid = sift_r3_gpw_xid_to_fxid(if frozen { FROZEN_XID } else { hi });
+    }
+}
+pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
+    unsafe {
+        let (mut cf, mut n) = (0u16, 0u32);
+        for (r, &t) in (opt_slice(col.tag, nv as usize)).iter().enumerate() {
+            if t == 0 {
+                continue;
+            }
+            n += 1;
+            if t == SIFT_COLTAG_WIDE_BLOB {
+                cf |= SIFT_EXC_CLS_WIDE_BLOB;
+            } else if t == SIFT_COLTAG_UNSURE {
+                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+            } else if t <= SIFT_COLTAG_ROOTKEY {
+                cf |= 1u16 << t;
+                let xplen = col_xplen(col);
+                if t == SIFT_COLTAG_STRING && !xplen.is_null() {
+                    let xl = *xplen.add(r);
+                    if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
+                        cf |= SIFT_EXC_CLS_SHORT_STR;
+                    }
+                }
+            } else {
+                cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
+            }
+        }
+        *n_entries = n;
+        if n > 0 { cf | SIFT_EXC_CLS_VALID } else { 0 }
+    }
+}
+pub unsafe extern "C" fn sift_part_add_section(
+    secs: *mut CSecInput,
+    n: *mut c_int,
+    tag: u16,
+    flags: u16,
+    data: *const c_void,
+    len: u64,
+    inl: bool,
+) {
+    unsafe {
+        let idx = *n;
+        *n = idx + 1;
+        *secs.add(idx as usize) = CSecInput {
+            tag,
+            flags,
+            _pad0: 0,
+            data,
+            len,
+            inline_in_header: inl,
+            _pad1: [0; 7],
+            fill: None,
+            fill_arg: ptr::null_mut(),
+        };
+    }
+}
+pub(crate) fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
+    row_elems_fit_impl(n)
+}
+pub unsafe fn sift_r3_rows_granule_len(
+    rows: *const c_void,
+    from: c_int,
+    out: *mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let n = rows_granule_len_impl(&*rows.cast::<CRows>(), from)?;
+        *out = n;
+        Ok(())
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sift_r3_granule_summarize(
+    g: u32,
+    cnt: c_int,
+    nc: c_int,
+    gi: *const CGranuleIn,
+    gcols: *const CColIn,
+    rec: *const c_char,
+    gd: *mut CGranuleDesc,
+    tix: *mut CTidIndexEntry,
+    tid_end: *mut u32,
+    zones_out: *mut CZone,
+    zone_stride: usize,
+    range_types: *const u32,
+    time_col: c_int,
+    tstride_off: *mut u32,
+    xmin: *const u32,
+    cmin: *const u32,
+    dicts: *const *const c_void,
+    st: *mut CGranuleSummaryState,
+) -> Result<(), sift_host::SiftError> {
+    granule_summarize_impl(
+        g,
+        cnt,
+        nc,
+        gi,
+        gcols,
+        rec,
+        gd,
+        tix,
+        tid_end,
+        zones_out,
+        zone_stride,
+        range_types,
+        time_col,
+        tstride_off,
+        xmin,
+        cmin,
+        dicts,
+        st,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sift_r3_part_encode_schema(
+    out: *mut CStringInfoData,
+    nc: c_int,
+    cols: *const CColIn,
+    kinds: *const c_int,
+    sort_cols: *const u16,
+    sort_flags: *const u8,
+    nsort: c_int,
+    promos: *const CColPromo,
+    npromo: c_int,
+    col_ids: *const CPartColIdentity,
+    ncol_ids: c_int,
+    has_defaults: bool,
+    defaults_stamp: u32,
+) -> Result<(), sift_host::SiftError> {
+    part_encode_schema_impl(
+        out,
+        nc,
+        cols,
+        kinds,
+        sort_cols,
+        sort_flags,
+        nsort,
+        promos,
+        npromo,
+        col_ids,
+        ncol_ids,
+        has_defaults,
+        defaults_stamp,
+    )
+}
+pub unsafe fn sift_r3_part_add_tstride_section(
+    secs: *mut CSecInput,
+    nsec: *mut c_int,
+    ng: u32,
+    tstride_off: *mut u32,
+    tstride: *const CPartBuf,
+) -> Result<(), sift_host::SiftError> {
+    part_add_tstride_section_impl(secs, nsec, ng, tstride_off, tstride)
+}
+pub unsafe fn sift_r3_part_write_rows(
+    rel: *mut sift_abi::HostRel,
+    part_id: u32,
+    part_gen: u64,
+    level: u16,
+    tier: c_int,
+    rows: *const c_void,
+    memory: *mut *mut c_void,
+    out: *mut CPartDesc,
+) -> Result<(), sift_host::SiftError> {
+    let d = write_rows_impl(rel, part_id, part_gen, level, tier, rows, memory)?;
+    unsafe { *out = d };
+    Ok(())
+}

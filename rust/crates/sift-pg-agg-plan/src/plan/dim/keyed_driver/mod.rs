@@ -1,0 +1,194 @@
+#[cfg(feature = "host-pg")]
+pub mod run;
+use core::ffi::{c_char, c_void};
+pub use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
+use sift_agg_vexpr::dim_cache_keyed::{
+    ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot,
+};
+#[inline]
+fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
+    RelLoc {
+        spc_oid: v.spc_oid,
+        db_oid: v.db_oid,
+        rel_number: v.rel_number,
+    }
+}
+#[inline]
+fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
+    CRelFileLocator {
+        spc_oid: v.spc_oid,
+        db_oid: v.db_oid,
+        rel_number: v.rel_number,
+    }
+}
+#[inline]
+fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
+    ConnStamp {
+        lineage: v.lineage,
+        xmin: v.xmin,
+        reserved: v.reserved,
+    }
+}
+#[inline]
+fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
+    CSiftConnStamp {
+        lineage: v.lineage,
+        xmin: v.xmin,
+        reserved: v.reserved,
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CShmKeyedScopeKey {
+    pub sig_h1: u64,
+    pub sig_h2: u64,
+    pub heap_loc: CRelFileLocator,
+    pub btree_loc: CRelFileLocator,
+    pub index_loc: CRelFileLocator,
+    pub pad: u32,
+}
+impl From<CShmKeyedScopeKey> for ScopeKey {
+    #[inline]
+    fn from(v: CShmKeyedScopeKey) -> Self {
+        Self {
+            sig_h1: v.sig_h1,
+            sig_h2: v.sig_h2,
+            heap_loc: rel_loc_from_c(v.heap_loc),
+            btree_loc: rel_loc_from_c(v.btree_loc),
+            index_loc: rel_loc_from_c(v.index_loc),
+        }
+    }
+}
+impl From<ScopeKey> for CShmKeyedScopeKey {
+    #[inline]
+    fn from(v: ScopeKey) -> Self {
+        Self {
+            sig_h1: v.sig_h1,
+            sig_h2: v.sig_h2,
+            heap_loc: rel_loc_to_c(v.heap_loc),
+            btree_loc: rel_loc_to_c(v.btree_loc),
+            index_loc: rel_loc_to_c(v.index_loc),
+            pad: 0,
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CShmKeyedScope {
+    pub used: bool,
+    pub key: CShmKeyedScopeKey,
+    pub generation: u64,
+    pub expr_epoch: u64,
+    pub type_epoch: u64,
+    pub stamp: CSiftConnStamp,
+    pub last_used: u64,
+}
+impl From<CShmKeyedScope> for ScopeSlot {
+    #[inline]
+    fn from(v: CShmKeyedScope) -> Self {
+        Self {
+            used: v.used,
+            key: v.key.into(),
+            generation: v.generation,
+            expr_epoch: v.expr_epoch,
+            type_epoch: v.type_epoch,
+            stamp: conn_stamp_from_c(v.stamp),
+            last_used: v.last_used,
+        }
+    }
+}
+impl From<ScopeSlot> for CShmKeyedScope {
+    #[inline]
+    fn from(v: ScopeSlot) -> Self {
+        Self {
+            used: v.used,
+            key: v.key.into(),
+            generation: v.generation,
+            expr_epoch: v.expr_epoch,
+            type_epoch: v.type_epoch,
+            stamp: conn_stamp_to_c(v.stamp),
+            last_used: v.last_used,
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CShmKeyedProbeKey {
+    pub generation: u64,
+    pub key_h1: u64,
+    pub key_h2: u64,
+    pub key_len: u32,
+    pub pad: u32,
+}
+const _: () =
+    assert!(size_of::<CShmKeyedProbeKey>() == 3 * size_of::<u64>() + 2 * size_of::<u32>());
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CShmKeyedProbeVal {
+    pub key_len: u16,
+    pub row_len: u16,
+    pub has_row: u8,
+    pub pad: [u8; 3],
+    pub data: [c_char; KEYED_INLINE_CAP],
+}
+impl Default for CShmKeyedProbeVal {
+    fn default() -> Self {
+        Self {
+            key_len: 0,
+            row_len: 0,
+            has_row: 0,
+            pad: [0; 3],
+            data: [0; KEYED_INLINE_CAP],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CDkArgs {
+    pub k: *mut c_void,
+    pub ptr_a: *mut c_void,
+    pub ptr_b: *mut c_void,
+    pub bytes_a: *const u8,
+    pub bytes_b: *const u8,
+    pub u64_a: u64,
+    pub u64_b: u64,
+    pub u64_c: u64,
+    pub u32_a: u32,
+    pub u32_b: u32,
+    pub flag_a: bool,
+    pub flag_b: bool,
+    pub flag_c: bool,
+    pub skey: CShmKeyedScopeKey,
+    pub stamp: CSiftConnStamp,
+    pub pkey: CShmKeyedProbeKey,
+    pub pval: CShmKeyedProbeVal,
+}
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum DimKeyedOp {
+    ShmFind = 1,
+    Readable = 2,
+    Stamp = 3,
+    ShmUpsert = 4,
+    ShmLookup = 5,
+    ShmInsert = 6,
+    ShmNoteBytes = 7,
+    LocalProbeFind = 8,
+    LocalProbeKeep = 9,
+    ExtractKey = 10,
+    StoreHit = 11,
+    RunInner = 12,
+    PublishGuards = 13,
+    CloseFallback = 14,
+    HashKey = 15,
+    SetupShmLocal = 16,
+    NextStart = 17,
+    NextOuter = 18,
+    NextFinish = 19,
+    FallbackOpen = 20,
+}
+pub unsafe fn keyed_local_drop(p: *mut c_void) {
+    if !p.is_null() {
+        drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });
+    }
+}

@@ -1,4 +1,4 @@
-#include "col/f2/preagg/path.h"
+#include "col/f2/preagg/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

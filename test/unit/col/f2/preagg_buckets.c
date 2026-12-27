@@ -7,10 +7,73 @@
 
 #include <math.h>
 
-#include "col/api/schema.h"
+#include "col/col.h"
 #include "col/f2/preagg/v2.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
+
+static inline int
+sift_pag_bin_f8(const double *cut, double v)
+{
+	if (isnan(v) || v > cut[1])
+		return 4;
+	if (v == cut[1])
+		return 3;
+	if (v > cut[0])
+		return 2;
+	if (v == cut[0])
+		return 1;
+	return 0;
+}
+
+static inline int
+sift_pag_bin_i64(const double *cut, int64 v)
+{
+	const int64 c0 = (int64) cut[0],
+				c1 = (int64) cut[1];
+
+	if (v > c1)
+		return 4;
+	if (v == c1)
+		return 3;
+	if (v > c0)
+		return 2;
+	if (v == c0)
+		return 1;
+	return 0;
+}
+
+static inline double
+sift_pag_bin_rep_f8(const double *cut, int b)
+{
+	if (b == 0)
+		return -INFINITY;
+	if (b == 1)
+		return cut[0];
+	if (b == 2)
+		return sift_pag_bin_mid(cut);
+	if (b == 3)
+		return cut[1];
+	return INFINITY;
+}
+
+static inline int64
+sift_pag_bin_rep_i64(const double *cut, int b)
+{
+	const int64 c0 = (int64) cut[0],
+				c1 = (int64) cut[1];
+
+	if (b == 0)
+		return c0 - 1;
+	if (b == 1)
+		return c0;
+	if (b == 2)
+		return c0 + 1;
+	if (b == 3)
+		return c1;
+	return c1 + 1;
+}
+
 
 static const SiftColDef defs[] = {
 	{.id = 0,.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.path = "",.name = "id"},
@@ -89,7 +152,12 @@ pg_cmp(double a, double b)
 static bool
 pred(int op, int cmp)
 {
-	return op == 0 ? cmp < 0 : op == 1 ? cmp <= 0 : op == 2 ? cmp == 0 : op == 3 ? cmp != 0 : op == 4 ? cmp > 0 : cmp >= 0;
+	return op == 0	 ? cmp < 0
+		   : op == 1 ? cmp <= 0
+		   : op == 2 ? cmp == 0
+		   : op == 3 ? cmp != 0
+		   : op == 4 ? cmp > 0
+					 : cmp >= 0;
 }
 
 /* Every comparison with a cut takes v as the value of its bin */

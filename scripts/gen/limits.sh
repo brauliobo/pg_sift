@@ -31,20 +31,24 @@ from lib import err, errors, exit_on_errors, read, split_args, strip_comments
 
 mode = sys.argv[1]
 ROOT = os.getcwd()
-SRC = os.path.join(ROOT, 'src')
+INC = os.path.join(ROOT, 'include')
+PG_INC = os.path.join(ROOT, 'postgres', 'include')
 LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
 
 
 # ---- the sources: every #define, the sift_limit() sites ----
 sources = {}
-defs = {}      # name -> [(file from src/, line, body, function-like)]
+defs = {}      # name -> [(file, line, body, function-like)]
 sites = []     # (file, line, id, macro text)
-for dirpath, _, files in os.walk(SRC):
+for base_dir in (INC, PG_INC, os.path.join(ROOT, 'postgres')):
+  for dirpath, _, files in os.walk(base_dir):
+    if base_dir == os.path.join(ROOT, 'postgres') and dirpath.startswith(PG_INC):
+        continue
     for fn in sorted(files):
         if not fn.endswith(('.c', '.h')):
             continue
         path = os.path.join(dirpath, fn)
-        rel = os.path.relpath(path, SRC)
+        rel = os.path.relpath(path, base_dir) if base_dir in (INC, PG_INC) else os.path.relpath(path, ROOT)
         text = strip_comments(read(path))
         sources[rel] = text
         lines = text.split('\n')
@@ -61,13 +65,30 @@ for dirpath, _, files in os.walk(SRC):
                 defs.setdefault(m.group(1), []).append((rel, start + 1, m.group(3).strip(), bool(m.group(2))))
         if rel not in ('core/limits.h', 'core/bounds_eval.h'):
             for m in re.finditer(r'\bsift_limit(?:_or)?\(\s*(\w+)\s*,\s*([^;]*?)\)', text):
-                sites.append((rel, text.count('\n', 0, m.start()) + 1, m.group(1), m.group(2).strip()))
+                sites.append((rel, text.count('\n', 0, m.start()) + 1, m.group(1), m.group(2).strip(), m.group(0).startswith('sift_limit_or')))
+
+RUST = os.path.join(ROOT, 'rust')
+rust_defs = {}
+if os.path.isdir(RUST):
+    for dirpath, _, files in os.walk(RUST):
+        for fn in sorted(files):
+            if not fn.endswith('.rs'):
+                continue
+            path = os.path.join(dirpath, fn)
+            rel = os.path.relpath(path, ROOT)
+            text = strip_comments(read(path))
+            for m in re.finditer(r'^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*:[^=]+=[ \t]*([^;]+);', text, re.M):
+                rust_defs.setdefault(m.group(1), []).append((rel, text.count('\n', 0, m.start()) + 1, m.group(2).strip(), False))
+            for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
+                rid = m.group(1) or m.group(2)
+                sites.append((rel, text.count('\n', 0, m.start()) + 1, rid, '', True))
 
 
 def ev(expr, rel, depth=0):
     if depth > 12:
         raise ValueError('macro nesting too deep')
-    e = re.sub(r'\bUINT64CONST\s*\(', '(', expr)
+    e = re.sub(r'\b\d[\d_]*\d\b', lambda m: m.group(0).replace('_', ''), expr)
+    e = re.sub(r'\bUINT64CONST\s*\(', '(', e)
     e = re.sub(r'\boffsetof\(\s*(\w+)\s*,\s*([\w.]+)\s*\)', lambda m: str(OFFSETOF[m[1], m[2]]), e)
     e = re.sub(r'\bsizeof\s*\(\s*(%s)\s*\)' % '|'.join(SIZEOF), lambda m: str(SIZEOF[m.group(1)]), e)
     e = re.sub(r'\bMAXALIGN\(([^()]*)\)', r'((\1 + 7) & ~7)', e)
@@ -82,7 +103,8 @@ def ev(expr, rel, depth=0):
             return name
         if name in CONST:
             return str(CONST[name])
-        cands = [d for d in defs.get(name, []) if not d[3]]
+        pool = rust_defs if rel.startswith('rust/') else defs
+        cands = [d for d in pool.get(name, []) if not d[3]]
         same = [d for d in cands if d[0] == rel]
         pick = same or cands
         if not pick or len({d[2] for d in pick}) != 1:
@@ -98,7 +120,7 @@ def unq(s):
     return s[1:-1].replace('\\"', '"')
 
 
-hdr = strip_comments(read(os.path.join(SRC, 'core', 'limits.h')))
+hdr = strip_comments(read(os.path.join(INC, 'core', 'limits.h')))
 block = hdr[hdr.index('#define SIFT_LIMITS(X)'):]
 block = block[:block.index('\n\n')].replace('\\\n', ' ')
 block = block[len('#define SIFT_LIMITS(X)'):]
@@ -137,18 +159,25 @@ for r in rows:
     except Exception as ex:
         err('limits.h: %s: %s' % (r['id'], ex))
         r['v'] = 0
+    if r['file'].startswith(('rust/', 'postgres/', 'include/')):
+        target_path = os.path.join(ROOT, r['file'])
+    elif os.path.exists(os.path.join(INC, r['file'])):
+        target_path = os.path.join(INC, r['file'])
+    else:
+        target_path = os.path.join(PG_INC, r['file'])
     if r['macro'] != '-':
-        d = [d for d in defs.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
+        pool = rust_defs if r['file'].startswith('rust/') else defs
+        d = [d for d in pool.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
         if not d:
-            err('limits.h: %s: %s is not defined in src/%s' % (r['id'], r['macro'], r['file']))
+            err('limits.h: %s: %s is not defined in %s' % (r['id'], r['macro'], r['file'] if r['file'].startswith('rust/') else 'src/' + r['file']))
         else:
             try:
                 if ev(d[0][2], r['file']) != r['v']:
-                    err('limits.h: %s: the value %s differs from #define %s %s of src/%s' % (r['id'], r['value'], r['macro'], d[0][2], r['file']))
+                    err('limits.h: %s: the value %s differs from #define %s %s of %s' % (r['id'], r['value'], r['macro'], d[0][2], r['file']))
             except Exception as ex:
                 err('limits.h: %s: %s' % (r['id'], ex))
-    elif not os.path.exists(os.path.join(SRC, r['file'])):
-        err('limits.h: %s: src/%s does not exist' % (r['id'], r['file']))
+    elif not os.path.exists(target_path):
+        err('limits.h: %s: %s does not exist' % (r['id'], r['file'] if r['file'].startswith('rust/') else 'src/' + r['file']))
 
 # ---- every limit macro has a row or a reason ----
 registered = {r['macro'] for r in rows if r['macro'] != '-'}
@@ -161,12 +190,13 @@ for n, line in enumerate(read(os.path.join(ROOT, 'scripts', 'gen', 'limits.allow
         err('limits.allow:%d: %s has no reason (NAME, a tab, the reason)' % (n, name))
     if name in registered:
         err('limits.allow:%d: %s is a row of the registry' % (n, name))
-    if not [d for d in defs.get(name, []) if not d[3]]:
+    if not [d for d in defs.get(name, []) if not d[3] and not d[0].startswith('rust/')]:
         err('limits.allow:%d: %s is not defined in src/' % (n, name))
     allow[name] = why
 for name, ds in sorted(defs.items()):
-    if LIMIT_NAME.search(name) and not name.endswith('_H') and name not in registered and name not in allow and any(not d[3] for d in ds):
-        d = [d for d in ds if not d[3]][0]
+    c_ds = [d for d in ds if not d[3] and not d[0].startswith('rust/')]
+    if LIMIT_NAME.search(name) and not name.endswith('_H') and name not in registered and name not in allow and c_ds:
+        d = c_ds[0]
         err('src/%s:%d: %s is not in the registry: add a row to SIFT_LIMITS (src/core/limits.h), or a line with its reason to scripts/gen/limits.allow' % (d[0], d[1], name))
 
 # ---- the sites that can be lowered ----
@@ -177,16 +207,16 @@ try:
 except ValueError as e:
     err(str(e))
 exit_on_errors('limits: ')
-for m in re.finditer(r'\bsift_limit\((\w+), (\w+)\)', outputs['src/core/bounds_eval.h']):
-    sites.append(('core/bounds_eval.h', 1, m[1], m[2]))
+for m in re.finditer(r'\bsift_limit\((\w+), (\w+)\)', outputs['postgres/include/core/bounds_eval.h']):
+    sites.append(('core/bounds_eval.h', 1, m[1], m[2], False))
 seen = set()
-for rel, line, rid, mac in sites:
+for rel, line, rid, mac, is_or in sites:
     r = by_id.get(rid)
     if r is None:
         err('src/%s:%d: sift_limit(%s, ...) is not a row of the registry' % (rel, line, rid))
         continue
     seen.add(rid)
-    if r['macro'] != '-' and mac != r['macro']:
+    if not is_or and r['macro'] != '-' and mac != r['macro']:
         err('src/%s:%d: sift_limit(%s, %s): the row says %s' % (rel, line, rid, mac, r['macro']))
 for r in rows:
     if r['hooked'] and r['id'] not in seen:
@@ -213,7 +243,18 @@ AREAS = [('agg', 'Aggregate pushdown (`src/agg`)'), ('col', 'Column index (`src/
 
 
 def area(r):
-    d = r['file'].split('/')[0]
+    f = r['file']
+    if f.startswith('rust/'):
+        if '/seg_write/' in f or '/col_' in f or '/f2_' in f:
+            return 'col'
+        if '/agg' in f:
+            return 'agg'
+        if '/table' in f or '/tbl' in f:
+            return 'table'
+        return 'core'
+    d = f.split('/')[0]
+    if d == 'host_pg':
+        return 'agg' if 'agg' in f else 'core'
     return 'core' if d == 'bm25' else d
 
 

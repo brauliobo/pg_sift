@@ -1,0 +1,377 @@
+use crate::abi::bm::{
+    SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
+    SiftConnStampC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    sift_r3_mcxt_switch,
+};
+use crate::bm25::SiftSegEntry;
+use crate::common::host_out;
+use crate::scope::SiftScopeStampsC;
+use crate::scope::fill::{
+    SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
+    sift_rs_scope_fill_expand, sift_scope_fill_stamps, sift_scope_stamp_older,
+};
+use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
+const SCOPE_SAMPLE_RUNS: usize = 32;
+const SCOPE_SAMPLE_RUN_BLOCKS: u32 = 8;
+const SCOPE_SAMPLE_SIGMAS: f64 = 3.5;
+const SCOPE_SAMPLE_SEED: u64 = 42;
+unsafe extern "C" {
+    #[cfg(feature = "testing")]
+    static sift_test_scope_sample_blocks: c_int;
+}
+use crate::conn::pg::dispatch::{
+    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
+    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    sift_r3_scope_dir_update_lower, sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info,
+    sift_r3_scope_precheck_minor_err, sift_r3_scope_sample_check_refuse,
+    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+};
+fn has_entities(segs: &[SiftSegEntry]) -> bool {
+    segs.iter()
+        .any(|e| e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0)
+}
+unsafe fn lowered(
+    meta: *const c_void,
+    entities: bool,
+    mine: &SiftScopeStampsC,
+    s: usize,
+) -> ([SiftConnStampC; SIFT_SCOPE_JOURNALS], bool) {
+    let mut now = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+    unsafe { sift_r3_meta_floor_get(meta, s as c_int, now.as_mut_ptr()) };
+    let mut out = now;
+    let nj = mine.nj[s] as usize;
+    if !entities {
+        out[..nj].copy_from_slice(&mine.stamp[s][..nj]);
+    } else if now[0].lineage != 0 {
+        for j in 0..nj {
+            out[j] = sift_scope_stamp_older(now[j], mine.stamp[s][j]);
+        }
+    }
+    let changed = out != now;
+    (out, changed)
+}
+pub unsafe extern "C" fn sift_scope_floor_get(
+    meta: *const c_void,
+    scope: c_int,
+    out: *mut SiftConnStampC,
+) {
+    unsafe { sift_r3_meta_floor_get(meta, scope, out) };
+}
+pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
+    meta: *mut c_void,
+    dir: *const c_void,
+    mine: *const SiftScopeStampsC,
+) {
+    unsafe {
+        let mut nsegs: c_int = 0;
+        let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
+        let segs = if nsegs <= 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+        };
+        let entities = has_entities(segs);
+        let mr = &*mine;
+        for s in 0..(mr.n as usize) {
+            let (next, _) = lowered(meta, entities, mr, s);
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+        }
+    }
+}
+pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
+    meta: *mut c_void,
+    fs: *const SiftScopeStampsC,
+) {
+    unsafe {
+        let fr = &*fs;
+        for s in 0..(fr.n as usize) {
+            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+            let nj = fr.nj[s] as usize;
+            next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+        }
+    }
+}
+pub unsafe fn sift_rs_scope_floor_lower(
+    index: *mut HostRel,
+    mine: *const SiftScopeStampsC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let mut dir = ptr::null_mut();
+            let meta: *const c_void = host_out(ptr::null(), |output, err| {
+                sift_r3_dir_read_full(index, &mut dir, output, &mut *err)
+            })?;
+            let mut nsegs: c_int = 0;
+            let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);
+            let segs = if nsegs <= 0 {
+                &[][..]
+            } else {
+                core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+            };
+            let entities = has_entities(segs);
+            let (mr, mut change) = (&*mine, false);
+            for s in 0..(mr.n as usize) {
+                change |= lowered(meta, entities, mr, s).1;
+            }
+            crate::execution_kernels::sift_dir_free(dir);
+            if change {
+                sift_r3_scope_dir_update_lower(index, mine)?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_scope_floor_raise(
+    meta: *mut c_void,
+    dir: *const c_void,
+    mine: *const SiftScopeStampsC,
+    ents: *const u64,
+    nents: c_int,
+) {
+    unsafe {
+        let mut nsegs: c_int = 0;
+        let segs_ptr = sift_r3_dir_segs_raw(dir, &mut nsegs);
+        let segs = if nsegs <= 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+        };
+        let ent_sl = if nents <= 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(ents, nents as usize)
+        };
+        for e in segs {
+            if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
+                continue;
+            }
+            if !ent_sl.contains(&e.seg_gen) {
+                return;
+            }
+        }
+        let mr = &*mine;
+        for s in 0..(mr.n as usize) {
+            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+            let nj = mr.nj[s] as usize;
+            next[..nj].copy_from_slice(&mr.stamp[s][..nj]);
+            sift_r3_meta_floor_put(meta, s as c_int, next.as_ptr());
+        }
+    }
+}
+pub(crate) fn create_temp_mcxt(
+    name: &'static core::ffi::CStr,
+) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe {
+        let cur = sift_r3_mcxt_current();
+        host_out(ptr::null_mut(), |output, err| {
+            sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err)
+        })
+    }
+}
+pub(crate) fn with_switched_mcxt<T>(
+    name: &'static core::ffi::CStr,
+    f: impl FnOnce(*mut HostMemCtx) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    unsafe {
+        let cx = create_temp_mcxt(name)?;
+        let old = sift_r3_mcxt_switch(cx);
+        let res = f(cx);
+        sift_r3_mcxt_switch(old);
+        let mut eb = SiftErrBuf::default();
+        let _ = sift_r3_mcxt_delete(cx, &mut eb);
+        res
+    }
+}
+pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(), SiftError> {
+    unsafe {
+        with_switched_mcxt(c"sift_col scope floor", |cx| {
+            let mut dir = ptr::null_mut();
+            host_out(ptr::null(), |output, err| {
+                sift_r3_dir_read_full(index, &mut dir, output, err)
+            })?;
+            let mut fs = SiftScopeStampsC::default();
+            sift_pg_base::host_result!(sift_r3_scope_carry_info(
+                index,
+                &mut fs.n,
+                fs.nj.as_mut_ptr()
+            ))?;
+            let mut nsegs: c_int = 0;
+            let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);
+            let segs = if nsegs <= 0 {
+                &[][..]
+            } else {
+                core::slice::from_raw_parts(segs_ptr, nsegs as usize)
+            };
+            if !has_entities(segs) {
+                let f: *mut SiftScopeFillHeadC =
+                    sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
+                        sift_rs_scope_fill_begin(index, cx, 0, output)
+                    })?;
+                sift_scope_fill_stamps(f, &mut fs);
+                sift_rs_scope_fill_end(f)?;
+            }
+            let mut first = true;
+            for e in segs {
+                if e.kind != SIFT_SEG_IMMUTABLE {
+                    continue;
+                }
+                let seg = cseg_open_impl(index, e, cx)?;
+                let sr = &*seg;
+                for s in 0..(fs.n as usize) {
+                    for j in 0..(fs.nj[s] as usize) {
+                        let st = if (s as c_int) < sr.nscope && sr.scope_journals[s] == fs.nj[s] {
+                            sr.scope[s][j]
+                        } else {
+                            SiftConnStampC::default()
+                        };
+                        fs.stamp[s][j] = if first {
+                            st
+                        } else {
+                            sift_scope_stamp_older(fs.stamp[s][j], st)
+                        };
+                    }
+                }
+                first = false;
+                cseg_close_impl(seg)?;
+            }
+            sift_r3_scope_dir_update_put(index, &fs)
+        })
+    }
+}
+pub unsafe fn sift_rs_scope_precheck(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        let (nscopes, nblocks): (c_int, _) = host_out((0, 0u32), |(nscopes, nblocks), eb| {
+            sift_r3_scope_precheck_info(heap, index, nscopes, nblocks, eb)
+        })?;
+        if nscopes == 0 {
+            return Ok(());
+        }
+        if crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+            < i32::from(SIFT_COL_FORMAT_PRESENCE)
+        {
+            sift_r3_scope_precheck_minor_err(index)?;
+        }
+        #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+        let mut min_blocks = SCOPE_SAMPLE_MIN_BLOCKS;
+        #[cfg(feature = "testing")]
+        {
+            let tb = sift_test_scope_sample_blocks;
+            if tb > 0 {
+                min_blocks = tb as u32;
+            }
+        }
+        if nblocks < min_blocks {
+            return Ok(());
+        }
+        let cx = create_temp_mcxt(c"sift scope sample")?;
+        let old = sift_r3_mcxt_switch(cx);
+        let res = (|| -> Result<(), SiftError> {
+            let mut fill = ptr::null_mut();
+            let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
+            { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill) }?;
+            let mut snap = ptr::null_mut();
+            let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+                sift_r3_scope_sample_open(heap, &mut snap, output, err)
+            })?
+            .cast();
+            let mut fk: *mut i64 = ptr::null_mut();
+            let mut nulls: *mut u64 = ptr::null_mut();
+            let mut row: *mut u32 = ptr::null_mut();
+            let mut key: *mut i64 = ptr::null_mut();
+            let (mut fkcap, mut rowcap) = (0u32, 0u32);
+            let run_res = (|| -> Result<(), SiftError> {
+                for s in 0..(nscopes as usize) {
+                    let mut prng = [0u64; 2];
+                    sift_r3_pg_prng_seed(prng.as_mut_ptr(), SCOPE_SAMPLE_SEED);
+                    let mut runs = [(0u32, 0u32); SCOPE_SAMPLE_RUNS];
+                    let (mut n, mut rows_sum, mut entries_sum) = (0usize, 0.0f64, 0.0f64);
+                    for _ in 0..SCOPE_SAMPLE_RUNS {
+                        let start = sift_r3_pg_prng_range(
+                            prng.as_mut_ptr(),
+                            0,
+                            u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
+                        ) as u32;
+                        let nrows = host_out(0u32, |output, err| {
+                            sift_r3_scope_sample_run(
+                                fill,
+                                s as c_int,
+                                heap,
+                                index,
+                                snap,
+                                slot.cast(),
+                                start,
+                                SCOPE_SAMPLE_RUN_BLOCKS,
+                                &mut fk,
+                                &mut nulls,
+                                &mut fkcap,
+                                output,
+                                err,
+                            )
+                        })?;
+                        crate::pg::error::check_interrupts()?;
+                        if nrows == 0 {
+                            continue;
+                        }
+                        let ent = sift_pg_base::guard::result_out(0u32, |output| {
+                            sift_rs_scope_fill_expand(
+                                fill,
+                                s as c_int,
+                                fk,
+                                nulls,
+                                nrows,
+                                &mut row,
+                                &mut key,
+                                &mut rowcap,
+                                output,
+                            )
+                        })?;
+                        runs[n] = (nrows, ent);
+                        rows_sum += f64::from(nrows);
+                        entries_sum += f64::from(ent);
+                        n += 1;
+                    }
+                    if n < SCOPE_SAMPLE_RUNS / 2 {
+                        continue;
+                    }
+                    let (ratio, mut resid) = (entries_sum / rows_sum, 0.0f64);
+                    for &(rn, en) in &runs[..n] {
+                        let diff = f64::from(en) - ratio * f64::from(rn);
+                        resid += diff * diff;
+                    }
+                    let nf = n as f64;
+                    let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
+                    sift_r3_scope_sample_check_refuse(
+                        index,
+                        s as c_int,
+                        ratio,
+                        se,
+                        SCOPE_SAMPLE_SIGMAS,
+                        rows_sum,
+                        n as c_int,
+                        SCOPE_SAMPLE_RUN_BLOCKS,
+                        nblocks,
+                    )?;
+                }
+                Ok(())
+            })();
+            let _ = sift_r3_scope_sample_close(snap, slot.cast(), &mut eb);
+            let _ = crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill));
+            run_res
+        })();
+        sift_r3_mcxt_switch(old);
+        let _ = sift_r3_mcxt_delete(cx, &mut eb);
+        res
+    }
+}

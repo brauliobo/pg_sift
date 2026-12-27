@@ -1,0 +1,10 @@
+use core::ffi::c_char;
+use core::ptr;
+use sift_agg_vexpr::jsonb_check::jsonb_srf_want_type;
+pub extern "C" fn sift_agg_jsonb_srf_want_type(funcid: u32) -> *const c_char {
+    match jsonb_srf_want_type(funcid) {
+        Some("array") => c"array".as_ptr(),
+        Some("object") => c"object".as_ptr(),
+        _ => ptr::null(),
+    }
+}

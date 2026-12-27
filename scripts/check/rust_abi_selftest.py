@@ -1,0 +1,117 @@
+"""`rust-abi.py --selftest`: seeded drift that the checker must report."""
+
+import tempfile
+from pathlib import Path
+
+def run_selftest(run_check, scratch_dir):
+    with tempfile.TemporaryDirectory(prefix="rust-abi-selftest-", dir=scratch_dir) as td:
+        root = Path(td); (root / "src").mkdir(parents=True); (root / "rust/crates/demo/src").mkdir(parents=True)
+        (root / "src/demo.h").write_text(
+            "#ifndef DEMO_H\n#define DEMO_H\n#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n"
+            "#define SIFT_FLAG_A (1u << 7)\n#define SIFT_FLAG_B (1u << 3)\n#define SIFT_SCALE 0.25\n"
+            "typedef enum DemoKind { SIFT_DEMO_ZERO = 0, SIFT_DEMO_ONE, SIFT_DEMO_TWO } DemoKind;\n"
+            "typedef enum SiftStatus { SIFT_OK = 0 } SiftStatus;\n"
+            "typedef struct __attribute__((aligned(64))) SiftDemoRec { uint64_t id; uint32_t flags; uint32_t kind; } SiftDemoRec;\n"
+            "typedef struct SiftSmall { uint64_t a; uint64_t b; } SiftSmall;\n"
+            "#define demo_slot ((bool (*)(uint32_t x)) sift_vtbl_demo[0])\n"
+            "extern SiftStatus demo_leaf(uint64_t x, bool *out, void *err);\n"
+            "extern bool demo_ok(const SiftDemoRec *r, int32_t x, size_t n);\n"
+            "extern SiftStatus demo_exp(uint64_t a, SiftSmall v, int32_t *out);\n"
+            "extern int32_t demo_bad_argc(int32_t a, int32_t b);\nextern void demo_bad_width(int64_t x);\n"
+            "extern void demo_bad_ptr(const SiftDemoRec *r);\nextern bool demo_bad_ret(int32_t x);\n"
+            "extern void demo_bad_struct_sz(SiftSmall v);\nextern void demo_bad_sign(uint32_t x);\n#endif\n", encoding="utf-8",
+        )
+        rs = root / "rust/crates/demo/src/lib.rs"
+        rs.write_text(
+            "pub const SIFT_FLAG_A: u32 = 1 << 7;\npub const SIFT_FLAG_B: u32 = 1 << 3;\npub const SIFT_SCALE: f64 = 0.25;\n"
+            "pub const SIFT_DEMO_ZERO: u32 = 0;\npub const SIFT_DEMO_ONE: u32 = 1;\npub const SIFT_DEMO_TWO: u32 = 2;\n"
+            "/// C-ABI mirror of `SiftDemoRec` (`src/demo.h`).\n#[repr(C, align(64))]\npub struct CSiftDemoRec { pub id: u64, pub flags: u32, pub kind: u32 }\n"
+            "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub a: u64, pub b: u64 }\n"
+            "const _: () = assert!(core::mem::size_of::<CSiftDemoRec>() == 64);\n"
+            "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0 out), }\n"
+            'unsafe extern "C" { fn demo_ok(r: *const CSiftDemoRec, x: i32, n: usize) -> bool; }\n'
+            '#[unsafe(no_mangle)]\npub unsafe extern "C" fn demo_exp(a: u64, v: CSiftSmall, out: *mut i32) -> SiftStatus { loop {} }\n', encoding="utf-8",
+        )
+        f, stale, st = run_check(root, use_cache=False, check_sigs=True)
+        assert not f and not stale and st["consts"] == 6 and st["structs"] == 2 and st["sigs"] == 3, f"clean failed: {f} {st}"
+
+        rs.write_text(
+            'pub unsafe extern "C" fn demo_slot(x: u64) -> bool { true }\n'
+            "pub const SIFT_FLAG_A: u32 = 1 << 6;\npub const SIFT_DEMO_TWO: u32 = 3;\n"
+            "/// C-ABI mirror of `SiftDemoRec` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftDemoRec { pub flags: u32, pub kind: u32, pub id: u64 }\n"
+            "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub a: u64 }\n"
+            "const _: () = assert!(core::mem::size_of::<CSiftDemoRec>() == 16);\n"
+            "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0), }\n"
+            'unsafe extern "C" {\n    fn demo_bad_argc(a: i32) -> i32;\n    fn demo_bad_width(x: i32);\n'
+            "    fn demo_bad_ptr(r: CSiftDemoRec);\n    fn demo_bad_ret(x: i32) -> i32;\n"
+            "    fn demo_bad_struct_sz(v: CSiftSmall);\n    fn demo_bad_sign(x: i32);\n}\n", encoding="utf-8",
+        )
+        f, _, _ = run_check(root, use_cache=False, check_sigs=True)
+        got = {(x["kind"], x["symbol"]) for x in f}
+        for want in (("sig_arg", "demo_slot (callback)"), ("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
+                     ("struct_align", "CSiftDemoRec (C: SiftDemoRec)"), ("struct_offset", "CSiftDemoRec.id (C: SiftDemoRec.id)"),
+                     ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
+                     ("sig_arg", "demo_bad_width (import)"), ("sig_arg", "demo_bad_ptr (import)"),
+                     ("sig_ret", "demo_bad_ret (import)"), ("sig_arg", "demo_bad_struct_sz (import)"), ("sig_arg", "demo_bad_sign (import)")):
+            assert want in got, f"missed {want}: {got}"
+
+        allow_p = root / "rust-abi.allow"
+        allow_p.write_text("const\trust/crates/demo/src/lib.rs\tSIFT_FLAG_A\ttest\nconst\trust/crates/demo/src/lib.rs\tSIFT_STALE\tstale\n", encoding="utf-8")
+        rs.write_text("pub const SIFT_FLAG_A: u32 = 999;\n", encoding="utf-8")
+        f, stale, _ = run_check(root, allow_path=allow_p, use_cache=False)
+        assert not f and len(stale) == 1 and stale[0][2] == "SIFT_STALE", f"allowlist failed: {f} {stale}"
+
+        (root / "src/umbrella.h").write_text('#pragma once\ntypedef int demo_int;\n#define DEMO_BASE 4\n#include "piece.h"\n', encoding="utf-8")
+        (root / "src/piece.h").write_text(
+            "#pragma once\n#define SIFT_PIECE_ROWS (DEMO_BASE * 2)\ntypedef struct SiftPiece { demo_int a; } SiftPiece;\n"
+            "#ifdef SIFT_TESTING\nenum { SIFT_PIECE_TEST = 3 };\n#endif\n#ifdef SIFT_NEVER\n#define SIFT_PIECE_GONE 1\n#endif\n",
+            encoding="utf-8",
+        )
+        (root / "src/user.c").write_text('typedef int unrelated;\n#include "late.h"\n#include "tail.h"\n', encoding="utf-8")
+        (root / "src/late.h").write_text("#define LATE_BASE 5\n", encoding="utf-8")
+        (root / "src/tail.h").write_text("#define SIFT_TAIL (LATE_BASE + 1)\n", encoding="utf-8")
+        rs.write_text(
+            "pub const SIFT_PIECE_ROWS: u32 = 8;\npub const SIFT_PIECE_TEST: u32 = 3;\npub const SIFT_TAIL: u32 = 6;\n"
+            "/// C-ABI mirror of `SiftPiece` (`src/piece.h`).\n#[repr(C)]\npub struct CSiftPiece { pub a: i32 }\n", encoding="utf-8",
+        )
+        f, _, st = run_check(root, use_cache=False)
+        assert not f and st["consts"] == 3 and st["structs"] == 1, f"include context failed: {f} {st}"
+
+        rs.write_text("pub const SIFT_PIECE_ROWS: u32 = 9;\npub const SIFT_PIECE_GONE: u32 = 1;\n", encoding="utf-8")
+        f, _, _ = run_check(root, use_cache=False)
+        got = {(x["kind"], x["symbol"]) for x in f}
+        assert got == {("const", "SIFT_PIECE_ROWS"), ("unprobed", "SIFT_PIECE_GONE")}, f"fragment drift failed: {got}"
+
+        rs.unlink()
+        host_dir = root / "postgres"
+        host_dir.mkdir()
+        (host_dir / "demo_try.c").write_text(
+            "static uint64\ndemo_try_fn_body(uint32 sig, void *fn, const uint64 *a)\n{\n\tswitch (sig)\n\t{\n"
+            "\t\tcase 1: return ((bool (*) (void *, int)) fn)((void *) a[0], (int) a[1]);\n"
+            "\t\tcase 2: return ((double (*) (double)) fn)(ap_u64_f64(a[0]));\n\t\tdefault: return 0;\n\t}\n}\n", encoding="utf-8",
+        )
+        (root / "src/tramp.h").write_text(
+            "#include <stdbool.h>\nextern bool demo_takes(void *p, int n);\nextern double demo_share(double x);\n"
+            "typedef struct SiftDemoOps { bool (*takes) (void *p, int n); } SiftDemoOps;\n", encoding="utf-8",
+        )
+        (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
+        calls = root / "rust/crates/sift-ffi/src/lib.rs"
+        calls.write_text("fn f() { tfn(1, demo_takes as *mut c_void, &[p, u64::from(n < 0)]); }\n")
+        calls = root / "rust/crates/sift-pg-agg-plan/src/lib.rs"
+        calls.parent.mkdir(parents=True)
+        calls.write_text("fn g() { tfn(2, demo_share as *mut c_void, &[x.to_bits()]); }\n")
+        f, _, st = run_check(root, use_cache=False)
+        assert not f and st["tramps"] == 2, f"clean trampolines failed: {f} {st}"
+
+        for line, want in (
+            ("tfn(1, demo_share as *mut c_void, &[p, n])", "arity"), ("tfn(2, demo_takes as *mut c_void, &[x.to_bits()])", "arity"),
+            ("tfn(1, demo_takes as *mut c_void, &[p])", "2 arguments"), ("tfn(2, demo_share as *mut c_void, &[x as u64])", "to_bits"),
+            ("tfn(9, demo_takes as *mut c_void, &[p, n])", "literal signature"), ("tfn(n, demo_takes as *mut c_void, &[p, n])", "literal signature"),
+            ("tfn(1, opaque, &[p, n])", "unresolved"),
+        ):
+            calls.write_text(f"fn f() {{ {line}; }}\n")
+            f, _, _ = run_check(root, use_cache=False)
+            assert any(want in x["c"] + x["rust"] for x in f), f"missed {want}: {line}: {f}"
+
+    print("rust-abi: selftest passed (consts, enums, structs, asserts, allowlist, sig argc/width/sign/ptr/ret/struct-size, header context, unprobed, trampolines)")
+    return 0

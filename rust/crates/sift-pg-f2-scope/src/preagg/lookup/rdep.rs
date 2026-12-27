@@ -1,0 +1,402 @@
+use crate::f2::preagg::lookup::orch::{
+    sift_derived_list_dirty_view, sift_derived_list_view_cache,
+    sift_host_lookup_cache_reset_scratch,
+};
+use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
+use crate::host::sift_derived_list_stamps_current;
+use crate::host::{host_alloc_bytes, sift_rdep_lookup_hash, sift_rdep_lookup_i64};
+use crate::preagg::decl::cstr_bytes;
+use crate::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, SiftLookupDirtyView};
+#[cfg(feature = "testing")]
+use crate::preagg::sift_preagg_refresh_stats;
+use crate::shared::SiftRdepBmCtx;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_f2_derived::lookup::make_lookup_spec;
+use sift_f2_part::rdep::{
+    SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+};
+const DLP_OFF_RDEP_DATA: usize = 376;
+const DLP_OFF_RDEP_LEN: usize = 384;
+const VIEW_OFF_STAMPS: usize = 16;
+const VIEW_STAMPS_SIZE: usize = 48;
+const VIEW_OFF_PROBE: usize = 64;
+const VIEW_OFF_PROBE_BYTES: usize = 72;
+const VIEW_OFF_HEADER: usize = 80;
+const VIEW_OFF_WHERE: usize = 248;
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct ViewPackMeta {
+    stamps: [u8; VIEW_STAMPS_SIZE],
+    header: SiftDerivedListHdr,
+    probe_bytes: usize,
+    where_bytes: usize,
+}
+pub unsafe fn sift_lookup_rdep_dirty_granules(
+    dlp: *const SiftDerivedListPart,
+    ng: u32,
+    dirty: *const SiftLookupDirtyView,
+    dirty_bm_out: *mut *mut u8,
+    nchanged_out: *mut u32,
+) -> bool {
+    unsafe {
+        *dirty_bm_out = ptr::null_mut();
+        *nchanged_out = 0;
+        if dlp.is_null() || dirty.is_null() || ng == 0 {
+            return false;
+        }
+        let rdep_data = {
+            dlp.byte_add(DLP_OFF_RDEP_DATA)
+                .cast::<*const c_void>()
+                .read()
+        };
+        if rdep_data.is_null() {
+            return false;
+        }
+        let (rdep_len, dv) = (dlp.byte_add(DLP_OFF_RDEP_LEN).cast::<u64>().read(), &*dirty);
+        if !dv.entity_unchanged && (!dv.entity_exact || dv.entity_unkeyed_add) {
+            return false;
+        }
+        if !dv.lookup_unchanged && !dv.lookup_exact {
+            return false;
+        }
+        let p = &*dlp;
+        let spec64 = make_lookup_spec(
+            p.hdr.lk_attr_attnum,
+            p.hdr.lk_key_attnum[0],
+            p.hdr.lk_key_attnum[1],
+        );
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.rdep_payload_evals += 1;
+        }
+        let bm_bytes = (ng as usize).div_ceil(8);
+        let bm = host_alloc_bytes(bm_bytes, true);
+        let mut ctx = SiftRdepBmCtx {
+            bm,
+            limit: ng,
+            nset: 0,
+        };
+        {
+            let _ = sift_rdep_lookup_i64(
+                rdep_data,
+                rdep_len,
+                SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
+                0,
+                0,
+                Some(crate::host::sift_rdep_mark_bm),
+                (&raw mut ctx).cast::<c_void>(),
+            );
+        }
+        if !dv.entity_unchanged && dv.entity_ids.n > 0 && !dv.entity_ids.keys.is_null() {
+            let keys = slice::from_raw_parts(dv.entity_ids.keys, dv.entity_ids.n as usize);
+            for &k in keys {
+                {
+                    let _ = sift_rdep_lookup_i64(
+                        rdep_data,
+                        rdep_len,
+                        SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
+                        spec64,
+                        k,
+                        Some(crate::host::sift_rdep_mark_bm),
+                        (&raw mut ctx).cast::<c_void>(),
+                    );
+                }
+            }
+        }
+        if !dv.lookup_unchanged && dv.map_hashes.n > 0 && !dv.map_hashes.keys.is_null() {
+            let keys = slice::from_raw_parts(dv.map_hashes.keys, dv.map_hashes.n as usize);
+            for &k in keys {
+                {
+                    let _ = sift_rdep_lookup_hash(
+                        rdep_data,
+                        rdep_len,
+                        SIFT_RDEP_DOMAIN_LOOKUP_MAP,
+                        spec64,
+                        k as u64,
+                        ptr::null(),
+                        0,
+                        Some(crate::host::sift_rdep_mark_bm),
+                        (&raw mut ctx).cast::<c_void>(),
+                    );
+                }
+            }
+        }
+        #[cfg(feature = "testing")]
+        {
+            sift_preagg_refresh_stats.logical_slices_changed += i64::from(ctx.nset);
+        }
+        *dirty_bm_out = ctx.bm;
+        *nchanged_out = ctx.nset;
+        true
+    }
+}
+unsafe fn view_probe_and_where(base: *const u8) -> (usize, *const core::ffi::c_char, usize) {
+    unsafe {
+        let probe_bytes = base.add(VIEW_OFF_PROBE_BYTES).cast::<usize>().read();
+        let where_ptr = {
+            base.add(VIEW_OFF_WHERE)
+                .cast::<*const core::ffi::c_char>()
+                .read()
+        };
+        let where_bytes = if where_ptr.is_null() {
+            0
+        } else {
+            cstr_bytes(where_ptr).len() + 1
+        };
+        (probe_bytes, where_ptr, where_bytes)
+    }
+}
+pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const c_void) -> usize {
+    if view.is_null() {
+        return 0;
+    }
+    let (probe_bytes, _, where_bytes) = unsafe { view_probe_and_where(view.cast::<u8>()) };
+    size_of::<ViewPackMeta>()
+        .saturating_add(probe_bytes)
+        .saturating_add(where_bytes)
+}
+pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut c_void) {
+    unsafe {
+        let base = view.cast::<u8>();
+        let mut stamps = [0u8; VIEW_STAMPS_SIZE];
+        ptr::copy_nonoverlapping(
+            base.add(VIEW_OFF_STAMPS),
+            stamps.as_mut_ptr(),
+            VIEW_STAMPS_SIZE,
+        );
+        let header = base
+            .add(VIEW_OFF_HEADER)
+            .cast::<SiftDerivedListHdr>()
+            .read();
+        let probe_ptr = { base.add(VIEW_OFF_PROBE).cast::<*const u8>().read() };
+        let (probe_bytes, where_ptr, where_bytes) = view_probe_and_where(base);
+        let meta = ViewPackMeta {
+            stamps,
+            header,
+            probe_bytes,
+            where_bytes,
+        };
+        let dst = buf.cast::<u8>();
+        ptr::copy_nonoverlapping(
+            (&raw const meta).cast::<u8>(),
+            dst,
+            size_of::<ViewPackMeta>(),
+        );
+        let tail = dst.add(size_of::<ViewPackMeta>());
+        if probe_bytes > 0 && !probe_ptr.is_null() {
+            ptr::copy_nonoverlapping(probe_ptr, tail, probe_bytes);
+        }
+        if where_bytes > 0 && !where_ptr.is_null() {
+            ptr::copy_nonoverlapping(where_ptr.cast::<u8>(), tail.add(probe_bytes), where_bytes);
+        }
+    }
+}
+#[inline]
+unsafe fn rdep_bm_bit_clear(bm: *const u8, g: u32) -> bool {
+    !bm.is_null() && (unsafe { *bm.add((g >> 3) as usize) } & (1u8 << (g & 7))) == 0
+}
+unsafe fn eval_rdep_dirty_bm(
+    src: *const SiftDerivedListPart,
+    cache: *mut sift_abi::HostLookupCache,
+    ng: u32,
+) -> *mut u8 {
+    unsafe {
+        let dh = (&raw const (*src).hdr).cast::<crate::shared::CDerivedListHdr>();
+        let dirty = sift_derived_list_dirty_view(cache, dh);
+        let (mut dirty_bm, mut nchanged) = (ptr::null_mut(), 0u32);
+        let _ = sift_lookup_rdep_dirty_granules(src, ng, dirty, &mut dirty_bm, &mut nchanged);
+        dirty_bm
+    }
+}
+pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
+    src: *const SiftDerivedListPart,
+    g: u32,
+    cache: *mut sift_abi::HostLookupCache,
+) -> bool {
+    use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
+    use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
+    let msrc = src.cast_mut();
+    unsafe {
+        if !sift_derived_list_granule_dependent(src, g) {
+            #[cfg(feature = "testing")]
+            {
+                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+            }
+            return true;
+        }
+        if !(*msrc).rdep_dirty_ready {
+            let old = MemoryContextSwitchTo((*msrc).cx.cast());
+            let ng = (*(*src).part).hdr.ngranules;
+            (*msrc).rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
+            MemoryContextSwitchTo(old);
+            (*msrc).rdep_dirty_ready = true;
+        }
+        if rdep_bm_bit_clear((*msrc).rdep_dirty_bm, g) {
+            #[cfg(feature = "testing")]
+            {
+                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+            }
+            return true;
+        }
+        let unchanged = sift_derived_list_refs_match(src, g, cache, ptr::null_mut());
+        #[cfg(feature = "testing")]
+        if unchanged {
+            crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+        }
+        unchanged
+    }
+}
+unsafe fn rdep_slot_current(
+    src: *const SiftDerivedListPart,
+    g: u32,
+    cache: *mut sift_abi::HostLookupCache,
+    require_same_route: bool,
+    dirty_bm: *const u8,
+) -> bool {
+    use crate::preagg::lookup::read_api::sift_derived_list_granule_dependent;
+    use crate::preagg::lookup::read_api::sift_derived_list_refs_match;
+    unsafe {
+        if rdep_bm_bit_clear(dirty_bm, g) {
+            #[cfg(feature = "testing")]
+            {
+                crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+            }
+            return true;
+        }
+        let mut route_changed = false;
+        let unchanged = !sift_derived_list_granule_dependent(src, g)
+            || sift_derived_list_refs_match(
+                src,
+                g,
+                cache,
+                if require_same_route {
+                    &mut route_changed
+                } else {
+                    ptr::null_mut()
+                },
+            );
+        #[cfg(feature = "testing")]
+        if unchanged && !route_changed {
+            crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;
+        }
+        sift_host_lookup_cache_reset_scratch(cache);
+        unchanged && !route_changed
+    }
+}
+pub(crate) unsafe fn sift_lookup_refs_current_rdep(
+    src: *const SiftDerivedListPart,
+    first_slot: u32,
+    nslots: u32,
+    cache: *mut sift_abi::HostLookupCache,
+    require_same_route: bool,
+) -> bool {
+    unsafe {
+        let ng = (*(*src).part).hdr.ngranules;
+        if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
+            return false;
+        }
+        let dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
+        let mut current = true;
+        for g in first_slot..(first_slot + nslots) {
+            if !rdep_slot_current(src, g, cache, require_same_route, dirty_bm) {
+                current = false;
+                break;
+            }
+        }
+        if !dirty_bm.is_null() {
+            crate::c::sift_host_free(dirty_bm);
+        }
+        current
+    }
+}
+pub(crate) unsafe fn sift_derived_list_refs_current(
+    src: *const SiftDerivedListPart,
+    first_slot: u32,
+    nslots: u32,
+    cache: *mut sift_abi::HostLookupCache,
+    require_same_route: bool,
+) -> bool {
+    unsafe { sift_lookup_refs_current_rdep(src, first_slot, nslots, cache, require_same_route) }
+}
+pub(crate) unsafe fn sift_derived_list_stale_slots(
+    source: *const c_void,
+    ncols: core::ffi::c_int,
+    view: *mut crate::shared::CDerivedListBuildView,
+    src: *const SiftDerivedListPart,
+    verdict: *mut c_void,
+) -> *mut u8 {
+    unsafe {
+        if view.is_null()
+            || (*view).snapshot.is_null()
+            || !crate::preagg::lookup::read_api::sift_derived_list_matches_view(src, view)
+        {
+            return ptr::null_mut();
+        }
+        let ng = (*(*src).part).hdr.ngranules;
+        let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
+        if sift_derived_list_stamps_current(verdict, src, (*view).snapshot) {
+            return stale;
+        }
+        let cache = sift_derived_list_view_cache(source, ncols, view);
+        if cache.is_null() {
+            crate::c::sift_host_free(stale);
+            return ptr::null_mut();
+        }
+        let dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
+        for g in 0..ng {
+            if !rdep_slot_current(src, g, cache, true, dirty_bm) {
+                *stale.add((g >> 3) as usize) |= 1u8 << (g & 7);
+            }
+        }
+        if !dirty_bm.is_null() {
+            crate::c::sift_host_free(dirty_bm);
+        }
+        stale
+    }
+}
+pub(crate) unsafe fn sift_derived_list_view_unpack(
+    buf: *const c_void,
+    len: usize,
+    snapshot: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+) -> *mut crate::shared::CDerivedListBuildView {
+    use crate::shared::CDerivedListBuildView;
+    if len == 0 {
+        return ptr::null_mut();
+    }
+    unsafe {
+        let mut meta = core::mem::MaybeUninit::<ViewPackMeta>::zeroed();
+        ptr::copy_nonoverlapping(
+            buf.cast::<u8>(),
+            meta.as_mut_ptr().cast::<u8>(),
+            size_of::<ViewPackMeta>(),
+        );
+        let meta = meta.assume_init();
+        let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
+        let old = MemoryContextSwitchTo(cx);
+        let view = host_alloc_bytes(size_of::<CDerivedListBuildView>(), true)
+            .cast::<CDerivedListBuildView>();
+        (*view).snapshot = snapshot.cast();
+        (*view).stamps_raw = meta.stamps;
+        ptr::copy_nonoverlapping(
+            (&raw const meta.header).cast::<u8>(),
+            (&raw mut (*view).header).cast::<u8>(),
+            size_of::<SiftDerivedListHdr>(),
+        );
+        if meta.probe_bytes > 0 {
+            (*view).probe = tail.cast();
+        }
+        (*view).probe_bytes = meta.probe_bytes;
+        if meta.where_bytes > 0 {
+            let src_w = tail.add(meta.probe_bytes);
+            let wbuf = host_alloc_bytes(meta.where_bytes, false);
+            ptr::copy_nonoverlapping(src_w, wbuf, meta.where_bytes);
+            (*view).where_str = wbuf.cast();
+        }
+        (*view).cx = cx.cast();
+        MemoryContextSwitchTo(old);
+        view
+    }
+}

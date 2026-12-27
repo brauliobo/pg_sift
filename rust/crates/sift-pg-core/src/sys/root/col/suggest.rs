@@ -1,0 +1,85 @@
+use crate::guard::opt_slice;
+use crate::sys::root::host_alloc_in;
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
+use sift_shred::suggest::SUGGEST_MAX_SPEC_BYTES;
+pub use sift_shred::suggest::SuggestTree;
+pub fn sift_rs_suggest_new(ncols: c_int, ngroups: c_int) -> *mut SuggestTree {
+    Box::into_raw(Box::new(SuggestTree::new(ncols, ngroups)))
+}
+pub unsafe fn sift_rs_suggest_free(tree: *mut SuggestTree) {
+    if !tree.is_null() {
+        drop(unsafe { Box::from_raw(tree) });
+    }
+}
+pub fn sift_rs_suggest_begin_doc(tree: &mut SuggestTree, is_obj: bool) -> usize {
+    (&mut *tree).begin_doc(is_obj)
+}
+pub unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
+    unsafe { &*tree }.docs()
+}
+pub unsafe fn sift_rs_suggest_kid(
+    tree: &mut SuggestTree,
+    parent: usize,
+    key: *const c_char,
+    len: c_int,
+    over_mem: bool,
+) -> usize {
+    let (t, bytes) = unsafe { (&mut *tree, opt_slice(key.cast::<u8>(), len.max(0) as usize)) };
+    if over_mem || bytes.is_empty() {
+        return t.sink();
+    }
+    let kstr = core::str::from_utf8(bytes).unwrap_or("");
+    t.kid_find(parent, kstr, over_mem)
+}
+pub unsafe fn sift_rs_suggest_hit(
+    tree: &mut SuggestTree,
+    node: usize,
+    kind: c_int,
+    val_len: u32,
+    num_str: *const c_char,
+) {
+    let (t, s) = unsafe {
+        let s = if kind == 3 && !num_str.is_null() {
+            CStr::from_ptr(num_str).to_str().unwrap_or("")
+        } else {
+            ""
+        };
+        (&mut *tree, s)
+    };
+    t.record_hit(node, kind, val_len, s);
+}
+pub unsafe fn sift_rs_suggest_emit(
+    tree: &mut SuggestTree,
+    col: *const c_char,
+    ncols_io: *mut c_int,
+    ngroups_io: *mut c_int,
+) -> *mut c_char {
+    unsafe {
+        let (t, col_str) = {
+            let s = if col.is_null() {
+                ""
+            } else {
+                CStr::from_ptr(col).to_str().unwrap_or("")
+            };
+            (&mut *tree, s)
+        };
+        let out = t.emit_spec(col_str, SUGGEST_MAX_SPEC_BYTES);
+        if !ncols_io.is_null() {
+            *ncols_io = t.ncols();
+        }
+        if !ngroups_io.is_null() {
+            *ngroups_io = t.ngroups();
+        }
+        if out.is_empty() {
+            return ptr::null_mut();
+        }
+        let bytes = out.as_bytes();
+        let p = host_alloc_in(ptr::null_mut(), bytes.len() + 1, 1, false).cast::<u8>();
+        if p.is_null() {
+            return ptr::null_mut();
+        }
+        sift_pg_base::guard::write_cstr(p, bytes.as_ref());
+        p.cast::<c_char>()
+    }
+}

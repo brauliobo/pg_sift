@@ -12,7 +12,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "bm25/bitmap/bitmap.h"
+#include "bm25/query/query.h"
 
 void
 sift_codec_corrupt(const char *what)

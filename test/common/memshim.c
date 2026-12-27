@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 
 __attribute__((weak)) MemoryContext
 sift_mem_allocset_exact_create(MemoryContext parent, const char *name)

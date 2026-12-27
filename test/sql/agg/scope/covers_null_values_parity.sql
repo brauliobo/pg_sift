@@ -139,12 +139,12 @@ SET LOCAL enable_hashjoin = off;
 SET LOCAL enable_seqscan = off;
 SELECT pg_temp.same($q$
 	SELECT count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
-	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label = (SELECT label FROM dim_a)
+	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label <> (SELECT label FROM dim_a)
 	WHERE g.set_id = 999 AND g.deleted_at IS NULL
 $q$) AS dim_rel_empty_initplan_card;
 SELECT pg_temp.same($q$
 	SELECT count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
-	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label = 'l' || (SELECT nextval('wb_seq'))
+	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label <> 'l' || (SELECT nextval('wb_seq'))
 	WHERE g.set_id = 999 AND g.deleted_at IS NULL
 $q$) AS dim_rel_empty_initplan_seq;
 SELECT nextval('wb_seq') = 11 AS dim_rel_empty_initplan_seq_untouched;

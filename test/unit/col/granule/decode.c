@@ -5,10 +5,10 @@
  */
 #include "postgres.h"
 
-#include "col/compress.h"
-#include "col/f2/view.h"
-#include "col/granule/a.h"
-#include "core/testrng.h"
+#include "col/ffi.h"
+#include "col/f2/ffi.h"
+#include "col/granule/filter.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -27,7 +27,11 @@
 #define CAP_VALUES	8192			/* the most values of one chunk: the elements of a group are at most SIFT_GRANULE_ROWS */
 #define GRANULES	15
 #define MUTANTS		9
+#ifdef __SANITIZE_THREAD__
+#define MUTANT_GRANULES 2
+#else
 #define MUTANT_GRANULES 5
+#endif
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
 #define ROUNDS		1

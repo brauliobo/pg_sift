@@ -1,0 +1,52 @@
+use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
+use crate::f2::storage::l0::ops::{
+    CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
+};
+use core::ffi::{c_char, c_int, c_void};
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_r3_l0_xlog_append(
+    rel: *mut sift_abi::HostRel,
+    buf: c_int,
+    part_gen: u64,
+    part_id: u32,
+    prev_blk: u32,
+    chain_pages: u16,
+    chain_rows: u32,
+    page_flags: u16,
+    is_new: bool,
+    seal: bool,
+    batch: *const c_char,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let (bytes, xmin) = (
+            *batch.byte_add(4).cast::<u32>(),
+            *batch.byte_add(8).cast::<u32>(),
+        );
+        let rec = CXlL0Append {
+            part_gen,
+            fxid: sift_r3_gpw_xid_to_fxid(xmin),
+            prev_blk,
+            part_id,
+            chain_rows,
+            chain_pages,
+            page_flags,
+            batch_bytes: bytes as u16,
+            is_new: u8::from(is_new),
+            seal: u8::from(seal),
+            pad: 0,
+        };
+        sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_l0_xlog_redo_try(r) }?;
+    Ok(())
+}
+pub unsafe fn sift_r3_l0_xlog_desc(
+    buf: *mut c_void,
+    r: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
+    Ok(())
+}

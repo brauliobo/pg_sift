@@ -8,7 +8,7 @@
 #include "harness.h"
 
 #include "col/col.h"
-#include "core/simd_kern.h"
+#include "col/hll.h"
 
 static const int lens[] = {0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257,
 						   511, 512, 513, 1023, 1024, 1025, 4095, 4096, 4097};

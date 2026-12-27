@@ -1,4 +1,5 @@
 #!/usr/bin/make -f
+export CARGO_NET_OFFLINE = 1
 PG_CONFIG = /usr/lib/postgresql/@PG@/bin/pg_config
 PGXS_MAKE = $(MAKE) USE_PGXS=1 SIFT_LTO=1 PG_CONFIG=$(PG_CONFIG)
 

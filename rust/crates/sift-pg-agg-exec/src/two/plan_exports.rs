@@ -1,0 +1,620 @@
+use core::ffi::{CStr, c_char};
+use core::slice;
+use sift_agg_two::exec_plan::{
+    DisjointCell, arms_scan_meta_compat, build_preagg_arm_order, compute_dim_offsets,
+    find_per_gran_pair, key_in_all_sets, need_combined_dim_slot, pair_rollup_agg_ok,
+    pair_rollup_meta_ok, preagg_arm_state_ok, preagg_dims_supported, select_preagg_arm_mode,
+    solve_disjoint_arms, stream_fallback_eligible, two_arm_stored_cells,
+};
+use sift_agg_two::plan_cost::{
+    TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntry, TwoFoldCostInput,
+    accumulate_two_arm_costs, build_grouping_set_mask, check_arm_query_shape,
+    classify_join_dim_kind, classify_two_agg_arg, combine_arm_and_dim_costs, compute_fold_cost,
+    dist_fuse_class_ok, finalize_two_path_cost, format_agg_label, is_numeric_gen_agg,
+    join_dims_within_budget, plan_sort_decision, reduce_cell_read, resolve_vars_side,
+    two_agg_kind_shape_ok, vars_in_step_rels,
+};
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CTwoDisjointCell {
+    pub int_val: i64,
+    pub text_ptr: *const u8,
+    pub text_len: u32,
+    pub typid: u32,
+    pub kind: u8,
+    pub bool_val: bool,
+    pub _pad: [u8; 6],
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CTwoArmRunDecision {
+    pub mode: u8,
+    pub defer: bool,
+    pub allow_bail: bool,
+    pub bail_no_cube: bool,
+}
+#[inline]
+pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: i32) -> &'a [T] {
+    if ptr.is_null() || len <= 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(ptr, len as usize) }
+    }
+}
+#[inline]
+pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
+    if ptr.is_null() || len <= 0 {
+        &mut []
+    } else {
+        unsafe { slice::from_raw_parts_mut(ptr, len as usize) }
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_check_arm_shape(
+    has_group_clause: bool,
+    has_aggs: bool,
+    has_grouping_sets: bool,
+    has_distinct: bool,
+    has_window_funcs: bool,
+    has_target_srfs: bool,
+    has_set_ops: bool,
+    has_limit_count: bool,
+    has_offset_zero_fence: bool,
+    has_sort_clause: bool,
+) -> u8 {
+    check_arm_query_shape(
+        has_group_clause,
+        has_aggs,
+        has_grouping_sets,
+        has_distinct,
+        has_window_funcs,
+        has_target_srfs,
+        has_set_ops,
+        has_limit_count,
+        has_offset_zero_fence,
+        has_sort_clause,
+    )
+}
+pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bool {
+    let Some(mask) = build_grouping_set_mask(key_indices) else {
+        return false;
+    };
+    *mask_out = mask;
+    true
+}
+pub unsafe fn sift_rs_two_is_numeric_gen_agg(
+    in_pg_catalog: bool,
+    name: *const c_char,
+    has_order: bool,
+    is_normal_kind: bool,
+    is_variadic: bool,
+    nargs: i32,
+    arg_is_row: bool,
+    has_distinct: bool,
+) -> bool {
+    let bytes = if name.is_null() {
+        &[][..]
+    } else {
+        unsafe { CStr::from_ptr(name) }.to_bytes()
+    };
+    is_numeric_gen_agg(
+        in_pg_catalog,
+        bytes,
+        has_order,
+        is_normal_kind,
+        is_variadic,
+        nargs,
+        arg_is_row,
+        has_distinct,
+    )
+}
+pub fn sift_rs_two_agg_kind_shape_ok(kind: u32, nargs: i32, arg_is_row: bool) -> bool {
+    two_agg_kind_shape_ok(kind, nargs, arg_is_row)
+}
+pub fn sift_rs_two_classify_agg_arg(
+    is_gen: bool,
+    kind: u32,
+    arg_typid: u32,
+    kind_takes: bool,
+    order_ok: bool,
+    type_native: bool,
+) -> u8 {
+    classify_two_agg_arg(is_gen, kind, arg_typid, kind_takes, order_ok, type_native)
+}
+pub fn sift_rs_two_accum_arm_costs(arms: &[TwoArmCostEntry], out: &mut TwoArmCostSummary) {
+    let s = accumulate_two_arm_costs(arms);
+    *out = s;
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_two_combine_arm_dim_costs(
+    rs_sum: &TwoArmCostSummary,
+    use_stored: bool,
+    arms_stream: bool,
+    shared_savings: f64,
+    dim_cache_cost: f64,
+    dims: *const TwoDimCostEntry,
+    ndims: i32,
+    input_rows: f64,
+    cpu_tuple_cost: f64,
+    cpu_operator_cost: f64,
+    startup_out: &mut f64,
+    cells_out: &mut f64,
+    fold_cells_out: &mut f64,
+) {
+    let dslice = unsafe { opt_slice(dims, ndims) };
+    let (st, c, fc) = combine_arm_and_dim_costs(
+        rs_sum,
+        use_stored,
+        arms_stream,
+        shared_savings,
+        dim_cache_cost,
+        dslice,
+        input_rows,
+        cpu_tuple_cost,
+        cpu_operator_cost,
+    );
+    *startup_out = st;
+    *cells_out = c;
+    *fold_cells_out = fc;
+}
+pub fn sift_rs_two_fold_cost(
+    join_startup: f64,
+    join_per_tuple: f64,
+    test_startup: f64,
+    test_per_tuple: f64,
+    has_having: bool,
+    having_sel: f64,
+    cells: f64,
+    groups: f64,
+    spill_cost: f64,
+) -> f64 {
+    compute_fold_cost(&TwoFoldCostInput {
+        join_startup,
+        join_per_tuple,
+        test_startup,
+        test_per_tuple,
+        has_having,
+        having_sel,
+        cells,
+        groups,
+        spill_cost,
+    })
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_two_finalize_path_cost(
+    startup_before_fold: f64,
+    cells: f64,
+    fold_cells: f64,
+    fold_extra_cost: f64,
+    nkeys: i32,
+    naggs: i32,
+    sorted: bool,
+    groups: f64,
+    cpu_operator_cost: f64,
+    cpu_tuple_cost: f64,
+    startup_out: &mut f64,
+    total_out: &mut f64,
+    groups_est_out: *mut u32,
+) {
+    let fin = finalize_two_path_cost(
+        startup_before_fold,
+        cells,
+        fold_cells,
+        fold_extra_cost,
+        nkeys,
+        naggs,
+        sorted,
+        groups,
+        cpu_operator_cost,
+        cpu_tuple_cost,
+    );
+    *startup_out = fin.startup;
+    *total_out = fin.total;
+    unsafe { sift_pg_base::guard::write_opt(groups_est_out, fin.groups_est) };
+}
+pub fn sift_rs_two_reduce_cell_read(arms: &[u8]) -> u8 {
+    reduce_cell_read(arms)
+}
+pub unsafe fn sift_rs_two_format_agg_label(
+    is_aggref: bool,
+    aggstar: bool,
+    has_distinct: bool,
+    cell_read: u8,
+    is_int8: bool,
+    fn_name: *const c_char,
+    buf: *mut c_char,
+    buf_len: usize,
+) {
+    unsafe {
+        if buf.is_null() || buf_len == 0 {
+            return;
+        }
+        let name_opt = if fn_name.is_null() {
+            None
+        } else {
+            CStr::from_ptr(fn_name).to_str().ok()
+        };
+        let s = format_agg_label(
+            is_aggref,
+            aggstar,
+            has_distinct,
+            cell_read,
+            is_int8,
+            name_opt,
+        );
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(buf_len - 1);
+        let dst = slice::from_raw_parts_mut(buf.cast::<u8>(), buf_len);
+        dst[..n].copy_from_slice(&bytes[..n]);
+        dst[n] = 0;
+    }
+}
+pub fn sift_rs_two_plan_sort_decision(
+    has_grouping_sets: bool,
+    has_sort_clause: bool,
+    all_matched: bool,
+    nkeys: i32,
+    has_distinct: bool,
+    has_window: bool,
+) -> u8 {
+    plan_sort_decision(
+        has_grouping_sets,
+        has_sort_clause,
+        all_matched,
+        nkeys,
+        has_distinct,
+        has_window,
+    )
+}
+pub fn sift_rs_two_dist_fuse_class_ok(cls: u32) -> bool {
+    dist_fuse_class_ok(cls)
+}
+pub fn sift_rs_two_classify_join_dim(
+    join_tag: u8,
+    in_outer: bool,
+    in_inner: bool,
+    is_unique_dim: bool,
+    is_direct_arms: bool,
+) -> i32 {
+    classify_join_dim_kind(join_tag, in_outer, in_inner, is_unique_dim, is_direct_arms)
+}
+pub fn sift_rs_two_resolve_vars_side(var_sides: &[i32]) -> i32 {
+    resolve_vars_side(var_sides)
+}
+pub fn sift_rs_two_vars_in_step_rels(var_sides: &[i32], dim_idx: i32) -> bool {
+    vars_in_step_rels(var_sides, dim_idx)
+}
+pub fn sift_rs_two_join_dims_within_budget(
+    rs: &[f64],
+    ws: &[i32],
+    na: &[i32],
+    hash_budget: f64,
+) -> bool {
+    join_dims_within_budget(rs, ws, na, hash_budget)
+}
+pub unsafe fn sift_rs_two_solve_disjoint_arms(
+    narms: i32,
+    nkeys: i32,
+    allow_null_disjoint: bool,
+    cells: *const CTwoDisjointCell,
+    text_bytes_eq: *const bool,
+    out_disjoint: *mut bool,
+) {
+    unsafe {
+        if narms <= 0 || out_disjoint.is_null() {
+            return;
+        }
+        let na = narms as usize;
+        let out = opt_slice_mut(out_disjoint, narms);
+        if na <= 1 || nkeys <= 0 || cells.is_null() || text_bytes_eq.is_null() {
+            out.fill(false);
+            return;
+        }
+        let nk = nkeys as usize;
+        let total = na.saturating_mul(nk);
+        let (raw_cells, tbe) = (
+            slice::from_raw_parts(cells, total),
+            slice::from_raw_parts(text_bytes_eq, nk),
+        );
+        let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
+        let mut types: Vec<u32> = Vec::with_capacity(total);
+        for c in raw_cells {
+            types.push(c.typid);
+            let dc = match c.kind {
+                1 => DisjointCell::NullConst,
+                2 => DisjointCell::ProvenNotNull,
+                3 => DisjointCell::IntConst(c.int_val),
+                4 => DisjointCell::BoolConst(c.bool_val),
+                5 => {
+                    let s = if c.text_ptr.is_null() || c.text_len == 0 {
+                        &[][..]
+                    } else {
+                        slice::from_raw_parts(c.text_ptr, c.text_len as usize)
+                    };
+                    DisjointCell::TextConst(s)
+                }
+                _ => DisjointCell::Unknown,
+            };
+            rs_cells.push(dc);
+        }
+        solve_disjoint_arms(na, nk, allow_null_disjoint, &rs_cells, &types, tbe, out);
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_find_per_gran_pair(
+    x0: i32,
+    x1: i32,
+    common_mask: u32,
+    k0_kinds: &[u8],
+    k0_idx: &[i32],
+    k0_null: &[bool],
+    k1_kinds: &[u8],
+    k1_idx: &[i32],
+    k1_null: &[bool],
+    a0_out: &mut i32,
+    a1_out: &mut i32,
+    sub_ecol_out: &mut i32,
+) -> bool {
+    let res = find_per_gran_pair(
+        x0,
+        x1,
+        common_mask,
+        k0_kinds,
+        k0_idx,
+        k0_null,
+        k1_kinds,
+        k1_idx,
+        k1_null,
+    );
+    let Some((a0, a1, ecol)) = res else {
+        return false;
+    };
+    *a0_out = a0;
+    *a1_out = a1;
+    *sub_ecol_out = ecol;
+    true
+}
+pub unsafe fn sift_rs_two_arm_stored_cells(
+    arm_rows: f64,
+    stored: f64,
+    gran_rows: f64,
+    stored_cells_out: &mut f64,
+    fold_cells_out: &mut f64,
+) {
+    let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
+    *stored_cells_out = sc;
+    unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
+}
+pub fn sift_rs_two_need_dim_slot(ndims: i32, dim0_kind: i32) -> bool {
+    need_combined_dim_slot(ndims, dim0_kind)
+}
+pub unsafe fn sift_rs_two_compute_dim_offsets(
+    ncols: *const i32,
+    ndims: i32,
+    offs_out: *mut i32,
+) -> i32 {
+    unsafe { compute_dim_offsets(opt_slice(ncols, ndims), opt_slice_mut(offs_out, ndims)) }
+}
+pub fn sift_rs_two_preagg_dims_ok(
+    ndims: i32,
+    dim0_kind: i32,
+    has_post: bool,
+    has_match_quals: bool,
+) -> bool {
+    preagg_dims_supported(ndims, dim0_kind, has_post, has_match_quals)
+}
+pub fn sift_rs_two_stream_fallback_ok(ndims: i32, dim0_kind: i32, has_post: bool) -> bool {
+    stream_fallback_eligible(ndims, dim0_kind, has_post)
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_preagg_arm_state_ok(
+    id_attno: i32,
+    ran: bool,
+    arm_started: bool,
+    has_fallback: bool,
+    has_spec: bool,
+    has_ext: bool,
+    ext_unnest: bool,
+    par_strategy: i32,
+    has_text_index: bool,
+    spec_rows: bool,
+    spec_topk: i64,
+    nsources: i32,
+) -> bool {
+    preagg_arm_state_ok(
+        id_attno,
+        ran,
+        arm_started,
+        has_fallback,
+        has_spec,
+        has_ext,
+        ext_unnest,
+        par_strategy,
+        has_text_index,
+        spec_rows,
+        spec_topk,
+        nsources,
+    )
+}
+pub unsafe fn sift_rs_two_build_arm_order(
+    narms: i32,
+    has_pair: bool,
+    pair_a0: i32,
+    pair_a1: i32,
+    order_out: *mut i32,
+) -> i32 {
+    let dst = unsafe { opt_slice_mut(order_out, narms) };
+    build_preagg_arm_order(narms.max(0) as usize, has_pair, pair_a0, pair_a1, dst) as i32
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_select_arm_mode(
+    multi: bool,
+    is_disjoint: bool,
+    has_pair: bool,
+    pair_a0: i32,
+    pair_a1: i32,
+    arm_idx: i32,
+    has_fold: bool,
+    has_hash: bool,
+    run_preagg: bool,
+    out: &mut CTwoArmRunDecision,
+) {
+    let d = select_preagg_arm_mode(
+        multi,
+        is_disjoint,
+        has_pair,
+        pair_a0,
+        pair_a1,
+        arm_idx,
+        has_fold,
+        has_hash,
+        run_preagg,
+    );
+    *out = CTwoArmRunDecision {
+        mode: d.mode,
+        defer: d.defer,
+        allow_bail: d.allow_bail,
+        bail_no_cube: d.bail_no_cube,
+    };
+}
+pub unsafe fn sift_rs_two_key_in_all_sets(k: i32, set_masks: *const u32, nsets: i32) -> bool {
+    key_in_all_sets(k, unsafe { opt_slice(set_masks, nsets) })
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_pair_rollup_meta_ok(
+    sub_ecol: i32,
+    p0_mapped_raw_leaf: i32,
+    p1_mapped_raw_leaf: i32,
+    p0_dead_left_dim: i32,
+    p1_dead_left_dim: i32,
+    p0_mapping_entity_dim: i32,
+    p1_mapping_entity_dim: i32,
+    p0_lookup_dims: u32,
+    p1_lookup_dims: u32,
+    g0: &[u32],
+    g1: &[u32],
+    p0_elem_filter_union: u64,
+    p0_n_spine_keys: i32,
+    p1_n_spine_keys: i32,
+    p0_has_month: bool,
+    p1_has_month: bool,
+    p0_month_shifted: bool,
+    p1_month_shifted: bool,
+    p0_month_unit: u32,
+    p1_month_unit: u32,
+    p0_month_date_rcol: i32,
+    p1_month_date_rcol: i32,
+    p0_month_iv_pay: i32,
+    p1_month_iv_pay: i32,
+) -> bool {
+    pair_rollup_meta_ok(
+        sub_ecol,
+        p0_mapped_raw_leaf,
+        p1_mapped_raw_leaf,
+        p0_dead_left_dim,
+        p1_dead_left_dim,
+        p0_mapping_entity_dim,
+        p1_mapping_entity_dim,
+        p0_lookup_dims,
+        p1_lookup_dims,
+        g0,
+        g1,
+        p0_elem_filter_union,
+        p0_n_spine_keys,
+        p1_n_spine_keys,
+        p0_has_month,
+        p1_has_month,
+        p0_month_shifted,
+        p1_month_shifted,
+        p0_month_unit,
+        p1_month_unit,
+        p0_month_date_rcol,
+        p1_month_date_rcol,
+        p0_month_iv_pay,
+        p1_month_iv_pay,
+    )
+}
+pub fn sift_rs_two_pair_rollup_agg_ok(
+    a0_src: u32,
+    a1_src: u32,
+    a0_has_bin: bool,
+    a1_has_bin: bool,
+    a0_ecol: i32,
+    a1_ecol: i32,
+    bin_eq: bool,
+    elem_map: &[i32],
+) -> bool {
+    pair_rollup_agg_ok(
+        a0_src, a1_src, a0_has_bin, a1_has_bin, a0_ecol, a1_ecol, bin_eq, elem_map,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub fn sift_rs_two_arms_scan_meta_compat(
+    a_nsources: i32,
+    b_nsources: i32,
+    a_has_star: bool,
+    b_has_star: bool,
+    a_has_marker: bool,
+    b_has_marker: bool,
+    a_has_route: bool,
+    b_has_route: bool,
+    a_route_keys_null: bool,
+    b_route_keys_null: bool,
+    routes_same: bool,
+    a_route_has_next: bool,
+    b_route_has_next: bool,
+    a_route_summary_oid: u32,
+    b_route_summary_oid: u32,
+    a_route_ord: u32,
+    b_route_ord: u32,
+    a_route_once: bool,
+    b_route_once: bool,
+    has_multi_fn: bool,
+    a_has_router: bool,
+    b_has_router: bool,
+    a_has_ext: bool,
+    b_has_ext: bool,
+    a_index_oid: u32,
+    b_index_oid: u32,
+    a_heap_oid: u32,
+    b_heap_oid: u32,
+    a_group_leaf: i32,
+    b_group_leaf: i32,
+    a_elem_fn: u32,
+    b_elem_fn: u32,
+) -> bool {
+    arms_scan_meta_compat(
+        a_nsources,
+        b_nsources,
+        a_has_star,
+        b_has_star,
+        a_has_marker,
+        b_has_marker,
+        a_has_route,
+        b_has_route,
+        a_route_keys_null,
+        b_route_keys_null,
+        routes_same,
+        a_route_has_next,
+        b_route_has_next,
+        a_route_summary_oid,
+        b_route_summary_oid,
+        a_route_ord,
+        b_route_ord,
+        a_route_once,
+        b_route_once,
+        has_multi_fn,
+        a_has_router,
+        b_has_router,
+        a_has_ext,
+        b_has_ext,
+        a_index_oid,
+        b_index_oid,
+        a_heap_oid,
+        b_heap_oid,
+        a_group_leaf,
+        b_group_leaf,
+        a_elem_fn,
+        b_elem_fn,
+    )
+}

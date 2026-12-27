@@ -14,15 +14,14 @@ it: a setting whose variable nothing else reads is dead, unless its registration
 """
 import glob, os, posixpath, re, subprocess, sys
 
-JUDGED = ('src/', 'test/unit/')
+JUDGED = ('src/', 'include/', 'postgres/', 'test/unit/')
 C_FILES = ('.c', '.h', '.inc')
-SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb')
+SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
 MAKE = ('.mk',)
 # a copy of the declarations of an outside API: its enum ranges and types follow the API (the Vulkan subset of agg/vk), not the uses here
-VENDORED = ('src/agg/vk/min.h',)
-USE_DIRS = ('src', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
-INCLUDE_ROOTS = ('', 'src', 'test/unit', 'sqlite', 'mariadb')
+USE_DIRS = ('src', 'include', 'postgres', 'shaders', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
+INCLUDE_ROOTS = ('', 'src', 'include', 'postgres/include', 'shaders', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d\w*|->|[{}()\[\];=,*.&]|\n')
@@ -51,7 +50,7 @@ class CFile:
         self.code(self.directives(blank_comments(text)))
 
     def define(self, name, kind, local, line):
-        if self.judged and self.path not in VENDORED and not (kind in ('function', 'variable') and not local and self.path.startswith('test/')):
+        if self.judged and not (kind in ('function', 'variable') and not local and self.path.startswith('test/')):
             self.defs.append((name, kind, local and self.dot_c, self.path, line))
 
     def directives(self, text):
@@ -169,7 +168,7 @@ class CFile:
             elif t == ',' and enums and enums[-1] == depth and paren == 0:
                 item = True
             elif IDENT.fullmatch(t):
-                if enums and enums[-1] == depth and paren == 0 and item:
+                if enums and enums[-1] == depth and paren == 0 and item and nxt_at[i] != '(':
                     if tdef:
                         tdef[3].append(t)
                     if value and nxt_at[i] == '=':
@@ -262,7 +261,7 @@ def resolve(includer, name, files):
 def built_by_make(makefile, files):
     """The .c files of src/ the OBJS wildcard of the Makefile matches."""
     m = re.search(r'^OBJS\s*=.*\$\(wildcard ((?:[^()]|\$\([^()]*\))*)\)', makefile, re.M)
-    pats = [re.escape(p.replace('$(SRC)', 'src')).replace(r'\*', '[^/]*') for p in m.group(1).split()] if m else []
+    pats = [re.escape(p.replace('$(SRC)', 'src').replace('$(PG)', 'postgres')).replace(r'\*', '[^/]*') for p in m.group(1).split()] if m else []
     return {f for f in files if any(re.fullmatch(p, f) for p in pats)}
 
 
@@ -342,7 +341,7 @@ def analyze(files, makefile, allow):
     for path in files:
         if path.startswith(JUDGED) and path.endswith(('.h', '.inc')) and path not in included_by:
             out.append((path, 1, 'header: nothing includes it'))
-        if path.startswith('src/') and path.endswith('.c') and path not in built and path not in included_by:
+        if path.startswith(('src/', 'postgres/')) and path.endswith('.c') and path not in built and path not in included_by:
             out.append((path, 1, 'file: the library does not build it and nothing includes it'))
     return sorted(set(out))
 
@@ -442,6 +441,7 @@ int sift_gucs(void) {
 	return guc_read;
 }
 ''',
+    'src/a/list.c': '#define LIST(X) X(one)\n#define ITEM(n) n,\nenum List { LIST(ITEM) };\n',
     'src/a/user.c': '#include "a/ops.h"\n#include "a/used.h"\nint sift_user(void) { return ops_live.FIELD_MACRO(HEADER_MACRO_LIVE) + sift_types() + sift_gucs(); }\n',
     'src/a/static_unit.c': 'static int unit_static(void) { return 1; }\n',
     'sql/pg_sift--1.0.sql': "CREATE FUNCTION f() RETURNS int AS 'MODULE_PATHNAME', 'sift_sql_live' LANGUAGE C;\nSELECT sift_sql_dead();\n",

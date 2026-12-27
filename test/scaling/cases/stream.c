@@ -6,7 +6,7 @@
 
 #include <stdlib.h>
 
-#include "agg/stream_exec.h"
+#include "agg/vec.h"
 #include "op_counters.h"
 
 static void

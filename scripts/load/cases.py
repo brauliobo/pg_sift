@@ -8,6 +8,7 @@ an `intermittent` one stays open in a run that does not meet its defect (one pas
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -311,15 +312,18 @@ def tenant_multidb_bgw_fair(ctx):
         def churn(w, i):
             w.do(f'UPDATE acc SET v = v + 1 WHERE id = {1 + i * 37 % 4096}; INSERT INTO ev VALUES ({10 ** 6 + i}, 1, 1)')
 
+        committed = {w.dbname: threading.Event() for w in quiet}
+
         def burst(w, i):
             w.do('UPDATE acc SET v = v + 1 WHERE id % 2 = 0; DELETE FROM ev WHERE id % 3 = 0')
+            committed[w.dbname].set()
             return False
 
         quiet_sql = QUIET if ctx.fmt == 2 else DRAINED
 
         def watcher(w, i):
             time.sleep(0.1)
-            return int((w.do(quiet_sql) or ['1'])[0]) > 0
+            return not committed[w.dbname].is_set() or int((w.do(quiet_sql) or ['1'])[0]) > 0
 
         busy = ctx.phase({'h': (hot, churn), 'q': (quiet, burst), 'x': (watch, watcher)}, 20.0, lead='x')
         unconv = sum(int(w.val(quiet_sql)) > 0 for w in watch)

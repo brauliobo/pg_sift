@@ -1,0 +1,601 @@
+use crate::common::{host_alloc_in, host_free_ptr};
+pub(crate) use crate::consts::SAGG_P_MAX;
+pub(crate) use crate::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_agg::proj::{FirstKeyIntPred, first_key_bounds};
+pub(crate) use sift_pg_agg_exec::f2_proj::{
+    CSiftAggProjChoice, CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns,
+    CSiftProjKey, CSiftProjPartServe, CSiftProjParts, CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT,
+    SRV_END, SRV_TAKE,
+};
+pub(crate) const SPW_COL_DELTA: u8 = 4;
+pub(crate) use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
+pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_MEM_INIT_BLOCK;
+pub type SiftAggSortVetFn =
+    Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool>;
+pub use sift_pg_agg_exec::f2_proj::CSiftAggSortUse;
+/// C-ABI mirror of `SiftAggSortStats` (`src/col/f2/agg/proj/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftAggSortStats {
+    pub nparts: c_int,
+    pub nseeked: c_int,
+    pub nbase: c_int,
+    pub nrest_rows: i64,
+    pub granules_skipped: u32,
+    pub granules_read: u32,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CProjHostView {
+    pub(crate) derived: *mut c_void,
+    pub(crate) derived_has_pred: bool,
+    pub(crate) rel: *mut HostRel,
+    pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
+    pub(crate) heap: *mut HostRel,
+    pub(crate) preds: *const CSiftProjPred,
+    pub(crate) npreds: c_int,
+    pub(crate) store_ncols: c_int,
+    pub(crate) time_cols: [i16; 2],
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CProjSrcView {
+    pub(crate) rel: *mut HostRel,
+    pub(crate) name: *const c_char,
+    pub(crate) spec: *const CSiftProjSpec,
+    pub(crate) parts: *const CSiftProjParts,
+    pub(crate) serve: *const CSiftProjPartServe,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct CProjCtxView {
+    pub(crate) cols: *const CSiftProjColumns,
+    pub(crate) plan: *const c_void,
+    pub(crate) manifest_version: u64,
+    pub(crate) base_parts: *const CSiftPartDesc,
+    pub(crate) nbase: c_int,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct CPartStream {
+    pub(crate) dead: *mut c_void,
+    pub(crate) guard: *mut c_void,
+    pub(crate) vet_all: bool,
+    pub(crate) cur: *mut c_void,
+    pub(crate) pps: *const c_void,
+    pub(crate) first: *const CSiftProjKey,
+    pub(crate) preds: *const CSiftProjPred,
+    pub(crate) npreds: c_int,
+    pub(crate) ncols: c_int,
+    pub(crate) row: *mut CSiftCell,
+    pub(crate) vet: SiftAggSortVetFn,
+    pub(crate) vet_arg: *mut c_void,
+    pub(crate) heap_vis: bool,
+    pub(crate) stale: bool,
+    pub(crate) skipped: u32,
+    pub(crate) read: u32,
+}
+/// Opaque C struct `SiftAggSortScan` (`src/col/f2/agg/proj/ffi.h`).
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftAggSortScan {
+    pub(crate) ctx_storage: *mut c_void,
+    pub(crate) h: *const c_void,
+    pub(crate) hv: CProjHostView,
+    pub(crate) cv: CProjCtxView,
+    pub(crate) src_ptr: *const c_void,
+    pub(crate) sv: CProjSrcView,
+    pub(crate) preds: *const CSiftProjPred,
+    pub(crate) npreds: c_int,
+    pub(crate) pps: *mut c_void,
+    pub(crate) order: CSiftProjSpec,
+    pub(crate) first: CSiftProjKey,
+    pub(crate) backward: bool,
+    pub(crate) seek_cx: *mut HostMemCtx,
+    pub(crate) last_child: *mut c_void,
+    pub(crate) child_bytes: usize,
+    pub(crate) streams: *mut CPartStream,
+    pub(crate) nstreams: c_int,
+    pub(crate) rest: *mut SiftProjTopK,
+    pub(crate) rest_over: bool,
+    pub(crate) merge: *mut SiftProjMerge,
+    pub(crate) vet: SiftAggSortVetFn,
+    pub(crate) vet_arg: *mut c_void,
+    pub(crate) vet_all: bool,
+    pub(crate) vet_rest: bool,
+    pub(crate) nparts: c_int,
+    pub(crate) nbase: c_int,
+    pub(crate) nrest_rows: i64,
+    pub(crate) nseeked: c_int,
+    pub(crate) granules_skipped: u32,
+    pub(crate) granules_read: u32,
+    pub(crate) want: *mut bool,
+}
+pub(crate) mod ext {
+    use super::*;
+    pub(crate) use crate::proj::merge::{
+        sift_proj_merge_free, sift_proj_merge_new, sift_proj_merge_source, sift_proj_topk_accepts,
+        sift_proj_topk_add, sift_proj_topk_free, sift_proj_topk_new, sift_proj_topk_stale,
+        sift_proj_topk_stream, sift_proj_topk_worst,
+    };
+    pub(crate) use sift_pg_agg_exec::f2_proj::sift_agg_sort_use;
+    pub(crate) use sift_pg_agg_exec::f2_proj_pred::{
+        sift_agg_in_seek_order, sift_agg_in_seek_pred_index, sift_agg_in_seek_preds,
+        sift_agg_in_seek_values, sift_proj_preds_decidable, sift_proj_row_verdict,
+    };
+    pub(crate) use sift_pg_f2_storage::storage::build::proj::{
+        sift_proj_cursor_columns, sift_proj_cursor_reverse, sift_proj_cursor_stats,
+        sift_proj_cursor_window,
+    };
+    pub(crate) use sift_pg_f2_storage::storage::derived::core::sift_proj_link_of;
+    pub(crate) unsafe fn sift_proj_cursor_progressive(cur: *mut c_void) {
+        unsafe {
+            sift_pg_f2_storage::storage::build::proj::sift_proj_cursor_progressive(cur.cast())
+        };
+    }
+    pub(crate) use crate::leaf::pg_context::{
+        sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta,
+        sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, sift_r3_pg_mem_work_half,
+    };
+    pub(crate) use crate::leaf::trampolines::sift_r3_pg_sort_part_next_cb;
+    pub(crate) use crate::proj::ctx_key::sift_agg_proj_query_pred;
+    pub(crate) use crate::proj::sort::{
+        sift_r3_pg_phase_open_stream, sift_r3_pg_phase_open_streams, sift_r3_pg_sort_call_vet,
+        sift_r3_pg_sort_ctx_alloc_open, sift_r3_pg_sort_cursor_close,
+        sift_r3_pg_sort_cursor_on_seek, sift_r3_pg_sort_cursor_step, sift_r3_pg_sort_host_view,
+        sift_r3_pg_sort_open_read, sift_r3_pg_sort_part_dead_new, sift_r3_pg_sort_part_spec_new,
+        sift_r3_pg_sort_pps_fill_want, sift_r3_pg_sort_row_dead, sift_r3_pg_sort_scan_rest,
+        sift_r3_pg_sort_served_gens,
+    };
+    unsafe extern "C" {
+        pub(crate) fn sift_proj_merge_add(m: *mut SiftProjMerge, s: CSiftProjStream);
+        pub(crate) fn sift_proj_merge_next(
+            m: *mut SiftProjMerge,
+            tid: *mut u64,
+            row: *mut *const CSiftCell,
+        ) -> bool;
+    }
+}
+use ext::*;
+#[inline]
+unsafe fn needs_vet(
+    vet_all: bool,
+    preds: *const CSiftProjPred,
+    npreds: c_int,
+    row: *const CSiftCell,
+) -> bool {
+    if vet_all {
+        return true;
+    }
+    unsafe { !sift_proj_preds_decidable(preds, npreds, row) }
+}
+pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: &mut SiftErrBuf) {
+    if p.cur.is_null() {
+        return;
+    }
+    unsafe {
+        sift_proj_cursor_stats(p.cur.cast(), &mut p.skipped, &mut p.read);
+        sift_r3_pg_sort_cursor_close(p.cur, err);
+    }
+    p.cur = ptr::null_mut();
+}
+pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
+    p_ptr: *mut c_void,
+    tid_out: *mut u64,
+    row_out: *mut *const CSiftCell,
+    out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _res: bool = (|| -> bool {
+            let p = &mut *p_ptr.cast::<CPartStream>();
+            while !p.cur.is_null() {
+                let mut tid = 0u64;
+                let got =
+                    sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, &mut *err);
+                if err_failed(err) || !got {
+                    break;
+                }
+                let v = sift_proj_row_verdict(p.first, p.preds, p.npreds, p.row);
+                if v == SRV_END {
+                    break;
+                }
+                let dead = sift_r3_pg_sort_row_dead(p.dead, tid, &mut *err);
+                if err_failed(err) {
+                    break;
+                }
+                if dead {
+                    continue;
+                }
+                if v == SRV_TAKE {
+                    let quals = needs_vet(p.vet_all, p.preds, p.npreds, p.row);
+                    let kept = if !(quals || p.heap_vis) {
+                        true
+                    } else {
+                        sift_r3_pg_sort_call_vet(p.vet, p.vet_arg, p.guard, tid, quals, err)
+                    };
+                    if err_failed(err) {
+                        break;
+                    }
+                    if kept {
+                        *tid_out = tid;
+                        *row_out = p.row;
+                        return true;
+                    }
+                }
+            }
+            stream_close(p, &mut *err);
+            false
+        })();
+        finish_out(out, err, _res)
+    }
+}
+pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
+    arg: *mut c_void,
+    tid: u64,
+    row: *const CSiftCell,
+) {
+    unsafe {
+        let s = &mut *arg.cast::<SiftAggSortScan>();
+        let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
+        if quals || !s.hv.heap.is_null() {
+            let mut eb = SiftErrBuf::uninit_header();
+            let ok = sift_r3_pg_sort_call_vet(
+                s.vet,
+                s.vet_arg,
+                ptr::null_mut(),
+                tid,
+                quals,
+                eb.as_mut_ptr(),
+            );
+            if eb.status != SiftStatus::Ok as u32 || !ok {
+                if eb.status != SiftStatus::Ok as u32 {
+                    s.rest_over = true;
+                }
+                return;
+            }
+        }
+        let added = sift_proj_topk_add(s.rest, tid, row, false);
+        if !added {
+            s.rest_over = true;
+        }
+        s.nrest_rows += 1;
+    }
+}
+fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQuery {
+    unsafe {
+        let mut q = *rq;
+        q.npred = 0;
+        for k in 0..hv.npreds.max(0) as usize {
+            let pred = hv.preds.add(k);
+            q.pred[q.npred as usize] = sift_agg_proj_query_pred(&*pred);
+            q.npred += 1;
+            let (leaf, mut seen) = ((*pred).leaf, false);
+            for i in 0..q.nread.max(0) as usize {
+                if q.read[i] == leaf {
+                    seen = true;
+                    break;
+                }
+            }
+            if !seen && (q.nread as usize) < q.read.len() {
+                q.read[q.nread as usize] = leaf;
+                q.nread += 1;
+            }
+        }
+        q
+    }
+}
+unsafe fn compute_first_key_bounds(
+    first_kind: u32,
+    spec: &CSiftProjSpec,
+    preds: *const CSiftProjPred,
+    npreds: c_int,
+) -> Option<(i64, i64)> {
+    unsafe {
+        if first_kind != SIFT_CELL_INT || npreds <= 0 || preds.is_null() {
+            return None;
+        }
+        let mut vals_storage: Vec<Vec<i64>> = Vec::new();
+        let mut meta: Vec<(i32, u32)> = Vec::new();
+        let lead_leaf = i32::from(spec.key[0].leaf);
+        for p in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+            if i32::from(p.leaf) != lead_leaf
+                || p.kind != SIFT_CELL_INT
+                || p.nvals < 1
+                || p.vals.is_null()
+            {
+                continue;
+            }
+            let raw = slice::from_raw_parts(p.vals, p.nvals as usize);
+            let mut vs = Vec::with_capacity(raw.len());
+            for c in raw {
+                vs.push(c.i);
+            }
+            vals_storage.push(vs);
+            meta.push((i32::from(p.leaf), u32::from(p.op)));
+        }
+        let adapted: Vec<FirstKeyIntPred<'_>> = meta
+            .iter()
+            .zip(vals_storage.iter())
+            .map(|(&(leaf, op), vs)| FirstKeyIntPred {
+                leaf,
+                op,
+                vals: vs.as_slice(),
+            })
+            .collect();
+        first_key_bounds(lead_leaf, &adapted)
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn init_stream(
+    s: &mut SiftAggSortScan,
+    p: &mut CPartStream,
+    read: *mut c_void,
+    dead: *mut c_void,
+    guard: *mut c_void,
+    preds: *const CSiftProjPred,
+    row: *mut CSiftCell,
+    stale: bool,
+    first_kind: u32,
+    err: *mut SiftErrBuf,
+) {
+    unsafe {
+        let spec = &*s.sv.spec;
+        let (mut stream_preds, mut npreds) = (preds, s.hv.npreds);
+        if stale && npreds > 0 {
+            let kp = host_alloc_in(
+                ptr::null_mut(),
+                (npreds as usize) * size_of::<CSiftProjPred>(),
+                8,
+                false,
+            )
+            .cast::<CSiftProjPred>();
+            if !kp.is_null() {
+                let mut nk = 0usize;
+                for &pr in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+                    for j in 0..spec.nkeys.max(0) as usize {
+                        if pr.leaf == spec.key[j].leaf {
+                            *kp.add(nk) = pr;
+                            nk += 1;
+                            break;
+                        }
+                    }
+                }
+                stream_preds = kp;
+                npreds = nk as c_int;
+            }
+        }
+        let mut seeked = false;
+        let cur = sift_r3_pg_sort_cursor_on_seek(
+            read,
+            s.pps,
+            s.sv.spec,
+            preds,
+            s.hv.npreds,
+            s.seek_cx,
+            &mut seeked,
+            &mut *err,
+        );
+        return_on_error!(err);
+        if seeked {
+            s.nseeked += 1;
+        }
+        *p = CPartStream {
+            dead,
+            guard,
+            vet_all: s.vet_all || (stale && s.hv.npreds > 0),
+            cur,
+            pps: s.pps,
+            first: &s.first,
+            preds: stream_preds,
+            npreds,
+            ncols: s.hv.store_ncols,
+            row,
+            vet: s.vet,
+            vet_arg: s.vet_arg,
+            heap_vis: !s.hv.heap.is_null(),
+            stale,
+            skipped: 0,
+            read: 0,
+        };
+        if s.backward {
+            sift_proj_cursor_reverse(cur.cast());
+        }
+        sift_proj_cursor_columns(cur.cast(), s.want);
+        sift_proj_cursor_progressive(cur);
+        let bounds = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds);
+        if let Some((lo, hi)) = bounds {
+            sift_proj_cursor_window(cur.cast(), lo, hi);
+        }
+    }
+}
+use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete};
+use crate::proj::sort_open::open_streams;
+use sift_abi::{SiftErrBuf, SiftStatus};
+pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
+    h: *const c_void,
+    rq: *const CSiftAggProjQuery,
+    vet: SiftAggSortVetFn,
+    vet_arg: *mut c_void,
+    vet_all: bool,
+    cx: *mut HostMemCtx,
+    out: &mut *mut SiftAggSortScan,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
+            if h.is_null() || rq.is_null() {
+                return ptr::null_mut();
+            }
+            let scan_cx = sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), err);
+            if err_failed(err) || scan_cx.is_null() {
+                return ptr::null_mut();
+            }
+            let old = sift_r3_pg_mcxt_switch(scan_cx);
+            let s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
+                .cast::<SiftAggSortScan>();
+            if s_ptr.is_null() {
+                sift_r3_pg_mcxt_switch(old);
+                sift_host_pg_mcxt_delete(scan_cx, err);
+                return ptr::null_mut();
+            }
+            let s = &mut *s_ptr;
+            s.h = h;
+            sift_r3_pg_sort_host_view(h, &mut s.hv);
+            let q = query_with_preds(&s.hv, &*rq);
+            let mut ch = CSiftAggProjChoice::default();
+            let opened = sift_r3_pg_sort_ctx_alloc_open(
+                h,
+                &q,
+                &mut s.ctx_storage,
+                &mut s.cv,
+                &mut ch,
+                &mut s.src_ptr,
+                &mut s.sv,
+                err,
+            );
+            if err_failed(err) || !opened || ch.cand < 0 {
+                sift_r3_pg_mcxt_switch(old);
+                sift_host_pg_mcxt_delete(scan_cx, err);
+                return ptr::null_mut();
+            }
+            if q.norder > 0 {
+                let use_s = sift_agg_sort_use(s.sv.spec, &q);
+                if !use_s.order {
+                    sift_r3_rs_proj_sort_end(s_ptr, err);
+                    sift_r3_pg_mcxt_switch(old);
+                    sift_host_pg_mcxt_delete(scan_cx, err);
+                    return ptr::null_mut();
+                }
+            }
+            s.preds = s.hv.preds;
+            s.npreds = s.hv.npreds;
+            s.vet = vet;
+            s.vet_arg = vet_arg;
+            s.vet_all = vet_all;
+            s.vet_rest = vet_all || s.hv.derived_has_pred;
+            let ok = open_streams(s, &q, err);
+            if ok && !err_failed(err) {
+                if !s.hv.derived.is_null() {
+                    sift_r3_pg_count_index_scan(s.hv.derived.cast());
+                }
+                sift_r3_pg_mcxt_switch(old);
+                return s_ptr;
+            }
+            sift_r3_rs_proj_sort_end(s_ptr, err);
+            sift_r3_pg_mcxt_switch(old);
+            sift_host_pg_mcxt_delete(scan_cx, err);
+            ptr::null_mut()
+        })();
+        finish_out(out, err, _res)
+    }
+}
+pub(crate) unsafe fn sift_agg_proj_sort_next(
+    s: *mut SiftAggSortScan,
+    tid: &mut u64,
+    row: &mut *const CSiftCell,
+) -> bool {
+    if s.is_null() {
+        return false;
+    }
+    unsafe { sift_proj_merge_next((*s).merge, tid, row) }
+}
+pub(crate) unsafe fn sift_agg_proj_sort_guard(s: *const SiftAggSortScan) -> *mut c_void {
+    unsafe {
+        if s.is_null() {
+            return ptr::null_mut();
+        }
+        let scan = &*s;
+        let src = sift_proj_merge_source(scan.merge).cast::<CPartStream>();
+        if !scan.streams.is_null() && scan.nstreams > 0 {
+            let base = scan.streams.cast_const();
+            let end = base.add(scan.nstreams as usize);
+            if src.cast_const() >= base && src.cast_const() < end {
+                return (*src).guard;
+            }
+        }
+        ptr::null_mut()
+    }
+}
+pub(crate) unsafe fn sift_agg_proj_sort_cells_current(s: *const SiftAggSortScan) -> bool {
+    unsafe {
+        if s.is_null() {
+            return true;
+        }
+        let scan = &*s;
+        let src = sift_proj_merge_source(scan.merge);
+        if src == scan.rest.cast::<c_void>() {
+            return !sift_proj_topk_stale(scan.rest);
+        }
+        let p = src.cast::<CPartStream>();
+        if scan.streams.is_null() || scan.nstreams <= 0 {
+            return true;
+        }
+        let base = scan.streams.cast_const();
+        let end = base.add(scan.nstreams as usize);
+        if p.cast_const() < base || p.cast_const() >= end {
+            return true;
+        }
+        !(*p).stale
+    }
+}
+pub(crate) unsafe fn sift_agg_proj_sort_name(s: *const SiftAggSortScan) -> *const c_char {
+    if s.is_null() {
+        return ptr::null();
+    }
+    unsafe { (*s).sv.name }
+}
+pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSiftAggSortStats {
+    unsafe {
+        if s.is_null() {
+            return CSiftAggSortStats::default();
+        }
+        let scan = &*s;
+        let mut st = CSiftAggSortStats {
+            nparts: scan.nparts,
+            nseeked: scan.nseeked,
+            nbase: scan.nbase,
+            nrest_rows: scan.nrest_rows,
+            granules_skipped: scan.granules_skipped,
+            granules_read: scan.granules_read,
+        };
+        for p in sift_pg_base::guard::opt_slice(scan.streams, scan.nstreams.max(0) as usize) {
+            let (mut skipped, mut read) = (p.skipped, p.read);
+            if !p.cur.is_null() {
+                sift_proj_cursor_stats(p.cur.cast(), &mut skipped, &mut read);
+            }
+            st.granules_skipped += skipped;
+            st.granules_read += read;
+        }
+        st
+    }
+}
+pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
+    s: *mut SiftAggSortScan,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        (|| {
+            if s.is_null() {
+                return;
+            }
+            let scan = &mut *s;
+            for i in 0..scan.nstreams.max(0) as usize {
+                let p = &mut *scan.streams.add(i);
+                stream_close(p, err);
+            }
+            if !scan.merge.is_null() {
+                sift_proj_merge_free(scan.merge);
+            }
+            if !scan.rest.is_null() {
+                sift_proj_topk_free(scan.rest);
+            }
+            host_free_ptr(s);
+        })();
+        err_status(err)
+    }
+}

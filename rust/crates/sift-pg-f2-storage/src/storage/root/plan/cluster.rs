@@ -1,0 +1,197 @@
+use crate::f2::storage::abi::base::CVariantExcSummary;
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::err_from_buf;
+use crate::f2::storage::root::leaf;
+use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
+use crate::guard::{opt_slice, run_ffi};
+use core::ffi::{c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::format::SIFT_ZONE_NONE;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::frame::global as pg_global;
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(super) struct CClusterZone {
+    pub(super) tid_min: u64,
+    pub(super) lo: f64,
+    pub(super) hi: f64,
+}
+struct ClustPart {
+    desc: CSiftPartDesc,
+    part_id: u32,
+    ngranules: u32,
+}
+use super::prims::{
+    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_emit_row_try, sift_f2s3_cluster_pin_unhold,
+    sift_f2s3_cluster_pin_zones_try,
+};
+use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
+struct CollectState {
+    items: Vec<ClustPart>,
+    units: i64,
+    err: Option<sift_host::SiftError>,
+}
+unsafe extern "C" fn collect_part_cb(
+    rel: *mut HostRel,
+    part_id: u64,
+    pd: *const CSiftPartDesc,
+    np: c_int,
+    arg: *mut c_void,
+) -> bool {
+    unsafe {
+        let st = &mut *arg.cast::<CollectState>();
+        let n = usize::try_from(np).unwrap_or(0);
+        let descs = opt_slice(pd, n);
+        for d in descs {
+            if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+                continue;
+            }
+            let mut part_ptr = ptr::null_mut();
+            let mut eb = SiftErrBuf::default();
+            let rc = sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb);
+            if rc != SiftStatus::Ok {
+                st.err = Some(err_from_buf(rc, &eb));
+                return false;
+            }
+            let ng = (*part_ptr).hdr.ngranules;
+            st.items.push(ClustPart {
+                desc: *d,
+                part_id: part_id as u32,
+                ngranules: ng,
+            });
+            st.units += i64::from(ng);
+        }
+        true
+    }
+}
+#[inline]
+fn exc_has(exc: &[CVariantExcSummary], g: u32, col: i32) -> bool {
+    let key = (g, col as u16);
+    exc.binary_search_by_key(&key, |e| (e.granule, e.col))
+        .is_ok()
+}
+unsafe fn col_clustering_inner(
+    index: *mut HostRel,
+    rsi: *mut c_void,
+    width: f64,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut ceb = SiftErrBuf::default();
+        let mut state = CollectState {
+            items: Vec::new(),
+            units: 0,
+            err: None,
+        };
+        let mut ncols: c_int = 0;
+        sift_f2s3_cluster_collect_try(index, collect_part_cb, (&raw mut state).cast(), &mut ncols)?;
+        if let Some(e) = state.err.take() {
+            return Err(e);
+        }
+        let mut za: Vec<CClusterZone> = Vec::with_capacity(state.units.max(0) as usize);
+        for c in 0..ncols {
+            let mut scored = false;
+            if state.units > 0 {
+                sift_pg_base::host_result!(leaf::f2r_scalar_int(index, c, &mut scored))?;
+            }
+            za.clear();
+            let mut nbad = 0i64;
+            if scored {
+                for item in &state.items {
+                    let (mut pin, mut zones_ptr, mut exc_ptr) =
+                        (ptr::null_mut(), ptr::null(), ptr::null());
+                    let mut nexc: c_int = 0;
+                    let mut gdir_ptr = ptr::null();
+                    sift_f2s3_cluster_pin_zones_try(
+                        index,
+                        &item.desc,
+                        item.part_id,
+                        c,
+                        &mut pin,
+                        &mut zones_ptr,
+                        &mut exc_ptr,
+                        &mut nexc,
+                        &mut gdir_ptr,
+                    )?;
+                    if zones_ptr.is_null() {
+                        nbad += i64::from(item.ngranules);
+                    } else {
+                        let ng = item.ngranules as usize;
+                        let zones = opt_slice(zones_ptr, ng);
+                        let exc = opt_slice(exc_ptr, usize::try_from(nexc).unwrap_or(0));
+                        let gdir = opt_slice(gdir_ptr, ng);
+                        for g in 0..ng {
+                            if exc_has(exc, g as u32, c) {
+                                nbad += 1;
+                            } else if (zones[g].flags & SIFT_ZONE_NONE) == 0
+                                && zones[g].nnull < u32::from(gdir[g].nrows)
+                            {
+                                za.push(CClusterZone {
+                                    tid_min: gdir[g].tid_min,
+                                    lo: (zones[g].lo_bits as i64) as f64,
+                                    hi: (zones[g].hi_bits as i64) as f64,
+                                });
+                            }
+                        }
+                    }
+                    sift_f2s3_cluster_pin_unhold(pin);
+                }
+            }
+            let za_ptr = if za.is_empty() {
+                ptr::null_mut()
+            } else {
+                za.as_mut_ptr()
+            };
+            let st = sift_f2s3_cluster_emit_row_try(
+                rsi,
+                index,
+                c,
+                state.units,
+                za_ptr,
+                za.len() as i64,
+                nbad,
+                width,
+                scored,
+                &mut ceb,
+            );
+            sift_pg_base::pg::error::check_status(st, &ceb)?;
+        }
+        let _ = zeroed::<CClusterZone>;
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    relid: u32,
+    width: f64,
+) -> usize {
+    unsafe {
+        pg_global::call_out(0, |out, eb| {
+            run_ffi(eb, || {
+                if !(0.0..=1.0).contains(&width) {
+                    return Err(sift_host::SiftError::new(
+                        sift_host::SiftErrorKind::InvalidParam {
+                            msg: "width_pct must be between 0 and 100".to_owned(),
+                        },
+                    ));
+                }
+                let idx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+                    leaf::f2r_inspect_index(relid, output, e)
+                })?;
+                struct CloseIdx(*mut c_void);
+                impl Drop for CloseIdx {
+                    fn drop(&mut self) {
+                        unsafe { leaf::f2r_index_close(self.0.cast(), true) };
+                    }
+                }
+                let _cg = CloseIdx(idx);
+                let result = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
+                    crate::f2::storage::root::maint::sql::f2e_srf(fcinfo, 0, output, e)
+                })?;
+                col_clustering_inner(idx.cast(), result, width)?;
+                *out = 0;
+                Ok(())
+            })
+        })
+    }
+}

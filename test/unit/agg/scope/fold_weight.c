@@ -10,11 +10,36 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/group/int.h"
-#include "agg/group/nan.h"
-#include "agg/scope/scan.c"
+#include "agg/planning.h"
+#include "agg/ext.h"
+#include "agg/gen/gen.h"
+#include "agg/star/ffi.h"
+#include "core/cpu.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+
+static inline bool
+sift_agg_kind_distinct(SiftAggKind kind)
+{
+	return kind == SAGG_COUNT_DISTINCT || kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT;
+}
+
+static inline int64
+acc_count(const SiftAggCall *a, const AggAcc *acc)
+{
+	if (a->kind == SAGG_COUNT_DISTINCT)
+		return (int64) acc->v0 + (acc->aux != 0);
+	return acc->n + acc->aux;
+}
+
+static inline SiftI128
+sift_i128_of_i64(int64 v)
+{
+	SiftI128	r = {(uint64) v, v < 0 ? -1 : 0};
+
+	return r;
+}
+
 
 bool		sift_agg_exact_float = false;
 int			work_mem = 4096;
@@ -188,10 +213,13 @@ sift_agg_group_update_cells(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *co
 static void
 put_weight(SiftScopeWeights *w, int64 member, uint32 count)
 {
-	SiftScopeMemberWeight *e = weight_entry(w, Int64GetDatum(member));
+	Datum		val = Int64GetDatum(member);
+	uint32		i = (uint32) sift_fmix64((uint64) val) & w->mask;
 
-	e->member = Int64GetDatum(member);
-	e->count = count;
+	while (w->entries[i].count != 0 && w->entries[i].member != val)
+		i = (i + 1) & w->mask;
+	w->entries[i].member = val;
+	w->entries[i].count = count;
 }
 
 static void

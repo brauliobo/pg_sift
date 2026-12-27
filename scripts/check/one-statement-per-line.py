@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that src/**/*.c and src/**/*.h follow PG style: one statement per line.
+"""Check that C sources and headers follow PG style: one statement per line.
 
 Flags:
   control-body-same-line  if/else/for/while with body statement on the same line
@@ -93,8 +93,7 @@ def non_for_semicolons(s):
     for m in re.finditer(r"\bfor\s*\(", s):
         open_idx = m.end() - 1
         close_idx = find_matching_paren(s, open_idx)
-        if close_idx != -1:
-            for_ranges.append((open_idx, close_idx))
+        for_ranges.append((open_idx, len(s) if close_idx == -1 else close_idx))
 
     count = 0
     for i, ch in enumerate(s):
@@ -188,7 +187,11 @@ def check_text(text, path="<input>"):
         # Exclude `do ... while (...);` and `} while (...);` from all control/multi checks
         is_do_while = bool(re.match(r"^(?:\}\s*)?while\s*\(", s)) and s.startswith("}")
 
-        if not is_do_while and check_control_same_line(s):
+        if s.count("?") >= 4:
+            violations.append((path, lineno, "nested-conditional", raw_line))
+        elif len(re.sub(r" +", " ", s)) > 240:
+            violations.append((path, lineno, "long-code-line", raw_line))
+        elif not is_do_while and check_control_same_line(s):
             violations.append((path, lineno, "control-body-same-line", raw_line))
         elif find_single_line_block(s):
             violations.append((path, lineno, "single-line-block", raw_line))
@@ -213,15 +216,9 @@ def collect_files(paths):
                 out.append(p)
         return sorted(out)
 
-    out = []
-    src_dir = "src"
-    if not os.path.isdir(src_dir):
-        return out
-    for root, _, files in os.walk(src_dir):
-        for fn in sorted(files):
-            if fn.endswith((".c", ".h")):
-                out.append(os.path.join(root, fn))
-    return out
+    return subprocess.check_output(
+        ["git", "ls-files", "src/*.c", "src/*.h", "postgres/*.c", "postgres/*.h", "test/*.c"], text=True
+    ).splitlines()
 
 
 def parse_diff_added_lines(diff_text):
@@ -264,7 +261,7 @@ def changed_added_lines():
     if not base:
         return {}
     res = subprocess.run(
-        ["git", "diff", "-U0", base, "--", "src"],
+        ["git", "diff", "-U0", base, "--", "src", "postgres"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -277,6 +274,9 @@ def changed_added_lines():
 
 def selftest():
     bad_cases = [
+        ("dispatch", "return a ? 1 : b ? 2 : c ? 3 : d ? 4 : 5;", "nested-conditional"),
+        ("length", "return " + "x + " * 60 + "1;", "long-code-line"),
+        ("packed", "typedef struct X { int a; int b; } X;", "single-line-block"),
         ("if-goto", "if (x) goto cleanup;\n", "control-body-same-line"),
         ("if-return", "if (err) return -1;\n", "control-body-same-line"),
         ("else-stmt", "else x = 1;\n", "control-body-same-line"),

@@ -273,7 +273,7 @@ if arg == '--selftest':
     sys.exit(0)
 
 allow = load_allow(os.path.join(root, 'scripts', 'check', 'null.allow'))
-names = subprocess.run(['git', '-C', root, 'ls-files', 'src'], capture_output=True, text=True, check=True).stdout.split()
+names = subprocess.run(['git', '-C', root, 'ls-files', 'src', 'postgres'], capture_output=True, text=True, check=True).stdout.split()
 names = [f for f in names if f.endswith(('.c', '.h'))]
 sites = subprocess.Popen([sys.executable, '-I', os.path.join(root, 'scripts', 'check', 'sites.py'), root], stdout=subprocess.PIPE, text=True)
 

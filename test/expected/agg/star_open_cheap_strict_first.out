@@ -171,7 +171,7 @@ BEGIN
         IF position('Lookup Work: 0 rows read' IN plan_txt) = 0 THEN
             RAISE EXCEPTION 'case % expected 0 rows read in Lookup Work:%', i, E'\n' || plan_txt;
         END IF;
-        IF position('HashAggregate' IN plan_txt) > 0 AND position('never executed' IN plan_txt) = 0 THEN
+        IF plan_txt !~ 'HashAggregate[^\n]*[(]never executed[)]' THEN
             RAISE EXCEPTION 'case % executed HashAggregate despite empty cheap strict dim:%', i, E'\n' || plan_txt;
         END IF;
     END LOOP;

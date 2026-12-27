@@ -1,0 +1,217 @@
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+pub use sift_abi::col::{
+    SIFT_COLTAG_ROOTKEY, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
+    SIFT_COLTAG_WIDE_BLOB,
+};
+pub use sift_abi::format::{
+    SIFT_BOUND_BYTES, SIFT_F2_FMT_2_4, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX, SIFT_PAGE_PAYLOAD,
+    SIFT_PART_EXT_COL_STATS, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_ROW_PACK,
+    SIFT_PART_EXT_TID_HASH, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT,
+    SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_L0_MICRO,
+    SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
+    SIFT_PART_FLAG_UNKEYED, SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN,
+    SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE,
+};
+pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
+pub mod externs;
+pub use self::externs::{
+    dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid,
+    pdesc_ext_flags_mut, pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut,
+    pdesc_key_lo_ptr, pdesc_part_gen, pdesc_time_max, pdesc_time_max_mut, pdesc_time_min,
+    pdesc_time_min_mut, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
+    sift_cc_policy_tier, sift_colin_slice, sift_key_marks_aux_bytes, sift_maint_stage,
+    sift_preagg_decl_dim, sift_preagg_decl_distinct, sift_r3_gpw_agg_totals_add_try,
+    sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try,
+    sift_r3_gpw_allow_compact_vers_try, sift_r3_gpw_aux_kll_explicit_k, sift_r3_gpw_buf_append_try,
+    sift_r3_gpw_buf_pad8_try, sift_r3_gpw_buf_reserve_try, sift_r3_gpw_buf_reset,
+    sift_r3_gpw_buf_zero_try, sift_r3_gpw_col_stats_begin_try, sift_r3_gpw_col_stats_finish_try,
+    sift_r3_gpw_col_stats_granule_try, sift_r3_gpw_daymask_add_sec_try,
+    sift_r3_gpw_daymask_add_try, sift_r3_gpw_daymask_begin_try, sift_r3_gpw_derived_add_try,
+    sift_r3_gpw_derived_begin_try, sift_r3_gpw_derived_finish_try,
+    sift_r3_gpw_encode_schema_init_try, sift_r3_gpw_f2_granule_rows, sift_r3_gpw_fsst_nsym,
+    sift_r3_gpw_granule_tid_end, sift_r3_gpw_indexed_table, sift_r3_gpw_join_fill_fn,
+    sift_r3_gpw_key_marks_add_try, sift_r3_gpw_key_marks_begin_try,
+    sift_r3_gpw_key_marks_finish_try, sift_r3_gpw_kll_build_sec_try, sift_r3_gpw_meta_minor_try,
+    sift_r3_gpw_mstats_begin_try, sift_r3_gpw_mstats_finish_try, sift_r3_gpw_mstats_granule_try,
+    sift_r3_gpw_part_zones_time_bounds, sift_r3_gpw_phase_visit, sift_r3_gpw_point_dir_build_try,
+    sift_r3_gpw_preagg_add_try, sift_r3_gpw_preagg_begin_for_rows_try,
+    sift_r3_gpw_preagg_finish_try, sift_r3_gpw_promo_infer_try, sift_r3_gpw_promo_zone_try,
+    sift_r3_gpw_put_str_dict_chunk_try, sift_r3_gpw_range_zone_types_try,
+    sift_r3_gpw_row_pack_build_try, sift_r3_gpw_skip_join_try, sift_r3_gpw_tid_hash_add_try,
+    sift_r3_gpw_tid_hash_begin_try, sift_r3_gpw_tid_hash_build_try, sift_r3_gpw_tid_hash_end_try,
+    sift_r3_gpw_tstride_check, sift_r3_gpw_uniq_filter_sec_try, sift_r3_gpw_vers_maybe_compact_try,
+    sift_r3_gpw_xid_to_fxid,
+};
+pub(crate) use self::externs::{
+    sift_r3_gpw_agg_totals_join_try, sift_r3_gpw_codecs_free, sift_r3_gpw_codecs_train_try,
+    sift_r3_gpw_dict_enc_adopt_try, sift_r3_gpw_dict_enc_build_try,
+    sift_r3_gpw_granule_encode_buf_try, sift_r3_gpw_is_testing, sift_r3_gpw_kll_add_sec_try,
+    sift_r3_gpw_marks_join_try, sift_r3_gpw_part_granule_dir_try, sift_r3_gpw_part_in_memory_try,
+    sift_r3_gpw_part_read_granule_try, sift_r3_gpw_part_read_section_try,
+    sift_r3_gpw_part_read_tids_try, sift_r3_gpw_part_write_try, sift_r3_gpw_preagg_join_try,
+    sift_r3_gpw_range_zone_build_try, sift_r3_gpw_range_zone_join_try, sift_r3_gpw_skip_build_try,
+    sift_r3_gpw_write_version_try,
+};
+pub use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR};
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
+pub use crate::f2::storage::abi::consts::{
+    GRANULE_FRAME_ROWS, SIFT_CHINT_UUID, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK, SIFT_TSTRIDE_ROWS,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_EXC_CLS_SHORT_STR, SIFT_EXC_CLS_VALID, SIFT_EXC_CLS_WIDE_BLOB,
+};
+use crate::f2::storage::abi::granule::CGranuleIn;
+use crate::f2::storage::granule::part::CPartDicts;
+use core::ffi::{c_char, c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
+pub const MAX_INDEX_TERM_BYTES: u32 = 255;
+pub use crate::abi::consts::{SIFT_SCHEMA_EXT_ATTNUM, SIFT_SCHEMA_EXT_PROMO};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CENC_STR_PROMO, SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_KEY_ANY,
+    SIFT_ENC_MASK,
+};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_GDESC_SINGLE_XACT,
+};
+pub use crate::f2::storage::abi::consts::{SIFT_PROMO_NONE, SIFT_PROMO_PREFIX_INT};
+pub const SIFT_SCHEMA_EXT_DEFAULTS: u16 = 0x800;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_PAG_DIST_BM_BITS, SIFT_PARTHDR_VERSION_2_3, SIFT_TIER_WARM_L1,
+};
+pub const SIFT_PHASE_LOOKUP: c_int = 6;
+pub use crate::abi::consts::SEC_ROW_PACK;
+pub use crate::f2::consts::SEC_ZONES;
+pub use crate::f2::consts::{SIFT_PHASE_PREAGG, SIFT_TID_HASH_MIN_ROWS};
+pub use crate::f2::storage::abi::consts::SIFT_MANIFEST_TIME_COLS;
+pub use crate::f2::storage::abi::consts::{
+    SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_GRANULES, SEC_PREAGG, SEC_SCHEMA,
+    SEC_TID_HASH, SEC_TID_INDEX, SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS,
+};
+pub use crate::f2::storage::abi::consts::{SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED};
+pub const SEC_PREAGG_SUPER: u16 = 0x0202;
+pub use crate::f2::storage::abi::consts::SEC_PREAGG_ROLLUP;
+pub const SEC_PREAGG_EXCEPT: u16 = 0x0204;
+pub const SEC_SETS: u16 = 0x0205;
+pub const SEC_HLL: u16 = 0x0206;
+pub const SEC_KTAB: u16 = 0x0207;
+pub const SEC_RUNS: u16 = 0x0208;
+pub use crate::f2::consts::SEC_COMPACT_SOURCE_GENS;
+pub use crate::f2::consts::{SEC_COMPACT_LINEAGE, SEC_GRANULE_SOURCE_GENS};
+pub use crate::f2::consts::{
+    SEC_JOIN_SOURCE_GENS, SEC_KEY_MARKS, SEC_KLL, SEC_POINT, SEC_RANGE_ZONES, SEC_SKIP_INDEX,
+};
+pub use crate::f2::storage::abi::consts::SEC_AGG_TOTALS;
+pub use crate::f2::storage::abi::consts::{SEC_COL_STATS, SEC_DERIVED_LIST};
+pub const SEC_UNIQUE_FILTER: u16 = 0x0217;
+pub use crate::f2::consts::{SEC_GRANULE_STATE, SEC_TRANSFORM_EVENT};
+pub use crate::f2::storage::abi::consts::{SEC_MERGEABLE_STATS, SEC_SCHEMA_DEFAULTS};
+#[inline]
+pub fn dict_pack_nc(kind: u16, nc: u32) -> u16 {
+    (kind << 12) | ((nc as u16) & 0x0FFF)
+}
+#[inline]
+pub fn typealign8(v: u64) -> u64 {
+    (v + 7) & !7
+}
+#[inline]
+pub fn xid_is_normal(x: u32) -> bool {
+    x >= FIRST_NORMAL_XID
+}
+#[inline]
+pub fn xid_precedes(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) < 0
+}
+#[inline]
+pub fn xid_follows(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) > 0
+}
+pub(crate) use crate::f2::storage::compact::runner::hybrid::encode_api::tid_block_bit;
+#[inline]
+pub fn f8_exact_int(v: f64) -> bool {
+    v > -9_007_199_254_740_992.0 && v < 9_007_199_254_740_992.0 && v == (v as i64) as f64
+}
+/// C-ABI mirror of `SiftColPromo` (8 bytes).
+pub use crate::f2::storage::abi::base::CColPromo;
+pub use crate::f2::storage::abi::base::CVariantExcSummary;
+pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
+pub use sift_pg_col::host::types::part::CZone;
+pub use sift_pg_col::host::types::{
+    CAuxBudget, CCcPolicy, CGranuleSummaryState, CPartAdmission, CPartColIdentity, CSecInput,
+    CTidHashBuild,
+};
+/// C-ABI mirror of `SiftPartIn` (112 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CPartIn {
+    pub part_id: u32,
+    pub _pad0: u32,
+    pub part_gen: u64,
+    pub level: u16,
+    pub ncols: u16,
+    pub flags: u32,
+    pub nrows: u64,
+    pub ngranules: u32,
+    pub granule_rows: u32,
+    pub min_xid: u64,
+    pub max_xid: u64,
+    pub sections: *const CSecInput,
+    pub nsections: c_int,
+    pub inline_extent_cap: c_int,
+    pub max_extent_blocks: u32,
+    pub bulk_tail: bool,
+    pub _pad1: [u8; 3],
+    pub fmt21_flags: u32,
+    pub _pad2: u32,
+    pub admission: *const CPartAdmission,
+    pub _pad3: u64,
+    pub write_out: *mut c_void,
+}
+pub use crate::f2::storage::codec::p1::CPartCodecs;
+/// C-ABI mirror of `SiftGranuleSource` (24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CGranuleSource {
+    pub part_gen: u64,
+    pub count: u32,
+    pub _pad: u32,
+    pub rows: *const u16,
+}
+const _: () = assert!(core::mem::size_of::<CZone>() == 24);
+const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
+const _: () = assert!(core::mem::size_of::<CVariantExcSummary>() == 16);
+const _: () = assert!(core::mem::size_of::<CColPromo>() == 8);
+const _: () = assert!(core::mem::size_of::<CSecInput>() == 48);
+const _: () = assert!(core::mem::size_of::<CPartAdmission>() == 24);
+const _: () = assert!(core::mem::size_of::<CPartIn>() == 112);
+const _: () = assert!(core::mem::size_of::<CGranuleSummaryState>() == 88);
+const _: () = assert!(core::mem::size_of::<CPartCodecs>() == 48);
+const _: () = assert!(core::mem::size_of::<CGranuleSource>() == 24);
+#[inline]
+pub fn col_key_leaf(c: *const CColIn) -> bool {
+    unsafe { *c.cast::<u8>().add(57) != 0 }
+}
+#[inline]
+pub fn col_set_key_leaf(c: *mut CColIn, v: bool) {
+    unsafe { *c.cast::<u8>().add(57) = u8::from(v) }
+}
+#[inline]
+pub fn col_xplen(c: *const CColIn) -> *const u32 {
+    unsafe { *c.byte_add(80).cast() }
+}
+#[inline]
+pub fn col_promo(c: *const CColIn) -> *const CColPromo {
+    unsafe { *c.byte_add(112).cast() }
+}
+#[inline]
+pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
+    unsafe { *c.byte_add(112).cast::<*const CColPromo>() = p }
+}
+pub(crate) use crate::storage::l0::rowbuf::CRows;
+#[inline]
+pub fn rows_col_ids(rows: *const c_void) -> *const CPartColIdentity {
+    unsafe { (*rows.cast::<CRows>()).col_ids.cast() }
+}
+#[inline]
+pub fn rows_ncol_ids(rows: *const c_void) -> c_int {
+    unsafe { (*rows.cast::<CRows>()).ncol_ids }
+}

@@ -56,11 +56,12 @@ PG_MAJORS = ('17', '18', '19')
 
 
 def users(files, macro):
-    """The .c files that see the macro: those that name it and those that include, by the path from src/, a file that sees it."""
+    """The .c files that see the macro: those that name it and those that include a header that sees it."""
     by = {}
     for f, text in files:
         for i in re.findall(r'#\s*include\s+"([^"]+)"', text):
-            by.setdefault('src/' + i, []).append(f)
+            for pfx in ('include/', 'postgres/include/', 'src/', ''):
+                by.setdefault(pfx + i, []).append(f)
     todo = [f for f, text in files if re.search(r'\b%s\b' % macro, text)]
     seen = set(todo)
     while todo:
@@ -203,8 +204,9 @@ def compile_failures(root, jobs, server, cache, file_info=None):
         (gen / 'core').mkdir()
         for name in ('build_id', 'code_id'):
             (gen / f'core/{name}.h').write_text(f'#define SIFT_{name.upper()} "check"\n')
+        inc_flags = [f'-I{d}' for d in ('include', 'postgres/include', 'shaders', 'src') if (root / d).is_dir()]
         cmd = [os.environ.get('CC', 'cc'), '-fsyntax-only', '-Werror',
-               '-D_GNU_SOURCE', '-Isrc', '-I' + temp, *flags]
+               '-D_GNU_SOURCE', *inc_flags, '-I.', '-I' + temp, *flags]
         stamp, dirs = toolchain(root, cmd, gen, pg_config) if cache else (None, [])
         shared = {} if file_info is None else file_info
         isfile_cache = {}
@@ -407,7 +409,7 @@ if args.selftest:
     sys.exit(0)
 
 table = rows(os.path.join(root, 'scripts', 'check', 'pg-includes.tsv'))
-names = subprocess.run(['git', '-C', root, 'ls-files', '-z', 'src/'], capture_output=True, text=True, check=True).stdout.rstrip('\0').split('\0')
+names = subprocess.run(['git', '-C', root, 'ls-files', '-z', 'include/', 'postgres/'], capture_output=True, text=True, check=True).stdout.rstrip('\0').split('\0')
 files = [(f, open(os.path.join(root, f), errors='replace').read()) for f in names]
 sources = [(f, t) for f, t in files if f.endswith(('.c', '.h'))]
 hits = bad(sources, table)

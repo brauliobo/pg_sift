@@ -8,6 +8,11 @@
 #ifndef SIFT_TEST_TSAN_ATOMICS_H
 #define SIFT_TEST_TSAN_ATOMICS_H
 
+/* glibc >= 2.40 redirects siglongjmp through __longjmp_chk under _FORTIFY_SOURCE=3, which matches libtsan's sigsetjmp tracking */
+#if defined(__linux__) && !defined(_FORTIFY_SOURCE)
+#define _FORTIFY_SOURCE 3
+#endif
+
 #define PG_HAVE_ATOMIC_READ_U32
 #define PG_HAVE_ATOMIC_WRITE_U32
 #define PG_HAVE_ATOMIC_UNLOCKED_WRITE_U32

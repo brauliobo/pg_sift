@@ -1,0 +1,601 @@
+use crate::abi::bm::{PAGG_MAGIC, SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, SuperHeaderC};
+use crate::common::{align8, check_host_st};
+use crate::core::wide::SiftW128C;
+use crate::pagg::read::sift_cpagg_elem_cube;
+use crate::pagg::types::SiftCAggC;
+use crate::seg::core::seg_read_impl;
+use crate::seg::pagg_super::{cseg_super_count_impl, cseg_super_rollup_impl};
+use crate::seg::zone_prune::zone_arrays_impl;
+use crate::seg::{PaggHeaderHeadC, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
+use crate::table::host_helpers::{host_alloc, host_realloc};
+use core::ffi::c_int;
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+#[inline]
+pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
+    let n = nsb as usize;
+    align8(n * (3 * size_of::<u64>() + 3 * size_of::<u32>()))
+        + if def.store == SIFT_COLS_STR {
+            n * 4 * size_of::<u64>()
+        } else {
+            0
+        }
+}
+#[inline]
+pub(crate) fn lagg_block_size(nsb: u32) -> usize {
+    align8((nsb as usize) * (4 * size_of::<u64>() + size_of::<u32>()))
+}
+pub fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
+    off <= room && a <= room - off && b <= room - off - a
+}
+fn zones_end(seg: &SiftColSegmentC) -> usize {
+    let ncols = unsafe { (*seg.schema).ncols as usize };
+    let mut at = align8(2 * size_of::<u32>() + ncols * size_of::<u64>());
+    for c in 0..ncols {
+        at += zone_block_size(unsafe { &*(*seg.schema).cols.add(c) }, seg.nsb);
+    }
+    at
+}
+pub(crate) unsafe fn seg_pagg_header_impl(
+    seg: *mut SiftColSegmentC,
+) -> Result<*const PaggHeaderHeadC, SiftError> {
+    unsafe {
+        let s = &*seg;
+        let pv = &mut *s.priv_ptr;
+        if !pv.pagg.is_null() {
+            return Ok(pv.pagg);
+        }
+        let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
+        let ncols = (*s.schema).ncols as usize;
+        let ver = sift_f1_store::f1_preagg::pagg_version_for_minor(s.entry.format);
+        let end = zones_end(s);
+        let hsz = sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols);
+        if (end as u64) + (hsz as u64) > sec.len {
+            return Err(super::segment_damage(
+                s,
+                format!(
+                    "The ZONES section holds {} bytes, no room for the pre-aggregates after {end}.",
+                    sec.len
+                ),
+            ));
+        }
+        let h: *mut PaggHeaderHeadC = host_alloc(s.mcxt, hsz, 8, false).cast();
+        seg_read_impl(seg, sec.off + (end as u64), hsz, h.cast())?;
+        let hr = &*h;
+        if hr.magic != PAGG_MAGIC
+            || hr.version != ver
+            || hr.ncols != (ncols as u32)
+            || hr.nsb != s.nsb
+        {
+            return Err(super::segment_damage(
+                s,
+                format!(
+                    "The pre-aggregates start with 0x{:08x}, version {}, {} leaves, {} units; a segment of column format 1.{} has version {ver}.",
+                    hr.magic, hr.version, hr.ncols, hr.nsb, s.entry.format
+                ),
+            ));
+        }
+        let room = sec.len - (end as u64);
+        let lb_sz = lagg_block_size(s.nsb) as u64;
+        let dir_sz = u64::from(s.nsb + 1) * 8;
+        for c in 0..ncols {
+            let loff = hr.lagg_off(c);
+            if !loff.is_multiple_of(8) || (loff != 0 && !seg_within(room, loff, lb_sz, 0)) {
+                return Err(super::segment_damage(
+                    s,
+                    format!("The sums of leaf {c} lie outside the section."),
+                ));
+            }
+        }
+        if hr.cubedir_off != 0
+            && (!hr.cubedir_off.is_multiple_of(8)
+                || !seg_within(room, hr.cubedir_off, dir_sz, hr.cube_bytes))
+        {
+            return Err(super::segment_damage(
+                s,
+                format!(
+                    "The cubes ({} bytes at {}) lie outside the section.",
+                    hr.cube_bytes, hr.cubedir_off
+                ),
+            ));
+        }
+        let check_sub =
+            |slot: usize, dir_extra: u64, min_bytes: u64, label: &str| -> Result<(), SiftError> {
+                let (off, bytes) = (hr.lagg_off(slot), hr.lagg_off(slot + 1));
+                if off != 0
+                    && (!off.is_multiple_of(8)
+                        || bytes < min_bytes
+                        || !seg_within(room, off, dir_extra, bytes))
+                {
+                    return Err(super::segment_damage(
+                        s,
+                        format!("The {label} ({bytes} bytes at {off}) lie outside the section."),
+                    ));
+                }
+                Ok(())
+            };
+        let sets_min = (size_of::<SetsHeaderC>() + size_of::<SetsLeafC>()) as u64;
+        if ver > 1 {
+            check_sub(ncols, dir_sz, 0, "element cubes")?;
+        }
+        if ver > 2 {
+            check_sub(ncols + 2, 0, sets_min, "small-set summaries")?;
+        }
+        if ver > 3 {
+            check_sub(
+                ncols + 4,
+                0,
+                size_of::<SuperHeaderC>() as u64,
+                "superunit block",
+            )?;
+            let (off, bytes) = (hr.lagg_off(ncols + 4), hr.lagg_off(ncols + 5));
+            if off == 0 && bytes != 0 {
+                return Err(super::segment_damage(
+                    s,
+                    format!("The superunit block has {bytes} bytes and no offset."),
+                ));
+            }
+        }
+        if ver > 4 {
+            check_sub(ncols + 6, 0, sets_min, "sorted runs")?;
+        }
+        if ver > 5 {
+            check_sub(ncols + 8, dir_sz, 0, "exception cubes")?;
+            check_sub(ncols + 10, dir_sz, 0, "exception element blobs")?;
+        }
+        if ver > 6 {
+            check_sub(ncols + 12, 0, sets_min, "sketches")?;
+        }
+        if ver > 7 {
+            check_sub(ncols + 14, 0, 8, "key tables")?;
+        }
+        pv.pagg_end = end;
+        pv.pagg = h;
+        pv.lagg = host_alloc(s.mcxt, ncols.max(1) * size_of::<*const u64>(), 8, true).cast();
+        Ok(h)
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn seg_unit_blob_part(
+    seg: *mut SiftColSegmentC,
+    n: u32,
+    u: u32,
+    dir_off: u64,
+    bytes: u64,
+    dir: *mut *mut u64,
+    buf: *mut *mut u8,
+    cap: *mut usize,
+    from: u64,
+    to: u64,
+    len_out: *mut u32,
+) -> Result<*const u8, SiftError> {
+    unsafe {
+        *len_out = 0;
+        if dir_off == 0 {
+            return Ok(ptr::null());
+        }
+        let s = &*seg;
+        let at = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64)) + dir_off;
+        let mut eb = SiftErrBuf::default();
+        if (*dir).is_null() {
+            *dir = read_monotone_u64_dir(seg, s.mcxt, at, n, bytes, "cube directory")?;
+        }
+        let (u0, u1) = {
+            let dp = *dir;
+            (*dp.add(u as usize), *dp.add(u as usize + 1))
+        };
+        let ulen = u1 - u0;
+        if from > ulen || (to != u64::MAX && to > ulen) {
+            return Err(seg_corrupt(format!(
+                "The cube of group {u} is cut at {} of {ulen} bytes.",
+                from.max(to)
+            )));
+        }
+        let b0 = u0 + from;
+        let b1 = u0 + to.min(ulen);
+        if b1 <= b0 {
+            return Ok(ptr::null());
+        }
+        let need = (b1 - b0) as usize;
+        if need > *cap {
+            *cap = need.max(2 * (*cap));
+            *buf = if (*buf).is_null() {
+                host_alloc(s.mcxt, *cap, 8, false).cast()
+            } else {
+                host_realloc((*buf).cast(), *cap).cast()
+            };
+        }
+        check_host_st(
+            crate::guard::run_ffi(&mut eb, || {
+                sift_r3_seg_read(seg, at + u64::from(n + 1) * 8 + b0, need, (*buf).cast())
+            }),
+            &eb,
+        )?;
+        *len_out = need as u32;
+        Ok(*buf)
+    }
+}
+pub(crate) unsafe fn cseg_cube_impl(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len_out: *mut u32,
+) -> Result<*const u8, SiftError> {
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+        seg_unit_blob_part(
+            seg,
+            nsb,
+            u,
+            h.cubedir_off,
+            h.cube_bytes,
+            &mut pv.cubedir,
+            &mut pv.cubebuf,
+            &mut pv.cubecap,
+            0,
+            u64::MAX,
+            len_out,
+        )
+    }
+}
+pub(crate) unsafe fn cseg_ecube_impl(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len_out: &mut u32,
+) -> Result<*const u8, SiftError> {
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        if h.version < 2 {
+            *len_out = 0;
+            return Ok(ptr::null());
+        }
+        let ncols = h.ncols as usize;
+        let (off, bytes) = (h.lagg_off(ncols), h.lagg_off(ncols + 1));
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+        seg_unit_blob_part(
+            seg,
+            nsb,
+            u,
+            off,
+            bytes,
+            &mut pv.ecubedir,
+            &mut pv.ecubebuf,
+            &mut pv.ecubecap,
+            0,
+            u64::MAX,
+            len_out,
+        )
+    }
+}
+pub(crate) unsafe fn cseg_rollup_impl(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    list: c_int,
+    len_out: &mut u32,
+) -> Result<*const u8, SiftError> {
+    unsafe {
+        let mut elen = 0u32;
+        let e = cseg_ecube_impl(seg, u, &mut elen)?;
+        if e.is_null() {
+            *len_out = 0;
+            return Ok(ptr::null());
+        }
+        let r = sift_cpagg_elem_cube(
+            (*seg).schema,
+            opt_slice(e, elen as usize),
+            elen,
+            list,
+            len_out,
+        );
+        if *len_out == u32::MAX {
+            return Err(seg_corrupt(format!(
+                "The rollups of unit {u} do not decode."
+            )));
+        }
+        Ok(r)
+    }
+}
+/* ---------- FFI entrypoints ---------- */
+pub unsafe fn sift_rs_seg_pagg_header(
+    seg: *mut SiftColSegmentC,
+    out: &mut *const PaggHeaderHeadC,
+) -> Result<(), SiftError> {
+    let p = unsafe { seg_pagg_header_impl(seg)? };
+    *out = p;
+    Ok(())
+}
+pub unsafe fn sift_rs_seg_unit_blob(
+    seg: *mut SiftColSegmentC,
+    n: u32,
+    u: u32,
+    dir_off: u64,
+    bytes: u64,
+    dir: *mut *mut u64,
+    buf: &mut *mut u8,
+    cap: &mut usize,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    unsafe {
+        let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
+        *out = p;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_cseg_agg(
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    u: u32,
+    a: *mut SiftCAggC,
+) -> Result<(), SiftError> {
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let z = &*zone_arrays_impl(seg, col)?;
+        let s = &*seg;
+        let c = col as usize;
+        let def = &*(*s.schema).cols.add(c);
+        let idx = u as usize;
+        let ar = &mut *a;
+        *ar = {
+            let sv = *z.sum.add(idx);
+            SiftCAggC {
+                nvals: *z.nvals.add(idx),
+                nnull: *z.nnull.add(idx),
+                min: *z.min.add(idx),
+                max: *z.max.add(idx),
+                sum_f: if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+                    f64::from_bits(sv as u64)
+                } else {
+                    0.0
+                },
+                zflags: *z.flags.add(idx),
+                ..Default::default()
+            }
+        };
+        let loff = h.lagg_off(c);
+        if loff != 0 {
+            let pv = &mut *s.priv_ptr;
+            let mut b = *pv.lagg.add(c);
+            if b.is_null() {
+                let sz = lagg_block_size(s.nsb);
+                let blk: *mut u64 = host_alloc(s.mcxt, sz, 8, false).cast();
+                let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + loff;
+                seg_read_impl(seg, off, sz, blk.cast())?;
+                *pv.lagg.add(c) = blk;
+                b = blk;
+            }
+            let nsb = s.nsb as usize;
+            ar.sum = SiftW128C {
+                lo: *b.add(idx),
+                hi: *b.add(nsb + idx) as i64,
+            };
+            ar.sumsq = SiftW128C {
+                lo: *b.add(2 * nsb + idx),
+                hi: *b.add(3 * nsb + idx) as i64,
+            };
+            ar.flags = *b.add(4 * nsb).cast::<u32>().add(idx);
+            ar.has_sums = true;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_cseg_cube(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len: *mut u32,
+    out: *mut *const u8,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let _f = || {
+        let p = unsafe { cseg_cube_impl(seg, u, len)? };
+        unsafe { *out = p };
+        Ok(())
+    };
+    unsafe { crate::guard::run_ffi(err, _f) }
+}
+pub(crate) unsafe fn sift_rs_cseg_ecube(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    let p = unsafe { cseg_ecube_impl(seg, u, len)? };
+    *out = p;
+    Ok(())
+}
+pub(super) unsafe fn read_monotone_u64_dir(
+    seg: *mut SiftColSegmentC,
+    mcxt: *mut sift_abi::HostMemCtx,
+    at: u64,
+    n: u32,
+    bytes: u64,
+    label: &str,
+) -> Result<*mut u64, SiftError> {
+    unsafe {
+        let dbytes = ((n as usize) + 1) * size_of::<u64>();
+        let dptr: *mut u64 = host_alloc(mcxt, dbytes, 8, false).cast();
+        seg_read_impl(seg, at, dbytes, dptr.cast())?;
+        for i in 0..n {
+            let (d0, d1) = (*dptr.add(i as usize), *dptr.add(i as usize + 1));
+            if d0 > d1 || d1 > bytes {
+                return Err(seg_corrupt(format!(
+                    "The {label} is out of order at unit {i}."
+                )));
+            }
+        }
+        Ok(dptr)
+    }
+}
+unsafe fn read_xcube_blob(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    is_elem: bool,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        if h.version < 6 {
+            *len = 0;
+            *out = ptr::null();
+            return Ok(());
+        }
+        let ncols = h.ncols as usize;
+        let base = if is_elem { ncols + 10 } else { ncols + 8 };
+        let (off, bytes) = (h.lagg_off(base), h.lagg_off(base + 1));
+        let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
+        let (dir, buf, cap) = if is_elem {
+            (&mut pv.xecubedir, &mut pv.xecubebuf, &mut pv.xecubecap)
+        } else {
+            (&mut pv.xcubedir, &mut pv.xcubebuf, &mut pv.xcubecap)
+        };
+        let p = seg_unit_blob_part(seg, nsb, u, off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
+        *out = p;
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_cseg_xcube(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    unsafe { read_xcube_blob(seg, u, false, len, out) }
+}
+pub(crate) unsafe fn sift_rs_cseg_xecube(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    unsafe { read_xcube_blob(seg, u, true, len, out) }
+}
+pub(crate) unsafe fn sift_rs_cseg_rollup(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    list: c_int,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), SiftError> {
+    let p = unsafe { cseg_rollup_impl(seg, u, list, len)? };
+    *out = p;
+    Ok(())
+}
+pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
+    seg: *mut SiftColSegmentC,
+    sample: u32,
+    out: &mut f64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let nsb = (*seg).nsb;
+        let n = nsb.min(sample);
+        let mut bytes = 0.0f64;
+        let nsu = cseg_super_count_impl(seg)?;
+        for k in 0..nsu {
+            let mut len = 0u32;
+            if !cseg_super_rollup_impl(seg, k, &mut len)?.is_null() {
+                bytes += f64::from(len);
+            }
+        }
+        for i in 0..n {
+            let u = (u64::from(i) * u64::from(nsb) / u64::from(n)) as u32;
+            let mut len = 0u32;
+            if !cseg_rollup_impl(seg, u, -1, &mut len)?.is_null() {
+                bytes += f64::from(len) * f64::from(nsb) / f64::from(n);
+            }
+        }
+        *out = bytes;
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_cseg_dim_cube(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    dim: c_int,
+    len: &mut u32,
+    out: &mut *const u8,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let list = (*(*(*seg).schema).cols.add(dim as usize)).parent;
+        let p = if list < 0 {
+            cseg_cube_impl(seg, u, len)?
+        } else {
+            cseg_rollup_impl(seg, u, list.into(), len)?
+        };
+        *out = p;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_cseg_set_bytes(
+    seg: *mut SiftColSegmentC,
+    out: &mut u64,
+) -> Result<(), SiftError> {
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 2 {
+        unsafe { h.lagg_off((h.ncols as usize) + 3) }
+    } else {
+        0
+    };
+    *out = b;
+    Ok(())
+}
+pub unsafe fn sift_rs_cseg_run_bytes(
+    seg: *mut SiftColSegmentC,
+    out: &mut u64,
+) -> Result<(), SiftError> {
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 4 {
+        unsafe { h.lagg_off((h.ncols as usize) + 7) }
+    } else {
+        0
+    };
+    *out = b;
+    Ok(())
+}
+pub unsafe fn sift_rs_cseg_hll_bytes(
+    seg: *mut SiftColSegmentC,
+    out: &mut u64,
+) -> Result<(), SiftError> {
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let b = if h.version > 6 {
+        unsafe { h.lagg_off((h.ncols as usize) + 13) }
+    } else {
+        0
+    };
+    *out = b;
+    Ok(())
+}
+pub unsafe fn sift_rs_cseg_preagg_bytes(
+    seg: *mut SiftColSegmentC,
+    out: *mut u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let h = &*seg_pagg_header_impl(seg)?;
+        let ncols = h.ncols as usize;
+        let sb = if h.version > 2 {
+            h.lagg_off(ncols + 3)
+        } else {
+            0
+        };
+        let rb = if h.version > 4 {
+            h.lagg_off(ncols + 7)
+        } else {
+            0
+        };
+        let hb = if h.version > 6 {
+            h.lagg_off(ncols + 13)
+        } else {
+            0
+        };
+        let total = {
+            let s = &*seg;
+            seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((*s.priv_ptr).pagg_end as u64) - sb - rb - hb
+        };
+        *out = total;
+        Ok(())
+    }
+}

@@ -30,7 +30,7 @@
 | `sift.count_refusals` | `off` | `on`, `off` | superuser | Record aggregate refusal counts in sift.stats() ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.dead_rewrite_pct` | `10` | `1..100` | superuser | Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.derived_refresh_delay` | `30000 ms` | ms | reload | Coalesce derived refresh requests for this interval ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
-| `sift.derived_refresh_scale_factor` | `0.01` | `0..1` | reload | Fraction of live rows added to the refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
+| `sift.derived_refresh_scale_factor` | `0.01` | `0..1` |  | Fraction of live rows added to the refresh threshold ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.derived_refresh_threshold` | `1000` | rows | reload | Dirty rows required for early refresh before adding the scaled live row count ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.enable_agg` | `on` | `on`, `off` | session | Allow SiftAgg and Top-N pushdown. Standalone projection scans also require `sift.enable_scan`. ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
 | `sift.enable_col_scan` | `on` | `on`, `off` | session | Allow planner to use sift_col bitmap and index-only scans ([ANALYTICS.md](ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops)) |

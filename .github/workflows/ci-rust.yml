@@ -1,0 +1,95 @@
+name: ci-rust
+
+# libsift_rs.a depends on no PostgreSQL: each flavor is built once for each architecture here (scripts/ci/build.sh --rust), and every job that links it downloads it (.github/actions/rust-lib).
+# A run that changes nothing under rust/ takes the archive of an earlier one from the cache.
+on:
+  workflow_call:
+    inputs:
+      arm:
+        type: boolean
+        required: true
+      flavors:
+        description: 'Flavors of scripts/ci/build.sh --rust, a JSON array'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  lib:
+    name: ${{ matrix.flavor }}
+    runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: ${{ fromJSON(inputs.flavors) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - id: rust
+        uses: ./.github/actions/rust-lib
+        with:
+          cache: ${{ matrix.flavor }}
+
+      # Skip rust/target caches for rare flavors (sb8, scaling, scalar) to protect the 10 GB Actions cache quota;
+      # all flavors still cache their final libsift_rs.a in ~/.cache/sift-rust.
+      - id: cargo-key
+        if: ${{ steps.rust.outputs.cache-hit != 'true' && matrix.flavor != 'sb8' && matrix.flavor != 'scaling' && matrix.flavor != 'scalar' }}
+        run: |
+          prefix="sift-cargo-${{ matrix.flavor }}-$RUNNER_OS-$RUNNER_ARCH-"
+          echo "prefix=$prefix" >>"$GITHUB_OUTPUT"
+          echo "key=$prefix$(rustc -vV | scripts/build/sha256.sh | cut -c1-12)-${{ hashFiles('rust/Cargo.lock', 'rust/crates/**/Cargo.toml', 'rust/crates/**/*.rs', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
+
+      - id: cargo-cache
+        if: ${{ steps.cargo-key.outputs.key != '' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.cargo-key.outputs.prefix }}
+
+      - name: Restore unchanged source mtimes for Cargo incremental reuse
+        if: ${{ steps.cargo-key.outputs.key != '' }}
+        run: python3 scripts/build/cargo-mtimes.py --restore rust/target
+
+      - name: Install the standard library sources
+        if: ${{ matrix.flavor == 'tsan' && steps.rust.outputs.cache-hit != 'true' }}
+        run: rustup component add rust-src
+
+      - name: Build libsift_rs.a
+        run: scripts/ci/build.sh --rust ${{ matrix.flavor }}
+
+      - name: Save source mtimes and trim final archive from Cargo target cache
+        if: ${{ steps.cargo-key.outputs.key != '' }}
+        run: |
+          python3 scripts/build/cargo-mtimes.py --save rust/target
+          rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.cargo-key.outputs.key != '' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          prefix: ${{ steps.cargo-key.outputs.prefix }}
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust.outputs.key }}
+          prefix: ${{ steps.rust.outputs.prefix }}
+
+      - name: Compress the archive
+        run: zstd -T0 -3 -q "$SIFT_RUST_CACHE_DIR"/*.a
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sift-rs-${{ runner.arch }}-${{ matrix.flavor }}
+          path: ${{ env.SIFT_RUST_CACHE_DIR }}/*.a.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

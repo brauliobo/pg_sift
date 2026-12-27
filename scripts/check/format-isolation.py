@@ -15,20 +15,23 @@ ZONES = {
     "dir_substrate": (
         "core/f1/dirchain/", "core/f1/freelist/", "core/f1/live/", "core/f1/space/", "core/f1/store/",
     ),
-    "f1": ("col/f1/", "col/f1_engine/", "table/f1/", "core/f1/"),
-    "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/"),
+    "f1": ("col/f1/", "col/f1_engine/", "table/f1/", "core/f1/", "host_pg/table_f1_", "host_pg/f1_", "host_pg/core_f1_", "host_pg/col_f1_"),
+    "f2": ("col/f2/", "col/granule/", "col/skip/", "table/f2/", "core/f2/", "host_pg/table_f2_", "host_pg/f2_", "host_pg/core_f2_"),
     "agg": ("agg/",),
     "bm25": ("bm25/",),
 }
 DIR_FILES = {
-    "core/f1/dirpart.c", "core/f1/dirpart.h", "core/f1/page.h", "core/f1/relocate.c",
+    "core/f1/dirpart.c", "core/f1/page.h", "core/f1/relocate.c",
     "core/f1/lane.c", "core/f1/lane.h",
 }
 COMMON_ROOTS = ("core/", "col/", "table/")
 DISPATCH = {
     "col/am/am.c", "col/am/rel.c", "col/am/sql_dispatch.c", "col/am/track.c",
     "col/am/conn_route.c", "col/am/options.c", "col/am/options_read.c", "col/am/options_test.c",
-    "table/am.c", "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
+    "col/am/pg_bridge.c", "col/am/meta_pg.c", "col/am/meta_pg_ext.c", "col/am/router_pg.c", "col/am/router_pg_ext.c", "col/am/tbc_host.c",
+    "postgres/am/col/predicates.c", "host_pg/table_am_pg.c", "host_pg/table_util_pg.c",
+    "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
+    "postgres/rt/session.c", "postgres/rt/sql.c",
 }
 BANNED_ZONES = {
     "f2": ("f1", "dir_substrate"),
@@ -136,29 +139,34 @@ def lex(source, scan_tokens):
     return includes, "".join(code)
 
 
-def source_files(root):
+def source_files(roots):
     def fail(error):
         raise error
 
-    files = set()
+    if isinstance(roots, (str, Path)):
+        roots = [Path(roots)]
+    files = {}
     directories = {"core", "col", "table", "agg", "bm25"}
-    for directory, subdirs, names in os.walk(root, onerror=fail):
-        parent = Path(directory).relative_to(root)
-        if parent == Path("."):
-            directories.update(subdirs)
-        for name in [*subdirs, *names]:
-            if (Path(directory) / name).is_symlink():
-                raise ValueError(f"src/{parent / name}: symbolic links in the source tree are unsupported")
-        files.update((parent / name).as_posix() for name in names)
+    for root in roots:
+        for directory, subdirs, names in os.walk(root, onerror=fail):
+            parent = Path(directory).relative_to(root)
+            if parent == Path("."):
+                directories.update(subdirs)
+            for name in [*subdirs, *names]:
+                if (Path(directory) / name).is_symlink():
+                    raise ValueError(f"{parent / name}: symbolic links in the source tree are unsupported")
+            for name in names:
+                files[(parent / name).as_posix()] = Path(directory) / name
     return files, directories
 
 
 def resolve(include, parent, source_dir, files, directories):
     if posixpath.isabs(include):
-        candidates = (posixpath.relpath(include, source_dir),)
+        base = source_dir[0] if isinstance(source_dir, list) else source_dir
+        candidates = (posixpath.relpath(include, base),)
     else:
         candidates = (posixpath.normpath(posixpath.join(parent, include)), posixpath.normpath(include))
-    resolved = files.intersection(candidates)
+    resolved = set(files).intersection(candidates)
     if resolved or GENERATED.intersection(candidates):
         return resolved
     if include.startswith(("./", "../")) or candidates[-1].partition("/")[0] in directories:
@@ -179,7 +187,7 @@ def read_graph(source_dir):
         ban_tokens = zone not in ("f1", "f2", "dispatch")
         parent = posixpath.dirname(path)
         try:
-            source = (source_dir / path).read_text(encoding="utf-8")
+            source = files[path].read_text(encoding="utf-8")
             includes, code = lex(source, reader or ban_tokens)
             edges = set()
             for include in includes:
@@ -247,7 +255,7 @@ def target_wave(entry):
         witness == "sift_tbl_is_f2_oid" or rule.startswith("bm25->") and nodes[-2].startswith("src/bm25/")
     ):
         return "W1-C"
-    if "src/col/am.h" in nodes:
+    if "src/col/ffi.h" in nodes:
         return "W1-A"
     if "src/core/scan_types.h" in nodes:
         return "W4.1"
@@ -287,7 +295,8 @@ def write_baseline(path, found, existing):
 
 
 def check(tree, update=False):
-    found = violations(tree / "src")
+    roots = tree / "src" if (tree / "src").is_dir() else [tree / "include", tree / "postgres" / "include"]
+    found = violations(roots)
     path = tree / "scripts/check/format-isolation.baseline"
     baseline = {} if update and not path.exists() else read_baseline(path)
     if update:
@@ -388,11 +397,11 @@ def selftest():
             'int format_major_next = \'"\';\n'
             'ok && sift_col_f1_ops;\n'
         ), "col/f2/x.h": ""}, set()),
-        ("format tokens", {"core/store/table_qual.h": (
+        ("format tokens", {"core/store/ops.h": (
             " ".join(FORMAT_NAMES) + "\n"
             "ok&&&sift_col_f1_ops; &/**/sift_col_v2_ops; &\nsift_tbl_f1_ops; &sift_tbl_v2_ops;"
         )}, {
-            ("FORMAT_TOKEN", "src/core/store/table_qual.h", token)
+            ("FORMAT_TOKEN", "src/core/store/ops.h", token)
             for token in (*FORMAT_NAMES, "&sift_col_f1_ops", "&sift_col_v2_ops", "&sift_tbl_f1_ops", "&sift_tbl_v2_ops")
         }),
         ("F1 reader independence", {

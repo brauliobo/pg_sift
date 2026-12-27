@@ -8,11 +8,11 @@
 #include <unistd.h>
 #endif
 
-#include "col/codec/codec.h"
-#include "col/granule/cfilt/kern.h"
-#include "col/granule/cfilt/simd.h"
+#include "col/hll.h"
+#include "col/f2/portable.h"
+#include "col/granule/filter.h"
 #include "core/cpu.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

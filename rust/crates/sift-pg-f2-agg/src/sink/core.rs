@@ -1,0 +1,348 @@
+use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::leaf::pg::{
+    RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
+    sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
+};
+use crate::sink::child::sift_f2_pull_empty_children;
+use crate::sink::patch::{pull_close_cursors, pull_index_begin, pull_release_pin, pull_unit_impl};
+use crate::sink::slice::{
+    CPullGroup, CSiftArrayLayout, CSiftF2ElemStream, CSiftF2PullHost, CSiftF2PullSpec, OFF_BOOLS,
+    OFF_CHILD_CUR, OFF_CHUNKS, OFF_CUR, OFF_CUR_ON, OFF_CX, OFF_ECX, OFF_ES, OFF_GCX, OFF_GCX_GEN,
+    OFF_GRP, OFF_INDEX, OFF_KINDS, OFF_MASKS, OFF_MBITS, OFF_MCUR, OFF_MCUR_ON, OFF_N, OFF_NAN,
+    OFF_PCX, OFF_POISON, OFF_SNAP, OFF_STATS, OFF_TBL, OFF_VALID, OFF_VEC, OFF_XTAG,
+    SIFT_F2_PULL_MAX_CHILD, SIFT_F2_PULL_SIZE, SIFT_GRAN_VEC_CURSOR_SIZE, pull_field,
+    pull_field_mut, pull_spec, pull_spec_mut_ptr,
+};
+use crate::sink::table::{pull_table_begin_impl, pull_table_end_impl};
+use crate::source::small::CSiftVexprMaskIn;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
+use sift_pg_agg_exec::{CSiftVec, SVEC_STRVIEW};
+use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
+static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
+static INDEX_HOST: CSiftF2PullHost = CSiftF2PullHost {
+    advance: None,
+    fill_slice: None,
+    payload: None,
+    end: None,
+    visible: false,
+};
+unsafe fn dup_host_array<T>(
+    cx: *mut HostMemCtx,
+    src: *const T,
+    count: c_int,
+    align: usize,
+) -> *mut T {
+    if count <= 0 {
+        return ptr::null_mut();
+    }
+    let n = count as usize;
+    unsafe {
+        let dst = host_alloc_in(cx, n * size_of::<T>(), align, false).cast::<T>();
+        ptr::copy_nonoverlapping(src, dst, n);
+        dst
+    }
+}
+unsafe fn alloc_pull_field<T>(
+    p: *mut c_void,
+    off: usize,
+    cx: *mut HostMemCtx,
+    n: usize,
+    align: usize,
+    zero: bool,
+) {
+    unsafe {
+        *pull_field_mut::<*mut T>(p, off) =
+            host_alloc_in(cx, n * size_of::<T>(), align, zero).cast::<T>();
+    }
+}
+unsafe fn pull_new(
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    spec_in: &CSiftF2PullSpec,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe {
+        let cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 pull".as_ptr(), err);
+        if err_failed(err) || cx.is_null() {
+            return ptr::null_mut();
+        }
+        let p = host_alloc_in(cx, SIFT_F2_PULL_SIZE, 8, true);
+        if p.is_null() {
+            return ptr::null_mut();
+        }
+        let sp_in = *spec_in;
+        let nc = sp_in.ncols.max(1) as usize;
+        let nm = sp_in.nmasks.max(1) as usize;
+        let ng = sp_in.ngroups.max(1) as usize;
+        let nchunks = 2
+            + (sp_in.ngroups.max(0) as usize)
+            + (sp_in.ncols.max(0) as usize)
+            + (sp_in.nmasks.max(0) as usize)
+            + (sp_in.ngroups.max(0) as usize) * SIFT_F2_PULL_MAX_CHILD;
+        *pull_field_mut::<*mut c_void>(p, OFF_INDEX) = rel.cast();
+        *pull_field_mut::<*mut sift_abi::HostSnap>(p, OFF_SNAP) = snap;
+        sift_f2as_pg_xid_cache_init(p.byte_add(48), snap);
+        let sp = &mut *pull_spec_mut_ptr(p);
+        *sp = sp_in;
+        sp.col = dup_host_array(cx, sp_in.col, sp_in.ncols, 8);
+        sp.mask = dup_host_array(cx, sp_in.mask, sp_in.nmasks, 4);
+        sp.group = dup_host_array(cx, sp_in.group, sp_in.ngroups, 8);
+        alloc_pull_field::<CPullGroup>(p, OFF_GRP, cx, ng, 8, true);
+        *pull_field_mut::<*mut c_void>(p, OFF_CUR) =
+            host_alloc_in(cx, nc * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
+        alloc_pull_field::<bool>(p, OFF_CUR_ON, cx, nc, 1, true);
+        *pull_field_mut::<*mut c_void>(p, OFF_CHILD_CUR) = host_alloc_in(
+            cx,
+            ng * SIFT_F2_PULL_MAX_CHILD * SIFT_GRAN_VEC_CURSOR_SIZE,
+            8,
+            true,
+        );
+        alloc_pull_field::<CSiftVec>(p, OFF_VEC, cx, nc, 8, true);
+        alloc_pull_field::<*mut u64>(p, OFF_VALID, cx, nc, 8, true);
+        alloc_pull_field::<*mut u64>(p, OFF_NAN, cx, nc, 8, true);
+        alloc_pull_field::<*mut i64>(p, OFF_BOOLS, cx, nc, 8, true);
+        alloc_pull_field::<CSiftVexprMaskIn>(p, OFF_MASKS, cx, nm, 8, true);
+        alloc_pull_field::<*mut u64>(p, OFF_MBITS, cx, nm, 8, true);
+        *pull_field_mut::<*mut c_void>(p, OFF_MCUR) =
+            host_alloc_in(cx, nm * SIFT_GRAN_VEC_CURSOR_SIZE, 8, true);
+        alloc_pull_field::<bool>(p, OFF_MCUR_ON, cx, nm, 1, true);
+        alloc_pull_field::<CSiftF2ElemStream>(p, OFF_ES, cx, ng, 8, true);
+        alloc_pull_field::<*mut u8>(p, OFF_XTAG, cx, nc, 8, true);
+        alloc_pull_field::<c_int>(p, OFF_CHUNKS, cx, nchunks, 4, false);
+        *pull_field_mut::<*mut HostMemCtx>(p, OFF_CX) = cx;
+        for (off, name) in [
+            (OFF_ECX, c"sift f2 pull partition"),
+            (OFF_PCX, c"sift f2 pull part"),
+            (OFF_GCX, c"sift f2 pull granule"),
+        ] {
+            let child = sift_f2agg_mcxt_create(cx, name.as_ptr(), err);
+            return_on_error!(err, ptr::null_mut());
+            *pull_field_mut::<*mut HostMemCtx>(p, off) = child;
+        }
+        p
+    }
+}
+unsafe fn pull_vectors(p: *mut c_void) {
+    unsafe {
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        let spec = pull_spec(p);
+        let (vec_arr, valid_arr, nan_arr, bools_arr) = (
+            pull_field::<*mut CSiftVec>(p, OFF_VEC),
+            pull_field::<*mut *mut u64>(p, OFF_VALID),
+            pull_field::<*mut *mut u64>(p, OFF_NAN),
+            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
+        );
+        let (kinds, mbits_arr) = (
+            pull_field::<*const u32>(p, OFF_KINDS),
+            pull_field::<*mut *mut u64>(p, OFF_MBITS),
+        );
+        for (i, &cs) in sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let es = crate::sink::slice::vec_cell_size(cs.vec_type);
+            let data = host_alloc_in(cx, VEC_LEN * es + VEC_PAD, VEC_ALIGN, false);
+            let val = host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            *valid_arr.add(i) = val;
+            *vec_arr.add(i) = CSiftVec {
+                data,
+                valid: val,
+                nan: ptr::null(),
+                len: 0,
+                all_valid: false,
+                dense: false,
+                sel: ptr::null_mut(),
+                r#type: cs.vec_type,
+                scale: cs.scale,
+                dict: ptr::null(),
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
+            };
+            if cs.nan {
+                *nan_arr.add(i) =
+                    host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+            }
+            if cs.vec_type == SVEC_STRVIEW
+                && !cs.jtype
+                && *kinds.add(cs.leaf as usize) == SIFT_CELL_INT
+            {
+                *bools_arr.add(i) =
+                    host_alloc_in(cx, VEC_LEN * size_of::<i64>() + VEC_PAD, VEC_ALIGN, false)
+                        .cast::<i64>();
+            }
+        }
+        for m in 0..spec.nmasks.max(0) as usize {
+            *mbits_arr.add(m) =
+                host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
+        }
+    }
+}
+pub unsafe fn sift_r3_rs_pull_begin(
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    spec: *const CSiftF2PullSpec,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let p = pull_new(rel, snap, &*(spec), err);
+        if err_failed(err) || p.is_null() {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        let old = sift_r3_pg_mcxt_switch(cx);
+        if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
+            pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err);
+        } else {
+            pull_table_begin_impl(p, err);
+        }
+        sift_r3_pg_mcxt_switch(old);
+        if err_failed(err) {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        pull_vectors(p);
+        finish_out(out, err, p)
+    }
+}
+pub unsafe fn sift_r3_rs_pull_begin_units(
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    spec: *const CSiftF2PullSpec,
+    staged: *const c_void,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let p = pull_new(index, snap, &*(spec), err);
+        if err_failed(err) || p.is_null() {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        let old = sift_r3_pg_mcxt_switch(cx);
+        pull_index_begin(p, &INDEX_HOST, true, staged, err);
+        sift_r3_pg_mcxt_switch(old);
+        if err_failed(err) {
+            return finish_out(out, err, ptr::null_mut());
+        }
+        pull_vectors(p);
+        finish_out(out, err, p)
+    }
+}
+pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
+    if p.is_null() {
+        return ptr::null();
+    }
+    unsafe { p.byte_add(OFF_STATS) }
+}
+pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        if p.is_null() {
+            return err_status(err);
+        }
+        let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
+        pull_close_cursors(p, err);
+        pull_release_pin(p, err);
+        if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
+            pull_table_end_impl(p, err);
+        }
+        sift_r3_pg_cache_delete_context(cx, err);
+        err_status(err)
+    }
+}
+pub unsafe fn sift_r3_rs_pull_unit(
+    p: *mut c_void,
+    ref_p: *const c_void,
+    first: u32,
+    n: u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { pull_unit_impl(p, &*ref_p.cast(), first, n, err) };
+    err_status(err)
+}
+unsafe fn poison_granule(p: *mut c_void) {
+    unsafe {
+        let n = (pull_field::<u32>(p, OFF_N)) as usize;
+        let poison = pull_field::<*mut u64>(p, OFF_POISON);
+        let words = n.div_ceil(64);
+        if !poison.is_null() && words > 0 {
+            ptr::write_bytes(poison.cast::<u8>(), 0xff, words * size_of::<u64>());
+        }
+    }
+}
+pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+    unsafe {
+        pull_close_cursors(p, err);
+        return_on_error!(err);
+        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        sift_host_pg_mcxt_reset(gcx, err);
+        return_on_error!(err);
+        let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        *pull_field_mut::<u64>(p, OFF_GCX_GEN) = gcx_gen;
+        let spec = pull_spec(p);
+        let ng = spec.ngroups.max(1) as usize;
+        let nc = spec.ncols.max(1) as usize;
+        ptr::write_bytes(pull_field::<*mut CPullGroup>(p, OFF_GRP), 0, ng);
+        ptr::write_bytes(pull_field::<*mut CSiftF2ElemStream>(p, OFF_ES), 0, ng);
+        ptr::write_bytes(pull_field::<*mut *mut u8>(p, OFF_XTAG), 0, nc);
+        let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
+        for i in 0..spec.ncols.max(0) as usize {
+            (*vec_arr.add(i)).dict = ptr::null();
+        }
+    }
+}
+pub(crate) unsafe fn zero_layout(p: *mut c_void) -> CSiftArrayLayout {
+    unsafe {
+        let (gcx, n) = (
+            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
+            pull_field::<u32>(p, OFF_N),
+        );
+        let zeros =
+            host_alloc_in(gcx, ((n as usize) + 2) * size_of::<u32>(), 4, true).cast::<u32>();
+        CSiftArrayLayout {
+            n_parents: n,
+            n_elems: 0,
+            block_elem_off: zeros,
+            lengths: zeros,
+            offsets: zeros,
+        }
+    }
+}
+pub(crate) unsafe fn pull_no_layout_impl(p: *mut c_void, g: c_int) {
+    unsafe {
+        let gu = g as usize;
+        let grp_arr = pull_field::<*mut CPullGroup>(p, OFF_GRP);
+        let gr = &mut *grp_arr.add(gu);
+        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        let n = (pull_field::<u32>(p, OFF_N)) as usize;
+        gr.has_layout = false;
+        gr.lay = zero_layout(p);
+        gr.n_elems = 0;
+        gr.doc_valid =
+            (host_alloc_in(gcx, (n.div_ceil(64) + 1) * size_of::<u64>(), 8, true)).cast::<u64>();
+        sift_f2_pull_empty_children(p, g);
+        poison_granule(p);
+    }
+}
+pub(crate) unsafe fn pull_unholdable_impl(p: *mut c_void, err: *mut SiftErrBuf) {
+    unsafe {
+        let ngroups = pull_spec(p).ngroups;
+        if ngroups == 0 {
+            sift_f2as_pg_err_raise(
+                0,
+                ptr::null_mut(),
+                0,
+                c"a column of the index holds a value its vector cannot".as_ptr(),
+                c"Read the column through a scan that decodes exceptions.".as_ptr(),
+                err,
+            );
+            return;
+        }
+        poison_granule(p);
+    }
+}

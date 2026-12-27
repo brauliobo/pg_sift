@@ -91,7 +91,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on areas-select; then
-		for f in src/col/f2/locate.c src/core/maint/step.c src/core/cache_slot.c src/core/progress.c src/agg/plan/path_build.c src/table/f2/col_delta/flush.c; do
+		for f in rust/crates/sift-pg-f2-storage/src/lib.rs rust/crates/sift-maint/src/lib.rs postgres/rt/session.c rust/crates/sift-pg-runtime/src/lib.rs rust/crates/sift-pg-agg-plan/src/lib.rs rust/crates/sift-pg-table/src/lib.rs; do
 			[[ lifecycle =~ $(areas_regex "$f") && lifecycle =~ $(areas_fast_regex "$f") ]] ||
 				{ echo "FAIL: areas: $f must select lifecycle"; bad=1; }
 		done
@@ -129,7 +129,7 @@ if [[ $MODE == --selftest ]]; then
 		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/ci/moved-sources.tsv")
 		mv_fn=$(grep -o "$mv_old:[A-Za-z_0-9]*" "$ST/focus.all" | head -1 | cut -d: -f2)
 		[[ -z $mv_fn || ( $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn")" && $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/accumulator.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
 		# shared focus move/split/rename/hot/pin contract in a fixture repo and on real moved/hot tokens
 		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci"
 		printf 'src/x/new_move.c\tsrc/x/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"
@@ -150,27 +150,27 @@ if [[ $MODE == --selftest ]]; then
 		[[ $got_fx == 'T t_pin|H src/x/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
 		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c src/x/split/part.c src/x/ren.c | paste -sd'|' -)
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:clear_cte_memo) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
-		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:clear_cte_memo) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/refuse/arms.c:agg_arm_begin) == *'H src/agg/refuse/arms.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/agg/refuse/arms.c:agg_arm_begin"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
+		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init) == *'H src/host_pg/plan_bridge_refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init"; bad=1; }
 		# the assertions family of a pull request: the tests that run workers exist, and the file that starts them is a trigger
 		n=0; for f in $(cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||" | LC_ALL=C sort); do [[ installcheck-${f%.sql} =~ $ASSERT_JOBS ]] && n=$((n + 1)); done
 		(( n >= 20 )) || { echo "FAIL: the assertions family ASSERT_JOBS selects $n regression tests, want 20 or more"; bad=1; }
-		grep -qE "$ASSERT_MARK" "$REPO/src/core/parbuild.c" || { echo "FAIL: src/core/parbuild.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
-		# the fast tier: a source file runs the tests of its own area (src/agg: not the ones only the table area owns), a core file all of them
-		fast_agg=$(areas_fast_regex src/agg/exec.c) fast_core=$(areas_fast_regex src/core/ops.c)
-		fast_fsm=$(areas_fast_regex src/core/f2/fsm/reclaim.c)
+		grep -qE "$ASSERT_MARK" "$REPO/postgres/rt/sql.c" || { echo "FAIL: postgres/rt/sql.c, which starts workers, is no trigger of the assertions family (ASSERT_MARK)"; bad=1; }
+		# the fast tier: a source file runs the tests of its own area (agg: not the ones only the table area owns), a core file all of them
+		fast_agg=$(areas_fast_regex rust/crates/sift-pg-agg-exec/src/lib.rs) fast_core=$(areas_fast_regex postgres/rt/session.c)
+		fast_fsm=$(areas_fast_regex rust/crates/sift-f2-fsm/src/lib.rs)
 		for id in isolation-1 installcheck-col/scope_churn_wa installcheck-col/compact_wa_and_lookup_carry; do
-			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: src/core/f2/fsm/reclaim.c does not select the fast job $id"; bad=1; }
+			[[ $id =~ $fast_fsm ]] || { echo "FAIL: areas: rust/crates/sift-f2-fsm/src/lib.rs does not select the fast job $id"; bad=1; }
 		done
 		plan_of quick 18
 		while read -r id _; do
 			[[ $id == installcheck-* ]] || continue
-			[[ $id =~ $fast_core ]] || { echo "FAIL: areas: src/core/ops.c does not select the fast job $id"; bad=1; }
-			[[ $id =~ ${GROUP[tbl]} && ! $id =~ ${GROUP[agg]} && ! $id =~ ${GROUP[col]} && $id =~ $fast_agg ]] && { echo "FAIL: areas: a src/agg file selects the table-only fast job $id"; bad=1; }
-			[[ $id =~ ${GROUP[agg]} && ! $id =~ $fast_agg ]] && { echo "FAIL: areas: a src/agg file does not select the agg fast job $id"; bad=1; }
+			[[ $id =~ $fast_core ]] || { echo "FAIL: areas: postgres/rt/session.c does not select the fast job $id"; bad=1; }
+			[[ $id =~ ${GROUP[tbl]} && ! $id =~ ${GROUP[agg]} && ! $id =~ ${GROUP[col]} && $id =~ $fast_agg ]] && { echo "FAIL: areas: an agg file selects the table-only fast job $id"; bad=1; }
+			[[ $id =~ ${GROUP[agg]} && ! $id =~ $fast_agg ]] && { echo "FAIL: areas: an agg file does not select the agg fast job $id"; bad=1; }
 		done <<<"$PLAN_OUT"
-		for f in src/core/ops.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
+		for f in postgres/rt/session.c "$REPO"/sql/*.sql "$REPO"/sql/[0-9]*/*.sql; do
 			f=${f#"$REPO"/}
 			_areas_regex_into "$f"
 			[[ $_AREA_OUT == *'|.' ]] || { echo "FAIL: areas: $f does not select every job"; bad=1; }
@@ -543,8 +543,8 @@ if [[ $MODE == --selftest ]]; then
 		# not in the scratch directory and the shard of the run that calls this: a shard may select no job and still builds, in the directory it removes first and at its end
 		out=$(env -u SIFT_CI_TMP -u SIFT_CI_SHARD SIFT_CI_JOBS='^none$' "$0" quick 2>&1) && { echo "FAIL: ci.sh exits 0 when no job is selected"; bad=1; }
 		[[ $out == *'no test job selected'* ]] || { echo "FAIL: ci.sh does not say that no job is selected: $out"; bad=1; }
-		aff_gh=("docs/ANALYTICS.md false" "docs/ARCHITECTURE.md false" "src/agg/exec.c true" "bench/scaling/scaling.py true")
-		aff_ls=("src/core/sift.h 1" "src/col/f1/scan/gorder.c 0")
+		aff_gh=("docs/ANALYTICS.md false" "docs/ARCHITECTURE.md false" "rust/crates/sift-pg-agg-exec/src/lib.rs true" "bench/scaling/run.py true")
+		aff_ls=("include/core/sift.h 1" "rust/crates/sift-pg-f1/src/lib.rs 0")
 		pids=()
 		for i in "${!aff_gh[@]}"; do "$0" affected --github --files ${aff_gh[i]% *} >"$ST/aff.gh.$i" & pids+=($!); done
 		for i in "${!aff_ls[@]}"; do "$0" affected --list --files ${aff_ls[i]% *} >"$ST/aff.ls.$i" & pids+=($!); done

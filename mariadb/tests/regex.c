@@ -8,7 +8,7 @@
  *                                  a word the pattern matches does not start with its prefix (or is not equal to it)
  * A byte 0x01 in a pattern or word stands for a newline. Memory is plain malloc, the matcher needs nothing else.
  */
-#include "host.h"
+#include "core.h"
 
 void *
 palloc(Size size)

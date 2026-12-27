@@ -1,11 +1,11 @@
 /*
- * test/unit/col/f2/part/idx.c - SiftPartGenIndex (col/f2/part/idx.h): linear scan up to SIFT_PART_IDX_MIN_PARTS and hash lookup above it, for unsorted part generations.
+ * test/unit/col/f2/part/idx.c - SiftPartGenIndex (col/f2/part/ffi.h): linear scan up to SIFT_PART_IDX_MIN_PARTS and hash lookup above it, for unsorted part generations.
  */
 #define SIFT_S49_STANDALONE 1
 
 #include "postgres.h"
 
-#include "col/f2/part/idx.h"
+#include "col/f2/part/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

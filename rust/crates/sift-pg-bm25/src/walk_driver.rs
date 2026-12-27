@@ -1,0 +1,472 @@
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::{cb_missing, cb_status_ok};
+use core::ffi::{c_int, c_void};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::walk_driver::{
+    DirtySb, FieldDlHost, LiveBoundsHost, collect_dirty_sbs, compute_dead_field_sums,
+    tighten_term_bounds, verify_segment_fields,
+};
+use sift_bm25::walk_verify::BoundHeap;
+use sift_host::SiftError;
+use sift_pg_core::bm25::simd::SiftGrp;
+#[derive(Debug)]
+pub struct RsBoundSession {
+    dirty: Vec<DirtySb>,
+    heap: BoundHeap,
+}
+fn call_page_mask_flag(
+    cb: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            c_int,
+            *mut u64,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    ctx: *mut c_void,
+    page: i32,
+    mask: &mut [u64; 8],
+    name: &str,
+) -> Result<bool, SiftError> {
+    let f = cb.ok_or_else(|| cb_missing(name))?;
+    let (mut flag, mut eb) = (false, SiftErrBuf::default());
+    let st = unsafe { f(ctx, page, mask.as_mut_ptr(), &mut flag, &mut eb) };
+    cb_status_ok(st, &eb)?;
+    Ok(flag)
+}
+#[derive(Copy, Clone, Debug)]
+pub struct SiftLiveBoundsOps {
+    pub docref_sb:
+        Option<unsafe extern "C" fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub read_dirty: Option<
+        unsafe extern "C" fn(*mut c_void, u64, *mut u8, usize, *mut SiftErrBuf) -> SiftStatus,
+    >,
+    pub sb_dirty_blks:
+        Option<unsafe extern "C" fn(*mut c_void, i64, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub release_sr: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub check_interrupts: Option<unsafe extern "C" fn(*mut SiftErrBuf) -> SiftStatus>,
+    pub peek_gid:
+        Option<unsafe extern "C" fn(*mut c_void, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub lookup_disk: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            *mut u32,
+            *mut u8,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    pub seek_docs: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            *mut *const SiftGrp,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    pub page_mask_live: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            c_int,
+            *mut u64,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    pub group_all_tf1:
+        Option<unsafe extern "C" fn(*mut c_void, *mut bool, *mut SiftErrBuf) -> SiftStatus>,
+    pub read_block_tf:
+        Option<unsafe extern "C" fn(*mut c_void, u32, u32, *mut SiftErrBuf) -> SiftStatus>,
+    pub load_block_dl:
+        Option<unsafe extern "C" fn(*mut c_void, c_int, u32, c_int, *mut SiftErrBuf) -> SiftStatus>,
+    pub row_max_bound: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            c_int,
+            *const u64,
+            *const u64,
+            bool,
+            u8,
+            u8,
+            *mut u32,
+        ) -> u8,
+    >,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftFieldDlOps {
+    pub docs_next: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            u32,
+            *mut u32,
+            *mut bool,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    pub page_present: Option<
+        unsafe extern "C" fn(
+            *mut c_void,
+            c_int,
+            *mut u64,
+            *mut bool,
+            *mut SiftErrBuf,
+        ) -> SiftStatus,
+    >,
+    pub page_live:
+        Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus>,
+    pub load_block_fdl:
+        Option<unsafe extern "C" fn(*mut c_void, c_int, u32, c_int, *mut SiftErrBuf) -> SiftStatus>,
+    pub block_fdl_row: Option<unsafe extern "C" fn(*mut c_void, c_int) -> *const u16>,
+    pub doc_rank: Option<
+        unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    >,
+    pub doc_fields: Option<
+        unsafe extern "C" fn(*mut c_void, c_int, c_int, *mut u16, *mut SiftErrBuf) -> SiftStatus,
+    >,
+}
+struct LbAdapter {
+    ctx: *mut c_void,
+    ops: SiftLiveBoundsOps,
+    cur_grp: *const SiftGrp,
+}
+impl LiveBoundsHost for LbAdapter {
+    fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
+        let cb = self
+            .ops
+            .docref_sb
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("docref_sb"))?;
+        let mut sb = 0u32;
+        let mut eb = SiftErrBuf::default();
+        crate::bitmap_abi::cb_status_ok(unsafe { cb(self.ctx, i, &mut sb, &mut eb) }, &eb)?;
+        Ok(sb)
+    }
+    fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+        let cb = self
+            .ops
+            .read_dirty
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("read_dirty"))?;
+        let mut eb = SiftErrBuf::default();
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, base, dst.as_mut_ptr(), dst.len(), &mut eb) },
+            &eb,
+        )
+    }
+    fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
+        let cb = self
+            .ops
+            .sb_dirty_blks
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("sb_dirty_blks"))?;
+        let mut blks = 0u32;
+        let mut eb = SiftErrBuf::default();
+        crate::bitmap_abi::cb_status_ok(unsafe { cb(self.ctx, i, &mut blks, &mut eb) }, &eb)?;
+        Ok(blks)
+    }
+    fn release_sr(&mut self) {
+        if let Some(cb) = self.ops.release_sr {
+            unsafe { cb(self.ctx) };
+        }
+    }
+    fn check_interrupts(&mut self) -> Result<(), SiftError> {
+        if let Some(cb) = self.ops.check_interrupts {
+            let mut eb = SiftErrBuf::default();
+            let st = unsafe { cb(&mut eb) };
+            if st != SiftStatus::Ok {
+                return Err(SiftError::from_err_buf(st, &eb));
+            }
+        }
+        Ok(())
+    }
+    fn peek_gid(&mut self, target_sb: u32) -> Result<u32, SiftError> {
+        let cb = self
+            .ops
+            .peek_gid
+            .ok_or_else(|| SiftError::invariant("missing peek_gid"))?;
+        let mut pg = u32::MAX;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, target_sb, &mut pg, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(pg)
+    }
+    fn lookup_disk_bounds(
+        &mut self,
+        gid: u32,
+        wpos: &mut u32,
+        out: &mut [u8; 16],
+    ) -> Result<bool, SiftError> {
+        let cb = self
+            .ops
+            .lookup_disk
+            .ok_or_else(|| SiftError::invariant("missing lookup_disk"))?;
+        let mut ok = false;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, gid, wpos, out.as_mut_ptr(), &mut ok, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(ok)
+    }
+    fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError> {
+        let cb = self
+            .ops
+            .seek_docs
+            .ok_or_else(|| SiftError::invariant("missing seek_docs"))?;
+        let mut g = core::ptr::null();
+        let mut ok = false;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, gid, &mut g, &mut ok, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        self.cur_grp = g;
+        Ok(ok)
+    }
+    fn grp_data(&self) -> ([u64; 4], usize, &[u8]) {
+        unsafe {
+            let g = &*self.cur_grp;
+            let np: usize = g.pages.iter().map(|w| w.count_ones() as usize).sum();
+            (g.pages, g.w as usize, opt_slice(g.off, np * (g.w as usize)))
+        }
+    }
+    fn page_mask_live(&mut self, page: i32, mask: &mut [u64; 8]) -> Result<bool, SiftError> {
+        call_page_mask_flag(
+            self.ops.page_mask_live,
+            self.ctx,
+            page,
+            mask,
+            "page_mask_live",
+        )
+    }
+    fn group_all_tf1(&mut self) -> Result<bool, SiftError> {
+        let cb = self
+            .ops
+            .group_all_tf1
+            .ok_or_else(|| cb_missing("group_all_tf1"))?;
+        let mut all1 = false;
+        let mut eb = SiftErrBuf::default();
+        cb_status_ok(unsafe { cb(self.ctx, &mut all1, &mut eb) }, &eb)?;
+        Ok(all1)
+    }
+    fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError> {
+        let cb = self
+            .ops
+            .read_block_tf
+            .ok_or_else(|| SiftError::invariant("missing read_block_tf"))?;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, base, cnt, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(())
+    }
+    fn load_block_dl(&mut self, b: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
+        let cb = self
+            .ops
+            .load_block_dl
+            .ok_or_else(|| SiftError::invariant("missing load_block_dl"))?;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, b, live_pages, field, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(())
+    }
+    fn row_max_bound(
+        &self,
+        pg: usize,
+        tm: &[u64; 8],
+        tmc: &[u64; 8],
+        all_tf1: bool,
+        max_q: u8,
+        cur_bound: u8,
+        rank: &mut u32,
+    ) -> u8 {
+        match self.ops.row_max_bound {
+            Some(cb) => unsafe {
+                cb(
+                    self.ctx,
+                    pg as c_int,
+                    tm.as_ptr(),
+                    tmc.as_ptr(),
+                    all_tf1,
+                    max_q,
+                    cur_bound,
+                    rank,
+                )
+            },
+            None => cur_bound,
+        }
+    }
+}
+struct FdlAdapter {
+    ctx: *mut c_void,
+    ops: SiftFieldDlOps,
+}
+impl FieldDlHost for FdlAdapter {
+    fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError> {
+        let cb = self
+            .ops
+            .docs_next
+            .ok_or_else(|| SiftError::invariant("missing docs_next"))?;
+        let mut cur_sb = 0u32;
+        let mut dirty = false;
+        let mut found = false;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, sb, &mut cur_sb, &mut dirty, &mut found, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(if found { Some((cur_sb, dirty)) } else { None })
+    }
+    fn page_present(&mut self, p: i32, out: &mut [u64; 8]) -> Result<bool, SiftError> {
+        call_page_mask_flag(self.ops.page_present, self.ctx, p, out, "page_present")
+    }
+    fn page_live(&mut self, p: i32, out: &mut [u64; 8]) -> Result<(), SiftError> {
+        let cb = self.ops.page_live.ok_or_else(|| cb_missing("page_live"))?;
+        let mut eb = SiftErrBuf::default();
+        cb_status_ok(unsafe { cb(self.ctx, p, out.as_mut_ptr(), &mut eb) }, &eb)
+    }
+    fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError> {
+        let cb = self
+            .ops
+            .load_block_fdl
+            .ok_or_else(|| cb_missing("load_block_fdl"))?;
+        let mut eb = SiftErrBuf::default();
+        cb_status_ok(unsafe { cb(self.ctx, b, want, f, &mut eb) }, &eb)
+    }
+    fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]> {
+        let cb = self.ops.block_fdl_row?;
+        let p = unsafe { cb(self.ctx, pg as c_int) };
+        if p.is_null() {
+            None
+        } else {
+            Some(unsafe { opt_slice(p, 512) })
+        }
+    }
+    fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
+        let cb = self
+            .ops
+            .doc_rank
+            .ok_or_else(|| SiftError::invariant("missing doc_rank"))?;
+        let mut rank = 0u64;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, p, off, &mut rank, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(rank)
+    }
+    fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
+        let cb = self
+            .ops
+            .doc_fields
+            .ok_or_else(|| SiftError::invariant("missing doc_fields"))?;
+        let mut eb = SiftErrBuf::default();
+        let st = unsafe { cb(self.ctx, p, off, out.as_mut_ptr(), &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(SiftError::from_err_buf(st, &eb));
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_lb_collect(
+    ctx: *mut c_void,
+    ops: &SiftLiveBoundsOps,
+    max_cand: u32,
+    nsb_dm: i64,
+    sb_lo: u32,
+    total_dirty_bytes: u64,
+    out: *mut *mut RsBoundSession,
+    ndirty_out: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ops_v = *ops;
+        let mut host = LbAdapter {
+            ctx,
+            ops: ops_v,
+            cur_grp: core::ptr::null(),
+        };
+        let dirty = collect_dirty_sbs(&mut host, nsb_dm, sb_lo, total_dirty_bytes)?;
+        let nd = dirty.len() as u32;
+        let sess = RsBoundSession {
+            dirty,
+            heap: BoundHeap::new(max_cand as usize),
+        };
+        *out = Box::into_raw(Box::new(sess));
+        *ndirty_out = nd;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_lb_drop(s: *mut RsBoundSession) {
+    if !s.is_null() {
+        drop(unsafe { Box::from_raw(s) });
+    }
+}
+pub unsafe fn sift_rs_lb_term(
+    s: &mut RsBoundSession,
+    ctx: *mut c_void,
+    ops: &SiftLiveBoundsOps,
+    post_off: u64,
+    df: u32,
+    field: c_int,
+) -> Result<(), sift_host::SiftError> {
+    let (sess, ops_v) = (&mut *s, *ops);
+    let mut host = LbAdapter {
+        ctx,
+        ops: ops_v,
+        cur_grp: core::ptr::null(),
+    };
+    tighten_term_bounds(&mut host, &sess.dirty, post_off, df, field, &mut sess.heap)
+}
+pub fn sift_rs_lb_len(s: &RsBoundSession) -> u32 {
+    s.heap.len() as u32
+}
+pub unsafe fn sift_rs_lb_drain(
+    sess: &mut RsBoundSession,
+    out: *mut sift_bm25::walk_verify::CLive2BoundEntry,
+) -> u32 {
+    unsafe {
+        let n = sess.heap.len();
+        if n == 0 || out.is_null() {
+            return 0;
+        }
+        let sorted = sess.heap.drain_sorted();
+        let dst = opt_slice_mut(out, sorted.len());
+        dst.copy_from_slice(&sorted);
+        sorted.len() as u32
+    }
+}
+pub unsafe fn sift_rs_fdl_dead_sums(
+    ctx: *mut c_void,
+    ops: &SiftFieldDlOps,
+    nf: c_int,
+    sb_lo: u32,
+    sb_hi: u32,
+    dead_out: &mut [u64],
+) -> Result<(), sift_host::SiftError> {
+    let (ops_v, dead) = (*ops, dead_out);
+    let mut host = FdlAdapter { ctx, ops: ops_v };
+    compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
+}
+pub unsafe fn sift_rs_fdl_verify(
+    ctx: *mut c_void,
+    ops: &SiftFieldDlOps,
+    nf: c_int,
+    sb_lo: u32,
+    sb_hi: u32,
+    want: &[u16],
+
+    stored: &[u64],
+    stored_nz: &[u64],
+) -> Result<(), sift_host::SiftError> {
+    let nfu = nf.max(0) as usize;
+    let (ops_v, ws, st, snz) = (*ops, want, stored, stored_nz);
+    let mut host = FdlAdapter { ctx, ops: ops_v };
+    verify_segment_fields(&mut host, nfu, sb_lo, sb_hi, ws, st, snz)
+}

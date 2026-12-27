@@ -97,7 +97,7 @@ await_exit() { wait_for "! kill -0 $1 2>/dev/null" 60; } # PID
 # the gates: GATE_SET (statements of the session that runs the operation), GATE_LOCK (what the holder session takes) and GATE_COND (the row of pg_locks of that advisory lock)
 adv2() { GATE_LOCK="pg_advisory_lock(20983, $1)"; GATE_COND="classid = 20983 AND objid = $1 AND objsubid = 2"; }
 adv1() { GATE_LOCK="pg_advisory_lock($1)"; GATE_COND="classid = 0 AND objid = $1 AND objsubid = 1"; }
-# phase_gate NAME [STATEMENT...]: the gate of the phase NAME of src/core/test_phase.h under sift.test_phase_gate = 7000, and the statements of the session
+# phase_gate NAME [STATEMENT...]: the gate of the phase NAME of src/core/span.h under sift.test_phase_gate = 7000, and the statements of the session
 phase_gate() { adv1 $((7000 + $(phase "$1"))); GATE_SET=("SET sift.test_phase_gate = 7000" "${@:2}"); }
 gate_spec() { # GATE: the gate of the phase "gate:GATE"
 	GATE_SET=()

@@ -3,8 +3,8 @@
 #include "common/hashfn.h"
 #include "common/pg_prng.h"
 
-#include "col/codec/codec.h"
-#include "col/compress.h"
+#include "col/hll.h"
+#include "col/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -18,7 +18,7 @@ ccg_next(CcgRng *r)
 	return pg_prng_uint64(r);
 }
 
-#include "col/codec/gen.h"
+#include "test/unit/col/codec/gen.h"
 
 typedef struct Chunk
 {

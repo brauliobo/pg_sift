@@ -1,0 +1,198 @@
+use crate::f2::storage::common::{host_palloc, host_pfree};
+#[cfg(feature = "host-pg")]
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
+use core::{ptr, slice};
+use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
+use sift_f2_tier::policy::{PartMeta, TtlVerdict, classify_ttl, plan_ttl};
+#[cfg(feature = "host-pg")]
+use sift_f2_tier::policy::{ttl_cut_gens, ttl_due_deletes};
+#[cfg(feature = "host-pg")]
+use sift_f2_tier::wire::TierPartRef;
+pub const SIFT_TTL_KEEP: i32 = 0;
+pub use crate::f2::storage::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
+pub const SIFT_TTL_NO_BOUNDS: i32 = 3;
+/// C-ABI mirror of `SiftPartDesc` (312 bytes) matching `src/core/f2/meta.h`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftPartDescC {
+    pub part_gen: u64,
+    pub level: u8,
+    pub ext_flags: u8,
+    pub flags: u16,
+    pub header_blk: u32,
+    pub dv_blk: u32,
+    pub dv_nblocks: u32,
+    pub dv_gen: u64,
+    pub min_xid: u64,
+    pub max_xid: u64,
+    pub dv_max_xid: u64,
+    pub nrows: u64,
+    pub ndead: u64,
+    pub nbytes: u64,
+    pub key_lo: [u8; 40],
+    pub key_hi: [u8; 40],
+    pub time_min: [i64; 2],
+    pub time_max: [i64; 2],
+    pub tid_min: u64,
+    pub tid_max: u64,
+    pub col_delta_blk: u32,
+    pub col_delta_nblocks: u32,
+    pub col_delta_gen: u64,
+    pub ngranules: u32,
+    pub section_flags: u32,
+    pub dv_nrows: u64,
+    pub _tail: [u8; 72],
+}
+const _: () = assert!(core::mem::size_of::<SiftPartDescC>() == 312);
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftTtlPlanC {
+    pub drop_gens: *mut u64,
+    pub ndrop: i32,
+    pub mark_gens: *mut u64,
+    pub nmark: i32,
+    pub unmark_gens: *mut u64,
+    pub nunmark: i32,
+    pub npartial: i32,
+    pub nkeep: i32,
+}
+fn desc_to_part_meta(d: &SiftPartDescC, slot: i32) -> PartMeta {
+    let slot_idx = if slot == 1 { 1usize } else { 0usize };
+    let flag_bit = if slot_idx == 1 {
+        SIFT_PART_FLAG_HAS_TIME1
+    } else {
+        SIFT_PART_FLAG_HAS_TIME0
+    };
+    let tmin = d.time_min[slot_idx];
+    let tmax = d.time_max[slot_idx];
+    let has_time = (d.flags & (flag_bit as u16)) != 0 && tmin <= tmax;
+    PartMeta {
+        part_gen: d.part_gen,
+        part_id: 0,
+        level: d.level,
+        flags: u32::from(d.flags),
+        ext_flags: d.ext_flags,
+        has_dv: d.dv_blk != u32::MAX,
+        has_local_header: d.header_blk != u32::MAX,
+        has_time,
+        time_min: tmin,
+        time_max: tmax,
+        max_xid: d.max_xid,
+        byte_len: d.nbytes,
+        recent_hits: 0,
+    }
+}
+fn verdict_to_c(v: TtlVerdict) -> i32 {
+    match v {
+        TtlVerdict::Keep => SIFT_TTL_KEEP,
+        TtlVerdict::Partial => SIFT_TTL_PARTIAL,
+        TtlVerdict::Expired => SIFT_TTL_EXPIRED,
+        TtlVerdict::NoBounds => SIFT_TTL_NO_BOUNDS,
+    }
+}
+pub unsafe fn sift_ttl_classify(d: *const SiftPartDescC, slot: i32, cutoff: i64) -> i32 {
+    if d.is_null() {
+        return SIFT_TTL_NO_BOUNDS;
+    }
+    let meta = desc_to_part_meta(unsafe { &*d }, slot);
+    verdict_to_c(classify_ttl(&meta, cutoff))
+}
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_ttl_cut_gens(
+    parts: &[SiftPartDescC],
+    n: i32,
+    slot: i32,
+    cutoff: i64,
+    horizon: u64,
+    gens: *mut u64,
+) -> i32 {
+    unsafe {
+        if n <= 0 || parts.is_empty() || gens.is_null() {
+            return 0;
+        }
+        let slice_p = parts;
+        let metas: Vec<PartMeta> = slice_p.iter().map(|d| desc_to_part_meta(d, slot)).collect();
+        let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
+        sift_pg_base::guard::write_slice(gens, out_gens.as_ref());
+        out_gens.len() as i32
+    }
+}
+fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
+    let dst = host_palloc(cap * 8, false).cast::<u64>();
+    if !vals.is_empty() && !dst.is_null() {
+        unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
+    }
+    dst
+}
+pub unsafe fn sift_ttl_plan(
+    parts: *const SiftPartDescC,
+    n: i32,
+    slot: i32,
+    cutoff: i64,
+    horizon: u64,
+) -> *mut SiftTtlPlanC {
+    unsafe {
+        let count = n.max(0) as usize;
+        let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
+            Vec::new()
+        } else {
+            slice::from_raw_parts(parts, count)
+                .iter()
+                .map(|d| desc_to_part_meta(d, slot))
+                .collect()
+        };
+        let plan = plan_ttl(&metas, cutoff, horizon);
+        let cap = count.max(1);
+        let p = host_palloc(core::mem::size_of::<SiftTtlPlanC>(), true).cast::<SiftTtlPlanC>();
+        if p.is_null() {
+            return ptr::null_mut();
+        }
+        ptr::write(
+            p,
+            SiftTtlPlanC {
+                drop_gens: alloc_gens_buf(cap, &plan.drop_gens),
+                ndrop: plan.drop_gens.len() as i32,
+                mark_gens: alloc_gens_buf(cap, &plan.mark_gens),
+                nmark: plan.mark_gens.len() as i32,
+                unmark_gens: alloc_gens_buf(cap, &plan.unmark_gens),
+                nunmark: plan.unmark_gens.len() as i32,
+                npartial: plan.npartial as i32,
+                nkeep: plan.nkeep as i32,
+            },
+        );
+        p
+    }
+}
+pub unsafe fn sift_ttl_plan_free(plan: *mut SiftTtlPlanC) {
+    if plan.is_null() {
+        return;
+    }
+    unsafe {
+        host_pfree((*plan).drop_gens);
+        host_pfree((*plan).mark_gens);
+        host_pfree((*plan).unmark_gens);
+        host_pfree(plan);
+    }
+}
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_ttl_due_deletes(
+    refs: &[SiftTierPartRefC],
+    n: i32,
+    now: i64,
+    gens: *mut u64,
+) -> i32 {
+    unsafe {
+        if n <= 0 || refs.is_empty() || gens.is_null() {
+            return 0;
+        }
+        let slice_r = refs;
+        let wire_refs: Vec<TierPartRef> = slice_r
+            .iter()
+            .copied()
+            .map(SiftTierPartRefC::to_wire)
+            .collect();
+        let due = ttl_due_deletes(&wire_refs, now);
+        sift_pg_base::guard::write_slice(gens, due.as_ref());
+        due.len() as i32
+    }
+}

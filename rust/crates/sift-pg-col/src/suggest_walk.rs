@@ -1,0 +1,160 @@
+use crate::{
+    shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
+    shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING, shred::pg::sift_r3_check_stack_depth,
+    shred::pg::sift_r3_jb_container_is_array, shred::pg::sift_r3_jb_iter_free,
+    shred::pg::sift_r3_jb_iter_init, shred::pg::sift_r3_jb_iter_next,
+    shred::pg::sift_r3_jb_root_info, shred::pg::sift_r3_numeric_out,
+};
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_core::c::sift_host_free;
+use sift_shred::suggest::SuggestTree;
+pub(super) const WJB_DONE: c_int = 0;
+pub(super) use crate::common::{WJB_ELEM, WJB_KEY};
+pub(super) use sift_abi::pg::WJB_VALUE;
+pub(super) const WJB_BEGIN_ARRAY: c_int = 4;
+pub(super) const WJB_END_ARRAY: c_int = 5;
+use crate::shred::abi::SIFT_SHRED_MAX_STEPS;
+pub(super) use sift_abi::pg::{WJB_BEGIN_OBJECT, WJB_END_OBJECT};
+fn walk_container(
+    tree: &mut SuggestTree,
+    over_mem: bool,
+    node: usize,
+    cont: *const c_void,
+    is_obj: bool,
+    depth: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        host_result!(sift_r3_check_stack_depth())?;
+        sift_pg_base::pg::check_interrupts()?;
+        let mut it = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_jb_iter_init(cont, output, eb)
+        })?;
+        let mut jbv = [0u64; 8];
+        let mut val = CR3JsonbVal {
+            ty: 0,
+            boolean: false,
+            ptr: ptr::null(),
+            len: 0,
+        };
+        let mut tok = WJB_DONE;
+        let res = (|| -> Result<(), SiftError> {
+            loop {
+                sift_pg_base::host_result!(sift_r3_jb_iter_next(
+                    &mut it,
+                    jbv.as_mut_ptr().cast(),
+                    &mut val,
+                    &mut tok
+                ))?;
+                match tok {
+                    WJB_DONE | WJB_END_OBJECT | WJB_END_ARRAY => return Ok(()),
+                    WJB_BEGIN_OBJECT | WJB_BEGIN_ARRAY => continue,
+                    WJB_KEY if is_obj => {
+                        let kbytes = if val.ptr.is_null() || val.len <= 0 {
+                            &[]
+                        } else {
+                            core::slice::from_raw_parts(val.ptr.cast::<u8>(), val.len as usize)
+                        };
+                        let mut vval = CR3JsonbVal {
+                            ty: 0,
+                            boolean: false,
+                            ptr: ptr::null(),
+                            len: 0,
+                        };
+                        let vtok = sift_pg_base::guard::host_out(WJB_DONE, |output, eb| {
+                            sift_r3_jb_iter_next(
+                                &mut it,
+                                jbv.as_mut_ptr().cast(),
+                                &mut vval,
+                                output,
+                                eb,
+                            )
+                        })?;
+                        if kbytes.is_empty() {
+                            continue;
+                        }
+                        let child = if over_mem {
+                            tree.sink()
+                        } else {
+                            let kstr = core::str::from_utf8(kbytes).unwrap_or("");
+                            tree.kid_find(node, kstr, over_mem)
+                        };
+                        if vtok == WJB_VALUE {
+                            walk_value(tree, over_mem, child, &vval, depth + 1)?;
+                        }
+                    }
+                    WJB_ELEM if !is_obj => {
+                        let elem = tree.elem_node(node, over_mem);
+                        walk_value(tree, over_mem, elem, &val, depth + 1)?;
+                    }
+                    _ => {}
+                }
+            }
+        })();
+        sift_r3_jb_iter_free(it);
+        res
+    }
+}
+fn walk_value(
+    tree: &mut SuggestTree,
+    over_mem: bool,
+    node: usize,
+    v: &CR3JsonbVal,
+    depth: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        match v.ty {
+            JBV_NULL => tree.record_hit(node, 0, 0, ""),
+            JBV_BOOL => tree.record_hit(node, 1, 0, ""),
+            JBV_STRING => tree.record_hit(node, 2, v.len.max(0) as u32, ""),
+            JBV_NUMERIC => {
+                let s = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_numeric_out(v.ptr, output, eb)
+                })?;
+                if !s.is_null() {
+                    let txt = CStr::from_ptr(s).to_str().unwrap_or("");
+                    tree.record_hit(node, 3, 0, txt);
+                    sift_host_free(s);
+                }
+            }
+            JBV_BINARY => {
+                let is_arr = sift_r3_jb_container_is_array(v.ptr);
+                tree.record_hit(node, if is_arr { 5 } else { 4 }, 0, "");
+                if depth < SIFT_SHRED_MAX_STEPS as i32 {
+                    walk_container(tree, over_mem, node, v.ptr, !is_arr, depth)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
+    tree: *mut SuggestTree,
+    jb: *const c_void,
+    over_mem: bool,
+    cont_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let (mut is_scalar, mut cont, mut cont_len) = (false, ptr::null(), 0);
+            sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len);
+            if is_scalar {
+                *cont_out = false;
+                return Ok(());
+            }
+            let is_arr = sift_r3_jb_container_is_array(cont);
+            let is_obj = !is_arr;
+            let t = &mut *tree;
+            let root = t.begin_doc(is_obj);
+            walk_container(t, over_mem, root, cont, is_obj, 1)?;
+            *cont_out = true;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}

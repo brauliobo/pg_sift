@@ -1,0 +1,602 @@
+pub mod add;
+pub mod begin;
+pub mod dict;
+pub mod finish;
+pub mod groups;
+pub mod points;
+pub mod summary;
+pub mod types;
+use crate::abi::bm::{
+    SIFT_BLOB_MIN, SIFT_COL_DICT_MAX_BYTES, SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_CONN,
+    SIFT_COL_FORMAT_CONTAIN, SIFT_COL_FORMAT_DICTIDX, SIFT_COL_FORMAT_KINDS,
+    SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_PRESENCE, SIFT_COL_FORMAT_ROWS, SIFT_COL_FORMAT_RUNS,
+    SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_SUPER,
+    SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
+    SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
+    SiftColSBRefC, VersUnitC, sift_r3_fill_batch, sift_r3_first_unit_cb, sift_r3_mcxt_switch,
+    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+};
+use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
+use crate::core::batch_copy::sift_cbatch_kinds_exact;
+use crate::core::batch_dead::{sift_cfound_done, sift_cfound_view};
+use crate::core::bit_test;
+use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
+use crate::core::f1_limit;
+use crate::core::spool::{SiftEntC, SiftEntSetC, sift_rs_eset_grow};
+use crate::core::{SIFT_PAGEMASK_WORDS, SiftCZoneC, SiftColBatchC};
+use crate::pagg::types::{SiftCLeafAggC, SiftCPaggSpecC};
+pub(crate) use crate::seg::prune::PAGG_ECUBE_MINOR;
+use crate::seg_write::add::{segw_add_preagg, segw_add_vers};
+pub(crate) use crate::seg_write::finish::{segw_mirror, segw_write_mirrored};
+use crate::table::col::api::{
+    SIFT_COLS_STR, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SiftColSchema,
+};
+use crate::table::col::dict::sift_rs_cdict_intern;
+use crate::table::col::gorder::StringInfoDataC;
+use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_text};
+use crate::table::col::ktab::sift_ktab_begin;
+use crate::table::host_helpers::{cstr_bytes, host_alloc, host_realloc, si_reset};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+pub use types::ColSegWriter;
+pub(crate) use types::{CountAcc, MirrorPiece, MirrorPrio, OrdBlock, PointAcc, SetAcc};
+pub(crate) const CDICT_LOOKUP_MIN: i64 = 1024;
+pub(crate) use crate::keycols::gorder_point::CDICT_CODES_PCT;
+pub(crate) const LST_MIN_UNITS: i64 = 64;
+#[unsafe(no_mangle)]
+pub static sift_col_table_lookup: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(true);
+#[unsafe(no_mangle)]
+pub static sift_col_table_key_table: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(true);
+#[inline]
+pub(crate) const fn tid_code(key: u64) -> u64 {
+    ((key >> 16) << 9) | (key & 0xFFFF)
+}
+#[inline]
+pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
+    unsafe {
+        if s.n == s.cap {
+            let old = sift_r3_mcxt_switch(s.cxt);
+            sift_rs_eset_grow(s);
+            sift_r3_mcxt_switch(old);
+        }
+        *s.buf.add(s.n as usize) = SiftEntC { key, code };
+        s.n += 1;
+        s.total += 1;
+    }
+}
+pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        let pos = sift_sw_tell(sw);
+        let pad = (align8_u64(pos) - pos) as usize;
+        if pad > 0 {
+            let zeros = [0u8; 8];
+            sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad)?;
+        }
+        Ok(())
+    }
+}
+pub(crate) fn segw_set_rows(w: &ColSegWriter) -> u32 {
+    let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
+    let denom = ncols * 2 * size_of::<SiftEntC>();
+    (w.tracker.budget / 4 / denom).clamp(128, SIFT_ESET_ROWS as usize) as u32
+}
+pub(crate) fn segw_blob_mem(w: &ColSegWriter) -> usize {
+    let ncols = unsafe { (*w.schema).ncols }.max(1) as usize;
+    (w.tracker.budget / 4 / ncols).max(SIFT_BLOB_MIN)
+}
+pub(crate) fn col_write_minor(s: &SiftColSchema, setting: u8, kinds_exact: bool) -> u8 {
+    let mut minor = setting;
+    if minor >= SIFT_COL_FORMAT_KINDS as u8 {
+        minor = if s.kinds && kinds_exact {
+            SIFT_COL_FORMAT_KINDS as u8
+        } else {
+            SIFT_COL_FORMAT_TAGS as u8
+        };
+    }
+    if s.wide {
+        minor = minor.max(SIFT_COL_FORMAT_WIDE);
+    }
+    if s.contain {
+        minor = minor.max(SIFT_COL_FORMAT_CONTAIN);
+    }
+    if s.connected {
+        minor = minor.max(SIFT_COL_FORMAT_CONN);
+    }
+    if s.scoped {
+        minor = minor.max(SIFT_COL_FORMAT_SCOPE);
+    }
+    if s.coded {
+        minor = minor.max(SIFT_COL_FORMAT_SCOPEKEY);
+    }
+    minor
+}
+pub(crate) fn segw_elem_point(w: &ColSegWriter, c: usize) -> bool {
+    unsafe {
+        let s = &*w.schema;
+        let d = &*s.cols.add(c);
+        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8
+            || w.pagg.absent[c]
+            || d.parent < 0
+            || d.kind != SIFT_COLK_SCALAR
+            || !(d.store == SIFT_COLS_STR
+                || d.col_type == SIFT_COLT_INT2
+                || d.col_type == SIFT_COLT_INT4
+                || d.col_type == SIFT_COLT_INT8)
+        {
+            return false;
+        }
+        let p = &*s.cols.add(d.parent as usize);
+        if p.kind != SIFT_COLK_GROUP {
+            return false;
+        }
+        let (ppath, dpath) = (cstr_bytes(p.path), cstr_bytes(d.path));
+        !ppath.windows(2).any(|w| w == b".*") && !dpath.windows(4).any(|w| w == b"#key")
+    }
+}
+pub(crate) fn segw_gorder_grouped(w: &ColSegWriter, c: usize) -> bool {
+    unsafe {
+        let def = (*w.schema).cols.add(c);
+        w.pagg.gorder_group > 0
+            && !sift_cgord_leaf_text(def)
+            && (!w.pagg.gorder_group_auto
+                || (w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                    && sift_cgord_leaf_ok(w.schema, def)
+                    && (!w.pagg.gorder_listed || w.pagg.gorder_only[c] || w.pagg.gorder_with[c])))
+    }
+}
+pub(crate) fn segw_gorder_plain(w: &ColSegWriter, c: usize) -> bool {
+    w.pagg.gorder_group == 0
+        || w.pagg.gorder_group_auto
+        || unsafe { sift_cgord_leaf_text((*w.schema).cols.add(c)) }
+}
+fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftError> {
+    unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        let mut acc: *mut SetAcc = ptr::null_mut();
+        for (c, &wanted) in want.iter().enumerate().take(ncols) {
+            if !wanted {
+                continue;
+            }
+            if acc.is_null() {
+                acc = host_alloc(
+                    w.mcxt,
+                    ncols * size_of::<SetAcc>(),
+                    align_of::<SetAcc>(),
+                    true,
+                )
+                .cast();
+            }
+            let slot = &mut *acc.add(c);
+            sift_r3_si_init(w.mcxt, &mut slot.blobs)?;
+            slot.off = host_alloc(
+                w.mcxt,
+                ((w.capsb as usize) + 1) * size_of::<u64>(),
+                size_of::<u64>(),
+                true,
+            )
+            .cast();
+        }
+        Ok(acc)
+    }
+}
+fn map_dicts(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
+    unsafe {
+        let ncols = (*w.schema).ncols as usize;
+        let mut eb = SiftErrBuf::default();
+        for (c, &seg_d) in sift_pg_base::guard::opt_slice(w.dict, ncols)
+            .iter()
+            .enumerate()
+        {
+            if seg_d.is_null() || *w.inl.add(c) {
+                continue;
+            }
+            let bd = &**b.dict.add(c);
+            let need = (bd.n as usize).max(1) * size_of::<u32>();
+            let dm = {
+                let cur = *w.dictmap.add(c);
+                let p: *mut u32 = if cur.is_null() {
+                    host_alloc(w.mcxt, need, size_of::<u32>(), false).cast()
+                } else {
+                    host_realloc(cur.cast(), need).cast()
+                };
+                *w.dictmap.add(c) = p;
+                p
+            };
+            for i in 0..(bd.n as usize) {
+                let (o0, o1) = (*bd.off.add(i), *bd.off.add(i + 1));
+                let sptr = bd.bytes.add(o0 as usize);
+                let code = sift_rs_cdict_intern(seg_d, sptr.cast(), o1 - o0, &mut eb);
+                if code == u32::MAX {
+                    return Err(err_from_buf(status_from_u32(eb.status), &eb));
+                }
+                *dm.add(i) = code;
+            }
+        }
+        Ok(())
+    }
+}
+fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
+    unsafe {
+        if w.cnt.is_null() {
+            return;
+        }
+        let ncols = (*w.schema).ncols as usize;
+        for c in 0..ncols {
+            if !w.pagg.count[c] {
+                continue;
+            }
+            let a = &mut *w.cnt.add(c);
+            if a.bad {
+                continue;
+            }
+            let (v, dptr, is_inl) = (&*b.col.add(c), *w.dict.add(c), *w.inl.add(c));
+            if dptr.is_null() || is_inl || !v.ovf.is_null() || v.n != b.nrows {
+                a.bad = true;
+                continue;
+            }
+            let n = (*dptr).n;
+            if a.cap < n {
+                let cap = n.max(2 * a.cap);
+                a.rows = if a.rows.is_null() {
+                    host_alloc(w.dcxt, (cap as usize) * size_of::<u32>(), 4, false).cast()
+                } else {
+                    host_realloc(a.rows.cast(), (cap as usize) * size_of::<u32>()).cast()
+                };
+                ptr::write_bytes(a.rows.add(a.cap as usize), 0, (cap - a.cap) as usize);
+                a.cap = cap;
+            }
+            let dmap = *w.dictmap.add(c);
+            for i in 0..v.n {
+                if !bit_test(v.nulls, i) {
+                    let code = (*dmap.add((*v.key.add(i as usize)) as usize)) as usize;
+                    *a.rows.add(code) += 1;
+                }
+            }
+        }
+    }
+}
+fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftError> {
+    unsafe {
+        let s = &*w.schema;
+        let ncols = s.ncols as usize;
+        if !sift_cbatch_kinds_exact(b) {
+            if (w.format >= SIFT_COL_FORMAT_MINMAX
+                && !(w.format == SIFT_COL_FORMAT_CALENDAR && !s.kinds))
+                || !w.set.is_null()
+                || !w.run.is_null()
+                || !w.hll.is_null()
+            {
+                let f = if !w.run.is_null() {
+                    SIFT_COL_FORMAT_RUNS
+                } else if !w.set.is_null() {
+                    SIFT_COL_FORMAT_SETS
+                } else {
+                    w.format
+                };
+                return Err(corrupt_err(format!(
+                    "sift_col: a unit without its kinds in a segment of column format {f}"
+                )));
+            }
+            w.inexact = true;
+            if w.format != SIFT_COL_FORMAT_CALENDAR || s.kinds {
+                w.format = col_write_minor(s, w.format.min(SIFT_COL_FORMAT_TAGS as u8), false);
+            }
+        }
+        if w.first_fn.is_some() && w.nsb == 0 {
+            host_result!(sift_r3_first_unit_cb(w.first_fn, w.first_arg, b))?;
+        }
+        if w.nsb > 0 {
+            let prev_id = (*w.sbdir.add((w.nsb - 1) as usize)).id;
+            if b.sb <= prev_id {
+                return Err(corrupt_err(format!(
+                    "sift_col: superblock {} added after {}",
+                    b.sb, prev_id
+                )));
+            }
+        }
+        if w.nsb == w.capsb {
+            let old_cap = w.capsb as usize;
+            w.capsb *= 2;
+            let cap = w.capsb as usize;
+            w.zones = host_realloc(w.zones.cast(), cap * ncols * size_of::<SiftCZoneC>()).cast();
+            w.lagg = host_realloc(w.lagg.cast(), cap * ncols * size_of::<SiftCLeafAggC>()).cast();
+            w.cubeoff = host_realloc(w.cubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
+            w.ecubeoff = host_realloc(w.ecubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
+            w.xcubeoff = host_realloc(w.xcubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
+            w.xecubeoff = host_realloc(w.xecubeoff.cast(), (cap + 1) * size_of::<u64>()).cast();
+            grow_blob_off_arrays(w.set, ncols, cap);
+            grow_blob_off_arrays(w.run, ncols, cap);
+            grow_blob_off_arrays(w.hll, ncols, cap);
+            w.pmask =
+                host_realloc(w.pmask.cast(), cap * SIFT_PAGEMASK_WORDS * size_of::<u64>()).cast();
+            w.sbdir = host_realloc(w.sbdir.cast(), cap * size_of::<SiftColSBRefC>()).cast();
+            w.vunit = host_realloc(w.vunit.cast(), cap * size_of::<VersUnitC>()).cast();
+            ptr::write_bytes(w.vunit.add(old_cap), 0, cap - old_cap);
+        }
+        let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
+        for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
+            .iter()
+            .enumerate()
+        {
+            let inl = !dptr.is_null() && sift_cbatch_str_inline(b, c as c_int, dptr, dict_max);
+            *w.inl.add(c) = inl;
+        }
+        map_dicts(w, b)?;
+        count_rows(w, b);
+        si_reset((&raw mut w.buf).cast());
+        let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
+            sift_rs_cunit_encode(
+                b,
+                w.dictmap,
+                w.inl,
+                w.pol,
+                w.format >= SIFT_COL_FORMAT_TAGS as u8,
+                w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8,
+                w.pagg.absent.as_ptr(),
+                (&raw mut w.buf).cast(),
+                output,
+                w.zones.add((w.nsb as usize) * ncols),
+                eb,
+            )
+        })?;
+        let unit_len = (w.buf.len as usize) - start;
+        segw_add_preagg(w, b, unit_len)?;
+        let pm_dst = w.pmask.add((w.nsb as usize) * SIFT_PAGEMASK_WORDS);
+        let head_src = w.buf.data.cast::<u8>().add(start + 4 * size_of::<u32>());
+        if b.keyed {
+            ptr::write_bytes(pm_dst, 0, SIFT_PAGEMASK_WORDS);
+            ptr::copy_nonoverlapping(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
+        } else {
+            ptr::copy_nonoverlapping(
+                head_src,
+                pm_dst.cast::<u8>(),
+                SIFT_PAGEMASK_WORDS * size_of::<u64>(),
+            );
+        }
+        segw_add_vers(w, b);
+        segw_sw_pad8(w.sw)?;
+        let off = sift_sw_tell(w.sw);
+        sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len)?;
+        *w.sbdir.add(w.nsb as usize) = SiftColSBRefC {
+            id: b.sb,
+            nrows: b.nrows,
+            off,
+            rank_base: w.rows,
+            len: unit_len as u32,
+            pad: 0,
+        };
+        if w.nsb == 0 {
+            w.sb_lo = b.sb;
+        }
+        w.sb_hi = b.sb;
+        w.nsb += 1;
+        w.rows += u64::from(b.nrows);
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_colw_set_preagg(
+    w: *mut ColSegWriter,
+    spec: *const SiftCPaggSpecC,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (w, spec) = (&mut *w, &*spec);
+        let s = &*w.schema;
+        let ncols = s.ncols as usize;
+        w.pagg = *spec;
+        w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
+        w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
+        if w.pagg.minmax {
+            w.format = SIFT_COL_FORMAT_MINMAX;
+        } else if w.format == SIFT_COL_FORMAT_CALENDAR {
+            w.format = col_write_minor(s, w.setting, true);
+        }
+        w.pagg.ndims = 0;
+        for d in 0..(spec.ndims as usize) {
+            if spec.dim[d].cal && w.setting < SIFT_COL_FORMAT_CALENDAR {
+                continue;
+            }
+            w.pagg.dim[w.pagg.ndims as usize] = spec.dim[d];
+            w.pagg.ndims += 1;
+            if spec.dim[d].cal {
+                w.format = w.format.max(SIFT_COL_FORMAT_CALENDAR);
+            }
+        }
+        if w.pagg.nrollups > 0 && w.pagg.rollup[0].list < 0 {
+            if w.setting >= SIFT_COL_FORMAT_ROWS {
+                w.format = SIFT_COL_FORMAT_ROWS;
+            } else {
+                w.pagg.nrollups -= 1;
+                for i in 0..(w.pagg.nrollups as usize) {
+                    w.pagg.rollup[i] = w.pagg.rollup[i + 1];
+                }
+            }
+        }
+        w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
+            w.pagg.pres = [false; 128];
+        }
+        if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
+            let mut want = [false; 128];
+            for (c, slot) in want.iter_mut().enumerate().take(ncols) {
+                *slot = spec.set[c] || w.pagg.pres[c];
+            }
+            w.set = acc_new(w, &want)?;
+        }
+        let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
+        w.pagg.super_fan = if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN
+            && w.setting >= SIFT_COL_FORMAT_SUPER
+        {
+            spec.super_fan.min(fan_max)
+        } else {
+            0
+        };
+        if w.pagg.super_fan != 0 {
+            w.format = SIFT_COL_FORMAT_SUPER;
+        }
+        if w.setting >= SIFT_COL_FORMAT_RUNS && w.run.is_null() {
+            w.run = acc_new(w, &spec.run)?;
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
+            w.hll = acc_new(w, &spec.hll)?;
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
+            w.kt = sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt);
+        }
+        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
+            for c in 0..ncols {
+                if spec.count[c] {
+                    if w.cnt.is_null() {
+                        w.cnt = host_alloc(
+                            w.mcxt,
+                            ncols * size_of::<CountAcc>(),
+                            align_of::<CountAcc>(),
+                            true,
+                        )
+                        .cast();
+                    }
+                    break;
+                }
+            }
+        }
+        if w.setting >= SIFT_COL_FORMAT_DICTIDX && w.pt.is_null() {
+            for c in 0..ncols {
+                let want = !spec.lean && (spec.point_tid[c] || segw_elem_point(w, c));
+                let ord = spec.gorder[c] && !spec.unordered;
+                if want || ord {
+                    if w.pt.is_null() {
+                        w.pt = host_alloc(
+                            w.mcxt,
+                            ncols * size_of::<PointAcc>(),
+                            align_of::<PointAcc>(),
+                            true,
+                        )
+                        .cast();
+                    }
+                    let pa = &mut *w.pt.add(c);
+                    pa.want = want;
+                    pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+                    pa.tids = want
+                        && spec.point_tid[c]
+                        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                        && !w.keyed;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_colw_set_keyed(
+    w: *mut ColSegWriter,
+    aim_rows: u32,
+    cut: *const c_int,
+    ncut: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        let w = &mut *w;
+        if w.nsb != 0 {
+            return Err(corrupt_err(
+                "sift_col: a segment is keyed before its first unit",
+            ));
+        }
+        let ncut_u = ncut.max(0) as usize;
+        let keycol = if ncut_u > 0 { *cut } else { -1 };
+        w.keyed = true;
+        w.aim_rows = aim_rows;
+        w.keycol = keycol;
+        w.ncut = ncut_u;
+        for i in 0..ncut_u {
+            w.cut[i] = *cut.add(i);
+        }
+        let ncols = (*w.schema).ncols as usize;
+        if !w.pt.is_null() {
+            for c in 0..ncols {
+                (*w.pt.add(c)).tids = false;
+            }
+        }
+        if keycol >= 0 && ((*(*w.schema).cols.add(keycol as usize)).flags & SIFT_COLD_SCOPE) != 0 {
+            w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
+            if !w.pt.is_null() {
+                for c in 0..ncols {
+                    let pa = &mut *w.pt.add(c);
+                    pa.want = false;
+                    pa.ord = false;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_colw_set_arrival(w: *mut ColSegWriter) -> Result<(), SiftError> {
+    let w = unsafe { &mut *w };
+    if !w.keyed || w.nsb != 0 {
+        return Err(corrupt_err(
+            "sift_col: the order of the units is set after the cut and before the first unit",
+        ));
+    }
+    w.arrival = true;
+    Ok(())
+}
+pub unsafe fn sift_rs_colw_set_fill(
+    w: *mut ColSegWriter,
+    fill: *mut SiftColFillC,
+) -> Result<(), SiftError> {
+    unsafe {
+        let w = &mut *w;
+        let scoped = (*w.schema).scoped;
+        if !fill.is_null() && w.found.is_null() && !scoped {
+            return Err(corrupt_err(
+                "sift_col: a fill for a segment without connection flags or scopes",
+            ));
+        }
+        w.fill = fill;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_colw_add(
+    w: *mut ColSegWriter,
+    b: *const SiftColBatchC,
+) -> Result<(), SiftError> {
+    unsafe {
+        let w = &mut *w;
+        let old = sift_r3_mcxt_switch(w.mcxt);
+        let res = if w.fill.is_null() || w.found.is_null() {
+            colw_add_inner(w, &*b)
+        } else {
+            let view = sift_cfound_view(w.found, b);
+            let fill_res = sift_r3_fill_batch(w.fill, view);
+            let add_res = fill_res.and_then(|()| colw_add_inner(w, &*view));
+            sift_cfound_done(w.found);
+            add_res
+        };
+        sift_r3_mcxt_switch(old);
+        res
+    }
+}
+pub(super) unsafe fn init_si_array(
+    cx: *mut sift_abi::HostMemCtx,
+    sis: &mut [StringInfoDataC],
+) -> Result<(), SiftError> {
+    for si in sis {
+        unsafe { sift_r3_si_init(cx, si) }?;
+    }
+    Ok(())
+}
+unsafe fn grow_blob_off_arrays(arr: *mut SetAcc, ncols: usize, cap: usize) {
+    if arr.is_null() {
+        return;
+    }
+    unsafe {
+        for c in 0..ncols {
+            let slot = &mut (*arr.add(c)).off;
+            if !slot.is_null() {
+                *slot = host_realloc((*slot).cast(), (cap + 1) * size_of::<u64>()).cast();
+            }
+        }
+    }
+}

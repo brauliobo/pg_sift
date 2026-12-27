@@ -138,17 +138,20 @@ sql subscriber "CREATE INDEX docs2_body ON docs2 USING sift (body)" >/dev/null |
 same "subscriber index built after the sync (no primary key, replica identity full)" primary subscriber docs2
 
 sqls primary "$(change $((ROWS * 2)) 17 19)" docs docs2 >/dev/null && sub_catchup || bail "subscriber did not catch up"
-same "subscriber applies insert, update and delete (primary key)" primary subscriber docs
-same "subscriber applies insert, update and delete (replica identity full)" primary subscriber docs2
+# BM25 statistics follow the history of each index (what VACUUM marked dead, when it promoted and merged), which the two sides do not share:
+# matches are compared after every write (4d leaves the scores out), scores once both sides have rebuilt their indexes
+same "subscriber applies insert, update and delete (primary key)" primary subscriber docs 4d
+same "subscriber applies insert, update and delete (replica identity full)" primary subscriber docs2 4d
 check "a sift index cannot be the replica identity" fails sql primary "ALTER TABLE docs REPLICA IDENTITY USING INDEX docs_body"
 check "sift.verify passes on the subscriber" quiet sql subscriber "SELECT sift.verify('docs_body', true)" "SELECT sift.verify('docs2_body', true)"
-# BM25 counts the documents VACUUM has not marked dead: a table vacuumed or an index rebuilt on one side only scores differently
 sql subscriber "VACUUM docs" "REINDEX INDEX docs2_body" >/dev/null
 sql primary "VACUUM docs" >/dev/null
-same "same metrics_a once both sides vacuumed" primary subscriber docs
+same "same matches once both sides vacuumed" primary subscriber docs 4d
 same "subscriber after its own REINDEX: same matches" primary subscriber docs2 4d
-sql primary "REINDEX INDEX docs2_body" >/dev/null
-same "same metrics_a again once both sides rebuilt the index" primary subscriber docs2
+sql subscriber "REINDEX INDEX docs_body" >/dev/null
+sql primary "REINDEX INDEX docs_body" "REINDEX INDEX docs2_body" >/dev/null
+same "same scores once both sides rebuilt the index (primary key)" primary subscriber docs
+same "same scores once both sides rebuilt the index (replica identity full)" primary subscriber docs2
 sql subscriber "DROP SUBSCRIPTION sub" >/dev/null
 
 # ---- failover: the promoted standby takes writes

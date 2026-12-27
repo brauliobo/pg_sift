@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "agg/gpu/cost.h"
+#include "agg/ext.h"
 
 typedef struct Point
 {

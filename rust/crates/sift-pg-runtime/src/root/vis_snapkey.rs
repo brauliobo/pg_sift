@@ -1,0 +1,104 @@
+use core::mem::size_of;
+use core::ptr;
+pub use sift_pg_base::abi::engine::SiftSnapVisKey;
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct PgSnapFields {
+    pub(crate) mvcc: bool,
+    pub(crate) suboverflowed: bool,
+    pub(crate) recovery: bool,
+    pub(crate) xmin: u32,
+    pub(crate) xmax: u32,
+    pub(crate) xcnt: u32,
+    pub(crate) subxcnt: i32,
+    pub(crate) xip: *const u32,
+    pub(crate) subxip: *const u32,
+}
+use crate::crt::entry::pg_snap_read;
+#[inline]
+fn snap_nsub(f: &PgSnapFields) -> u32 {
+    if f.suboverflowed && !f.recovery {
+        0
+    } else {
+        f.subxcnt.max(0) as u32
+    }
+}
+unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
+    if n == 0 {
+        return true;
+    }
+    if a.is_null() || b.is_null() {
+        return false;
+    }
+    let (sa, sb) = unsafe {
+        (
+            core::slice::from_raw_parts(a, n as usize),
+            core::slice::from_raw_parts(b, n as usize),
+        )
+    };
+    sa == sb
+}
+pub unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
+    if snap.is_null() {
+        return 0;
+    }
+    let mut f = PgSnapFields::default();
+    unsafe { pg_snap_read(snap, &mut f) };
+    ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
+}
+pub unsafe fn sift_snap_vis_copy(
+    snap: *const sift_abi::HostSnap,
+    xids: *mut u32,
+) -> SiftSnapVisKey {
+    unsafe {
+        let mut f = PgSnapFields::default();
+        if !snap.is_null() {
+            pg_snap_read(snap, &mut f);
+        }
+        let nsub = snap_nsub(&f);
+        if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
+            ptr::copy_nonoverlapping(f.xip, xids, f.xcnt as usize);
+        }
+        if nsub > 0 && !xids.is_null() && !f.subxip.is_null() {
+            ptr::copy_nonoverlapping(f.subxip, xids.add(f.xcnt as usize), nsub as usize);
+        }
+        SiftSnapVisKey {
+            mvcc: f.mvcc,
+            xmin: f.xmin,
+            xmax: f.xmax,
+            xcnt: f.xcnt,
+            nsub,
+            suboverflowed: f.suboverflowed,
+            recovery: f.recovery,
+            xids,
+        }
+    }
+}
+pub unsafe fn sift_snap_vis_equal(
+    k: *const SiftSnapVisKey,
+    snap: *const sift_abi::HostSnap,
+) -> bool {
+    unsafe {
+        if k.is_null() || snap.is_null() {
+            return false;
+        }
+        let key = &*k;
+        if !key.mvcc {
+            return false;
+        }
+        let mut f = PgSnapFields::default();
+        pg_snap_read(snap, &mut f);
+        if !f.mvcc
+            || key.xmin != f.xmin
+            || key.xmax != f.xmax
+            || key.xcnt != f.xcnt
+            || key.nsub != snap_nsub(&f)
+            || key.suboverflowed != f.suboverflowed
+            || key.recovery != f.recovery
+        {
+            return false;
+        }
+        same_xids(key.xids, f.xip, key.xcnt)
+            && (key.nsub == 0 || same_xids(key.xids.add(key.xcnt as usize), f.subxip, key.nsub))
+    }
+}

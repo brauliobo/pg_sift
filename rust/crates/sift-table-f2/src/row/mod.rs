@@ -1,0 +1,13 @@
+//! `SEC_ROW_PACK` (`RPK2` v1 & v2) and row-state constants (`src/table/f2/row/*`).
+
+pub mod pack;
+pub mod state;
+
+pub use pack::{
+    SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
+    SIFT_ROW_PACK_SAMPLE_BLOCKS, SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER,
+    SIFT_ROW_PACK_VER_1, SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,
+    SIFT_RPACK_FLAG_HAS_WIDE, SIFT_RPACK_FLAG_NONE, SiftRowPackBlockEntry, SiftRowPackBlockEntryV2,
+    SiftRowPackCol, SiftRowPackHdr,
+};
+pub use state::SIFT_MOVED_PARTITIONS_TID;

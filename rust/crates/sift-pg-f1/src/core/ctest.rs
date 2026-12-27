@@ -1,0 +1,542 @@
+pub(crate) use crate::consts::{
+    COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
+    COL_TEST_RANGE,
+};
+use crate::core::{
+    SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC, bit_test, str_prefix, swar_popcount64,
+};
+use crate::table::col::api::SiftColDef;
+use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_find};
+use crate::table::col::dict_order::sift_cdict_match;
+use crate::table::host_helpers::host_alloc;
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::{ptr, slice};
+pub(crate) use sift_abi::col::{
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL,
+    SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
+};
+use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
+use sift_codec::f8_key;
+pub(crate) const COL_TEST_NOT_NULL: u32 = sift_col_api::ColTestKind::NotNull as u32;
+pub(crate) use crate::consts::{COL_TEST_NOT_SET, COL_TEST_SET};
+pub(crate) const COL_TEST_STRS: u32 = sift_col_api::ColTestKind::Strs as u32;
+const SIFT_CSTRSET_MIN: usize = 8;
+pub use sift_pg_col::host::types::{SiftCStrSetC, SiftCTestC, SiftColPredC};
+#[inline]
+pub(crate) const fn col_nwords(n: u32) -> usize {
+    (n as usize).div_ceil(512) * 8
+}
+#[inline]
+fn set_has(t: &SiftCTestC, k: i64) -> bool {
+    if t.set.is_null() || t.nset == 0 {
+        return false;
+    }
+    let s = unsafe { slice::from_raw_parts(t.set, t.nset as usize) };
+    s.binary_search(&k).is_ok()
+}
+fn ctest_range(t: &mut SiftCTestC, lo: i64, hi: i64) {
+    t.kind = if lo > hi {
+        COL_TEST_NONE
+    } else {
+        COL_TEST_RANGE
+    };
+    t.lo = lo;
+    t.hi = hi;
+}
+fn ctest_chain(t: &mut SiftCTestC) {
+    t.chain = false;
+    let n = t.nset as usize;
+    if n < 9 || t.set.is_null() {
+        return;
+    }
+    let s = unsafe { slice::from_raw_parts(t.set, n) };
+    if (s[n - 1] < 0) != (s[0] < 0) {
+        return;
+    }
+    let xor_mask = if s[0] < 0 { 1u64 << 63 } else { 0u64 };
+    let mut bits = 0u64;
+    let mut bmin = u64::MAX;
+    let (mut bmax, mut c) = (0u64, 0u64);
+    for &val in s {
+        let x = (val as u64) ^ xor_mask;
+        let b = x & 0u64.wrapping_sub(x);
+        if x == 0 || b > (1u64 << 62) {
+            return;
+        }
+        bits |= b;
+        if b < bmin {
+            bmin = b;
+            c = (x - b) >> 1;
+        }
+        bmax = bmax.max(b);
+    }
+    if swar_popcount64(bits) != t.nset || bits != (bmax << 1) - bmin {
+        return;
+    }
+    for &val in s {
+        let x = (val as u64) ^ xor_mask;
+        let b = x & 0u64.wrapping_sub(x);
+        if x != ((c & 0u64.wrapping_sub(b)) << 1) + b {
+            return;
+        }
+    }
+    t.chain = true;
+    t.chain_c = c;
+    t.chain_flip = xor_mask;
+    t.chain_bmin = bmin;
+    t.chain_bmax = bmax;
+}
+fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
+    unsafe {
+        let m = if n == 0 || keys_ptr.is_null() {
+            0
+        } else {
+            let ks = slice::from_raw_parts_mut(keys_ptr, n);
+            let mut asc = 1usize;
+            while asc < n && ks[asc - 1] < ks[asc] {
+                asc += 1;
+            }
+            if asc < n {
+                ks.sort_unstable();
+                let mut out = 0usize;
+                for i in 0..n {
+                    if out == 0 || ks[out - 1] != ks[i] {
+                        ks[out] = ks[i];
+                        out += 1;
+                    }
+                }
+                out
+            } else {
+                n
+            }
+        };
+        if m == 0 {
+            t.kind = if negate {
+                COL_TEST_NON_NULL
+            } else {
+                COL_TEST_NONE
+            };
+        } else if m == 1 {
+            let k0 = *keys_ptr;
+            ctest_range(t, k0, k0);
+            t.kind = if negate {
+                COL_TEST_NOT_RANGE
+            } else {
+                COL_TEST_RANGE
+            };
+        } else {
+            let ks = slice::from_raw_parts(keys_ptr, m);
+            t.kind = if negate {
+                COL_TEST_NOT_SET
+            } else {
+                COL_TEST_SET
+            };
+            t.set = keys_ptr;
+            t.nset = m as u32;
+            t.lo = ks[0];
+            t.hi = ks[m - 1];
+            t.chain = false;
+            if !negate {
+                ctest_chain(t);
+            }
+        }
+    }
+}
+#[inline]
+fn val_as_i64(v: &SiftColValueC) -> i64 {
+    v.v as i64
+}
+#[inline]
+fn val_as_f64(v: &SiftColValueC) -> f64 {
+    f64::from_bits(v.v as u64)
+}
+#[inline]
+fn const_span(def: &SiftColDef, v: &SiftColValueC) -> (i64, i64) {
+    if def.store == SIFT_COLS_INT {
+        let k = val_as_i64(v);
+        (k, k)
+    } else {
+        let f = val_as_f64(v);
+        if f == 0.0 {
+            (f8_key(-0.0), f8_key(0.0))
+        } else {
+            let k = f8_key(f);
+            (k, k)
+        }
+    }
+}
+fn ctest_lut_finish(t: &mut SiftCTestC, lut: *mut u64, ncodes: u32) {
+    let nw = col_nwords(ncodes);
+    let s = unsafe { slice::from_raw_parts(lut, nw) };
+    let mut count = 0u32;
+    t.kind = COL_TEST_LUT;
+    t.lo = i64::MAX;
+    t.hi = i64::MIN;
+    for (w, &word) in s.iter().enumerate() {
+        if word != 0 {
+            count += swar_popcount64(word);
+            let lo = (w as i64) * 64 + i64::from(word.trailing_zeros());
+            let hi = (w as i64) * 64 + i64::from(63 - word.leading_zeros());
+            t.lo = t.lo.min(lo);
+            t.hi = t.hi.max(hi);
+            t.fold[w & 3] |= word;
+        }
+    }
+    t.fold_valid = true;
+    t.lut = lut;
+    t.lutbits = (nw as u32) * 64;
+    if count == 0 {
+        t.kind = COL_TEST_NONE;
+    } else if count == ncodes {
+        t.kind = COL_TEST_NON_NULL;
+    }
+}
+fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
+    unsafe {
+        let n_u = n.max(0) as usize;
+        let s =
+            host_alloc(ptr::null_mut(), size_of::<SiftCStrSetC>(), 8, false).cast::<SiftCStrSetC>();
+        if s.is_null() {
+            return ptr::null_mut();
+        }
+        let v = host_alloc(
+            ptr::null_mut(),
+            n_u.max(1) * size_of::<*const SiftColValueC>(),
+            8,
+            false,
+        )
+        .cast::<*const SiftColValueC>();
+        if v.is_null() {
+            return ptr::null_mut();
+        }
+        let vp = slice::from_raw_parts_mut(v, n_u);
+        for (i, slot) in vp.iter_mut().enumerate() {
+            *slot = vals.add(i);
+        }
+        if n_u > SIFT_CSTRSET_MIN {
+            sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
+                let (xa, xb) = (&*a, &*b);
+                let (sa, sb) = (
+                    slice::from_raw_parts(xa.as_str_ptr(), xa.len as usize),
+                    slice::from_raw_parts(xb.as_str_ptr(), xb.len as usize),
+                );
+                sa.cmp(sb)
+            });
+        }
+        (*s).n = n;
+        (*s).v = v;
+        s
+    }
+}
+pub(crate) fn cstrset_has(s: *const SiftCStrSetC, needle: &[u8]) -> bool {
+    unsafe {
+        if s.is_null() {
+            return false;
+        }
+        let sr = &*s;
+        let n = sr.n.max(0) as usize;
+        if n == 0 || sr.v.is_null() {
+            return false;
+        }
+        let vp = slice::from_raw_parts(sr.v, n);
+        if n > SIFT_CSTRSET_MIN {
+            vp.binary_search_by(|&p| {
+                let xr = &*p;
+                let xs = slice::from_raw_parts(xr.as_str_ptr(), xr.len as usize);
+                xs.cmp(needle)
+            })
+            .is_ok()
+        } else {
+            vp.iter().any(|&p| {
+                let xr = &*p;
+                let xs = slice::from_raw_parts(xr.as_str_ptr(), xr.len as usize);
+                xs == needle
+            })
+        }
+    }
+}
+pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut SiftCTestC) {
+    unsafe {
+        if p.is_null() || t.is_null() {
+            return;
+        }
+        ptr::write_bytes(t, 0, 1);
+        let (pr, tr) = (&*p, &mut *t);
+        if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
+                COL_TEST_IS_NULL
+            } else {
+                COL_TEST_NOT_NULL
+            };
+        } else if pr.nvals < 1 {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_IN {
+                COL_TEST_NONE
+            } else {
+                COL_TEST_NON_NULL
+            };
+        } else {
+            tr.kind = COL_TEST_STRS;
+        }
+        tr.pred = p;
+        if tr.kind == COL_TEST_STRS
+            && ((pr.op as u32) == SIFT_COL_CMP_IN || (pr.op as u32) == SIFT_COL_CMP_NOTIN)
+        {
+            tr.strset = cstrset_make(pr.vals, pr.nvals);
+        }
+    }
+}
+pub unsafe extern "C" fn sift_ctest_make(
+    def: *const SiftColDef,
+    dict: *mut SiftCDictC,
+    p: *const SiftColPredC,
+    t: *mut SiftCTestC,
+) {
+    unsafe {
+        if def.is_null() || p.is_null() || t.is_null() {
+            return;
+        }
+        ptr::write_bytes(t, 0, 1);
+        let (dr, pr, tr) = (&*def, &*p, &mut *t);
+        if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
+            tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
+                COL_TEST_IS_NULL
+            } else {
+                COL_TEST_NOT_NULL
+            };
+            return;
+        }
+        if dr.store == SIFT_COLS_VAR {
+            sift_ctest_make_strs(p, t);
+            return;
+        }
+        if dr.store == SIFT_COLS_STR {
+            if dict.is_null() {
+                return;
+            }
+            tr.pred = p;
+            let dn = (*dict).n;
+            let lut = if (pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_NE {
+                host_alloc(ptr::null_mut(), col_nwords(dn) * size_of::<u64>(), 8, true)
+                    .cast::<u64>()
+            } else {
+                ptr::null_mut()
+            };
+            if matches!(
+                pr.op as u32,
+                SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN
+            ) {
+                let cap = (pr.nvals.max(1) as usize) * size_of::<i64>();
+                let codes = host_alloc(ptr::null_mut(), cap, 8, false).cast::<i64>();
+                let count =
+                    if (pr.op as u32) == SIFT_COL_CMP_EQ || (pr.op as u32) == SIFT_COL_CMP_NE {
+                        1
+                    } else {
+                        pr.nvals.max(0) as usize
+                    };
+                let mut nfound = 0usize;
+                for v in sift_pg_base::guard::opt_slice(pr.vals, count) {
+                    let code = sift_cdict_find(dict, v.as_str_ptr().cast::<c_char>(), v.len);
+                    if code >= 0 {
+                        *codes.add(nfound) = code;
+                        nfound += 1;
+                    }
+                }
+                ctest_keys(
+                    tr,
+                    codes,
+                    nfound,
+                    (pr.op as u32) == SIFT_COL_CMP_NE || (pr.op as u32) == SIFT_COL_CMP_NOTIN,
+                );
+                if tr.kind == COL_TEST_RANGE {
+                    let lo = tr.lo as usize;
+                    tr.fold[(lo & 255) >> 6] = 1u64 << (lo & 63);
+                    tr.fold_valid = true;
+                } else if tr.kind == COL_TEST_SET || tr.kind == COL_TEST_NOT_SET {
+                    let negate = tr.kind == COL_TEST_NOT_SET;
+                    ptr::write_bytes(t, 0, 1);
+                    let luts = slice::from_raw_parts_mut(lut, col_nwords(dn));
+                    if negate {
+                        let full = (dn / 64) as usize;
+                        luts[..full].fill(u64::MAX);
+                        if !dn.is_multiple_of(64) {
+                            luts[full] = (1u64 << (dn % 64)) - 1;
+                        }
+                    }
+                    for i in 0..nfound {
+                        let c = (*codes.add(i)) as usize;
+                        if negate {
+                            luts[c >> 6] &= !(1u64 << (c & 63));
+                        } else {
+                            luts[c >> 6] |= 1u64 << (c & 63);
+                        }
+                    }
+                    ctest_lut_finish(tr, lut, dn);
+                }
+            } else {
+                sift_cdict_match(dict, pr.op, pr.vals, pr.nvals, lut);
+                ctest_lut_finish(tr, lut, dn);
+            }
+            return;
+        }
+        let (lo, hi) = if pr.nvals > 0 && !pr.vals.is_null() {
+            const_span(dr, &*pr.vals)
+        } else {
+            (0, 0)
+        };
+        match pr.op as u32 {
+            SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE => {
+                ctest_range(tr, lo, hi);
+                tr.kind = if (pr.op as u32) == SIFT_COL_CMP_EQ {
+                    COL_TEST_RANGE
+                } else {
+                    COL_TEST_NOT_RANGE
+                };
+            }
+            SIFT_COL_CMP_LT => {
+                if lo == i64::MIN {
+                    tr.kind = COL_TEST_NONE;
+                } else {
+                    ctest_range(tr, i64::MIN, lo - 1);
+                }
+            }
+            SIFT_COL_CMP_LE => ctest_range(tr, i64::MIN, hi),
+            SIFT_COL_CMP_GT => {
+                if hi == i64::MAX {
+                    tr.kind = COL_TEST_NONE;
+                } else {
+                    ctest_range(tr, hi + 1, i64::MAX);
+                }
+            }
+            SIFT_COL_CMP_GE => ctest_range(tr, lo, i64::MAX),
+            SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
+                let cap = (pr.nvals.max(1) as usize) * 2 * size_of::<i64>();
+                let keys = host_alloc(ptr::null_mut(), cap, 8, false).cast::<i64>();
+                let mut m = 0usize;
+                for i in 0..(pr.nvals.max(0) as usize) {
+                    let (vlo, vhi) = const_span(dr, &*pr.vals.add(i));
+                    *keys.add(m) = vlo;
+                    m += 1;
+                    if vhi != vlo {
+                        *keys.add(m) = vhi;
+                        m += 1;
+                    }
+                }
+                ctest_keys(tr, keys, m, (pr.op as u32) == SIFT_COL_CMP_NOTIN);
+            }
+            _ => {}
+        }
+    }
+}
+fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
+    unsafe {
+        let k = if p.nvals > 0 && !p.vals.is_null() {
+            let c = &*p.vals;
+            str_prefix(slice::from_raw_parts(c.as_str_ptr(), c.len as usize))
+        } else {
+            0
+        };
+        match p.op as u32 {
+            SIFT_COL_CMP_EQ => k >= z.min && k <= z.max,
+            SIFT_COL_CMP_IN => {
+                for c in sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) {
+                    let ki = str_prefix(slice::from_raw_parts(c.as_str_ptr(), c.len as usize));
+                    if ki >= z.min && ki <= z.max {
+                        return true;
+                    }
+                }
+                false
+            }
+            SIFT_COL_CMP_LT | SIFT_COL_CMP_LE => z.min <= k,
+            SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => z.max >= k,
+            SIFT_COL_CMP_PREFIX => {
+                let c = &*p.vals;
+                let mut pad = [0xFFu8; 8];
+                let copy = (c.len as usize).min(8);
+                if copy > 0 {
+                    let s = slice::from_raw_parts(c.as_str_ptr(), copy);
+                    pad[..copy].copy_from_slice(s);
+                }
+                let hi = if c.len >= 8 { k } else { str_prefix(&pad) };
+                z.max >= k && z.min <= hi
+            }
+            _ => true,
+        }
+    }
+}
+pub unsafe extern "C" fn sift_ctest_zone(t: *const SiftCTestC, z: *const SiftCZoneC) -> bool {
+    unsafe {
+        if t.is_null() || z.is_null() {
+            return true;
+        }
+        let (tr, zr) = (&*t, &*z);
+        if (zr.flags & SIFT_COLZ_OVERFLOW) != 0 {
+            return true;
+        }
+        if tr.kind == COL_TEST_NONE && (zr.flags & SIFT_COLZ_INLINE) == 0 {
+            return false;
+        }
+        if tr.kind == COL_TEST_IS_NULL {
+            return zr.nnull > 0;
+        }
+        if zr.nnull == zr.nvals {
+            return false;
+        }
+        if (zr.flags & SIFT_COLZ_INLINE) != 0 {
+            if tr.pred.is_null() {
+                return true;
+            }
+            return zone_inline_matches(&*tr.pred, zr);
+        }
+        match tr.kind {
+            COL_TEST_RANGE | COL_TEST_LUT | COL_TEST_SET => {
+                if zr.max < tr.lo || zr.min > tr.hi {
+                    return false;
+                }
+                if tr.kind == COL_TEST_SET {
+                    if tr.set.is_null() || tr.nset == 0 {
+                        return false;
+                    }
+                    let s = slice::from_raw_parts(tr.set, tr.nset as usize);
+                    let idx = s.partition_point(|&x| x < zr.min);
+                    return idx < s.len() && s[idx] <= zr.max;
+                }
+                if tr.fold_valid {
+                    return ((tr.fold[0] & zr.set[0])
+                        | (tr.fold[1] & zr.set[1])
+                        | (tr.fold[2] & zr.set[2])
+                        | (tr.fold[3] & zr.set[3]))
+                        != 0;
+                }
+                true
+            }
+            COL_TEST_NOT_RANGE => zr.min < tr.lo || zr.max > tr.hi,
+            COL_TEST_NOT_SET => !(zr.min == zr.max && set_has(tr, zr.min)),
+            _ => true,
+        }
+    }
+}
+pub(crate) fn key_matches(t: &SiftCTestC, k: i64) -> bool {
+    match t.kind {
+        COL_TEST_NONE => false,
+        COL_TEST_NON_NULL => true,
+        COL_TEST_RANGE => k >= t.lo && k <= t.hi,
+        COL_TEST_NOT_RANGE => k < t.lo || k > t.hi,
+        COL_TEST_LUT => {
+            if k < 0 || (k as u64) >= u64::from(t.lutbits) {
+                return false;
+            }
+            unsafe { bit_test(t.lut, k as u32) }
+        }
+        COL_TEST_SET => set_has(t, k),
+        _ => !set_has(t, k),
+    }
+}
+pub unsafe fn sift_ctest_key(t: *const SiftCTestC, key: i64) -> bool {
+    if t.is_null() {
+        return false;
+    }
+    key_matches(unsafe { &*t }, key)
+}

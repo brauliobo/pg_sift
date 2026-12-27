@@ -1,0 +1,15 @@
+[package]
+name = "sift-scope-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sift-abi = { workspace = true }
+sift-plan-ir = { workspace = true }
+sift-cost = { workspace = true }
+
+[lints]
+workspace = true

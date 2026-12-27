@@ -105,12 +105,12 @@ run_base_reindex_round() {
 preagg_before_scope() {
 	tail -n "+$((ROUND_OFFSET + 1))" "$LOG" | awk -v sc="$scope_oid" -v p1="$pa_part_oid" -v p2="$pa_gran_oid" '
 		/sift derived claim=/ {
-			match($0, /sift derived claim=([0-9]+)/, m)
-			if (m[1] == "") next
+			if (!match($0, /sift derived claim=[0-9]+/)) next
+			cid = substr($0, RSTART + 19, RLENGTH - 19)
 			n++
-			if (m[1] == p1 && first_p1 == 0) first_p1 = n
-			if (m[1] == p2 && first_p2 == 0) first_p2 = n
-			if (m[1] == sc && first_sc == 0) first_sc = n
+			if (cid == p1 && first_p1 == 0) first_p1 = n
+			if (cid == p2 && first_p2 == 0) first_p2 = n
+			if (cid == sc && first_sc == 0) first_sc = n
 		}
 		END {
 			exit !(first_p1 > 0 && first_p2 > 0 && first_sc > 0 && first_p1 < first_sc && first_p2 < first_sc)

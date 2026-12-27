@@ -6,6 +6,8 @@ extension are in [../CHANGELOG.md](../CHANGELOG.md), those of the SQLite extensi
 
 ## Unreleased
 
+- A merge that fails is an SQL error: it no longer releases a mapping it never took, which could crash the server on a later query.
+- A full merge no longer fails on an index with deleted or updated rows and more than 256 x dpp documents (65,536 by default).
 - An index definition is only taken in the forms sift_attach writes (the text expression is limited to the columns of the table, literals and string functions) and the routines of sift.sql run SQL SECURITY INVOKER with checked names: a user can no longer make the server run SQL of their choosing as itself.
 - NULL, negative and oversized arguments, a forged filter and a damaged manifest are SQL errors instead of crashes of the server; failed allocations are errors; a refused manifest no longer leaks its descriptor.
 

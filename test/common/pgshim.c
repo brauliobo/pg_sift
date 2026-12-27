@@ -9,6 +9,7 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "access/transam.h"
@@ -20,21 +21,27 @@
 #include "mb/pg_wchar.h"
 #include "miscadmin.h"
 #include "storage/buffile.h"
+#include "storage/bufmgr.h"
+#include "storage/dsm.h"
 #include "storage/ipc.h"
+#include "storage/lwlock.h"
 #include "storage/spin.h"
+#include "utils/resowner.h"
+#include "utils/syscache.h"
 
-#include "bm25/analyze/analyze.h"
-#include "core/damage.h"
-#include "core/dispatch.h"
-#include "core/f2/fsm/fsm.h"
-#include "core/progress.h"
+#include "bm25/query/query.h"
+#include "core/ffi.h"
+#include "core/f2/meta.h"
 #include "core/sift.h"
-#include "core/xlog.h"
+#include "core/span.h"
 #include "pgshim.h"
 
 uint64 sift_xlog_pages_written;
 
-MemoryContext CurrentMemoryContext = (MemoryContext) 1;
+static MemoryContextData pgshim_top_mcxt;
+MemoryContext CurrentMemoryContext = &pgshim_top_mcxt;
+__attribute__((weak)) MemoryContext TopMemoryContext = &pgshim_top_mcxt;
+__attribute__((weak)) MemoryContext ErrorContext = &pgshim_top_mcxt;
 
 /* No cancel arrives here: a test of one defines both */
 __attribute__((weak)) volatile sig_atomic_t InterruptPending = false;
@@ -57,7 +64,20 @@ IsTransactionState(void)
 	return true;
 }
 
-void
+__attribute__((weak)) SubTransactionId
+GetCurrentSubTransactionId(void)
+{
+	return TopSubTransactionId;
+}
+
+__attribute__((weak)) char *
+get_namespace_name(Oid nspid)
+{
+	(void) nspid;
+	return pstrdup("public");
+}
+
+__attribute__((weak)) void
 sift_xact_touch(void)
 {
 }
@@ -79,6 +99,13 @@ sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg)
 }
 
 /* No backend exits under a test: what would run at the exit is not registered (a test of one defines it) */
+__attribute__((weak)) void
+before_shmem_exit(pg_on_exit_callback fn, Datum arg)
+{
+	(void) fn;
+	(void) arg;
+}
+
 __attribute__((weak)) void
 sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
 {
@@ -218,7 +245,7 @@ appendStringInfo(StringInfo s, const char *fmt,...)
 	appendStringInfoString(s, buf);
 }
 
-static jmp_buf try_jmp;
+static sigjmp_buf try_jmp;
 static bool armed;
 void		(*pgshim_error_hook) (void);
 int			pgshim_sqlstate;
@@ -304,14 +331,20 @@ errfinish(const char *filename, int lineno, const char *funcname)
 {
 	if (pgshim_error_hook != NULL)
 		pgshim_error_hook();
+	if (PG_exception_stack != NULL)
+	{
+		InterruptHoldoffCount = 0;
+		siglongjmp(*PG_exception_stack, 1);
+	}
 	if (!armed)
 	{
 		fprintf(stderr, "ereport(ERROR) outside pgshim_try at %s:%d: %s\n", filename, lineno, pgshim_errmsg);
 		abort();
 	}
-	snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d %s", filename, lineno, funcname);
+	snprintf(pgshim_errloc, sizeof(pgshim_errloc), "%s:%d %s",
+			 filename ? filename : "", lineno, funcname ? funcname : "");
 	armed = false;
-	_longjmp(try_jmp, 1);
+	siglongjmp(try_jmp, 1);
 }
 
 void
@@ -323,11 +356,19 @@ ReThrowError(ErrorData *edata)
 	pg_unreachable();
 }
 
+__attribute__((weak)) void
+pgshim_tsan_on_catch(void)
+{
+}
+
 bool
 pgshim_try(void (*fn) (void *), void *arg)
 {
-	if (_setjmp(try_jmp))
+	if (sigsetjmp(try_jmp, 0))
+	{
+		pgshim_tsan_on_catch();
 		return false;
+	}
 	armed = true;
 	fn(arg);
 	armed = false;
@@ -494,6 +535,41 @@ s_lock(volatile slock_t *lock, const char *file, int line, const char *func)
 	while (TAS_SPIN(lock))
 		sched_yield();
 	return 0;
+}
+
+__attribute__((weak)) Size
+get_hash_memory_limit(void)
+{
+	return (Size) 64 * 1024 * 1024;
+}
+
+__attribute__((weak)) void
+LWLockInitialize(LWLock *lock, int tranche_id)
+{
+	(void) lock;
+	(void) tranche_id;
+}
+
+__attribute__((weak)) bool
+LWLockAcquire(LWLock *lock, LWLockMode mode)
+{
+	(void) lock;
+	(void) mode;
+	return true;
+}
+
+__attribute__((weak)) bool
+LWLockConditionalAcquire(LWLock *lock, LWLockMode mode)
+{
+	(void) lock;
+	(void) mode;
+	return true;
+}
+
+__attribute__((weak)) void
+LWLockRelease(LWLock *lock)
+{
+	(void) lock;
 }
 
 struct BufFile
@@ -691,4 +767,153 @@ int
 BufFileSeekBlock(BufFile *file, int64 blknum)
 {
 	return fseeko(file->fp, (off_t) blknum * BLCKSZ, SEEK_SET);
+}
+
+/* Stand-in for PG RecoveryInProgress: standalone harnesses are never in server recovery. */
+__attribute__((weak)) bool
+RecoveryInProgress(void)
+{
+	return false;
+}
+
+/* Stand-in for PG ShmemInitStruct: no server shared memory in standalone harnesses. */
+__attribute__((weak)) void *
+ShmemInitStruct(const char *name, Size size, bool *foundPtr)
+{
+	static uint32_t dsm_dir_made = 1;
+
+	(void) size;
+	if (name != NULL && strcmp(name, "pg_sift_dsm_dir_made") == 0)
+	{
+		if (foundPtr != NULL)
+			*foundPtr = true;
+		return &dsm_dir_made;
+	}
+	if (foundPtr != NULL)
+		*foundPtr = false;
+	return NULL;
+}
+
+static LWLockPadded pgshim_lwlocks[NUM_INDIVIDUAL_LWLOCKS];
+__attribute__((weak)) LWLockPadded *MainLWLockArray = pgshim_lwlocks;
+__attribute__((weak)) ResourceOwner CurrentResourceOwner = NULL;
+
+__attribute__((weak)) ResourceOwner ResourceOwnerCreate(ResourceOwner parent, const char *name) { return (ResourceOwner) (uintptr_t) 1; }
+__attribute__((weak)) void ResourceOwnerRelease(ResourceOwner owner, ResourceReleasePhase phase, bool isCommit, bool isTopLevel) {}
+__attribute__((weak)) void ResourceOwnerDelete(ResourceOwner owner) {}
+
+typedef struct PgShimNamedDsm
+{
+	char name[64];
+	void *addr;
+} PgShimNamedDsm;
+static PgShimNamedDsm pgshim_named_dsm[8];
+
+static void *
+pgshim_named_dsm_get(const char *name, size_t size, bool *found)
+{
+	if (found != NULL)
+		*found = false;
+	if (name == NULL || size == 0)
+		return NULL;
+	for (int i = 0; i < (int) lengthof(pgshim_named_dsm); i++)
+		if (pgshim_named_dsm[i].addr != NULL && strcmp(pgshim_named_dsm[i].name, name) == 0)
+		{
+			if (found != NULL)
+				*found = true;
+			return pgshim_named_dsm[i].addr;
+		}
+	for (int i = 0; i < (int) lengthof(pgshim_named_dsm); i++)
+		if (pgshim_named_dsm[i].addr == NULL)
+		{
+			void	   *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+			if (p == MAP_FAILED)
+				return NULL;
+			strlcpy(pgshim_named_dsm[i].name, name, sizeof(pgshim_named_dsm[i].name));
+			return pgshim_named_dsm[i].addr = p;
+		}
+	return NULL;
+}
+
+__attribute__((weak)) void *
+#if PG_VERSION_NUM >= 190000
+GetNamedDSMSegment(const char *name, size_t size, void (*init_callback) (void *, void *), bool *found, void *arg)
+#else
+GetNamedDSMSegment(const char *name, size_t size, void (*init_callback) (void *), bool *found)
+#endif
+{
+	bool		existed = false;
+	void	   *p = pgshim_named_dsm_get(name, size, &existed);
+
+	if (p != NULL && !existed && init_callback != NULL)
+#if PG_VERSION_NUM >= 190000
+		init_callback(p, arg);
+#else
+		init_callback(p);
+#endif
+	if (found != NULL)
+		*found = existed;
+	return p;
+}
+
+typedef struct PgShimDsmSeg
+{
+	dsm_handle handle;
+	void *addr;
+} PgShimDsmSeg;
+static PgShimDsmSeg pgshim_dsm_segs[32];
+
+__attribute__((weak)) dsm_segment *
+dsm_create(Size size, int flags)
+{
+	for (int i = 0; i < (int) lengthof(pgshim_dsm_segs); i++)
+		if (pgshim_dsm_segs[i].addr == NULL)
+		{
+			void	   *p = mmap(NULL, size > 0 ? size : 1, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+
+			if (p == MAP_FAILED)
+				return NULL;
+			pgshim_dsm_segs[i].handle = (dsm_handle) (i + 1);
+			pgshim_dsm_segs[i].addr = p;
+			return (dsm_segment *) &pgshim_dsm_segs[i];
+		}
+	return NULL;
+}
+
+__attribute__((weak)) dsm_segment *dsm_find_mapping(dsm_handle h) { return h >= 1 && h <= lengthof(pgshim_dsm_segs) && pgshim_dsm_segs[h - 1].addr != NULL ? (dsm_segment *) &pgshim_dsm_segs[h - 1] : NULL; }
+__attribute__((weak)) dsm_segment *dsm_attach(dsm_handle h) { return dsm_find_mapping(h); }
+__attribute__((weak)) void *dsm_segment_address(dsm_segment *seg) { return seg != NULL ? ((PgShimDsmSeg *) seg)->addr : NULL; }
+__attribute__((weak)) dsm_handle dsm_segment_handle(dsm_segment *seg) { return seg != NULL ? ((PgShimDsmSeg *) seg)->handle : DSM_HANDLE_INVALID; }
+__attribute__((weak)) void dsm_detach(dsm_segment *seg) {}
+__attribute__((weak)) void dsm_pin_mapping(dsm_segment *seg) {}
+__attribute__((weak)) void dsm_pin_segment(dsm_segment *seg) {}
+__attribute__((weak)) void dsm_unpin_segment(dsm_handle h) {}
+__attribute__((weak)) void on_dsm_detach(dsm_segment *seg, on_dsm_detach_callback function, Datum arg) {}
+__attribute__((weak)) BlockNumber RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum) { return 0; }
+__attribute__((weak)) uint32 GetSysCacheHashValue(int cacheId, Datum key1, Datum key2, Datum key3, Datum key4) { return (uint32) key1; }
+__attribute__((weak)) int pg_database_encoding_max_length(void) { return 4; }
+__attribute__((weak)) void check_stack_depth(void) {}
+__attribute__((weak)) bool stack_is_too_deep(void) { return false; }
+
+/* Stand-in for libpgport's pg_strong_random so standalone harnesses never pull in OpenSSL (-lcrypto). */
+__attribute__((weak)) bool
+pg_strong_random(void *buf, size_t len)
+{
+	static uint64 state = UINT64CONST(0x9e3779b97f4a7c15);
+	uint8	   *p = (uint8 *) buf;
+
+	while (len > 0)
+	{
+		uint64		z = __atomic_fetch_add(&state, UINT64CONST(0x9e3779b97f4a7c15), __ATOMIC_RELAXED);
+		size_t		n = len < sizeof(z) ? len : sizeof(z);
+
+		z = (z ^ (z >> 30)) * UINT64CONST(0xbf58476d1ce4e5b9);
+		z = (z ^ (z >> 27)) * UINT64CONST(0x94d049bb133111eb);
+		z ^= z >> 31;
+		memcpy(p, &z, n);
+		p += n;
+		len -= n;
+	}
+	return true;
 }

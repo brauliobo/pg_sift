@@ -1,0 +1,496 @@
+pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
+use crate::f2::storage::common::err_from_buf;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+pub const LOCK_ROW_EXCL: i64 = 3;
+pub const TEST_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 = 4;
+pub const LOCK_SHARE: i64 = 5;
+pub const LOCK_EXCL: i64 = 7;
+pub const TEST_ACCESS_EXCLUSIVE_LOCK: i64 =
+    sift_pg_base::abi::consts_shared::LOCK_ACCESS_EXCL as i64;
+pub const BUF_LOCK_SHARE: i64 = 1;
+pub const BUF_LOCK_EXCL: i64 = 2;
+pub const REL_OPEN_RAW: i64 = 0;
+pub const REL_OPEN_INDEX: i64 = 1;
+pub const REL_OPEN_COL_INDEX: i64 = 2;
+pub const REL_OPEN_PG_INDEX: i64 = 3;
+pub const REL_OPEN_PG_TABLE: i64 = 4;
+pub const REL_OPEN_STORE_TEST: i64 = 5;
+pub const REL_CLOSE_REL: i64 = 0;
+pub const REL_CLOSE_INDEX: i64 = 1;
+pub const REL_CLOSE_TABLE: i64 = 2;
+pub const RELKIND_INDEX_BYTE: i64 = b'i' as i64;
+pub const F2T_FORMAT2_MAJOR: i64 = 2;
+pub const F2T_FROZEN_XID: u32 = 2;
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct F2tCall {
+    pub p: [*mut c_void; 6],
+    pub i: [i64; 6],
+    pub u: [u64; 6],
+    pub b: [bool; 4],
+}
+crate::frame_fields!(
+    F2tCall,
+    with_i => i: i64,
+    with_u => u: u64,
+    with_b => b: bool,
+);
+unsafe extern "C" {
+    fn f2t_host_call(op: c_int, c: *mut F2tCall, err: *mut SiftErrBuf) -> SiftStatus;
+}
+pub fn host_call(op: i32, c: &mut F2tCall) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(f2t_host_call(op, c)) }
+}
+#[inline]
+pub fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, eb));
+    }
+    Ok(())
+}
+pub(crate) use crate::f2::manifest::common::internal_err as err_msg;
+pub fn err_param(msg: impl Into<String>) -> SiftError {
+    SiftError::invalid(msg)
+}
+pub fn err_null(msg: impl Into<String>) -> SiftError {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
+        sqlstate: 2 | (2 << 6) | (4 << 24),
+        msg: msg.into(),
+        detail: String::new(),
+        hint: String::new(),
+    })
+}
+pub fn err_unsupported(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
+    SiftError::unsupported(msg, hint)
+}
+#[derive(Copy, Clone, Debug)]
+pub enum SqlRet {
+    Void,
+    Null,
+    Datum(u64),
+}
+impl SqlRet {
+    #[inline]
+    pub fn bool(v: bool) -> Self {
+        Self::Datum(u64::from(v))
+    }
+    #[inline]
+    pub fn i32(v: i32) -> Self {
+        Self::Datum(v as i64 as u64)
+    }
+    #[inline]
+    pub fn i64(v: i64) -> Self {
+        Self::Datum(v as u64)
+    }
+    pub fn text(s: &str) -> Result<Self, SiftError> {
+        Ok(Self::Datum(datum_text(s)?))
+    }
+    pub fn bytea(b: &[u8]) -> Result<Self, SiftError> {
+        Ok(Self::Datum(datum_bytea(b)?))
+    }
+}
+#[inline]
+pub fn d_bool(v: bool) -> u64 {
+    u64::from(v)
+}
+#[inline]
+pub fn d_i32(v: i32) -> u64 {
+    v as i64 as u64
+}
+#[inline]
+pub fn d_i64(v: i64) -> u64 {
+    v as u64
+}
+pub fn datum_text(s: &str) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default()
+        .p(0, s.as_ptr().cast_mut())
+        .with_u([s.len() as u64]);
+    host_call(4, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default()
+        .p(0, b.as_ptr().cast_mut())
+        .with_u([b.len() as u64]);
+    host_call(5, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
+    let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
+    let mut c = F2tCall::default()
+        .p(0, ds.as_ptr().cast_mut())
+        .with_i([ds.len() as i64]);
+    host_call(6, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn datum_record(
+    fcinfo: *mut HostCallInfo,
+    vals: &[u64],
+    nulls: &[bool],
+) -> Result<u64, SiftError> {
+    let mut c =
+        F2tCall::default().ptrs((fcinfo, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
+    host_call(7, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn datum_record_i64s(fcinfo: *mut HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
+    let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
+    let nulls = vec![false; vals.len()];
+    datum_record(fcinfo, &ds, &nulls)
+}
+pub fn srf_begin(fcinfo: *mut HostCallInfo) -> Result<*mut c_void, SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo);
+    host_call(8, &mut c)?;
+    Ok(c.p[1])
+}
+pub fn srf_put(rsi: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
+    let mut c = F2tCall::default().ptrs((rsi, vals.as_ptr().cast_mut(), nulls.as_ptr().cast_mut()));
+    host_call(9, &mut c)
+}
+pub fn datum_itemptr(tid: u64) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default().with_u([tid]);
+    host_call(10, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default()
+        .p(0, bytes.as_ptr().cast_mut())
+        .with_u([bytes.len() as u64])
+        .with_b([has_path, is_num]);
+    host_call(11, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn run_subxact(kind: i32, rel: *mut HostRel, mode: i32, check: bool) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default()
+        .p(0, rel)
+        .with_i([i64::from(kind), i64::from(mode)])
+        .with_b([check]);
+    host_call(12, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn arg_raw(fcinfo: *mut HostCallInfo, idx: i32) -> Result<(u64, bool, i32), SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
+    host_call(1, &mut c)?;
+    Ok((c.u[0], c.b[0], c.i[1] as i32))
+}
+pub fn arg_oid(fcinfo: *mut HostCallInfo, idx: i32) -> Result<u32, SiftError> {
+    Ok(arg_raw(fcinfo, idx)?.0 as u32)
+}
+pub fn arg_i32(fcinfo: *mut HostCallInfo, idx: i32) -> Result<i32, SiftError> {
+    Ok(arg_raw(fcinfo, idx)?.0 as i32)
+}
+pub fn arg_i64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<i64, SiftError> {
+    Ok(arg_raw(fcinfo, idx)?.0 as i64)
+}
+pub fn arg_f64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<f64, SiftError> {
+    Ok(f64::from_bits(arg_raw(fcinfo, idx)?.0))
+}
+pub fn arg_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<bool, SiftError> {
+    Ok(arg_raw(fcinfo, idx)?.0 != 0)
+}
+pub fn arg_opt_i64(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<i64>, SiftError> {
+    let (v, isnull, _) = arg_raw(fcinfo, idx)?;
+    Ok((!isnull).then_some(v as i64))
+}
+pub fn arg_opt_bool(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Option<bool>, SiftError> {
+    let (v, isnull, _) = arg_raw(fcinfo, idx)?;
+    Ok((!isnull).then_some(v != 0))
+}
+pub fn arg_bytes(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftError> {
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx)]);
+    host_call(2, &mut c)?;
+    let n = c.u[0] as usize;
+    if n == 0 || c.p[1].is_null() {
+        return Ok(Vec::new());
+    }
+    Ok(unsafe { slice::from_raw_parts(c.p[1].cast::<u8>(), n) }.to_vec())
+}
+pub fn arg_string(fcinfo: *mut HostCallInfo, idx: i32) -> Result<String, SiftError> {
+    let bytes = arg_bytes(fcinfo, idx)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+pub fn arg_array_copy<T: Copy>(
+    fcinfo: *mut HostCallInfo,
+    idx: i32,
+) -> Result<(Vec<T>, bool), SiftError> {
+    let (_, isnull, _) = arg_raw(fcinfo, idx)?;
+    if isnull {
+        return Ok((Vec::new(), false));
+    }
+    let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 0]);
+    host_call(3, &mut c)?;
+    let n = c.u[0] as usize;
+    if n == 0 || c.p[1].is_null() {
+        return Ok((Vec::new(), c.b[0]));
+    }
+    let s = unsafe { slice::from_raw_parts(c.p[1].cast::<T>(), n) };
+    Ok((s.to_vec(), c.b[0]))
+}
+pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
+    unsafe {
+        let (_, isnull, _) = arg_raw(fcinfo, idx)?;
+        if isnull {
+            return Ok(Vec::new());
+        }
+        let mut c = F2tCall::default().p(0, fcinfo).with_i([i64::from(idx), 1]);
+        host_call(3, &mut c)?;
+        let n = c.u[0] as usize;
+        if n == 0 || c.p[1].is_null() {
+            return Ok(Vec::new());
+        }
+        let ds = slice::from_raw_parts(c.p[1].cast::<u64>(), n);
+        let mut out = Vec::with_capacity(n);
+        for &d in ds {
+            let mut sc = F2tCall::default().with_u([d]);
+            host_call(16, &mut sc)?;
+            if sc.p[0].is_null() {
+                out.push(String::new());
+            } else {
+                let cs = CStr::from_ptr(sc.p[0].cast::<c_char>());
+                out.push(cs.to_string_lossy().into_owned());
+            }
+        }
+        Ok(out)
+    }
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub struct PgUsage {
+    pub shared_blks_hit: i64,
+    pub shared_blks_read: i64,
+    pub shared_blks_dirtied: i64,
+    pub shared_blks_written: i64,
+    pub temp_blks_read: i64,
+    pub temp_blks_written: i64,
+    pub wal_bytes: u64,
+}
+pub fn pg_usage() -> Result<PgUsage, SiftError> {
+    let mut c = F2tCall::default();
+    host_call(13, &mut c)?;
+    Ok(PgUsage {
+        shared_blks_hit: c.i[0],
+        shared_blks_read: c.i[1],
+        shared_blks_dirtied: c.i[2],
+        shared_blks_written: c.i[3],
+        temp_blks_read: c.i[4],
+        temp_blks_written: c.i[5],
+        wal_bytes: c.u[0],
+    })
+}
+#[derive(Copy, Clone, Debug)]
+pub struct PgXactCtx {
+    pub cur_xid: u32,
+    pub top_fxid: u64,
+    pub next_fxid: u64,
+    pub snap: *mut sift_abi::HostSnap,
+    pub cur_cx: *mut sift_abi::HostMemCtx,
+    pub db_id: u32,
+    pub sub_xid: u32,
+}
+pub fn pg_xact_ctx(flags: i64) -> Result<PgXactCtx, SiftError> {
+    let mut c = F2tCall::default().with_i([flags]);
+    host_call(14, &mut c)?;
+    Ok(PgXactCtx {
+        cur_xid: c.u[0] as u32,
+        top_fxid: c.u[1],
+        next_fxid: c.u[2],
+        snap: c.p[0].cast(),
+        cur_cx: c.p[1].cast(),
+        db_id: c.u[3] as u32,
+        sub_xid: c.u[4] as u32,
+    })
+}
+#[derive(Clone, Debug)]
+pub struct TestRelationInfo {
+    pub relid: u32,
+    pub indrelid: u32,
+    pub relkind: i64,
+    pub nblocks: u32,
+    pub local_bufs: bool,
+    pub lock_db_id: u32,
+    pub lock_rel_id: u32,
+    pub locator_ptr: *mut c_void,
+    pub name: String,
+    pub is_col_index: bool,
+    pub resolved_major: i64,
+}
+pub fn rel_info(rel: *mut HostRel, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
+    let mut c = F2tCall::default().p(0, rel);
+    c.b[2] = resolve_major;
+    host_call(22, &mut c)?;
+    let name = if c.p[2].is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(c.p[2].cast::<c_char>()) }
+            .to_string_lossy()
+            .into_owned()
+    };
+    Ok(TestRelationInfo {
+        relid: c.u[0] as u32,
+        indrelid: c.u[1] as u32,
+        relkind: c.i[0],
+        nblocks: c.u[2] as u32,
+        local_bufs: c.b[0],
+        lock_db_id: c.u[3] as u32,
+        lock_rel_id: c.u[4] as u32,
+        locator_ptr: c.p[1],
+        name,
+        is_col_index: c.b[1],
+        resolved_major: c.i[2],
+    })
+}
+#[derive(Debug)]
+pub struct RelGuard {
+    rel: *mut HostRel,
+    close_kind: i64,
+    close_lock: i64,
+}
+impl RelGuard {
+    pub fn open(
+        oid: u32,
+        lock: i64,
+        open_kind: i64,
+        close_kind: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
+        let mut c = F2tCall::default()
+            .with_u([u64::from(oid)])
+            .with_i([lock, open_kind]);
+        host_call(20, &mut c)?;
+        let g = Self {
+            rel: c.p[0].cast(),
+            close_kind,
+            close_lock,
+        };
+        if open_kind == REL_OPEN_COL_INDEX {
+            let info = rel_info(g.rel, true)?;
+            if info.resolved_major != F2T_FORMAT2_MAJOR {
+                let name = info.name;
+                let mut cc = F2tCall::default().p(0, g.rel).with_i([lock, REL_CLOSE_REL]);
+                let _ = host_call(21, &mut cc);
+                core::mem::forget(g);
+                return Err(err_unsupported(
+                    format!("sift_col index \"{name}\" is not in format major 2"),
+                    "",
+                ));
+            }
+        }
+        Ok(g)
+    }
+    pub fn open_index(
+        fcinfo: *mut HostCallInfo,
+        lock: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
+        Self::open(
+            arg_oid(fcinfo, 0)?,
+            lock,
+            REL_OPEN_INDEX,
+            REL_CLOSE_INDEX,
+            close_lock,
+        )
+    }
+    pub fn open_col_index(
+        fcinfo: *mut HostCallInfo,
+        lock: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
+        Self::open(
+            arg_oid(fcinfo, 0)?,
+            lock,
+            REL_OPEN_COL_INDEX,
+            REL_CLOSE_INDEX,
+            close_lock,
+        )
+    }
+    pub fn open_raw(
+        fcinfo: *mut HostCallInfo,
+        lock: i64,
+        close_lock: i64,
+    ) -> Result<Self, SiftError> {
+        Self::open(
+            arg_oid(fcinfo, 0)?,
+            lock,
+            REL_OPEN_RAW,
+            REL_CLOSE_REL,
+            close_lock,
+        )
+    }
+    #[inline]
+    pub fn raw(&self) -> *mut HostRel {
+        self.rel
+    }
+    #[inline]
+    pub fn into_raw(self) -> *mut HostRel {
+        let r = self.rel;
+        core::mem::forget(self);
+        r
+    }
+}
+impl Drop for RelGuard {
+    fn drop(&mut self) {
+        if !self.rel.is_null() {
+            let mut c = F2tCall::default()
+                .p(0, self.rel)
+                .with_i([self.close_lock, self.close_kind]);
+            let _ = host_call(21, &mut c);
+            self.rel = ptr::null_mut();
+        }
+    }
+}
+#[derive(Debug)]
+pub struct BufPin {
+    pub buf: i64,
+    pub page: *mut c_void,
+    pub data: *mut u8,
+    pub used: u64,
+}
+impl BufPin {
+    pub fn read(rel: *mut HostRel, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
+        let mut c = F2tCall::default()
+            .p(0, rel)
+            .with_i([mode, lock])
+            .with_u([u64::from(blk)]);
+        host_call(23, &mut c)?;
+        Ok(Self {
+            buf: c.i[2],
+            page: c.p[1],
+            data: c.p[2].cast::<u8>(),
+            used: c.u[1],
+        })
+    }
+    pub fn finish(
+        mut self,
+        dirty: bool,
+        seal_page: bool,
+        seal_meta_sz: Option<u64>,
+        wal_newpage: bool,
+    ) -> Result<(), SiftError> {
+        let mut c = F2tCall::default().with_i([3]);
+        c.i[2] = self.buf;
+        c.b[0] = seal_page;
+        c.b[1] = seal_meta_sz.is_some();
+        c.u[1] = seal_meta_sz.unwrap_or(0);
+        c.b[2] = wal_newpage;
+        c.b[3] = dirty;
+        self.buf = 0;
+        host_call(23, &mut c)
+    }
+    pub fn into_buf(mut self) -> i64 {
+        let b = self.buf;
+        self.buf = 0;
+        b
+    }
+}
+impl Drop for BufPin {
+    fn drop(&mut self) {
+        if self.buf != 0 {
+            let mut c = F2tCall::default().with_i([3]);
+            c.i[2] = self.buf;
+            let _ = host_call(23, &mut c);
+            self.buf = 0;
+        }
+    }
+}

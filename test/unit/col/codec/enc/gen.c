@@ -2,8 +2,8 @@
 
 #include <math.h>
 
-#include "core/cmp.h"
-#include "col/f1/enc/enc.h"
+#include "core/cachebudget.h"
+#include "col/f1/portable.h"
 #include "int.h"
 
 static const char *const scalar_paths[] = {"tenant_id", "status", "total", "discount", "channel", "region", "note", "units"};
@@ -21,7 +21,11 @@ rand_store(TCtx *t, bool top)
 uint8
 store_type(SiftColStore s)
 {
-	return s == SIFT_COLS_INT ? SIFT_COLT_INT8 : s == SIFT_COLS_F4 ? SIFT_COLT_FLOAT4 : s == SIFT_COLS_F8 ? SIFT_COLT_FLOAT8 : s == SIFT_COLS_VAR ? SIFT_COLT_BYTEA : SIFT_COLT_TEXT;
+	return s == SIFT_COLS_INT	? SIFT_COLT_INT8
+		   : s == SIFT_COLS_F4	? SIFT_COLT_FLOAT4
+		   : s == SIFT_COLS_F8	? SIFT_COLT_FLOAT8
+		   : s == SIFT_COLS_VAR ? SIFT_COLT_BYTEA
+								: SIFT_COLT_TEXT;
 }
 
 static void

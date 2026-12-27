@@ -1,0 +1,205 @@
+use crate::host::f1::{
+    sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append,
+    sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect,
+    sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows, sift_rs_test_wbuf_set_small,
+    sift_rs_test_wbuf_special,
+};
+use crate::leaves::{pg_leaf, testing};
+use crate::pg_prim::{
+    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
+    sift_cpg_mcxt_current, sift_cpg_palloc,
+};
+use crate::test::scope_sql_exec::{
+    dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
+    lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
+};
+use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
+use core::ffi::c_int;
+use core::ptr;
+use sift_host::SiftError;
+pub(super) fn dispatch_scope(
+    id: i32,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    isnull: &mut bool,
+) -> Result<usize, SiftError> {
+    unsafe {
+        match id {
+            80..=99 => {
+                if id == 91 || id == 96 {
+                    let mut out = 0usize;
+                    pg_leaf!(sift_rs_test_scope_price_sql, fcinfo, id == 96, &mut out)?;
+                    return Ok(out);
+                }
+                dispatch_scope_test(id - 80, fcinfo, isnull)
+            }
+            100..=119 => dispatch_tomb_conn_test(id - 100, fcinfo),
+            121 => {
+                sift_rs_test_wbuf_set_small(sift_cpg_arg_bool(fcinfo, 3));
+                dispatch_wbuf_prepare(fcinfo)
+            }
+            122..=128 | 133 | 136 => {
+                let oid = sift_cpg_arg_oid(fcinfo, 0);
+                let lock = if id <= 124 || id == 133 {
+                    ROW_EXCL
+                } else {
+                    ACCESS_SHARE
+                };
+                let index = f1t_open_col(oid, lock, 0)?;
+                let cbs = crate::test::misc::sift_cm_wbuf_callbacks();
+                let schema = crate::test::misc::wbuf_test_schema_ptr()?;
+                let key_leaf = crate::host::f1::sift_cwbuf_key_leaf(index.cast());
+                let mut out = 0usize;
+                let work = (|| -> Result<(), SiftError> {
+                    match id {
+                        122 => {
+                            let seed = sift_cpg_arg_i64(fcinfo, 1) as u64;
+                            let first = i64::from(sift_cpg_arg_i32(fcinfo, 2));
+                            let n = i64::from(sift_cpg_arg_i32(fcinfo, 3));
+                            let busy = sift_cpg_arg_bool(fcinfo, 4);
+                            let mut crossed = 0i64;
+                            sift_rs_test_wbuf_append(
+                                index.cast(),
+                                schema.cast(),
+                                seed,
+                                first,
+                                n,
+                                busy,
+                                cbs.cast(),
+                                &mut crossed,
+                            )?;
+                            out = crossed as usize;
+                            Ok(())
+                        }
+                        123 | 124 => {
+                            let is_long = id == 124;
+                            let seed = if is_long {
+                                1u64
+                            } else {
+                                (sift_cpg_arg_i64(fcinfo, 1)) as u64
+                            };
+                            let rid = if is_long {
+                                1i64
+                            } else {
+                                i64::from(sift_cpg_arg_i32(fcinfo, 2))
+                            };
+                            let fa = if is_long {
+                                0
+                            } else {
+                                sift_cpg_arg_i32(fcinfo, 3)
+                            };
+                            sift_rs_test_wbuf_special(
+                                index.cast(),
+                                schema.cast(),
+                                is_long,
+                                seed,
+                                rid,
+                                fa,
+                                cbs.cast(),
+                            )
+                        }
+                        125..=128 | 136 => {
+                            let rsi = crate::pg_prim::init_srf(fcinfo)?;
+                            if id == 127 && sift_cpg_arg_bool(fcinfo, 4) {
+                                sift_cwbuf_key_reads_reset();
+                            }
+                            let (_snap, segs, nsegs, ver) = f1t_dir_read(index.cast())?;
+                            let mcxt = sift_cpg_mcxt_current();
+                            match id {
+                                125 => sift_rs_test_wbuf_rows(
+                                    rsi,
+                                    index.cast(),
+                                    schema.cast(),
+                                    mcxt,
+                                    segs.cast(),
+                                    nsegs,
+                                    sift_cpg_arg_i64(fcinfo, 1) as u64,
+                                    cbs.cast(),
+                                ),
+                                126 => sift_rs_test_wbuf_batches(
+                                    rsi,
+                                    index.cast(),
+                                    schema.cast(),
+                                    mcxt,
+                                    segs.cast(),
+                                    nsegs,
+                                    ver,
+                                    sift_cpg_arg_i64(fcinfo, 1) as u64,
+                                    sift_cpg_arg_bool(fcinfo, 2),
+                                    sift_cpg_arg_i64(fcinfo, 3),
+                                    cbs.cast(),
+                                ),
+                                127 => {
+                                    let any = !sift_cpg_arg_isnull(fcinfo, 2)
+                                        && !sift_cpg_arg_isnull(fcinfo, 3);
+                                    let lo = if any { sift_cpg_arg_i64(fcinfo, 2) } else { 0 };
+                                    let hi = if any { sift_cpg_arg_i64(fcinfo, 3) } else { 0 };
+                                    sift_rs_test_wbuf_keyed(
+                                        rsi,
+                                        index.cast(),
+                                        schema.cast(),
+                                        mcxt,
+                                        segs.cast(),
+                                        nsegs,
+                                        ver,
+                                        sift_cpg_arg_i64(fcinfo, 1) as u64,
+                                        key_leaf,
+                                        any,
+                                        lo,
+                                        hi,
+                                        cbs.cast(),
+                                    )
+                                }
+                                _ => sift_rs_test_wbuf_inspect(
+                                    rsi,
+                                    index.cast(),
+                                    schema.cast(),
+                                    segs.cast(),
+                                    nsegs,
+                                    id == 128,
+                                    cbs.cast(),
+                                ),
+                            }
+                        }
+                        _ => {
+                            lock_maint_for_wbuf_del(index.cast())?;
+                            let mut stats = ptr::null_mut();
+                            pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)?;
+                            let (_snap, segs, nsegs, _) = f1t_dir_read(index.cast())?;
+                            let mut removed = 0i64;
+                            let dr = sift_rs_test_wbuf_delete(
+                                index.cast(),
+                                segs.cast(),
+                                nsegs,
+                                sift_cpg_arg_i32(fcinfo, 1),
+                                stats,
+                                &mut removed,
+                            );
+                            let ur = unlock_maint_after_wbuf_del(index.cast(), removed);
+                            dr.and(ur)?;
+                            out = removed as usize;
+                            Ok(())
+                        }
+                    }
+                })();
+                let work = match work {
+                    Err(err)
+                        if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) =>
+                    {
+                        let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
+                        pg_leaf!(
+                            testing::sift_cm_test_corrupt,
+                            index,
+                            cmsg.as_ptr().cast_mut().cast()
+                        )
+                    }
+                    other => other,
+                };
+                crate::pg_prim::sift_cpg_index_close(index.cast(), lock as c_int);
+                work?;
+                Ok(out)
+            }
+            129..=140 => dispatch_wbuf_misc_test(id - 129, fcinfo),
+            _ => Ok(0),
+        }
+    }
+}

@@ -1,0 +1,233 @@
+use super::host_palloc;
+use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_DUAL_EXCL};
+use crate::f2::scope::common::{SIFT_F2S_VIEW_NEW, SIFT_F2S_VIEW_TAKEN};
+use crate::scope::store::over::core::CSiftMeasMask;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::{ptr, slice};
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftScopeAbsorbedCell {
+    pub granule: u32,
+    pub row: u16,
+    pub attnum: i16,
+    pub flags: u8,
+    pub pad: [u8; 7],
+    pub val: u64,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftScopeRowHit {
+    pub member: i64,
+    pub granule: u32,
+    pub pad: u32,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftScopeRowHits {
+    pub v: *mut CSiftScopeRowHit,
+    pub n: u32,
+    pub cap: u32,
+}
+const _: () = assert!(size_of::<CSiftScopeAbsorbedCell>() == 24);
+const _: () = assert!(size_of::<CSiftScopeRowHit>() == 16);
+const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
+use super::absorb_delta_rt::{
+    sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,
+};
+use super::absorb_rt::{
+    sift_f2b_hook_absorbed_rows_get, sift_f2b_hook_exclude_absorbed_info,
+    sift_f2b_hook_rows_set_excluded, sift_f2b_hook_view_counts_cells,
+    sift_f2b_hook_view_source_init,
+};
+/* ---- 1. absorb.c ---- */
+pub(crate) fn sift_f2s_absorbs(smeta_flags: u32) -> bool {
+    (smeta_flags & (SIFT_SMETA_DUAL_EXCL | SIFT_SMETA_CODED_MEM)) == 0
+}
+pub(crate) use super::absorb_rt::{
+    sift_f2b_hook_absorb_run as sift_rs_f2b_absorb, sift_f2b_hook_moved_run as sift_rs_f2b_moved,
+    sift_f2b_hook_parts_meta_run as sift_rs_f2b_parts_meta,
+};
+pub(crate) unsafe fn sift_f2s_view_counts_cells(p: *const c_void, s: *const c_void) -> bool {
+    unsafe { sift_f2b_hook_view_counts_cells(p, s.cast()) }
+}
+pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
+    p: *const crate::scope::store::structs::CScopeParts,
+    s: *const c_void,
+    g: u32,
+    rows: *mut u16,
+    n: u32,
+) -> u32 {
+    unsafe {
+        let mut na = 0u32;
+        let a = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut na);
+        let (mut w, mut j) = (0usize, 0usize);
+        let na_usize = na as usize;
+        for i in 0..(n as usize) {
+            let r = *rows.add(i);
+            while j < na_usize {
+                if *a.add(j) < r {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let matched = if j < na_usize { *a.add(j) == r } else { false };
+            if !matched {
+                *rows.add(w) = r;
+                w += 1;
+            }
+        }
+        w as u32
+    }
+}
+#[inline]
+fn has_u16(arr: *const u16, len: u32, target: u32) -> bool {
+    if arr.is_null() || len == 0 || target > u32::from(u16::MAX) {
+        return false;
+    }
+    let sl = unsafe { slice::from_raw_parts(arr, len as usize) };
+    sl.binary_search(&(target as u16)).is_ok()
+}
+pub(crate) unsafe fn sift_rs_f2b_exclude_absorbed(
+    p: *const crate::scope::store::structs::CScopeParts,
+    s: *const c_void,
+    g: u32,
+    at: *const u16,
+    n: u32,
+    r: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut view = SIFT_F2S_VIEW_NEW;
+        let (mut a, mut t, mut m) = (ptr::null(), ptr::null(), ptr::null());
+        let (mut na, mut nt, mut nm) = (0u32, 0u32, 0u32);
+        let mut ex = ptr::null_mut();
+        sift_f2b_hook_exclude_absorbed_info(
+            p,
+            s,
+            g,
+            r.cast(),
+            &mut view,
+            &mut a,
+            &mut na,
+            &mut t,
+            &mut nt,
+            &mut m,
+            &mut nm,
+            &mut ex,
+        );
+        if na == 0 && view != SIFT_F2S_VIEW_TAKEN {
+            return Ok(());
+        }
+        if ex.is_null() {
+            ex = host_palloc((n as usize).max(1), true)? as *mut u8;
+            sift_f2b_hook_rows_set_excluded(r.cast(), ex);
+        }
+        for i in 0..(n as usize) {
+            let row = if at.is_null() {
+                i as u32
+            } else {
+                u32::from(*at.add(i))
+            };
+            if has_u16(a, na, row)
+                || (view == SIFT_F2S_VIEW_TAKEN && !has_u16(t, nt, row) && !has_u16(m, nm, row))
+            {
+                *ex.add(i) = 1;
+            }
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_f2b_view_source(
+    p: *mut crate::scope::store::structs::CScopeParts,
+    view: i32,
+    out: *mut c_void,
+) {
+    unsafe { sift_f2b_hook_view_source_init(p, view, out.cast()) };
+}
+pub(crate) unsafe fn sift_f2s_absorbed_count(
+    p: *const crate::scope::store::structs::CScopeParts,
+    s: *const c_void,
+    g: u32,
+) -> u32 {
+    let mut n = 0u32;
+    unsafe {
+        let _ = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut n);
+    }
+    n
+}
+pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorbed_verify_run as sift_rs_f2b_absorbed_verify;
+/* ---- 2. absorb_delta.c ---- */
+pub(crate) unsafe fn sift_rs_f2b_patch_counted(
+    p: *mut c_void,
+    s: *mut c_void,
+    g: u32,
+    at: *const u16,
+    n: u32,
+    meas_mask: CSiftMeasMask,
+    r: *mut c_void,
+) {
+    unsafe {
+        let (mut base_meas, mut nc, mut cells_ptr) = (0i32, 0u32, ptr::null());
+        sift_f2b_hook_patch_counted_info(p, s.cast(), g, &mut base_meas, &mut nc, &mut cells_ptr);
+        if nc == 0 {
+            return;
+        }
+        let cells = slice::from_raw_parts(cells_ptr, nc as usize);
+        for m in 0..base_meas {
+            if !meas_mask.test(m as u32) {
+                continue;
+            }
+            let (mut att, mut meas_ptr, mut null_ptr) = (0i16, ptr::null_mut(), ptr::null_mut());
+            sift_f2b_hook_patch_counted_meas_ptrs(
+                p.cast(),
+                r.cast(),
+                m,
+                &mut att,
+                &mut meas_ptr,
+                &mut null_ptr,
+            );
+            if meas_ptr.is_null() {
+                continue;
+            }
+            let mut i = 0u32;
+            for c in cells {
+                if c.attnum != att {
+                    continue;
+                }
+                if !at.is_null() {
+                    while i < n {
+                        if *at.add(i as usize) < c.row {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                } else {
+                    i = u32::from(c.row);
+                }
+                if i >= n {
+                    continue;
+                }
+                if !at.is_null() {
+                    if *at.add(i as usize) != c.row {
+                        continue;
+                    }
+                }
+                *null_ptr.add(i as usize) = u8::from((c.flags & SIFT_CDCOL_IS_NULL) != 0);
+                *meas_ptr.add(i as usize) = c.val;
+            }
+        }
+    }
+}
+pub(crate) use super::absorb_delta_rt::{
+    sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas,
+    sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas,
+    sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted,
+    sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread,
+};

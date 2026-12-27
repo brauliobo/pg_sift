@@ -103,7 +103,7 @@ def main() -> int:
         ),
         _gcov_record(
             'src/agg/plan_id.gcda',
-            'src/agg/plan_id.h',
+            'src/agg/planning.h',
             [],
             [
                 {'line_number': 15, 'count': 1, 'branches': [
@@ -126,7 +126,7 @@ def main() -> int:
         ),
         _gcov_record(
             'src/agg/plan_id.gcda',
-            'src/agg/plan_id.h',
+            'src/agg/planning.h',
             [],
             [
                 {'line_number': 15, 'count': 1, 'branches': [
@@ -361,7 +361,7 @@ def main() -> int:
             ),
             _gcov_record(
                 'src/agg/plan_id.gcda',
-                'src/agg/plan_id.h',
+                'src/agg/planning.h',
                 [],
                 [
                     {'line_number': 15, 'count': 1, 'branches': [
@@ -399,7 +399,7 @@ def main() -> int:
             r_unst_file.returncode == 0
             and unst_file_json.get('result', {}).get('verdict') == 'PASS'
             and '::warning::' in r_unst_file.stderr
-            and 'src/agg/plan_id.h:15' in r_unst_file.stderr,
+            and 'src/agg/planning.h:15' in r_unst_file.stderr,
             f'rc={r_unst_file.returncode} stderr={r_unst_file.stderr!r}',
         )
 
@@ -418,7 +418,7 @@ def main() -> int:
             r_unst_dir.returncode == 0
             and unst_dir_json.get('result', {}).get('verdict') == 'PASS'
             and '::warning::' in r_unst_dir.stderr
-            and 'src/agg/plan_id.h:15' in r_unst_dir.stderr,
+            and 'src/agg/planning.h:15' in r_unst_dir.stderr,
             f'rc={r_unst_dir.returncode} stderr={r_unst_dir.stderr!r}',
         )
 
@@ -511,7 +511,7 @@ def main() -> int:
         with open(ledger_path, 'w', encoding='utf-8') as fh:
             fh.write('# format\told_test\titem\tcommit\treason\n')
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_drop}\tintentional line drop\n')
-            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tintentional header drop\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/planning.h:15\t{ledger_drop}\tintentional header drop\n')
             fh.write(f'f2\tagg/other_test\tsrc/agg/other.c:10\t{ledger_drop}\tunrelated test\n')
         r_led_ok = subprocess.run(
             [sys.executable, '-I', ce_script, 'compare-profiles',
@@ -536,7 +536,7 @@ def main() -> int:
         # 2) Stale ledger row (matches nothing) -> FAIL
         with open(ledger_path, 'w', encoding='utf-8') as fh:
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{ledger_drop}\tmatched\n')
-            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tmatched\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/planning.h:15\t{ledger_drop}\tmatched\n')
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:999\t{ledger_drop}\tstale item\n')
         r_led_stale = subprocess.run(
             [sys.executable, '-I', ce_script, 'compare-profiles',
@@ -557,10 +557,10 @@ def main() -> int:
 
         # 3) Pre-base ledger rows (commit at or strictly before base) -> PASS (inert)
         adv_base = _commit(repo, {'src/agg/plan_id.c': 'int a(void) { return 1; }\n'}, 'advance base')
-        adv_drop = _commit(repo, {'src/agg/plan_id.h': 'int b(void) { return 2; }\n'}, 'after base')
+        adv_drop = _commit(repo, {'src/agg/planning.h': 'int b(void) { return 2; }\n'}, 'after base')
         with open(ledger_path, 'w', encoding='utf-8') as fh:
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{adv_drop}\tin range\n')
-            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{adv_drop}\tin range\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/planning.h:15\t{adv_drop}\tin range\n')
             fh.write(f'f2\tagg/w\tsrc/agg/old.c:10\t{adv_base}\tat base\n')
             fh.write(f'f2\tagg/w\tsrc/agg/older.c:20\t{ledger_base}\tbefore base\n')
         r_led_pre = subprocess.run(
@@ -586,7 +586,7 @@ def main() -> int:
         off_history = 'deadbeef' * 5
         with open(ledger_path, 'w', encoding='utf-8') as fh:
             fh.write(f'f2\tagg/w\tsrc/agg/plan_id.c:42\t{off_history}\toff history\n')
-            fh.write(f'f2\tagg/w\tsrc/agg/plan_id.h:15\t{ledger_drop}\tin range\n')
+            fh.write(f'f2\tagg/w\tsrc/agg/planning.h:15\t{ledger_drop}\tin range\n')
         r_led_oor = subprocess.run(
             [sys.executable, '-I', ce_script, 'compare-profiles',
              '--old-dir', old_dir, '--new-dir', new_dir,

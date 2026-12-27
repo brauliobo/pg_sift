@@ -1,5 +1,5 @@
 /*
- * core/par/ring.c - core/par/morsel.h in RING mode: the leader makes the items into a ring of slots, the threads take them, the leader passes the slots on in order and replays on its own
+ * core/par/ring.c - core/par/ffi.h in RING mode: the leader makes the items into a ring of slots, the threads take them, the leader passes the slots on in order and replays on its own
  * what a thread leaves to it (SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL), on 1 to 4 threads that the trap shim flags as workers (no palloc, no ereport).
  */
 #include "postgres.h"
@@ -8,9 +8,8 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
-#include "core/hash.h"
-#include "core/par/morsel.h"
-#include "core/par/pool.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
 #include "miscadmin.h"
 #include "agg/par/host.h"
 #include "test/common/pgshim.h"

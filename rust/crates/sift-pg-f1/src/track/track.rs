@@ -1,0 +1,579 @@
+use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK};
+use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
+use crate::common::corrupt_err;
+use crate::common::host_out;
+use crate::track::drop::clean_orphans_impl;
+use crate::track::{
+    HearC, INVALID_OID, SIFT_TOMB_COMPLETE, SIFT_TOMB_CURRENT, SIFT_XID_ABORTED, SiftTombChanC,
+    sift_col_track_ctid, sift_col_track_on, sift_r3_trk_async_maint_ok, sift_r3_trk_baseline,
+    sift_r3_trk_can_reuse_origin, sift_r3_trk_catmemo_begin, sift_r3_trk_catmemo_slot,
+    sift_r3_trk_catmemo_valid, sift_r3_trk_check_err, sift_r3_trk_check_rowkey_valid,
+    sift_r3_trk_current_xid, sift_r3_trk_hear_channel, sift_r3_trk_hear_has_any,
+    sift_r3_trk_index_heapoid, sift_r3_trk_index_is_valid, sift_r3_trk_index_ready,
+    sift_r3_trk_install_triggers, sift_r3_trk_is_heap_am, sift_r3_trk_log_create,
+    sift_r3_trk_log_get, sift_r3_trk_log_read_chan, sift_r3_trk_log_set_chan,
+    sift_r3_trk_naptime_ms, sift_r3_trk_notice_concurrent_incomplete,
+    sift_r3_trk_notice_ctid_queue, sift_r3_trk_now_us, sift_r3_trk_open_heap_briefly,
+    sift_r3_trk_rearm_apply, sift_r3_trk_rearm_if_missing, sift_r3_trk_rearmable,
+    sift_r3_trk_rechain_rel, sift_r3_trk_reconcile_remove, sift_r3_trk_recovery_in_progress,
+    sift_r3_trk_rel_nblocks, sift_r3_trk_relid, sift_r3_trk_repack_witness,
+    sift_r3_trk_request_rearm, sift_r3_trk_snap_check, sift_r3_trk_table_close,
+    sift_r3_trk_test_hold_gate, sift_r3_trk_track_deaf, sift_r3_trk_xid_is_current,
+    sift_r3_trk_xid_state, xid_is_normal,
+};
+use core::cell::UnsafeCell;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use core::sync::atomic::Ordering;
+use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_col::settings::SIFT_CATALOG_MEMO_HITS;
+const TRACKED_RELATION_SLOTS: usize = 8;
+#[derive(Copy, Clone)]
+struct RelationTrackMemo {
+    heap: u32,
+    index: u32,
+    memo_gen: u64,
+    trackable: bool,
+    ok: [bool; 2],
+    witness: [u32; 2],
+}
+impl RelationTrackMemo {
+    const fn empty() -> Self {
+        Self {
+            heap: 0,
+            index: 0,
+            memo_gen: 0,
+            trackable: false,
+            ok: [false; 2],
+            witness: [0; 2],
+        }
+    }
+}
+struct BackendTrackingState {
+    memo: [RelationTrackMemo; TRACKED_RELATION_SLOTS],
+    ring_buf: [u64; 4], // opaque backing for SiftCatMemo (16 bytes)
+    asked: u32,
+    asked_at: i64,
+}
+impl BackendTrackingState {
+    const fn new() -> Self {
+        Self {
+            memo: [RelationTrackMemo::empty(); TRACKED_RELATION_SLOTS],
+            ring_buf: [0; 4],
+            asked: INVALID_OID,
+            asked_at: 0,
+        }
+    }
+}
+struct SyncGlobals(UnsafeCell<BackendTrackingState>);
+unsafe impl Sync for SyncGlobals {}
+static TRACK_G: SyncGlobals = SyncGlobals(UnsafeCell::new(BackendTrackingState::new()));
+fn channel_read(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+) -> Result<([bool; 2], [u32; 2]), SiftError> {
+    let mut h = [HearC::default(); 2];
+    unsafe { host_result!(sift_r3_trk_hear_channel(heap, index, h.as_mut_ptr())) }?;
+    Ok(([h[0].ok, h[1].ok], [h[0].witness, h[1].witness]))
+}
+fn channel_vouched(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    log: *const HostF1Log,
+    chan: &SiftTombChanC,
+) -> Result<bool, SiftError> {
+    let (ok, witness) = channel_read(heap, index)?;
+    Ok(ok[0]
+        && ok[1]
+        && !log.is_null()
+        && (chan.flags & SIFT_TOMB_COMPLETE) != 0
+        && chan.witness[0] == witness[0]
+        && chan.witness[1] == witness[1])
+}
+fn channel_as_asked(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    log: *const HostF1Log,
+    chan: &SiftTombChanC,
+) -> Result<bool, SiftError> {
+    Ok(channel_vouched(heap, index, log, chan)? && chan.flags == SIFT_TOMB_CURRENT)
+}
+fn trackable_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
+    unsafe {
+        if !sift_col_track_on(index) {
+            return Ok(false);
+        }
+        let rk_ok = host_out(false, |output, err| {
+            sift_r3_trk_check_rowkey_valid(heap, index, output, err)
+        })?;
+        if !rk_ok {
+            return Ok(false);
+        }
+        let why: *const c_char = host_out(ptr::null(), |output, err| {
+            sift_r3_trk_track_deaf(heap, output, err)
+        })?;
+        Ok(why.is_null())
+    }
+}
+fn log_needs_rebaseline(chan: &SiftTombChanC, witness: [u32; 2]) -> Result<bool, SiftError> {
+    if chan.flags != SIFT_TOMB_CURRENT
+        || witness[0] != chan.witness[0]
+        || witness[1] != chan.witness[1]
+    {
+        return Ok(true);
+    }
+    if xid_is_normal(chan.base_xid) {
+        let xst: c_int = sift_r3_trk_xid_state(chan.base_xid);
+        if xst == SIFT_XID_ABORTED as i32 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+fn track_state(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+) -> Result<(bool, [bool; 2], [u32; 2]), SiftError> {
+    unsafe {
+        let g = &mut *TRACK_G.0.get();
+        let ring = g.ring_buf.as_mut_ptr().cast::<c_void>();
+        let memo_gen = sift_r3_trk_catmemo_begin(ring);
+        let heap_oid = sift_r3_trk_relid(heap);
+        let idx_oid = sift_r3_trk_relid(index);
+        for e in &g.memo {
+            if e.heap == heap_oid && e.index == idx_oid && e.memo_gen == memo_gen {
+                SIFT_CATALOG_MEMO_HITS.fetch_add(1, Ordering::Relaxed);
+                return Ok((e.trackable, e.ok, e.witness));
+            }
+        }
+        let trk = trackable_impl(heap, index)?;
+        let (ok, witness) = if trk {
+            channel_read(heap, index)?
+        } else {
+            ([false; 2], [0; 2])
+        };
+        if sift_r3_trk_catmemo_valid(ring, memo_gen) {
+            let slot = sift_r3_trk_catmemo_slot(ring, TRACKED_RELATION_SLOTS as c_int) as usize;
+            g.memo[slot % TRACKED_RELATION_SLOTS] = RelationTrackMemo {
+                heap: heap_oid,
+                index: idx_oid,
+                memo_gen,
+                trackable: trk,
+                ok,
+                witness,
+            };
+        }
+        Ok((trk, ok, witness))
+    }
+}
+pub(crate) fn track_check_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+    unsafe {
+        if sift_col_track_ctid(index) && !sift_r3_trk_is_heap_am(heap) {
+            return host_result!(sift_r3_trk_check_err(heap, true, ptr::null()));
+        }
+        if !sift_col_track_on(index) {
+            return Ok(());
+        }
+        let why: *const c_char = host_out(ptr::null(), |output, err| {
+            sift_r3_trk_track_deaf(heap, output, err)
+        })?;
+        if why.is_null() {
+            return Ok(());
+        }
+        host_result!(sift_r3_trk_check_err(heap, false, why))
+    }
+}
+pub(crate) fn track_install_impl(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    concurrent: bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut log = ptr::null_mut();
+        let mut cur_chan = host_out(SiftTombChanC::default(), |output, err| {
+            sift_r3_trk_log_get(index, false, &mut log, output, err)
+        })?;
+        if log.is_null() {
+            sift_r3_trk_log_create(index)?;
+            host_result!(sift_r3_trk_log_get(index, false, &mut log, &mut cur_chan))?;
+        }
+        sift_r3_trk_test_hold_gate(0)?;
+        if channel_as_asked(heap, index, log, &cur_chan)? {
+            return Ok(());
+        }
+        let (ok, _w) = channel_read(heap, index)?;
+        let mut reuse = false;
+        if concurrent {
+            host_result!(sift_r3_trk_can_reuse_origin(heap, index, &mut reuse))?;
+        }
+        if !(ok[0] && ok[1]) && (!concurrent || !reuse) {
+            let made = host_out(false, |output, err| {
+                sift_r3_trk_install_triggers(heap, index, concurrent, output, err)
+            })?;
+            if !made {
+                host_result!(sift_r3_trk_request_rearm(index))?;
+                return Ok(());
+            }
+        }
+        if concurrent {
+            return host_result!(sift_r3_trk_notice_concurrent_incomplete(index));
+        }
+        host_result!(sift_r3_trk_baseline(index, heap, log))?;
+        let (ok2, mut witness) = channel_read(heap, index)?;
+        if !(ok2[0] && ok2[1]) {
+            let relid = sift_r3_trk_relid(index);
+            return Err(corrupt_err(format!(
+                "the triggers of index {relid} were not created"
+            )));
+        }
+        sift_pg_base::host_result!(sift_r3_trk_repack_witness(
+            heap,
+            index,
+            witness.as_mut_ptr()
+        ))?;
+        set_log_chan_current(index, log, witness)
+    }
+}
+unsafe fn set_log_chan_current(
+    index: *mut HostRel,
+    log: *mut HostF1Log,
+    witness: [u32; 2],
+) -> Result<(), SiftError> {
+    unsafe {
+        let xid =
+            sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_trk_current_xid(output, eb))?;
+        let chan = SiftTombChanC {
+            flags: SIFT_TOMB_CURRENT,
+            base_xid: xid,
+            witness,
+        };
+        host_result!(sift_r3_trk_log_set_chan(index, log, &chan))
+    }
+}
+pub fn sift_rs_col_track_check(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+    track_check_impl(heap, index)
+}
+pub fn sift_rs_col_track_install(
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    concurrent: bool,
+) -> Result<(), SiftError> {
+    track_install_impl(heap, index, concurrent)
+}
+pub unsafe fn sift_rs_col_track_rebaseline(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    out_ran: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        {
+            *out_ran = false;
+            let basic_ok = !sift_r3_trk_recovery_in_progress()
+                && sift_r3_trk_index_ready(index)
+                && sift_r3_trk_index_is_valid(index)
+                && sift_r3_trk_index_heapoid(index) == sift_r3_trk_relid(heap);
+            if !basic_ok || !trackable_impl(heap, index)? {
+                return Ok(());
+            }
+            let mut log = ptr::null_mut();
+            let cur_chan = host_out(SiftTombChanC::default(), |output, err| {
+                sift_r3_trk_log_get(index, false, &mut log, output, err)
+            })?;
+            if log.is_null() {
+                return Ok(());
+            }
+            let heapoid = sift_r3_trk_relid(heap);
+            let orphans_clean = clean_orphans_impl(heapoid)?;
+            let (ok, witness) = channel_read(heap, index)?;
+            if !ok[0] || !ok[1] {
+                let needed = host_out(false, |output, err| {
+                    sift_r3_trk_rearm_if_missing(index, heap, output, err)
+                })?;
+                if needed || !orphans_clean {
+                    host_result!(sift_r3_trk_request_rearm(index))?;
+                }
+                return Ok(());
+            }
+            if !orphans_clean {
+                host_result!(sift_r3_trk_request_rearm(index))?;
+            }
+            if !log_needs_rebaseline(&cur_chan, witness)? {
+                return Ok(());
+            }
+            host_result!(sift_r3_trk_baseline(index, heap, log))?;
+            set_log_chan_current(index, log, witness)?;
+            *out_ran = true;
+            Ok(())
+        }
+    }
+}
+pub unsafe fn sift_rs_col_track_rearmable(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    out_ok: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let ok = host_out(false, |output, err| unsafe {
+        sift_r3_trk_rearmable(index, heap, output, err)
+    })?;
+    *out_ok = ok;
+    Ok(())
+}
+pub unsafe fn sift_rs_col_track_rearm(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    out_ok: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        *out_ok = false;
+        if sift_r3_trk_recovery_in_progress() || !trackable_impl(heap, index)? {
+            return Ok(());
+        }
+        let rearmable = host_out(false, |output, err| {
+            sift_r3_trk_rearmable(index, heap, output, err)
+        })?;
+        if !rearmable {
+            return Ok(());
+        }
+        let ok = host_out(false, |output, err| {
+            sift_r3_trk_rearm_apply(index, heap, output, err)
+        })?;
+        if ok {
+            let heapoid = sift_r3_trk_relid(heap);
+            let _ = clean_orphans_impl(heapoid)?;
+        }
+        *out_ok = ok;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_col_track_ask(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    eb: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            if !sift_r3_trk_async_maint_ok(index) {
+                return Ok(());
+            }
+            let now = sift_r3_trk_now_us();
+            let nap_us = i64::from(sift_r3_trk_naptime_ms()) * 1000;
+            let relid = sift_r3_trk_relid(index);
+            let g = &mut *TRACK_G.0.get();
+            if g.asked == relid && now.saturating_sub(g.asked_at) < nap_us {
+                return Ok(());
+            }
+            g.asked = relid;
+            g.asked_at = now;
+            let mut log = ptr::null_mut();
+            let cur_chan = host_out(SiftTombChanC::default(), |output, err| {
+                sift_r3_trk_log_get(index, false, &mut log, output, err)
+            })?;
+            if log.is_null() {
+                return Ok(());
+            }
+            let (ok, witness) = channel_read(heap, index)?;
+            let due = ok[0] && ok[1] && log_needs_rebaseline(&cur_chan, witness)?;
+            let rearm = if due {
+                true
+            } else {
+                let r = host_out(false, |output, err| {
+                    sift_r3_trk_rearmable(index, heap, output, err)
+                })?;
+                r
+            };
+            if rearm {
+                host_result!(sift_r3_trk_request_rearm(index))?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
+}
+pub unsafe fn sift_rs_col_track_rechain(relid: u32) -> Result<(), SiftError> {
+    if relid == INVALID_OID {
+        return Ok(());
+    }
+    unsafe { host_result!(sift_r3_trk_rechain_rel(relid)) }
+}
+pub unsafe fn sift_rs_col_f1_track_reconcile(index: *mut HostRel) -> Result<(), SiftError> {
+    unsafe {
+        fn with_brief_heap<T>(
+            index: *mut HostRel,
+            open_lock: c_int,
+            close_lock: c_int,
+            reason: &'static core::ffi::CStr,
+            f: impl FnOnce(*mut c_void) -> Result<T, SiftError>,
+        ) -> Result<T, SiftError> {
+            unsafe {
+                let heap = sift_r3_trk_open_heap_briefly(index, open_lock, reason.as_ptr())?;
+                let res = f(heap);
+                let mut heb_c = SiftErrBuf::default();
+                let _ = sift_r3_trk_table_close(heap.cast(), close_lock, &mut heb_c);
+                res
+            }
+        }
+        if sift_col_track_on(index) {
+            let nblocks = host_out(0u32, |output, err| {
+                sift_r3_trk_rel_nblocks(index, output, err)
+            })?;
+            if nblocks == 0 {
+                return Ok(());
+            }
+            let already_ok = with_brief_heap(
+                index,
+                ACCESS_SHARE_LOCK,
+                ACCESS_SHARE_LOCK,
+                c"read its track_changes triggers",
+                |heap| {
+                    let mut log = ptr::null_mut();
+                    let chan = host_out(SiftTombChanC::default(), |output, err| {
+                        sift_r3_trk_log_get(index, false, &mut log, output, err)
+                    })?;
+                    channel_as_asked(heap.cast(), index, log, &chan)
+                },
+            )?;
+            if already_ok {
+                return Ok(());
+            }
+            with_brief_heap(
+                index,
+                SHARE_ROW_EXCLUSIVE_LOCK,
+                0,
+                c"change its track_changes triggers",
+                |heap2| {
+                    track_check_impl(heap2.cast(), index)?;
+                    track_install_impl(heap2.cast(), index, false)
+                },
+            )?;
+            if sift_col_track_ctid(index) {
+                host_result!(sift_r3_trk_notice_ctid_queue(index))?;
+            }
+            return Ok(());
+        }
+        let has_any = host_out(false, |output, err| {
+            sift_r3_trk_hear_has_any(index, output, err)
+        })?;
+        if !has_any {
+            return Ok(());
+        }
+        with_brief_heap(
+            index,
+            ACCESS_EXCLUSIVE_LOCK,
+            0,
+            c"change its track_changes triggers",
+            |_| host_result!(sift_r3_trk_reconcile_remove(index)),
+        )
+    }
+}
+pub unsafe fn sift_rs_col_track_own(log: *const HostF1Log) -> bool {
+    if log.is_null() {
+        return false;
+    }
+    let mut chan = SiftTombChanC::default();
+    unsafe { sift_r3_trk_log_read_chan(log, &mut chan) };
+    chan.flags == SIFT_TOMB_CURRENT && sift_r3_trk_xid_is_current(chan.base_xid)
+}
+pub(crate) fn track_ok_log_impl(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    snap: *mut HostSnap,
+    log: *const HostF1Log,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let (trk, ok, witness) = track_state(heap, index)?;
+        if !trk || log.is_null() {
+            return Ok(false);
+        }
+        let mut chan = SiftTombChanC::default();
+        sift_r3_trk_log_read_chan(log, &mut chan);
+        if chan.flags != SIFT_TOMB_CURRENT
+            || !ok[0]
+            || !ok[1]
+            || witness[0] != chan.witness[0]
+            || witness[1] != chan.witness[1]
+        {
+            return Ok(false);
+        }
+        if snap.is_null() {
+            return Ok(true);
+        }
+        let idx_oid = sift_r3_trk_relid(index);
+        let heap_oid = sift_r3_trk_relid(heap);
+        let own = chan.flags == SIFT_TOMB_CURRENT && sift_r3_trk_xid_is_current(chan.base_xid);
+        host_out(false, |output, err| {
+            sift_r3_trk_snap_check(idx_oid, heap_oid, snap, chan.base_xid, own, output, err)
+        })
+    }
+}
+pub fn sift_rs_col_track_ok_log(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    snap: *mut HostSnap,
+    log: *const HostF1Log,
+    out_ok: &mut bool,
+) -> Result<(), SiftError> {
+    let ok = track_ok_log_impl(index, heap, snap, log)?;
+    *out_ok = ok;
+    Ok(())
+}
+pub unsafe fn sift_rs_col_track_ok(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    snap: *mut HostSnap,
+    out_ok: &mut bool,
+    eb: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let mut log = ptr::null_mut();
+            host_out(SiftTombChanC::default(), |output, err| {
+                sift_r3_trk_log_get(index, true, &mut log, output, err)
+            })?;
+            let ok = track_ok_log_impl(index, heap, snap, log)?;
+            *out_ok = ok;
+            Ok(())
+        };
+        crate::guard::run_ffi(eb, _f)
+    }
+}
+pub unsafe fn sift_rs_col_track_incomplete(
+    index: *mut HostRel,
+    out_inc: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        *out_inc = false;
+        if !sift_col_track_on(index) {
+            return Ok(());
+        }
+        let mut log = ptr::null_mut();
+        let chan = host_out(SiftTombChanC::default(), |output, err| {
+            sift_r3_trk_log_get(index, true, &mut log, output, err)
+        })?;
+        *out_inc = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) == 0;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_col_f1_tracking(
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    out_vals: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let track_on = sift_col_track_on(index);
+        let (mut log, mut chan) = (ptr::null_mut(), SiftTombChanC::default());
+        if track_on {
+            host_result!(sift_r3_trk_log_get(index, true, &mut log, &mut chan))?;
+        }
+        let vouched = !log.is_null() && channel_vouched(heap, index, log, &chan)?;
+        let complete = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) != 0;
+        let ok = track_ok_log_impl(index, heap, ptr::null_mut(), log)?;
+        let out = core::slice::from_raw_parts_mut(out_vals, 4);
+        out[0] = track_on;
+        out[1] = vouched;
+        out[2] = complete;
+        out[3] = ok;
+        Ok(())
+    }
+}

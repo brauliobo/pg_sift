@@ -13,12 +13,19 @@
 #   make cross-aarch64           compiles everything for aarch64 with clang (no execution)
 # The sources of ../src listed in portable.list are compiled unmodified, against the host implementation in host/ (they include
 # only src/core/host.h, which selects it with -DSIFT_HOST_SQLITE), except one mechanical change: bm25/prefix.c's one entry point is renamed so that init.c can serialize it.
-SRC := ../src
-include $(SRC)/areas.mk
+SIFT_ROOT := ..
+INC := ../include
+include ../scripts/build/flags.mk
 B ?= build
+SIFT_SRCDIR := $(abspath ..)
+SIFT_OUT := $(abspath $(B))
+SIFT_RUST_HOST_FEATURE := host-embed
+include ../scripts/build/rust.mk
+.DEFAULT_GOAL := all
 # The release version: the repository tag without the "v" (scripts/package/sqlite.sh checks that VERSION matches the tag)
 SIFT_VERSION ?= $(shell cat VERSION)
 CC ?= cc
+include ../scripts/build/ccache.mk
 OPT ?= -O2
 ARCH := $(firstword $(subst -, ,$(shell $(CC) -dumpmachine)))
 SIMD ?= auto
@@ -29,49 +36,34 @@ ifeq ($(ARCH),x86_64)
 ISA := -march=x86-64 -mtune=generic
 else ifeq ($(ARCH),aarch64)
 ISA := $(if $(filter Linux,$(shell uname -s)),-march=armv8-a -mtune=generic)
-X86_SIMD_SRC := bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/kernels/avx2 bm25/kernels/avx512
 else
 SIMD := none
 CPUPROBE := '-D__builtin_cpu_init()=' '-D__builtin_cpu_supports(x)=0'
 endif
-SIMD_SRC := bm25/bitmap/avx2 bm25/bitmap/avx512 bm25/kernels/avx2 bm25/kernels/avx512
 ifeq ($(SIMD),none)
 EXTRA += -DSQ_SIMD_NONE -DSIFT_FMV_DISABLE=1
 ALIASES := -Dsift_kern_avx2=sift_kern_scalar -Dsift_kern_avx512=sift_kern_scalar -Dsift_kernels_avx2=sift_kernels_scalar \
 	-Dsift_kernels_avx2_nopdep=sift_kernels_scalar -Dsift_kernels_avx512=sift_kernels_scalar $(CPUPROBE)
 endif
 CFLAGS += $(OPT) -g -ffp-contract=off -fwrapv -fno-strict-aliasing -fPIC -Wall -Werror -Wno-misleading-indentation \
-	-Wno-unused-function -Wno-declaration-after-statement -MMD -MP -MQ $@ -D_GNU_SOURCE '-DSQ_VERSION="$(SIFT_VERSION)"' $(ISA) $(SIFT_FMV_CPPFLAGS) $(EXTRA) -DSIFT_HOST_SQLITE -Ihost $(SIFT_INC) -I.
+	-Wno-unused-function -Wno-declaration-after-statement -MMD -MP -MQ $@ -D_GNU_SOURCE $(SIFT_PREFIX_MAP) '-DSQ_VERSION="$(SIFT_VERSION)"' $(ISA) $(SIFT_FMV_CPPFLAGS) $(EXTRA) -DSIFT_HOST_SQLITE -Ihost $(SIFT_PORTABLE_INC) -I.. -I.
 LDLIBS := -lm -lpthread
 
-# the portable core, one list for every host and for the check (scripts/check/portable.sh); the vector files only when there are vector kernels
-PORTABLE := $(filter-out $(if $(filter none,$(SIMD)),$(SIMD_SRC)) $(X86_SIMD_SRC),$(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable.list))))
-OWN := host/host host/container host/mb host/spool host/regex host/regex_parse host/regex_exec host/stubs store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
-OBJS := $(addprefix $(B)/,$(addsuffix .o,$(PORTABLE) $(OWN)))
+override CC := $(SIFT_CCACHE_CC)$(CC)
+
+OWN := host/core host/container host/mb host/spool host/regex host/regex_parse host/regex_exec host/stubs host/rs host/bm25 host/core_util store dir stream stubs build merge vtab content cursor write auxfn auxfn_facets pscan init
+OBJS := $(addprefix $(B)/,$(addsuffix .o,$(OWN)))
 
 all: $(B)/sift.so
 
-$(B)/sift.so: $(OBJS)
-	$(CC) -shared $(EXTRA) -o $@ $(OBJS) $(LDLIBS)
-
-$(B)/bm25/bitmap/bitmap.o: $(SRC)/bm25/bitmap/bitmap.c | $(B)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(ALIASES) -c -o $@ $<
-
-# SIMD=none: the dispatch tables of the vector levels are the scalar ones (the vector files are not built)
-$(B)/bm25/kernels/kernels.o: $(SRC)/bm25/kernels/kernels.c | $(B)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(ALIASES) -c -o $@ $<
+$(B)/sift.so: $(OBJS) $(SIFT_RS_LIB)
+	$(CC) -shared $(EXTRA) -o $@ $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 # sift_version() reports it: rebuild init.o when it changes
 $(B)/gen/version: FORCE | $(B)/gen
 	@echo '$(SIFT_VERSION)' | cmp -s - $@ || echo '$(SIFT_VERSION)' > $@
 $(B)/init.o: $(B)/gen/version
 FORCE:
-
-$(B)/%.o: $(SRC)/%.c | $(B)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(B)/%.o: %.c | $(B)
 	@mkdir -p $(@D)
@@ -86,60 +78,43 @@ check test: all
 # The fallback path must run on any x86-64: outside the AVX2 and AVX-512 objects there is no POPCNT or 256/512-bit instruction, and
 # nothing links libgcc's __popcountdi2 (a distribution may build it with POPCNT). Release builds run this (scripts/package/sqlite.sh).
 isa-check: all
-	@sh ../scripts/build/port-isa.sh $(B)/sift.so $$(find $(B) -name '*.o')
+	@sh ../scripts/build/port-isa.sh $(B)/sift.so $$(find $(B) -path $(B)/cargo -prune -o -name '*.o' -print)
 
 # The C stress test: N threads, each with a connection, querying while one writes. The extension is linked in and
 # registered with sqlite3_auto_extension.
-$(B)/stress: tests/stress.c $(OBJS) | $(B)
-	$(CC) $(CFLAGS) -o $@ tests/stress.c $(OBJS) $(LDLIBS) -lsqlite3
+$(B)/stress: tests/stress.c $(OBJS) $(SIFT_RS_LIB) | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/stress.c $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS) -lsqlite3
 
-# the column engine of src/portable-col.list, unmodified, against this host; SIMD=none leaves out its vector files and aliases their tables
-COLSRC := $(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable-col.list)))
-COLSRC := $(filter-out $(if $(filter none,$(SIMD)),$(foreach s,$(COLSRC),$(if $(filter %_avx2 %_avx512 %/avx2 %/avx2_% %/avx512 %/avx512_%,$(s)),$(s)))),$(COLSRC))
-COLOBJS := $(addprefix $(B)/,$(addsuffix .o,$(COLSRC)))
-COLALIASES := $(if $(filter none,$(SIMD)),$(foreach l,avx2 avx512,-Dsift_col_kernels_$(l)=sift_col_kernels_scalar -Dsift_cc_kernels_$(l)=sift_cc_kernels_scalar \
-	-Dsift_shred_kernels_$(l)=sift_shred_kernels_scalar -Dsift_aggkern_$(l)=sift_aggkern_scalar))
-$(COLOBJS): $(B)/%.o: $(SRC)/%.c | $(B)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(COLALIASES) -c -o $@ $<
-
-$(B)/col-smoke: tests/col_smoke.c $(COLOBJS) $(OBJS) | $(B)
-	$(CC) $(CFLAGS) -o $@ tests/col_smoke.c $(COLOBJS) $(OBJS) $(LDLIBS)
+$(B)/col-smoke: tests/col_smoke.c $(OBJS) $(SIFT_RS_LIB) | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/col_smoke.c $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 col-smoke: $(B)/col-smoke
 	$(B)/col-smoke
 
 # the checked reader of the portable core: C library only, no host, no database
-$(B)/span_test: tests/span.c $(SRC)/core/span.h $(SRC)/core/varint.h | $(B)
+$(B)/span_test: tests/span.c $(INC)/core/span.h | $(B)
 	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ tests/span.c
 
 span-test: $(B)/span_test
 	$(B)/span_test
 
 # the multiply-fold mixers: their outputs are pinned (group output order depends on them)
-$(B)/hash_test: tests/hash.c $(SRC)/core/hash.h | $(B)
-	$(CC) $(CFLAGS) -Wextra -o $@ tests/hash.c
+$(B)/hash_test: tests/hash.c $(INC)/core/cpu.h | $(B)
+	$(CC) $(CFLAGS) -Wextra -Wno-unused-parameter -o $@ tests/hash.c
 
 hash-test: $(B)/hash_test
 	$(B)/hash_test
 
-# the cost choice and the verify rules of the hybrid search, over the real core/tidbridge.c and an oracle
-$(B)/hybrid_test: tests/hybrid.c $(SRC)/agg/hybrid/hybrid.c $(OBJS) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -I$(SRC) -o $@ $< $(SRC)/agg/hybrid/hybrid.c $(OBJS) $(LDLIBS)
-
-hybrid-test: $(B)/hybrid_test
-	$(B)/hybrid_test
-
 # the rows a ranked scan produces for LIMIT and OFFSET, over the real cursor.c (tests/limit.c)
-$(B)/limit_test: tests/limit.c $(OBJS) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -I$(SRC) -o $@ $< $(OBJS) $(LDLIBS)
+$(B)/limit_test: tests/limit.c $(OBJS) $(SIFT_RS_LIB) | $(B)
+	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 limit-test: $(B)/limit_test
 	$(B)/limit_test
 
-# the floor of the top-k of bm25/kernels/kernels.c (tests/topk_floor.c)
-$(B)/topk_floor_test: tests/topk_floor.c $(OBJS) | $(B)
-	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -I$(SRC) -o $@ $< $(OBJS) $(LDLIBS)
+# the floor of the top-k of bm25/kernels (tests/topk_floor.c)
+$(B)/topk_floor_test: tests/topk_floor.c $(OBJS) $(SIFT_RS_LIB) | $(B)
+	$(CC) $(CFLAGS) -Wextra -Wno-sign-compare -Wno-unused-parameter -o $@ $< $(OBJS) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) $(LDLIBS)
 
 topk-floor-test: $(B)/topk_floor_test
 	$(B)/topk_floor_test

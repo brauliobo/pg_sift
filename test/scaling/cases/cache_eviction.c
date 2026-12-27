@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "core/cache_slot.h"
+#include "core/ffi.h"
 #include "op_counters.h"
 
 static uint64 callbacks;

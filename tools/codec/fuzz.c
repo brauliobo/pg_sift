@@ -15,9 +15,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "../../src/bm25/bitmap/bitmap.h"
-#include "../../src/core/cmp.h"
-#include "core/testrng.h"
+#include "bm25/runs.h"
+#include "core/cachebudget.h"
+#include "test/common/testrng.h"
+
+#ifndef SIFT_GROUP_SHIFT
+#define SIFT_GROUP_SHIFT 8
+#endif
+#ifndef SIFT_BLK
+#define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
+#define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
+#define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
+#endif
 
 #define PAD 64
 #define MAXN 20000

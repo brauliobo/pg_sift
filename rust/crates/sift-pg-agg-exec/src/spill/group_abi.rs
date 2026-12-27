@@ -1,0 +1,306 @@
+use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::vec::CSiftAggSlot64;
+pub use crate::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
+pub use crate::consts::SIFT_HT_MIN_SLOTS;
+use crate::group::abi::{CAggSet, CSiftAggGroup};
+pub use crate::group::dist_ops::group_dist_groups_in_pairs;
+pub use crate::group::dist_tiered::group_dist_tiered_live_bytes;
+pub use crate::group::fast::{sift_pack_get, sift_pack_key};
+pub use crate::group::summary::group_note_peak;
+pub use crate::hash::twolevel::sift_tlht_bytes;
+pub use crate::host::sift_gspill_buffer_bytes;
+use crate::shared::exec::CSiftAggBudget;
+pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::agg::SIFT_VEC_LEN;
+pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
+pub use crate::consts::{
+    MAX_ALLOC_SIZE, SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS, SIFT_REC_OWN, SIFT_TWOLEVEL_BUCKETS,
+    SIFT_TWOLEVEL_THRESHOLD,
+};
+pub use sift_pg_base::abi::consts::SIFT_MEM_MIN_QUERY_BYTES;
+pub const OWN_HDR: usize = 24;
+pub use crate::consts::SIFT_TSLOT_INLINE;
+pub const TSLOT_SAME_SHIFT: u32 = 1;
+pub const SIZEOF_SLOT64: u64 = size_of::<CSiftAggSlot64>() as u64;
+pub const SIZEOF_AGG_ACC: usize = size_of::<crate::abi::agg::CAggAcc>();
+pub const SIZEOF_TLHT: u64 = size_of::<crate::abi::vec::CSiftTwoLevelHT>() as u64;
+pub const SIZEOF_CODE_SLOT: u64 = size_of::<crate::group::abi::CAggCodeSlot>() as u64;
+pub const SIZEOF_CODE_EPOCH: u64 = size_of::<u32>() as u64;
+pub const AGG_RESET_SPILL: i32 = 0;
+pub use crate::consts::AGG_RESET_EXPORT;
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftAggStrIn {
+    pub p: *const c_char,
+    pub len: u32,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct SiftTextSlot {
+    pub n: i64,
+    pub v0: u64,
+    pub v1: u64,
+    pub pad: i64,
+}
+#[inline]
+pub fn sift_r3_sp_agg_class(typid: u32) -> i32 {
+    use sift_abi::agg::{
+        SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
+    };
+    use sift_abi::pg::{
+        BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID,
+        TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
+    };
+    (match typid {
+        INT2OID | INT4OID | DATEOID => SAGG_C_I32,
+        INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | NUMERICOID => SAGG_C_I64,
+        FLOAT4OID | FLOAT8OID => SAGG_C_F64,
+        BOOLOID => SAGG_C_BOOL,
+        TEXTOID | VARCHAROID => SAGG_C_TEXT,
+        _ => SAGG_C_NONE,
+    }) as i32
+}
+#[inline]
+pub unsafe fn group_rows_sorting(g: *const CSiftAggGroup) -> bool {
+    unsafe { crate::spill::rows_replay::group_rows_sorting(g.cast()) }
+}
+#[inline]
+pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
+    unsafe { crate::spill::rows::group_can_freeze(g.cast()) }
+}
+#[inline]
+pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
+    unsafe { crate::spill::rows::group_rows_cheaper(g.cast()) }
+}
+#[inline]
+pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::hash::table::sift_ht_destroy(ht.cast()) };
+    SiftStatus::Ok
+}
+#[inline]
+pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::common::status(native_sp_group_freeze(g.cast()), err) }
+}
+pub(crate) unsafe fn native_sp_group_freeze(
+    g: *mut CSiftAggGroup,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::spill::rows::native_group_freeze(g) }
+}
+#[inline]
+pub unsafe fn sift_r3_sp_rows_spill_if_grown(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::spill::rows::sift_rs_group_rows_spill_if_grown(g, err) }
+}
+pub use crate::leaf::{
+    sift_distinct_bytes, sift_r3_sp_agg_gen_state_put, sift_r3_sp_agg_gen_state_take,
+    sift_r3_sp_arena_limit, sift_r3_sp_datum_size, sift_r3_sp_gspill_iter_begin,
+    sift_r3_sp_hbytes_free, sift_r3_sp_hbytes_init_cur, sift_r3_sp_hbytes_put,
+    sift_r3_sp_hbytes_put1, sift_r3_sp_hbytes_room_zero, sift_r3_sp_install_own_cbs,
+    sift_r3_sp_mem_begin, sift_r3_sp_merge_acc, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
+};
+#[inline]
+pub unsafe extern "C" fn sift_du64_bytes(d: *const c_void) -> u64 {
+    unsafe { crate::pipe::pg_exec::sift_du64_bytes(d.cast()) }
+}
+#[inline]
+pub unsafe extern "C" fn sift_du64g_bytes(d: *const c_void) -> u64 {
+    unsafe { crate::pipe::pg_exec::sift_du64g_bytes(d.cast()) }
+}
+#[inline]
+pub unsafe fn sift_dictseen_bytes(d: *const c_void) -> u64 {
+    unsafe { crate::vexpr::host::sift_dictseen_bytes(d.cast()) }
+}
+pub use crate::generic::exports::{agg_gen_bytes, agg_gen_can_spill};
+#[inline]
+pub unsafe fn sift_agg_genkeys_is(gk: *const c_void, k: c_int) -> bool {
+    unsafe { crate::host::genkeys_sift_agg_genkeys_is(gk, k) }
+}
+#[inline]
+pub unsafe fn sift_agg_genkeys_bytes(gk: *const c_void) -> u64 {
+    unsafe { crate::host::sift_agg_genkeys_bytes(gk) }
+}
+#[inline]
+pub unsafe fn sift_agg_genkeys_hash(gk: *const c_void, k: c_int, code: i64) -> u32 {
+    unsafe { crate::host::sift_agg_genkeys_hash(gk, k, code) }
+}
+#[inline]
+pub unsafe fn sift_agg_genkeys_reset(gk: *mut c_void) {
+    unsafe { crate::host::sift_agg_genkeys_reset(gk) };
+}
+#[inline]
+pub fn aggk_hash1(mut x: u64) -> u64 {
+    x = (x ^ (x >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^ (x >> 32)
+}
+#[inline]
+pub fn prevpower2_32(x: u32) -> u32 {
+    if x == 0 {
+        0
+    } else {
+        1u32 << (31 - x.leading_zeros())
+    }
+}
+#[inline]
+pub unsafe fn set_at(g: *const CSiftAggGroup, s: i32) -> *const CAggSet {
+    unsafe { (*g).set.add(s as usize) }
+}
+#[inline]
+pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
+    unsafe { (*g).set.add(s as usize) }
+}
+#[inline]
+pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
+    unsafe { opt_slice(spec.agg, spec.naggs as usize) }
+}
+#[inline]
+pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
+    unsafe { (*(*spec).key.add(k as usize)).typid }
+}
+pub(crate) use crate::common::{ht_bytes, ht_next_occupied};
+pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
+pub(super) use crate::par::fold::{
+    group_is_gen as is_gen_call, group_is_text_slot as is_text_slot,
+};
+#[inline]
+pub unsafe fn ht_wide_key(slot: *const c_void, len_out: &mut u32) -> *const u8 {
+    unsafe {
+        let wk: *const u8 = (*slot.cast::<CSiftAggSlot64>()).key[0] as *const u8;
+        let len: u32 = ptr::read(wk.cast::<u32>());
+        *len_out = len;
+        wk.add(4)
+    }
+}
+#[inline]
+pub unsafe fn budget_room(b: *const c_void, self_bytes: u64) -> u64 {
+    if b.is_null() {
+        return u64::MAX;
+    }
+    unsafe {
+        let sb = &*b.cast::<CSiftAggBudget>();
+        if sb.total == u64::MAX {
+            return u64::MAX;
+        }
+        let other = sb.reserved.saturating_sub(self_bytes);
+        sb.total.saturating_sub(other)
+    }
+}
+#[inline]
+pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {
+    unsafe {
+        let (budget, dist_budget) = (g.budget, g.dist_budget);
+        let local = budget.saturating_sub(dist_budget);
+        let exec_b: *const c_void = g.exec_budget.cast();
+        let tracked = g.tracked_group;
+        local.min(budget_room(exec_b, tracked))
+    }
+}
+#[inline]
+pub fn spill_active_sets(g: &CSiftAggGroup) -> i32 {
+    let (fold_owed, fold_off) = (g.fold_owed, g.fold_off);
+    if fold_owed && !fold_off { 1 } else { g.nsets }
+}
+#[inline]
+pub unsafe fn spill_io_budget(g: &CSiftAggGroup) -> u64 {
+    unsafe { spill_avail(g) / 2 / (spill_active_sets(g) as u64) }
+}
+#[inline]
+pub unsafe fn spill_cache_budget(g: &CSiftAggGroup) -> u64 {
+    unsafe {
+        let avail = spill_avail(g);
+        let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * (spill_active_sets(g) as u64);
+        if avail > total_io + (avail / 4) {
+            avail - total_io
+        } else {
+            avail / 2
+        }
+    }
+}
+#[inline]
+pub unsafe fn spill_local_cap(g: &CSiftAggGroup) -> u32 {
+    unsafe {
+        let active = spill_active_sets(g) as u64;
+        let stride = g.stride;
+        let per_slot = SIZEOF_SLOT64 + 1 + stride as u64;
+        let avail = spill_avail(g);
+        let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * active;
+        let bytes = if avail > total_io + (avail / 4) {
+            (avail - total_io) / active
+        } else {
+            avail / active / 4
+        };
+        let floor = if (active == 1 && avail < SIFT_MEM_MIN_QUERY_BYTES as u64)
+            || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP
+        {
+            SIFT_SPILL_LOCAL_CAP
+        } else {
+            SIFT_HT_MIN_SLOTS as u64
+        };
+        let target = floor.max((bytes / per_slot).min(1u64 << 30)) as u32;
+        prevpower2_32(target)
+    }
+}
+#[inline]
+pub unsafe fn batch_chunk_cap_impl(g: &CSiftAggGroup) -> u16 {
+    unsafe {
+        let cap = spill_local_cap(g);
+        (SIFT_VEC_LEN as u32).min((cap / 2).max(SIFT_HT_MIN_SLOTS / 2)) as u16
+    }
+}
+#[inline]
+pub unsafe fn is_generic(g: &CSiftAggGroup, k: i32) -> bool {
+    unsafe {
+        let gkeys = g.gkeys;
+        !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k)
+    }
+}
+#[inline]
+pub(super) fn tx_external(ts: &SiftTextSlot) -> bool {
+    ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0
+}
+#[inline]
+pub unsafe fn values_held(g: *const CSiftAggGroup) -> u64 {
+    unsafe {
+        let (tx_cap, gkeys) = ((*g).tx.cap, (*g).gkeys);
+        let agen = (*g).r#gen;
+        tx_cap
+            + if !gkeys.is_null() {
+                sift_agg_genkeys_bytes(gkeys)
+            } else {
+                0
+            }
+            + if !agen.is_null() {
+                agg_gen_bytes(agen)
+            } else {
+                0
+            }
+    }
+}
+#[inline]
+pub unsafe fn all_keyed(g: *const CSiftAggGroup) -> bool {
+    unsafe {
+        let nsets = (*g).nsets;
+        for s in 0..nsets {
+            let set = set_at(g, s);
+            let (nk, lock_at) = ((*set).nk, (*set).ht.lock_at);
+            if nk == 0 || lock_at != 0 {
+                return false;
+            }
+        }
+        true
+    }
+}
+#[inline]
+pub unsafe fn states_spill_impl(g: *const CSiftAggGroup) -> bool {
+    unsafe {
+        if !all_keyed(g) {
+            return false;
+        }
+        let agen = (*g).r#gen;
+        agen.is_null() || agg_gen_can_spill(agen)
+    }
+}

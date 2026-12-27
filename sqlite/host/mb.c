@@ -1,7 +1,7 @@
 /*
  * mb.c - the multibyte helpers of the PostgreSQL backend (UTF-8 only) and its string functions.
  */
-#include "host.h"
+#include "core.h"
 #include "utf8.h"
 
 /* ---------- multibyte: UTF-8 ---------- */

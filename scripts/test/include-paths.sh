@@ -36,22 +36,22 @@ check_build() {
 }
 
 check_build pgxs . PG_CPPFLAGS \
-	"src" "-Isrc" "-I./src" \
-	"$T/pgxs/src/core/cpu.o" \
+	"include postgres/include shaders" "-I./include -I./postgres/include -I./shaders" "-I./include" \
+	"$T/pgxs/postgres/rt/hooks.o" \
 	SIFT_CCACHE=0 SIFT_BUILD_DIR="$T/pgxs"
 
 check_build unit test/unit CFLAGS \
-	"../common/../../src" "-I../common/../../src" "-I../common/../../src" \
+	"include postgres/include shaders" "-I../common/../../include -I../common/../../postgres/include -I../common/../../shaders" "-I../common/../../include" \
 	"$T/unit/plain/core/bounds" \
 	CCACHE= OUT="$T/unit"
 
 check_build sqlite sqlite CFLAGS \
-	"../src" "-I../src" "-I../src" \
+	"include postgres/include shaders" "-I../include -I../postgres/include -I../shaders" "-I../include" \
 	"$T/sqlite/host/stubs.o" \
 	B="$T/sqlite"
 
 check_build mariadb mariadb CFLAGS \
-	"$REPO/src" "-I$REPO/src" "-I$REPO/src" \
+	"include postgres/include shaders" "-I$REPO/include -I$REPO/postgres/include -I$REPO/shaders" "-I$REPO/include" \
 	"$T/mariadb/sqhost/stubs.o" \
 	OUT="$T/mariadb"
 

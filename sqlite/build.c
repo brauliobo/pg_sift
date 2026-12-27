@@ -5,9 +5,8 @@
  * The merge of segments is in merge.c.
  */
 #include "api.h"
-#include "core/memtrack.h"
-#include "core/cmp.h"
-#include "core/hash.h"
+#include "core/cachebudget.h"
+#include "core/cpu.h"
 
 #define BATCH			1024
 

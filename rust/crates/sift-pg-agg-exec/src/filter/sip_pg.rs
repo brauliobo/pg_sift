@@ -1,0 +1,288 @@
+use crate::c::{sift_host_alloc, sift_host_free};
+use crate::shared::exec_abi_vec::CSiftVec;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use core::sync::atomic::{AtomicU64, Ordering};
+use sift_abi::agg::SIFT_VEC_WORDS;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::consts::SIFT_SBBF_BLOCK_BYTES;
+use sift_pg_base::abi::consts::SIFT_SIP_HDR_BYTES;
+const MAXALIGN: usize = 8;
+use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
+use sift_abi::pg::{
+    DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
+};
+/// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SipBatch {
+    pub n: u16,
+    pub _pad: [u8; 6],
+    pub col: *const CSiftVec,
+    pub ncols: c_int,
+    pub _pad2: u32,
+    pub mask: *const u64,
+    pub tag: *const u64,
+    pub _tail: [u8; 8],
+}
+impl crate::win::partsort::BatchAbi for SipBatch {
+    type Callback<F: Copy + core::fmt::Debug> = F;
+    type Datum = usize;
+}
+pub use SipBatch as CSiftAggBatch;
+pub type CSiftAggSource = crate::win::partsort::CSiftAggSource<SipBatch>;
+#[repr(C)]
+struct CSipSource {
+    base: CSiftAggSource,
+    inner: *mut CSiftAggSource,
+    sip: *const c_void,
+    key_slot: c_int,
+    stats: *mut CSiftSipStats,
+    ps: CSiftSipProbeState,
+    mask: [u64; SIFT_VEC_WORDS],
+}
+const _: () = {
+    assert!(core::mem::size_of::<CSiftSipStats>() == 32);
+    assert!(core::mem::size_of::<CSiftSipProbeState>() == 80);
+    assert!(core::mem::size_of::<CSiftAggBatch>() == 48);
+    assert!(core::mem::size_of::<CSiftAggSource>() == 48);
+};
+use crate::filter::sip::{
+    sift_sip_create, sift_sip_finalize, sift_sip_insert_i64, sift_sip_probe_vec_adapt,
+};
+pub unsafe fn sift_agg_sip_start(
+    cxt: *mut c_void,
+    key_type: u32,
+    est_ndv: f64,
+    max_bytes: u64,
+) -> *mut c_void {
+    unsafe { sift_sip_create(cxt.cast(), key_type, est_ndv.max(1.0) as u64, max_bytes).cast() }
+}
+pub unsafe fn sift_agg_sip_add_key(sip: *mut c_void, key: i64) {
+    unsafe { sift_sip_insert_i64(sip.cast(), key) };
+}
+pub unsafe fn sift_agg_sip_finish(sip: *mut c_void) {
+    unsafe { sift_sip_finalize(sip.cast()) };
+}
+pub unsafe fn sift_rs_sip_filter_batch(
+    sip: *const c_void,
+    ps: &mut CSiftSipProbeState,
+    batch: *mut CSiftAggBatch,
+    key_slot: c_int,
+    mask: *mut u64,
+    stats: *mut CSiftSipStats,
+) -> bool {
+    unsafe {
+        let b = &mut *batch;
+        let words = usize::from(b.n).div_ceil(64);
+        let m = core::slice::from_raw_parts_mut(mask, SIFT_VEC_WORDS);
+        m.fill(0);
+        if !b.mask.is_null() {
+            let src = core::slice::from_raw_parts(b.mask, words);
+            m[..words].copy_from_slice(src);
+        } else {
+            for i in 0..usize::from(b.n) {
+                m[i / 64] |= 1u64 << (i & 63);
+            }
+        }
+        let kept = sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask);
+        if !stats.is_null() {
+            (*stats).rows_in = (*ps).stats.rows_in;
+            (*stats).rows_out = (*ps).stats.rows_out;
+        }
+        if kept == 0 {
+            return false;
+        }
+        b.mask = mask;
+        true
+    }
+}
+unsafe extern "C" fn wrap_next(s: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
+    unsafe {
+        let w = &mut *s.cast::<CSipSource>();
+        while ((*w.inner).next)(w.inner, out) {
+            if sift_rs_sip_filter_batch(
+                w.sip,
+                &mut w.ps,
+                out,
+                w.key_slot,
+                w.mask.as_mut_ptr(),
+                w.stats,
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+}
+unsafe extern "C" fn wrap_skip(
+    s: *mut CSiftAggSource,
+    part_key: *const i64,
+    part_nulls: *const bool,
+) {
+    unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
+        if let Some(f) = (*inner).skip {
+            f(inner, part_key, part_nulls);
+        }
+    }
+}
+unsafe extern "C" fn wrap_fetch(
+    s: *mut CSiftAggSource,
+    tag: u64,
+    attnos: *const i16,
+    n: c_int,
+    values: *mut usize,
+    isnull: *mut bool,
+) -> bool {
+    unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
+        ((*inner).fetch)(inner, tag, attnos, n, values, isnull)
+    }
+}
+unsafe extern "C" fn wrap_close(s: *mut CSiftAggSource) {
+    unsafe {
+        let inner = (*s.cast::<CSipSource>()).inner;
+        ((*inner).close)(inner);
+        sift_host_free(s);
+    }
+}
+pub unsafe fn sift_rs_agg_sip_wrap(
+    cxt: *mut HostMemCtx,
+    inner: *mut CSiftAggSource,
+    sip: *const c_void,
+    key_slot: c_int,
+    stats: *mut CSiftSipStats,
+    out: *mut *mut CSiftAggSource,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let raw = sift_host_alloc(
+            cxt,
+            ptr::null_mut(),
+            core::mem::size_of::<CSipSource>(),
+            8,
+            true,
+            err,
+        );
+        if raw.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        let base = CSiftAggSource {
+            next: wrap_next,
+            skip: Some(wrap_skip),
+            fetch: wrap_fetch,
+            close: wrap_close,
+            _pad: [0; 2],
+        };
+        let w = {
+            let ptr = raw.cast::<CSipSource>();
+            (&raw mut (*ptr).base).write(base);
+            &mut *ptr
+        };
+        w.inner = inner;
+        w.sip = sip;
+        w.key_slot = key_slot;
+        w.stats = stats;
+        *out = &raw mut w.base;
+        SiftStatus::Ok
+    }
+}
+pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u16) -> c_int {
+    unsafe {
+        let p = &mut *pos;
+        while *p < n {
+            let cand = usize::from(*p);
+            *p += 1;
+            if mask.is_null() || ((*mask.add(cand / 64) >> (cand & 63)) & 1) != 0 {
+                return cand as c_int;
+            }
+        }
+        -1
+    }
+}
+#[inline]
+const fn typealign(align: usize, val: usize) -> usize {
+    (val + (align - 1)) & !(align - 1)
+}
+pub unsafe fn sift_rs_sip_dsm_layout(
+    dsm_hdr_sz: usize,
+    n_blocks: u32,
+    nrefs: u32,
+    ref_bytes: u32,
+    nstaged: u32,
+    sip_off_out: *mut usize,
+    sip_sz_out: *mut usize,
+    refs_off_out: *mut usize,
+    staged_off_out: *mut usize,
+) -> usize {
+    let sip_off = typealign(SIFT_SBBF_BLOCK_BYTES, dsm_hdr_sz);
+    let sip_sz = SIFT_SIP_HDR_BYTES + (n_blocks as usize) * SIFT_SBBF_BLOCK_BYTES;
+    let refs_off = typealign(MAXALIGN, sip_off + sip_sz);
+    let refs_sz = (nrefs as usize) * (ref_bytes as usize);
+    let staged_off = typealign(MAXALIGN, refs_off + refs_sz);
+    let staged_sz = (nstaged as usize) * core::mem::size_of::<u64>();
+    unsafe {
+        *sip_off_out = sip_off;
+        *sip_sz_out = sip_sz;
+        *refs_off_out = refs_off;
+        *staged_off_out = staged_off;
+    }
+    typealign(MAXALIGN, staged_off + staged_sz)
+}
+pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipStats) {
+    let (atomics, st) = unsafe {
+        (
+            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            local,
+        )
+    };
+    atomics[0].fetch_add(st.granules_probed, Ordering::Relaxed);
+    atomics[1].fetch_add(st.granules_pruned, Ordering::Relaxed);
+    atomics[2].fetch_add(st.rows_in, Ordering::Relaxed);
+    atomics[3].fetch_add(st.rows_out, Ordering::Relaxed);
+}
+pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftSipStats) {
+    let (atomics, dst) = unsafe {
+        (
+            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            &mut *out,
+        )
+    };
+    dst.granules_probed = atomics[0].load(Ordering::Acquire);
+    dst.granules_pruned = atomics[1].load(Ordering::Acquire);
+    dst.rows_in = atomics[2].load(Ordering::Acquire);
+    dst.rows_out = atomics[3].load(Ordering::Acquire);
+}
+pub fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
+    let ints = matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID);
+    let texts = matches!(a, TEXTOID | VARCHAROID) && matches!(b, TEXTOID | VARCHAROID);
+    ints || (texts && bytes_eq)
+        || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
+}
+pub unsafe fn sift_rs_sip_kept_share(
+    dim_tuples: f64,
+    keys: f64,
+    kept: f64,
+    mut osel: f64,
+    has_others: bool,
+    top_excess_out: &mut f64,
+) -> f64 {
+    let k = keys.max(1.0);
+    let per_key = (dim_tuples / k).max(1.0);
+    if has_others && osel > 0.0 && dim_tuples > 0.0 {
+        osel = osel.max(1.0 / dim_tuples.max(1.0));
+    }
+    let share = if osel >= 1.0 {
+        1.0
+    } else {
+        -(per_key * (-osel).ln_1p()).exp_m1()
+    };
+    unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
+    kept * share
+}
+pub fn sift_rs_sip_par_div(nworkers: c_int, leader_participation: bool) -> f64 {
+    let nw = f64::from(nworkers);
+    let lp = if leader_participation { 1.0 } else { 0.0 };
+    1.0 + 0.5 * (nw + (1.0 - 0.3 * nw).max(0.0) * lp - 1.0)
+}

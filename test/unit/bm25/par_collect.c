@@ -11,7 +11,8 @@
 
 #include "test/common/check.h"
 
-#include "bm25/parallel.c"
+#include "bm25/runs.h"
+#include "bm25/segment/segment.h"
 
 #define K	64
 

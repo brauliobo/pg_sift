@@ -1,0 +1,54 @@
+use core::slice;
+use sift_cost::{GranuleSelKind, granule_sel_compose};
+pub use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
+pub unsafe fn sift_granule_sel_compose(
+    out: *mut SiftGranuleSelC,
+    nrows: u32,
+    live: *const u64,
+    maybe: *const u64,
+    scope_mask: *const u64,
+    text_mask: *const u64,
+    snapshot_exact: bool,
+    derived_ok: bool,
+    out_live: *mut u64,
+) {
+    unsafe {
+        let Some(dst) = out.as_mut() else {
+            return;
+        };
+        let words = (nrows as usize).div_ceil(64);
+        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, words));
+        let maybe_s = (!maybe.is_null()).then(|| slice::from_raw_parts(maybe, words));
+        let scope_s = (!scope_mask.is_null()).then(|| slice::from_raw_parts(scope_mask, words));
+        let text_s = (!text_mask.is_null()).then(|| slice::from_raw_parts(text_mask, words));
+        let out_live_s = (!out_live.is_null()).then(|| slice::from_raw_parts_mut(out_live, words));
+        let res = granule_sel_compose(
+            nrows,
+            live_s,
+            maybe_s,
+            scope_s,
+            text_s,
+            snapshot_exact,
+            derived_ok,
+            out_live_s,
+        );
+        *dst = SiftGranuleSelC {
+            kind: match res.kind {
+                GranuleSelKind::Empty => 0,
+                GranuleSelKind::All => 1,
+                GranuleSelKind::SparseSelected => 2,
+                GranuleSelKind::SparseExcluded => 3,
+                GranuleSelKind::DenseMixed => 4,
+            },
+            nrows: res.nrows,
+            nselected: res.nselected,
+            nexcluded: res.nexcluded,
+            snapshot_exact: res.snapshot_exact,
+            scope_covered: res.scope_covered,
+            pred_covered: res.pred_covered,
+            text_covered: res.text_covered,
+            derived_covered: res.derived_covered,
+            offsets: res.offsets,
+        };
+    }
+}

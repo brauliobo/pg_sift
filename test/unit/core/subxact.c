@@ -20,7 +20,7 @@
 #include "test/common/pgshim.h"
 #include "test/common/pgtry.h"
 
-#include "core/subxact.h"
+#include "core/ffi.h"
 
 static char outer_cx_buf;
 static char run_cx_buf;

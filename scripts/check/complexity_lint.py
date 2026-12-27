@@ -350,12 +350,12 @@ def scan_source(rel, raw):
 
 
 def tracked(root):
-    out = subprocess.run(["git", "ls-files", "--", "src/*.c", "src/*.h", "sqlite/*.c", "sqlite/*.h", "mariadb/*.c", "mariadb/*.h"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "ls-files", "--", "src/*.c", "src/*.h", "postgres/*.c", "postgres/*.h", "sqlite/*.c", "sqlite/*.h", "mariadb/*.c", "mariadb/*.h"], cwd=root, capture_output=True, text=True, check=True)
     return [f for f in out.stdout.split() if not SKIP_FILE.search(f)]
 
 
 def changed(root, base):
-    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "src", "sqlite", "mariadb"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "diff", "--name-only", "--diff-filter=ACMR", base, "--", "src", "postgres", "sqlite", "mariadb"], cwd=root, capture_output=True, text=True, check=True)
     return [f for f in out.stdout.split() if f.endswith((".c", ".h")) and not SKIP_FILE.search(f) and os.path.exists(os.path.join(root, f))]
 
 
@@ -657,7 +657,7 @@ def ast_sites(tu, rel, source):
                     foreach_offsets.add(offset)
                 if node.kind == K.DO_STMT and (not code.startswith('do') or re.search(r'while\s*\(\s*(0|false)\s*\)$', code)):
                     loop = False
-                elif code.startswith(('SIFT_RETRY_LOOP', 'SIFT_LOCATE_ATTEMPTS')):
+                elif code.startswith('SIFT_RETRY_LOOP'):
                     depth = -1
                 elif re.match(r'for\s*\(\s*[^;]*;\s*(?:(?:1|true)\s*)?;|while\s*\(\s*(1|true)\s*\)', code) or (
                         node.kind == K.DO_STMT and re.search(r'while\s*\(\s*(1|true)\s*\)$', code)):
@@ -713,26 +713,31 @@ def ast_check(root, base):
     from clang.cindex import Index
     inc = subprocess.check_output([os.getenv('PG_CONFIG', 'pg_config'), '--includedir-server'], text=True).strip()
     resource = subprocess.check_output(['clang', '-print-resource-dir'], text=True).strip()
-    flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + root + '/src', '-I' + inc, '-resource-dir=' + resource]
-    index = Index.create()
-    allowed = set()
-    for line in (Path(root) / 'scripts/check/complexity.sites').read_text().splitlines():
-        if line and not line.startswith('#'):
-            rule, path, name, digest, reason = line.split('\t')
-            if not reason.strip() or rule not in AST_HINTS or not re.fullmatch('[0-9a-f]{16}', digest):
-                fail('invalid reviewed site: ' + line)
-            if path in spans:
-                allowed.add((rule, path, name, digest))
-    bad = []
-    for rel, ranges in spans.items():
-        source = (Path(root) / rel).read_bytes()
-        extra = ['-x', 'c', '-include', 'postgres.h'] if rel.endswith('.h') else []
-        for key, first, last in parse_ast(index, rel, source, flags + extra):
-            if key in allowed:
-                allowed.remove(key)
-            elif key[0] == 'missing-step-coverage' or any(first <= high and last >= low for low, high in ranges):
-                bad.append('%s:%d %s %s [%s]: %s' % (rel, first, key[0], key[2], key[3], AST_HINTS[key[0]]))
-    return bad + ['stale reviewed site: ' + ' '.join(key) for key in sorted(allowed)]
+    with tempfile.TemporaryDirectory() as gen_inc:
+        gen_core = Path(gen_inc) / 'core'
+        gen_core.mkdir()
+        (gen_core / 'build_id.h').write_text('#define SIFT_BUILD_ID "lint"\n')
+        (gen_core / 'code_id.h').write_text('#define SIFT_CODE_ID "lint"\n')
+        flags = ['-std=gnu11', '-D_GNU_SOURCE', '-DSIFT_TESTING', '-I' + gen_inc, '-I' + root + '/src', '-I' + root, '-I' + inc, '-resource-dir=' + resource]
+        index = Index.create()
+        allowed = set()
+        for line in (Path(root) / 'scripts/check/complexity.sites').read_text().splitlines():
+            if line and not line.startswith('#'):
+                rule, path, name, digest, reason = line.split('\t')
+                if not reason.strip() or rule not in AST_HINTS or not re.fullmatch('[0-9a-f]{16}', digest):
+                    fail('invalid reviewed site: ' + line)
+                if path in spans:
+                    allowed.add((rule, path, name, digest))
+        bad = []
+        for rel, ranges in spans.items():
+            source = (Path(root) / rel).read_bytes()
+            extra = ['-x', 'c', '-include', 'postgres.h'] if rel.endswith('.h') else []
+            for key, first, last in parse_ast(index, rel, source, flags + extra):
+                if key in allowed:
+                    allowed.remove(key)
+                elif key[0] == 'missing-step-coverage' or any(first <= high and last >= low for low, high in ranges):
+                    bad.append('%s:%d %s %s [%s]: %s' % (rel, first, key[0], key[2], key[3], AST_HINTS[key[0]]))
+        return bad + ['stale reviewed site: ' + ' '.join(key) for key in sorted(allowed)]
 
 
 def ast_selftest():

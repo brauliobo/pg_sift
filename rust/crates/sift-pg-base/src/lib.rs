@@ -1,0 +1,20 @@
+//! `sift-pg-base`: the PostgreSQL C-ABI foundation shared by the `sift-pg-*` crates.
+//!
+//! - [`abi`]: PostgreSQL and Sift `#[repr(C)]` mirrors and constants.
+//! - [`pg`]: server leaf declarations, `MemoryContext` helpers and `SIFT_HOST_TRY` wrappers.
+//! - [`cpu`]: the SIMD dispatch registry the kernel tables rebind from.
+//! - [`c_host`]: the `sift_host_*` adapter implementing `sift_host::Host`.
+pub use sift_pg_sys as sys;
+pub mod abi;
+pub mod backend_cell;
+pub mod c;
+pub mod cpu;
+pub mod frame;
+pub mod guard;
+mod host_table;
+mod leaf_calls;
+pub mod pg;
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct FnTable<const N: usize>(pub [*const core::ffi::c_void; N]);
+unsafe impl<const N: usize> Sync for FnTable<N> {}

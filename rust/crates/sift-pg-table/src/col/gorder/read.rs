@@ -1,0 +1,746 @@
+use crate::col::dict_ser::perm_bits;
+use crate::col::gorder::seek::{
+    SIFT_CGORD_GRP_PACKED, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_SUB, SIFT_CGORD_SUBS,
+    SiftCGOrdDirC, SiftCGOrdGrpC,
+};
+use crate::col::ktab::SIFT_COL_MAX_COLS;
+use core::ffi::{c_char, c_int};
+use core::ptr;
+use sift_abi::align::align8_u64;
+use sift_abi::varint::unzigzag;
+use sift_pg_base::abi::consts::SIFT_GQ_Q;
+pub const SIFT_CGORD_MAGIC: u32 = 0x4447_4F43;
+pub const SIFT_CGORD_VERSION: u32 = 1;
+pub const SIFT_CGORD_VERSION_GROUP: u32 = 2;
+pub const SIFT_CGORD_VERSION_TEXT: u32 = 3;
+pub const SIFT_CGORD_VERSION_COMPACT: u32 = 4;
+pub const SIFT_CGORD_VERSION_TEXTPERM: u32 = 5;
+pub const SIFT_CGORD_VERSION_GROUPQ: u32 = 6;
+pub const SIFT_CGORD_GAPS: u32 = 1;
+pub const SIFT_CGORD_COMPACT: u32 = 2;
+pub const SIFT_CGORD_TIES: u32 = 4;
+pub const SIFT_CGORD_ROWS: u32 = 1024;
+pub const SIFT_CGORD_ROWS_FINE: u32 = 512;
+pub const SIFT_CGORD_HDR: u64 = 32;
+pub const SIFT_CGORD_DIRENT: u64 = 24;
+pub const SIFT_CGORD_GRPENT: u64 = 24;
+pub const SIFT_CGORD_STR_BLK: u32 = 16;
+pub const SIFT_CGORD_STR_MAX: usize = 256;
+pub const SIFT_CGORD_ENDS: u32 = 4096;
+pub const SIFT_CGORD_RUNS_SHIFT: u32 = 16;
+pub use sift_pg_col::host::types::{SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCStrPosC};
+/// C-ABI mirror of `SiftCGOrdGrpRun` in `src/col/f1/gorder/gorder.h`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftCGOrdGrpRunC {
+    pub vnext: u32,
+    pub nnext: u32,
+    pub prev: i64,
+    pub started: bool,
+}
+#[inline]
+const fn grp_gbits(w7: u32) -> u32 {
+    if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
+        (w7 >> 17) & 63
+    } else {
+        0
+    }
+}
+#[inline]
+const fn grp_sbits(w7: u32) -> u32 {
+    if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
+        (w7 >> 23) & 63
+    } else {
+        0
+    }
+}
+#[inline]
+const fn grp_flags_bad(w7: u32) -> bool {
+    if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {
+        let g = grp_gbits(w7);
+        let s = grp_sbits(w7);
+        g == 0 || g > 32 || s == 0 || s > 32
+    } else {
+        (w7 >> 17) != 0
+    }
+}
+#[inline]
+fn grp_bytes(ng: u32, gbits: u32, sbits: u32) -> u64 {
+    if gbits == 0 {
+        u64::from(ng) * SIFT_CGORD_GRPENT
+    } else {
+        align8_u64(16 + (u64::from(ng) * u64::from(gbits + sbits)).div_ceil(8))
+    }
+}
+#[inline]
+fn anchor_bytes(n: u32) -> u64 {
+    if n == 0 {
+        0
+    } else {
+        align8_u64(u64::from(n) * 2) + u64::from(n) * 8
+    }
+}
+#[inline]
+fn get_varint_upto(b: &[u8], pos: usize, max_bits: u32) -> Option<(u64, usize)> {
+    let (mut v, mut sh) = (0u64, 0u32);
+    let mut i = pos;
+    while i < b.len() && sh < max_bits {
+        let byte = b[i];
+        v |= u64::from(byte & 0x7F) << sh;
+        i += 1;
+        if (byte & 0x80) == 0 {
+            return Some((v, i));
+        }
+        sh += 7;
+    }
+    None
+}
+#[inline]
+unsafe fn bits_get(p: *const u8, bit: u64, w: u32) -> u64 {
+    unsafe {
+        if w == 0 {
+            return 0;
+        }
+        if w > 56 {
+            return bits_get(p, bit, 32) | (bits_get(p, bit + 32, w - 32) << 32);
+        }
+        let mut v = 0u64;
+        ptr::copy_nonoverlapping(p.add((bit >> 3) as usize), (&raw mut v).cast::<u8>(), 8);
+        (u64::from_le(v) >> (bit & 7)) & ((1u64 << w) - 1)
+    }
+}
+unsafe fn read_4_u32(sec: *const u8, strbytes: u32) -> Option<[u32; 4]> {
+    if sec.is_null() || (strbytes as usize) < 16 {
+        return None;
+    }
+    let b = unsafe { core::slice::from_raw_parts(sec, 16) };
+    Some([
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+        u32::from_le_bytes([b[4], b[5], b[6], b[7]]),
+        u32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+        u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+    ])
+}
+pub unsafe fn sift_cgord_str_head(
+    sec: *const u8,
+    h: *const SiftCGOrdHdrC,
+    nstr: *mut u32,
+    nblk: &mut u32,
+) -> bool {
+    unsafe {
+        if h.is_null() || nstr.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        let Some([w0, w1, w2, w3]) = read_4_u32(sec, hr.strbytes) else {
+            return false;
+        };
+        if w1 != SIFT_CGORD_STR_BLK
+            || w2 != w0.div_ceil(w1)
+            || w3 != 0
+            || 16 + (u64::from(w2) + 1) * 4 > u64::from(hr.strbytes)
+        {
+            return false;
+        }
+        *nstr = w0;
+        *nblk = w2;
+        true
+    }
+}
+pub unsafe fn sift_cgord_perm_head(
+    sec: *const u8,
+    h: *const SiftCGOrdHdrC,
+    nstr: *mut u32,
+    bits: *mut u32,
+) -> bool {
+    unsafe {
+        if h.is_null() || nstr.is_null() || bits.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        let Some([w0, w1, w2, w3]) = read_4_u32(sec, hr.strbytes) else {
+            return false;
+        };
+        let expect = align8_u64(16 + (u64::from(w0) * u64::from(w1)).div_ceil(8));
+        if w1 != perm_bits(w0) || w2 != 0 || w3 != 0 || u64::from(hr.strbytes) != expect {
+            return false;
+        }
+        *nstr = w0;
+        *bits = w1;
+        true
+    }
+}
+pub unsafe fn sift_cgord_str_get(
+    b: *const u8,
+    len: u32,
+    st: *mut SiftCStrPosC,
+    idx: u32,
+    out: *mut c_char,
+    slen: &mut u32,
+) -> bool {
+    unsafe {
+        if b.is_null() || st.is_null() || out.is_null() {
+            return false;
+        }
+        let (bytes, sr) = (core::slice::from_raw_parts(b, len as usize), &mut *st);
+        if idx + 1 < sr.next {
+            *sr = SiftCStrPosC::default();
+        }
+        let (mut pos, mut olen, mut i) = (sr.pos as usize, sr.olen as usize, sr.next);
+        while i <= idx {
+            let Some((sh_v, p1)) = get_varint_upto(bytes, pos, 35) else {
+                return false;
+            };
+            let Some((own_v, p2)) = get_varint_upto(bytes, p1, 35) else {
+                return false;
+            };
+            let (shared, own) = (sh_v as usize, own_v as usize);
+            pos = p2;
+            if shared > olen
+                || shared.saturating_add(own) >= SIFT_CGORD_STR_MAX
+                || pos.saturating_add(own) > bytes.len()
+            {
+                return false;
+            }
+            if own > 0 {
+                ptr::copy_nonoverlapping(
+                    bytes.as_ptr().add(pos),
+                    out.cast::<u8>().add(shared),
+                    own,
+                );
+            }
+            pos += own;
+            olen = shared + own;
+            *sr = SiftCStrPosC {
+                next: i + 1,
+                pos: pos as u32,
+                olen: olen as u32,
+            };
+            i += 1;
+        }
+        *slen = olen as u32;
+        true
+    }
+}
+pub unsafe fn sift_cgord_head(blk: *const u8, len: u64, h: *mut SiftCGOrdHdrC) -> bool {
+    unsafe {
+        if blk.is_null() || h.is_null() || len < SIFT_CGORD_HDR {
+            return false;
+        }
+        let b = core::slice::from_raw_parts(blk, 32);
+        let mut w = [0u32; 8];
+        for (i, slot) in w.iter_mut().enumerate() {
+            *slot = u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        }
+        let grouped = w[1] == SIFT_CGORD_VERSION_GROUP || w[1] == SIFT_CGORD_VERSION_GROUPQ;
+        let text = w[1] == SIFT_CGORD_VERSION_TEXT || w[1] == SIFT_CGORD_VERSION_TEXTPERM;
+        if w[1] == SIFT_CGORD_VERSION_COMPACT {
+            let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
+            if w[0] != SIFT_CGORD_MAGIC
+                || w[3] > w[2]
+                || w[5] != SIFT_CGORD_ROWS_FINE
+                || w[6] < 1
+                || w[6] > 16
+                || w[7] != 0
+                || w[4] != expect_chunks
+                || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT > len
+            {
+                return false;
+            }
+            *h = SiftCGOrdHdrC {
+                entries: w[2],
+                values: w[3],
+                chunks: w[4],
+                crows: w[5],
+                ngroups: 0,
+                gcol: -1,
+                collid: 0,
+                strbytes: 0,
+                head: 0,
+                vtotal: 0,
+                quant: w[6],
+                strperm: false,
+                gbits: 0,
+                sbits: 0,
+            };
+            return true;
+        }
+        if w[0] != SIFT_CGORD_MAGIC
+            || (w[1] != SIFT_CGORD_VERSION && !grouped && !text)
+            || w[3] > w[2]
+            || (w[5] != SIFT_CGORD_ROWS && w[5] != SIFT_CGORD_ROWS_FINE)
+        {
+            return false;
+        }
+        let spec_bad = if grouped {
+            w[6] == 0
+                || (w[7] & 0xFFFF) == 0
+                || (w[7] & 0xFFFF) as usize > SIFT_COL_MAX_COLS
+                || (w[7] >> 29) != 0
+                || grp_flags_bad(w[7])
+        } else if text {
+            w[7] == 0 || !w[7].is_multiple_of(8)
+        } else if w[7] == 0 {
+            w[6] != 0
+        } else {
+            w[6] > w[3]
+                || w[7] <= w[3]
+                || w[3] - w[6] > SIFT_CGORD_ENDS
+                || w[6] > SIFT_CGORD_ENDS
+                || w[2] - w[3] > SIFT_CGORD_ENDS
+        };
+        let expect_chunks = u64::from(w[2]).div_ceil(u64::from(w[5])) as u32;
+        let tail_bytes = if text {
+            u64::from(w[7])
+        } else if grouped {
+            grp_bytes(w[6], grp_gbits(w[7]), grp_sbits(w[7]))
+        } else {
+            0
+        };
+        if spec_bad
+            || w[4] != expect_chunks
+            || SIFT_CGORD_HDR + u64::from(w[4]) * SIFT_CGORD_DIRENT + tail_bytes > len
+        {
+            return false;
+        }
+        *h = SiftCGOrdHdrC {
+            entries: w[2],
+            values: w[3],
+            chunks: w[4],
+            crows: w[5],
+            ngroups: if grouped { w[6] } else { 0 },
+            gcol: if grouped {
+                (w[7] & 0xFFFF) as c_int - 1
+            } else {
+                -1
+            },
+            collid: if text { w[6] } else { 0 },
+            strbytes: if text { w[7] } else { 0 },
+            head: if !grouped && !text { w[6] } else { 0 },
+            vtotal: if !grouped && !text { w[7] } else { 0 },
+            quant: if w[1] == SIFT_CGORD_VERSION_GROUPQ {
+                SIFT_GQ_Q
+            } else {
+                0
+            },
+            strperm: w[1] == SIFT_CGORD_VERSION_TEXTPERM,
+            gbits: if grouped { grp_gbits(w[7]) as u8 } else { 0 },
+            sbits: if grouped { grp_sbits(w[7]) as u8 } else { 0 },
+        };
+        true
+    }
+}
+pub unsafe fn sift_cgord_groups_check(
+    h: *const SiftCGOrdHdrC,
+    st: *mut SiftCGOrdGrpRunC,
+    e: *const SiftCGOrdGrpC,
+    n: u32,
+) -> bool {
+    unsafe {
+        if h.is_null() || st.is_null() || (n > 0 && e.is_null()) {
+            return false;
+        }
+        let (hr, sr) = (&*h, &mut *st);
+        let gs = if n == 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(e, n as usize)
+        };
+        for g in gs {
+            if (sr.started && g.group <= sr.prev)
+                || g.vstart != sr.vnext
+                || g.nstart != sr.nnext
+                || (g.vcount == 0 && g.ncount == 0)
+                || u64::from(g.vstart) + u64::from(g.vcount) > u64::from(hr.values)
+                || u64::from(g.nstart) + u64::from(g.ncount) > u64::from(hr.entries)
+            {
+                return false;
+            }
+            sr.prev = g.group;
+            sr.started = true;
+            sr.vnext += g.vcount;
+            sr.nnext += g.ncount;
+        }
+        true
+    }
+}
+pub fn sift_cgord_groups_done(h: &SiftCGOrdHdrC, st: &SiftCGOrdGrpRunC) -> bool {
+    let (hr, sr) = (h, st);
+    sr.vnext == hr.values && sr.nnext == hr.entries
+}
+pub unsafe fn sift_cgord_dirent(
+    ent: *const u8,
+    h: *const SiftCGOrdHdrC,
+    len: u64,
+    c: u32,
+    d: *mut SiftCGOrdDirC,
+) -> bool {
+    unsafe {
+        if ent.is_null() || h.is_null() || d.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        if c >= hr.chunks {
+            return false;
+        }
+        let b = core::slice::from_raw_parts(ent, 24);
+        let dir = SiftCGOrdDirC {
+            first: i64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
+            off: u32::from_le_bytes([b[8], b[9], b[10], b[11]]),
+            klen: u32::from_le_bytes([b[12], b[13], b[14], b[15]]),
+            alen: u32::from_le_bytes([b[16], b[17], b[18], b[19]]),
+            pad: u32::from_le_bytes([b[20], b[21], b[22], b[23]]),
+        };
+        *d = dir;
+        let pad = dir.pad;
+        let allowed = SIFT_CGORD_GAPS
+            | SIFT_CGORD_COMPACT
+            | SIFT_CGORD_TIES
+            | SIFT_CGORD_SEEK
+            | if hr.gcol >= 0 { SIFT_CGORD_POS } else { 0 }
+            | 0xF00u32
+            | if hr.gcol >= 0 { 0xFF_0000u32 } else { 0 };
+        let anchors = (pad >> SIFT_CGORD_RUNS_SHIFT) & 0xFF;
+        let ob = (pad >> 8) & 0xF;
+        let pad_ok = pad == 0
+            || ((pad & !allowed) == 0
+                && ((pad & SIFT_CGORD_POS) == 0
+                    || (pad == (SIFT_CGORD_POS | (1u32 << 8))
+                        && dir.alen == 8
+                        && hr.crows == SIFT_CGORD_ROWS_FINE))
+                && (anchors == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
+                && !((pad & SIFT_CGORD_COMPACT) != 0
+                    && ((pad & SIFT_CGORD_GAPS) != 0 || hr.quant == 0))
+                && ((pad & SIFT_CGORD_TIES) == 0 || (pad & SIFT_CGORD_COMPACT) != 0)
+                && ((pad & SIFT_CGORD_SEEK) == 0
+                    || ((pad & (SIFT_CGORD_GAPS | SIFT_CGORD_COMPACT | SIFT_CGORD_TIES)) == 0
+                        && hr.crows == SIFT_CGORD_ROWS_FINE))
+                && (1..=9).contains(&ob));
+        let end = u64::from(dir.off)
+            + align8_u64(u64::from(dir.klen))
+            + align8_u64(u64::from(dir.alen))
+            + anchor_bytes(anchors);
+        pad_ok
+            && dir.off.is_multiple_of(8)
+            && end <= len
+            && u64::from(dir.off) >= SIFT_CGORD_HDR + u64::from(hr.chunks) * SIFT_CGORD_DIRENT
+    }
+}
+pub unsafe fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bool {
+    unsafe {
+        if blk.is_null() || h.is_null() {
+            return false;
+        }
+        let hr = &*h;
+        for c in 0..hr.chunks {
+            let off = (SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT + 20) as usize;
+            let b = core::slice::from_raw_parts(blk.add(off), 4);
+            let pad = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            if (pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
+                return true;
+            }
+        }
+        false
+    }
+}
+pub fn sift_cgord_grp_bytes(h: &SiftCGOrdHdrC) -> u64 {
+    let hr = h;
+    grp_bytes(hr.ngroups, u32::from(hr.gbits), u32::from(hr.sbits))
+}
+pub unsafe fn sift_cgord_grp_span(
+    h: *const SiftCGOrdHdrC,
+    i: u32,
+    n: u32,
+    off: *mut u64,
+    len: &mut u32,
+) {
+    unsafe {
+        if h.is_null() || off.is_null() {
+            return;
+        }
+        let hr = &*h;
+        let w = u64::from(hr.gbits) + u64::from(hr.sbits);
+        let last = if i + n < hr.ngroups { i + n } else { i + n - 1 };
+        let lo_byte = (u64::from(i) * w) >> 3;
+        let hi_byte = (u64::from(last) * w) >> 3;
+        *off = 8 + lo_byte;
+        *len = (hi_byte - lo_byte) as u32 + 8;
+    }
+}
+pub unsafe fn sift_cgord_grp_unpack(
+    h: *const SiftCGOrdHdrC,
+    first: i64,
+    i: u32,
+    n: u32,
+    win: *const u8,
+    out: *mut SiftCGOrdGrpC,
+) {
+    unsafe {
+        if h.is_null() || win.is_null() || out.is_null() {
+            return;
+        }
+        let hr = &*h;
+        let (gb, sb) = (u32::from(hr.gbits), u32::from(hr.sbits));
+        let w = u64::from(gb + sb);
+        let mut bit = (u64::from(i) * w) & 7;
+        let mut start = bits_get(win, bit + u64::from(gb), sb) as u32;
+        for k in 0..n {
+            let next = if i + k + 1 < hr.ngroups {
+                bits_get(win, bit + w + u64::from(gb), sb) as u32
+            } else {
+                hr.values
+            };
+            let gdist = bits_get(win, bit, gb);
+            *out.add(k as usize) = SiftCGOrdGrpC {
+                group: first.wrapping_add(gdist as i64),
+                vstart: start,
+                vcount: next - start,
+                nstart: hr.values,
+                ncount: 0,
+            };
+            start = next;
+            bit += w;
+        }
+    }
+}
+unsafe fn seek_open_keys(
+    s: &mut SiftCGOrdSeekC,
+    kb: *const u8,
+    klen: u32,
+    m: u32,
+    first: i64,
+) -> bool {
+    unsafe {
+        let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
+        if kb.is_null() || m == 0 || (nb as usize) > SIFT_CGORD_SUBS || klen < 2 {
+            return false;
+        }
+        let bytes = core::slice::from_raw_parts(kb, klen as usize);
+        let fw = u32::from(bytes[0]);
+        let fzz = ((bytes[1] >> 1) & 1) != 0;
+        s.scale = 1;
+        let mut p = 2usize;
+        if (bytes[1] & 1) != 0 {
+            if (klen as usize) < p + 8 {
+                return false;
+            }
+            s.scale = u64::from_le_bytes([
+                bytes[p],
+                bytes[p + 1],
+                bytes[p + 2],
+                bytes[p + 3],
+                bytes[p + 4],
+                bytes[p + 5],
+                bytes[p + 6],
+                bytes[p + 7],
+            ]);
+            p += 8;
+            if s.scale < 2 {
+                return false;
+            }
+        }
+        s.kb = kb;
+        s.m = m;
+        s.nb = nb;
+        s.kw = kb.add(p);
+        p += nb as usize;
+        let fence_bytes = ((u64::from(nb - 1) * u64::from(fw)).div_ceil(8)) as usize;
+        if fw > 64 || p + fence_bytes > (klen as usize) {
+            return false;
+        }
+        s.fence[0] = first;
+        for b in 1..(nb as usize) {
+            let v = bits_get(kb.add(p), ((b - 1) as u64) * u64::from(fw), fw);
+            let delta = if fzz {
+                unzigzag(v) as u64
+            } else {
+                v.wrapping_mul(s.scale)
+            };
+            s.fence[b] = (s.fence[b - 1] as u64).wrapping_add(delta) as i64;
+        }
+        let mut at = (p + fence_bytes) as u32;
+        for b in 0..(nb as usize) {
+            let n = (SIFT_CGORD_SUB as u32).min(m - (b as u32) * (SIFT_CGORD_SUB as u32));
+            let w = u32::from((*s.kw.add(b)) & 0x7F);
+            if w > 64 {
+                return false;
+            }
+            s.koff[b] = at;
+            at += ((u64::from(n - 1) * u64::from(w)).div_ceil(8)) as u32;
+        }
+        s.koff[nb as usize] = at;
+        at <= klen
+    }
+}
+pub unsafe fn sift_cgord_seek_open(
+    s: *mut SiftCGOrdSeekC,
+    kb: *const u8,
+    klen: u32,
+    ab: *const u8,
+    alen: u32,
+    pad: u32,
+    m: u32,
+    first: i64,
+) -> bool {
+    unsafe {
+        if s.is_null() || ab.is_null() {
+            return false;
+        }
+        let sr = &mut *s;
+        let nb = m.div_ceil(SIFT_CGORD_SUB as u32);
+        if !seek_open_keys(sr, kb, klen, m, first) || alen < 9 + 2 * nb {
+            return false;
+        }
+        let abytes = core::slice::from_raw_parts(ab, alen as usize);
+        sr.ab = ab;
+        sr.ob = (pad >> 8) & 0xF;
+        sr.wa = u32::from(abytes[0]);
+        sr.amin = u64::from_le_bytes([
+            abytes[1], abytes[2], abytes[3], abytes[4], abytes[5], abytes[6], abytes[7], abytes[8],
+        ]);
+        sr.am = ab.add(9);
+        if sr.wa > 56 {
+            return false;
+        }
+        let mut at = 9 + 2 * nb;
+        for b in 0..(nb as usize) {
+            let gw = abytes[9 + 2 * b];
+            if gw != 0xFF && gw > 56 {
+                return false;
+            }
+            sr.aoff[b] = at;
+            at += u32::from(abytes[9 + 2 * b + 1]);
+        }
+        sr.aoff[nb as usize] = at;
+        at <= alen
+    }
+}
+pub fn sift_cgord_seek_fence(
+    s: &SiftCGOrdSeekC,
+    mut lo: u32,
+    mut hi: u32,
+    key: i64,
+    after: bool,
+) -> u32 {
+    let sr = s;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let f = sr.fence[mid as usize];
+        if if after { f <= key } else { f < key } {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+pub unsafe fn sift_cgord_pos_open(
+    s: *mut SiftCGOrdSeekC,
+    kb: *const u8,
+    klen: u32,
+    ab: *const u8,
+    alen: u32,
+    m: u32,
+) -> bool {
+    unsafe {
+        if s.is_null() || ab.is_null() || alen != 8 {
+            return false;
+        }
+        let b = core::slice::from_raw_parts(ab, 4);
+        let first = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        let sr = &mut *s;
+        sr.ab = ptr::null();
+        seek_open_keys(sr, kb, klen, m, i64::from(first))
+    }
+}
+unsafe fn seek_decode_keys(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64) {
+    unsafe {
+        let kw = *s.kw.add(b);
+        let w = u32::from(kw & 0x7F);
+        let zz = (kw >> 7) != 0;
+        let mut k = s.fence[b] as u64;
+        let mut bit = 0u64;
+        let p = s.kb.add(s.koff[b] as usize);
+        *key = s.fence[b];
+        for i in 1..n {
+            let v = bits_get(p, bit, w);
+            let delta = if zz {
+                unzigzag(v) as u64
+            } else {
+                v.wrapping_mul(s.scale)
+            };
+            k = k.wrapping_add(delta);
+            *key.add(i) = k as i64;
+            bit += u64::from(w);
+        }
+    }
+}
+pub unsafe fn sift_cgord_pos_decode(s: *const SiftCGOrdSeekC, b: u32, pos: *mut i64) {
+    unsafe {
+        if s.is_null() || pos.is_null() {
+            return;
+        }
+        let (sr, base) = (&*s, (b as usize) * SIFT_CGORD_SUB);
+        let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
+        seek_decode_keys(sr, b as usize, n, pos.add(base));
+    }
+}
+unsafe fn seek_sub(s: &SiftCGOrdSeekC, b: usize, n: usize, key: *mut i64, addr: *mut u64) -> bool {
+    unsafe {
+        let gw = u32::from(*s.am.add(2 * b));
+        let max_bytes = u64::from(*s.am.add(2 * b + 1));
+        let mask = (1u64 << s.ob) - 1;
+        let p = s.ab.add(s.aoff[b] as usize);
+        seek_decode_keys(s, b, n, key);
+        let (mut bit, mut prev) = (0u64, 0u64);
+        for i in 0..n {
+            let same_key = i > 0 && *key.add(i) == *key.add(i - 1);
+            if gw != 0xFF && same_key {
+                prev = prev.wrapping_add(bits_get(p, bit, gw) + 1);
+                bit += u64::from(gw);
+            } else {
+                prev = s.amin.wrapping_add(bits_get(p, bit, s.wa));
+                bit += u64::from(s.wa);
+            }
+            *addr.add(i) = ((prev >> s.ob) << 16) | (prev & mask);
+        }
+        bit <= max_bytes * 8
+    }
+}
+pub unsafe fn sift_cgord_seek_decode(
+    s: *const SiftCGOrdSeekC,
+    b: u32,
+    key: *mut i64,
+    addr: *mut u64,
+) -> bool {
+    unsafe {
+        if s.is_null() || key.is_null() || addr.is_null() {
+            return false;
+        }
+        let (sr, base) = (&*s, (b as usize) * SIFT_CGORD_SUB);
+        let n = SIFT_CGORD_SUB.min((sr.m as usize) - base);
+        seek_sub(sr, b as usize, n, key.add(base), addr.add(base))
+    }
+}
+pub unsafe fn sift_cgord_seek_get(
+    s: &SiftCGOrdSeekC,
+    i: u32,
+    key: *mut i64,
+    addr: &mut u64,
+) -> bool {
+    unsafe {
+        if key.is_null() {
+            return false;
+        }
+        let sr = s;
+        let mut k = [0i64; SIFT_CGORD_SUB];
+        let mut a = [0u64; SIFT_CGORD_SUB];
+        let (b, r) = ((i as usize) / SIFT_CGORD_SUB, (i as usize) % SIFT_CGORD_SUB);
+        if !seek_sub(sr, b, r + 1, k.as_mut_ptr(), a.as_mut_ptr()) {
+            return false;
+        }
+        *key = k[r];
+        *addr = a[r];
+        true
+    }
+}

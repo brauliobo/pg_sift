@@ -34,7 +34,7 @@ capword = re.compile(r"MaxAllocSize|AllocSizeIsValid|sift_rows_alloc|sift_budget
 mulint = re.compile(r"\w[\w>.\-\[\]]*\s*\*\s*[\w(]")
 sized = re.compile(r"\(Size\)|\(size_t\)|\(uint64\)|\(int64\)|\(Size \)|sizeof|MaxAllocSize|\bSize\b|\bsize_t\b")
 lifetime = re.compile(r"(?:AllocSetContextCreate|MemoryContextAlloc(?:Zero|Huge)?|MemoryContextSwitchTo|MemoryContextStrdup|\.hcxt\s*=|hcxt\s*=|MemoryContextAllocExtended)\s*\(?[^;]*"
-                      r"\b(?:TopMemoryContext|CacheMemoryContext)\b|\bhcxt\s*=\s*(?:TopMemoryContext|CacheMemoryContext)\b")
+                      r"\b(?:TopMemoryContext|CacheMemoryContext|sift_pg_backend_context)\b|\bhcxt\s*=\s*(?:TopMemoryContext|CacheMemoryContext|sift_pg_backend_context)\b")
 SKIP = ("_test", "/test")
 
 
@@ -55,10 +55,13 @@ def body(L, j):
 
 def scan(src):
     found, files = [], 0
-    for root, _, names in os.walk(src):
+    pg_dir = os.path.join(os.path.dirname(src), 'postgres')
+    for base in (src, pg_dir):
+      if not os.path.isdir(base): continue
+      for root, _, names in os.walk(base):
         for name in sorted(names):
             path = os.path.join(root, name)
-            rel = os.path.relpath(path, src)
+            rel = os.path.relpath(path, os.path.dirname(src) if base != src else src)
             if not name.endswith(".c") or any(s in rel or s in name for s in SKIP):
                 continue
             files += 1

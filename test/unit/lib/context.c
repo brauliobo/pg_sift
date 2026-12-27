@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 #include "utils/memutils.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 
 MemoryContext
 sift_mem_allocset_create(MemoryContext parent, const char *name)

@@ -1,0 +1,232 @@
+pub(crate) use crate::host::sift_cache_adopt;
+use crate::host::sift_cache_tick;
+use crate::store::types::CSiftSegEntry;
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_keystore::view::RunKey;
+use std::collections::{HashMap, VecDeque};
+fn sift_cache_commit() -> bool {
+    let mut ok = false;
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let st = unsafe { crate::host::sift_rs_r3_cache_commit(&mut ok, &mut eb) };
+    st == sift_abi::SiftStatus::Ok && ok
+}
+unsafe fn sift_cache_adopt_in(mcxt: *mut HostMemCtx, parent: *mut HostMemCtx) {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let _ = unsafe { crate::host::sift_rs_r3_cache_adopt_in(mcxt, parent, &mut eb) };
+}
+#[inline]
+unsafe fn sift_cache_delete_context(mcxt: *mut HostMemCtx) {
+    unsafe { crate::host::sift_cache_delete_context(mcxt) }
+}
+use crate::col::ks::{sift_ks_cache_register, sift_ks_visit};
+pub(crate) const KS_VISIT_KVIEW_PUT: i32 = 0;
+pub(crate) const KS_VISIT_REFRESH_RUNS: i32 = 1;
+pub(crate) const KS_VISIT_MERGE_CURRENT: i32 = 2;
+pub(crate) const KS_VISIT_MERGE_RUNS: i32 = 3;
+pub(crate) const KS_VISIT_WORD_CODES: i32 = 4;
+#[derive(Debug)]
+pub(crate) struct CachedRunEntry {
+    pub dict: *mut c_void,
+    pub dict_mcxt: *mut HostMemCtx,
+    pub words: *mut u32,
+    pub bits: i32,
+    pub pins: i32,
+    pub used: u64,
+}
+#[derive(Default)]
+struct GlobalRunCache {
+    registered: bool,
+    entries: HashMap<RunKey, CachedRunEntry>,
+    idle: VecDeque<RunKey>,
+}
+sift_pg_base::pg_backend_local! {
+    static RUN_CACHE: RefCell<GlobalRunCache> = RefCell::new(GlobalRunCache::default());
+}
+#[derive(Debug)]
+pub struct RsKeyStore {
+    pub rel: *mut HostRel,
+    pub view_cx: *mut HostMemCtx,
+    pub epoch: u64,
+    pub runs: Vec<CSiftSegEntry>,
+    pub has_runs: bool,
+    pub version: u32,
+    pub total: u64,
+    pub pin: Option<RunKey>,
+    pub local_dict: *mut c_void,
+    pub local_mcxt: *mut HostMemCtx,
+    pub local_gen: u64,
+    pub closed: bool,
+}
+impl RsKeyStore {
+    pub fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
+        Self {
+            rel,
+            view_cx,
+            epoch,
+            runs: Vec::new(),
+            has_runs: false,
+            version: 0,
+            total: 0,
+            pin: None,
+            local_dict: ptr::null_mut(),
+            local_mcxt: ptr::null_mut(),
+            local_gen: 0,
+            closed: false,
+        }
+    }
+    pub fn unpin(&mut self) {
+        if let Some(key) = self.pin.take() {
+            RUN_CACHE.with(|cell| {
+                let mut cache = cell.borrow_mut();
+                if let Some(entry) = cache.entries.get_mut(&key) {
+                    entry.pins -= 1;
+                    if entry.pins == 0 {
+                        entry.used = sift_cache_tick();
+                        cache.idle.push_back(key);
+                    }
+                }
+            });
+        }
+    }
+    pub fn get_cached(&mut self, key: RunKey) -> *mut c_void {
+        if self.pin == Some(key) {
+            return RUN_CACHE.with(|cell| {
+                cell.borrow()
+                    .entries
+                    .get(&key)
+                    .map_or(ptr::null_mut(), |e| e.dict)
+            });
+        }
+        self.unpin();
+        if !self.local_dict.is_null() {
+            if self.local_gen == key.generation {
+                return self.local_dict;
+            }
+            unsafe { sift_cache_delete_context(self.local_mcxt) };
+            self.local_dict = ptr::null_mut();
+            self.local_mcxt = ptr::null_mut();
+        }
+        let dict = RUN_CACHE.with(|cell| {
+            let mut cache = cell.borrow_mut();
+            let entry = cache.entries.get_mut(&key)?;
+            let was_idle = entry.pins == 0;
+            entry.pins += 1;
+            let d = entry.dict;
+            if was_idle && let Some(pos) = cache.idle.iter().position(|k| *k == key) {
+                cache.idle.remove(pos);
+            }
+            Some(d)
+        });
+        if let Some(d) = dict {
+            self.pin = Some(key);
+            return d;
+        }
+        ptr::null_mut()
+    }
+    pub(crate) unsafe fn put_cached(
+        &mut self,
+        key: RunKey,
+        dict: *mut c_void,
+        dict_mcxt: *mut HostMemCtx,
+        admitted: bool,
+    ) {
+        unsafe {
+            sift_ks_visit(KS_VISIT_KVIEW_PUT);
+            if admitted {
+                let need_register = RUN_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    let first = !cache.registered;
+                    cache.registered = true;
+                    cache.entries.insert(
+                        key,
+                        CachedRunEntry {
+                            dict,
+                            dict_mcxt,
+                            words: ptr::null_mut(),
+                            bits: 0,
+                            pins: 1,
+                            used: 0,
+                        },
+                    );
+                    first
+                });
+                if need_register {
+                    sift_ks_cache_register();
+                }
+                self.pin = Some(key);
+                sift_cache_adopt(dict_mcxt);
+                if sift_cache_commit() {
+                    return;
+                }
+                self.pin = None;
+                RUN_CACHE.with(|cell| {
+                    let mut cache = cell.borrow_mut();
+                    cache.entries.remove(&key);
+                    if let Some(pos) = cache.idle.iter().position(|k| *k == key) {
+                        cache.idle.remove(pos);
+                    }
+                });
+                sift_cache_adopt_in(dict_mcxt, self.view_cx);
+            }
+            self.local_dict = dict;
+            self.local_mcxt = dict_mcxt;
+            self.local_gen = key.generation;
+        }
+    }
+    pub fn pinned_words(&self) -> Option<(*mut u32, i32)> {
+        let key = self.pin?;
+        RUN_CACHE.with(|cell| {
+            let cache = cell.borrow();
+            let e = cache.entries.get(&key)?;
+            Some((e.words, e.bits))
+        })
+    }
+    pub fn set_pinned_words(&self, words: *mut u32, bits: i32) {
+        if let Some(key) = self.pin {
+            RUN_CACHE.with(|cell| {
+                let mut cache = cell.borrow_mut();
+                if let Some(e) = cache.entries.get_mut(&key) {
+                    e.words = words;
+                    e.bits = bits;
+                }
+            });
+        }
+    }
+}
+pub extern "C" fn sift_rs_ks_cache_oldest() -> u64 {
+    RUN_CACHE.with(|cell| {
+        let cache = cell.borrow();
+        cache
+            .idle
+            .front()
+            .and_then(|k| cache.entries.get(k))
+            .map_or(u64::MAX, |e| e.used)
+    })
+}
+pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
+    let victim = RUN_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        while let Some(key) = cache.idle.pop_front() {
+            if let Some(entry) = cache.entries.remove(&key) {
+                return Some(entry.dict_mcxt);
+            }
+        }
+        None
+    });
+    if let Some(mcxt) = victim {
+        unsafe { sift_cache_delete_context(mcxt) };
+        true
+    } else {
+        false
+    }
+}
+pub(crate) unsafe extern "C" fn sift_rs_ks_view_drop(ptr: *mut c_void) {
+    if ptr.is_null() {
+        return;
+    }
+    let mut ks = unsafe { Box::from_raw(ptr.cast::<RsKeyStore>()) };
+    ks.unpin();
+}

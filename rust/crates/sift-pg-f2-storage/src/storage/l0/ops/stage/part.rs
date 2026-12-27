@@ -1,0 +1,485 @@
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
+use crate::f2::storage::common::{
+    err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
+};
+use crate::f2::storage::l0::ops::{
+    CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS,
+    rb_mem_bytes, rb_n, rb_tid, sift_r3_l0_bms_add_member_try, sift_r3_l0_bms_del_member,
+    sift_r3_l0_bms_free, sift_r3_l0_bms_is_member, sift_r3_l0_cdi_restore_updates_try,
+    sift_r3_l0_manifest_route_try, sift_r3_l0_mem_release_os, sift_r3_l0_phase_visit,
+    sift_r3_l0_rowbuf_drop_at_try, sift_r3_l0_rowbuf_drop_if_try, sift_r3_l0_rowbuf_free,
+    sift_r3_l0_rowbuf_new_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
+    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
+    sift_stage_part_changed, sift_stage_tid_invalidate, st_cap_parts_mut, st_cx, st_dels,
+    st_ndels_mut, st_ndropped_mut, st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot,
+    st_parts_slot, st_routing_mut, st_row_source, st_spec, st_sub_max_mut, st_updates_slot,
+};
+use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
+use sift_host::SiftError;
+const UPDATE_UNCHANGED: u64 = SIFT_BOUND_TID_MAX + 1;
+#[repr(C)]
+struct UpdateQueue {
+    next: *mut UpdateQueue,
+    by: CStageBy,
+    rows: *mut c_void,
+    first: u64,
+    n: u64,
+    pos: u64,
+}
+#[inline]
+fn part_home(mask: u32, part_id: u64) -> usize {
+    (sift_f2_l0::wire::fmix64(part_id) as u32 & mask) as usize
+}
+fn new_rowbuf(
+    st: *const HostTransactionStage,
+) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
+    let mut rb = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let rc = unsafe {
+        sift_r3_l0_rowbuf_new_try(
+            st_spec(st),
+            st_row_source(st) == SIFT_STAGE_HEAP_REFS,
+            &mut rb,
+            &mut eb,
+        )
+    };
+    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    Ok(rb)
+}
+fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
+    unsafe {
+        let nparts = (*st_nparts_mut(st)).max(0) as usize;
+        let slot = st_part_htab_slot(st);
+        if !(*slot).is_null() {
+            scope_free(*slot);
+            *slot = ptr::null_mut();
+        }
+        let cap = stage_part_htab_cap(nparts);
+        let mask = cap - 1;
+        let mut eb = SiftErrBuf::default();
+        let ht =
+            sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, true, false, &mut eb).cast::<u32>();
+        if ht.is_null() {
+            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+        }
+        *slot = ht;
+        *st_part_htab_mask_mut(st) = mask;
+        let ht_s = raw_slice_mut(ht, cap as usize);
+        let parts = raw_slice(*st_parts_slot(st), nparts);
+        stage_part_htab_fill(ht_s, parts.len(), |i| parts[i].part_id);
+    }
+    Ok(())
+}
+fn stage_part_find(
+    st: *const HostTransactionStage,
+    part_id: u64,
+    key_lo: &[u8; 40],
+    key_hi: &[u8; 40],
+) -> *mut CStagePart {
+    unsafe {
+        let ht = *st_part_htab_slot(st.cast_mut());
+        if ht.is_null() {
+            return ptr::null_mut();
+        }
+        let cap = (*st_part_htab_mask_mut(st.cast_mut()) as usize) + 1;
+        let nparts = (*st_nparts_mut(st.cast_mut())).max(0) as usize;
+        let parts_ptr = *st_parts_slot(st.cast_mut());
+        let ht_s = raw_slice(ht, cap);
+        let parts = raw_slice(parts_ptr, nparts);
+        match stage_part_htab_find(ht_s, part_id, key_lo, key_hi, |i| {
+            (parts[i].part_id, &parts[i].key_lo, &parts[i].key_hi)
+        }) {
+            Some(idx) => parts_ptr.add(idx),
+            None => ptr::null_mut(),
+        }
+    }
+}
+unsafe extern "C" fn prefix_row_cb(
+    _rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    r: c_int,
+    arg: *mut c_void,
+) -> bool {
+    r < unsafe { *arg.cast::<c_int>() }
+}
+struct CancelCtx {
+    dead: Vec<u64>,
+    hit: Vec<bool>,
+}
+unsafe extern "C" fn cancel_row_cb(
+    rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
+    r: c_int,
+    arg: *mut c_void,
+) -> bool {
+    let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(&*rb).add(r as usize)) };
+    if let Ok(idx) = ctx.dead.binary_search(&tid) {
+        ctx.hit[idx] = true;
+        true
+    } else {
+        false
+    }
+}
+fn drop_updates(head: *mut *mut UpdateQueue) {
+    unsafe {
+        let q = *head;
+        *head = (*q).next;
+        let rows = (*q).rows;
+        if !rows.is_null() {
+            sift_r3_l0_spool_close(rows);
+        }
+        scope_free(q);
+    }
+}
+fn take_update(
+    head: *mut *mut UpdateQueue,
+    tid: &mut u64,
+    by: &mut CStageBy,
+) -> Result<bool, SiftError> {
+    unsafe {
+        sift_r3_l0_phase_visit(4);
+        let q = *head;
+        if q.is_null() {
+            return Ok(false);
+        }
+        let first_tid = (*q).first & SIFT_BOUND_TID_MAX;
+        if *tid != 0 && *tid != first_tid {
+            return Ok(false);
+        }
+        *tid = first_tid;
+        *by = (*q).by;
+        by.unchanged = ((*q).first & UPDATE_UNCHANGED) != 0;
+        (*q).pos += 1;
+        if (*q).pos == (*q).n {
+            drop_updates(head);
+        } else {
+            let mut eb = SiftErrBuf::default();
+            if (*q).pos == 1 {
+                let rc = sift_r3_l0_spool_rewind_try((*q).rows, &mut eb);
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
+            }
+            let rc = sift_r3_l0_spool_read_try((*q).rows, (&raw mut (*q).first).cast(), 8, &mut eb);
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
+        }
+        Ok(true)
+    }
+}
+pub unsafe fn sift_r3_stage_part_get(
+    rel: *mut HostRel,
+    st: *mut HostTransactionStage,
+    key: *const u8,
+    out: &mut *mut CStagePart,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut part_id = 0u64;
+        let mut key_lo = [0u8; SIFT_BOUND_BYTES];
+        let mut key_hi = [0u8; SIFT_BOUND_BYTES];
+        let mut eb = SiftErrBuf::default();
+        let rc = sift_r3_l0_manifest_route_try(
+            rel,
+            st_routing_mut(st),
+            key,
+            &mut part_id,
+            key_lo.as_mut_ptr(),
+            key_hi.as_mut_ptr(),
+            &mut eb,
+        );
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let existing = stage_part_find(st, part_id, &key_lo, &key_hi);
+        if !existing.is_null() {
+            *out = existing;
+            return Ok(());
+        }
+        let old = sift_r3_mcxt_switch(st_cx(st));
+        let res = (|| -> Result<*mut CStagePart, SiftError> {
+            let nparts = (*st_nparts_mut(st)) as usize;
+            let cap_p = st_cap_parts_mut(st);
+            let parts_slot = st_parts_slot(st);
+            if nparts == (*cap_p) as usize {
+                let ncap = if *cap_p > 0 { (*cap_p) * 2 } else { 8 };
+                let np: *mut CStagePart = crate::storage::l0::ops::stage::rb_alloc_typed(
+                    st_cx(st),
+                    ncap as usize,
+                    false,
+                )?;
+                if !(*parts_slot).is_null() && nparts > 0 {
+                    ptr::copy_nonoverlapping(*parts_slot, np, nparts);
+                    scope_free(*parts_slot);
+                }
+                *parts_slot = np;
+                *cap_p = ncap;
+            }
+            let rb = new_rowbuf(st)?;
+            let p = (*parts_slot).add(nparts);
+            ptr::write_bytes(p.cast::<u8>(), 0, core::mem::size_of::<CStagePart>());
+            (*p).part_id = part_id;
+            (*p).key_lo = key_lo;
+            (*p).key_hi = key_hi;
+            (*p).rb = rb;
+            (*p).tid_min = u64::MAX;
+            Ok(p)
+        })();
+        sift_r3_mcxt_switch(old);
+        let p = res?;
+        *st_nparts_mut(st) += 1;
+        let nparts = (*st_nparts_mut(st)) as u32;
+        let (ht, mask) = (*st_part_htab_slot(st), *st_part_htab_mask_mut(st));
+        if ht.is_null() || nparts * 2 > mask + 1 {
+            part_htab_rebuild(st)?;
+        } else {
+            let mut h = part_home(mask, part_id);
+            while *ht.add(h) != 0 {
+                h = (h + 1) & (mask as usize);
+            }
+            *ht.add(h) = nparts;
+        }
+        sift_stage_part_changed(st, p);
+        *out = p;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_part_trim_tail(
+    st: *mut HostTransactionStage,
+    p: &mut CStagePart,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        while rb_n(p.rb) > 0
+            && p.ndropped > 0
+            && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1)
+        {
+            let last = rb_n(p.rb) - 1;
+            p.dropped = sift_r3_l0_bms_del_member(p.dropped, last);
+            p.ndropped -= 1;
+            *st_ndropped_mut(st) -= 1;
+            let rc = sift_r3_l0_rowbuf_drop_at_try(p.rb, last, &mut eb);
+            sift_pg_base::pg::error::check_status(rc, &eb)?;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_part_mark_dropped(
+    st: *mut HostTransactionStage,
+    p: &mut CStagePart,
+    row_idx: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        let old = sift_r3_mcxt_switch(st_cx(st));
+        let mut eb = SiftErrBuf::default();
+        let rc =
+            sift_r3_l0_bms_add_member_try(p.dropped, row_idx as c_int, &mut p.dropped, &mut eb);
+        sift_r3_mcxt_switch(old);
+        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        p.ndropped += 1;
+        *st_ndropped_mut(st) += 1;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_renew_part(
+    st: *mut HostTransactionStage,
+    p_ptr: *mut CStagePart,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let p = &mut *p_ptr;
+        let freed = rb_mem_bytes(p.rb);
+        sift_r3_l0_rowbuf_free(p.rb);
+        sift_r3_l0_mem_release_os(freed);
+        let old = sift_r3_mcxt_switch(st_cx(st));
+        let rb = new_rowbuf(st);
+        sift_r3_mcxt_switch(old);
+        p.rb = rb?;
+        p.tid_min = u64::MAX;
+        p.tid_max = 0;
+        *st_ndropped_mut(st) -= p.ndropped;
+        sift_r3_l0_bms_free(p.dropped);
+        p.dropped = ptr::null_mut();
+        p.ndropped = 0;
+        p.sub_disordered = false;
+        p.l0_bounds = CL0Bounds::default();
+        sift_stage_part_changed(st, p_ptr);
+        sift_stage_tid_invalidate(st);
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_forget_prefix(
+    st: *mut HostTransactionStage,
+    p_ptr: *mut CStagePart,
+    mut n: c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if n == 0 {
+            return Ok(());
+        }
+        let _dummy = sift_pg_base::guard::host_out(0, |output, eb| {
+            sift_r3_l0_rowbuf_drop_if_try(
+                (*p_ptr).rb,
+                prefix_row_cb,
+                (&raw mut n).cast(),
+                output,
+                eb,
+            )
+        })?;
+        sift_stage_part_changed(st, p_ptr);
+        sift_stage_tid_invalidate(st);
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_cancel_staged(
+    st: *mut HostTransactionStage,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ndels = (*st_ndels_mut(st)) as usize;
+        if ndels == 0 {
+            return Ok(());
+        }
+        let dels = st_dels(st);
+        let mut dead: Vec<u64> = (0..ndels).map(|i| (*dels.add(i)).tid).collect();
+        dead.sort_unstable();
+        let mut ctx = CancelCtx {
+            dead,
+            hit: vec![false; ndels],
+        };
+        let nparts = (*st_nparts_mut(st)) as usize;
+        let parts = *st_parts_slot(st);
+        let mut cancelled: c_int = 0;
+        for i in 0..nparts {
+            let p = parts.add(i);
+            let drop_n = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_l0_rowbuf_drop_if_try(
+                    (*p).rb,
+                    cancel_row_cb,
+                    (&raw mut ctx).cast(),
+                    output,
+                    eb,
+                )
+            })?;
+            cancelled += drop_n;
+            sift_stage_part_changed(st, p);
+        }
+        if cancelled == 0 {
+            return Ok(());
+        }
+        sift_stage_tid_invalidate(st);
+        let mut kept = 0usize;
+        for i in 0..ndels {
+            let mut d = *dels.add(i);
+            let at = ctx.dead.binary_search(&d.tid).ok();
+            if at.is_some_and(|idx| ctx.hit[idx]) {
+                continue;
+            }
+            if d.is_update {
+                let succ_hit = ctx
+                    .dead
+                    .binary_search(&d.succ_tid)
+                    .ok()
+                    .is_some_and(|idx| ctx.hit[idx]);
+                d.is_update = !succ_hit;
+            }
+            *dels.add(kept) = d;
+            kept += 1;
+        }
+        *st_ndels_mut(st) = kept as c_int;
+        Ok(())
+    }
+}
+pub unsafe fn sift_r3_stage_queue_update(
+    st: *mut HostTransactionStage,
+    pool: *mut c_void,
+    mut tid: u64,
+    by: CStageBy,
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_r3_l0_phase_visit(3);
+        if by.unchanged {
+            tid |= UPDATE_UNCHANGED;
+        }
+        let old = sift_r3_mcxt_switch(st_cx(st));
+        let res = (|| -> Result<(), SiftError> {
+            let mut eb = SiftErrBuf::default();
+            let head = st_updates_slot(st).cast::<*mut UpdateQueue>();
+            let mut q = *head;
+            if q.is_null() || (*q).by.cid != by.cid || (*q).by.sub != by.sub || (*q).pos != 0 {
+                let nq: *mut UpdateQueue =
+                    crate::storage::l0::ops::stage::rb_alloc_typed(st_cx(st), 1, true)?;
+                (*nq).next = q;
+                *head = nq;
+                (*nq).first = tid;
+                (*nq).by = by;
+                (*nq).by.provisional = false;
+                let sm = st_sub_max_mut(st);
+                if by.sub > *sm {
+                    *sm = by.sub;
+                }
+                q = nq;
+            } else {
+                if (*q).rows.is_null() {
+                    let rc = sift_r3_l0_spool_pool_try(pool, &mut (*q).rows, &mut eb);
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                }
+                let rc =
+                    sift_r3_l0_spool_write_top_try((*q).rows, (&raw const tid).cast(), 8, &mut eb);
+                sift_pg_base::pg::error::check_status(rc, &eb)?;
+            }
+            (*q).n += 1;
+            Ok(())
+        })();
+        sift_r3_mcxt_switch(old);
+        res
+    }
+}
+pub fn sift_r3_stage_take_update(
+    st: *mut HostTransactionStage,
+    mut tid: u64,
+    by: &mut CStageBy,
+    out: &mut bool,
+) -> Result<(), SiftError> {
+    let ok = take_update(st_updates_slot(st).cast(), &mut tid, &mut *by)?;
+    *out = ok;
+    Ok(())
+}
+pub fn sift_r3_stage_pop_update(
+    st: *mut HostTransactionStage,
+    tid: &mut u64,
+    by: &mut CStageBy,
+    out: &mut bool,
+) -> Result<(), SiftError> {
+    *tid = 0;
+    let ok = take_update(st_updates_slot(st).cast(), &mut *tid, &mut *by)?;
+    *out = ok;
+    Ok(())
+}
+pub unsafe fn sift_r3_stage_drain_updates(
+    rel: *mut HostRel,
+    st: *mut HostTransactionStage,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_r3_l0_phase_visit(5);
+        let head = st_updates_slot(st).cast::<*mut UpdateQueue>();
+        if rel.is_null() {
+            while !(*head).is_null() {
+                drop_updates(head);
+            }
+            return Ok(());
+        }
+        if !(*head).is_null() {
+            sift_r3_l0_cdi_restore_updates_try(rel, st)?;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_stage_updates_end_sub(st: *mut HostTransactionStage, sub: u32, parent: u32) {
+    unsafe {
+        sift_r3_l0_phase_visit(6);
+        let head = st_updates_slot(st).cast::<*mut UpdateQueue>();
+        while !(*head).is_null() && (**head).by.sub == sub && parent == 0 {
+            drop_updates(head);
+        }
+        let mut q = *head;
+        while !q.is_null() && (*q).by.sub == sub {
+            (*q).by.sub = parent;
+            q = (*q).next;
+        }
+    }
+}

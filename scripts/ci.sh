@@ -30,7 +30,7 @@
 # queue, longest first: SIFT_LANES lanes (default: the cores, at most 8), each with its own cluster (started when its first
 # job needs one) and one shared install, at nice 19. A lane starts a job when the scratch estimated for the jobs running (EST_MB,
 # JOB_MB) plus its own fits CI_BUDGET_MB (1800; the first job always runs), so the run stays under 3 GB
-# however many lanes there are. The scratch directory is $SIFT_CI_TMP (default $TMPDIR/sift-ci-<pid>, /tmp when unset and on macOS), removed
+# however many lanes there are. The scratch directory is $SIFT_CI_TMP (default /dev/shm/sift-ci-<pid> on local Linux with >= 4 GiB free tmpfs, else $TMPDIR/sift-ci-<pid>, /tmp when unset and on macOS), removed
 # when everything passed or the run was interrupted (INT, TERM; KEEP=1 keeps it; a failure keeps it for the logs, a day); a job that passed leaves it at once. On exit, and at the start of
 # the next run (the directories of dead pids), every postmaster under the directory is stopped and the directory removed: no run leaves a cluster behind. The ports are
 # SIFT_PORT (default 56130) and up, a block for each lane (lane_ports of scripts/ci/lane.sh). A watchdog stops the run when the directory exceeds CI_MAX_MB (3072, the shard fails). SIFT_CI_STATS=1 prints the footprint of the run (peak by component, lane and job, and the
@@ -80,7 +80,7 @@ if [[ $MODE == stop ]]; then
 fi
 [[ $MODE != --profile ]] || exec python3 -I "$REPO/scripts/bench/pdtm.py" profile "${@:2}"
 if [[ $MODE == --times ]]; then
-	R=${2:-$(ls -td "${TMPDIR:-/tmp}"/sift-ci-*/logs/results 2>/dev/null | head -1)}
+	R=${2:-$(ls -td /dev/shm/sift-ci-*/logs/results "${TMPDIR:-/tmp}"/sift-ci-*/logs/results 2>/dev/null | head -1)}
 	sort -k4,4nr "$R" | awk 'BEGIN { printf "%-44s %7s %7s  %-6s %s\n", "job", "wall_s", "cpu_s", "lane", "status" }
 		{ printf "%-44s %7d %7.1f  %-6s %s\n", $1, $4, $9, $6, $3; w += $4; c += $9 } END { printf "%-44s %7d %7.1f\n", "total", w, c }'
 	exit
@@ -89,8 +89,9 @@ if [[ $MODE == summary || $MODE == --scratch ]]; then
 	source "$REPO/scripts/ci/skips.sh"
 	shift
 	files=("$@")
-	(( ${#files[@]} )) || files=("${TMPDIR:-/tmp}"/sift-ci-summary/*.tsv)
-	[[ -f ${files[0]} ]] || { echo "ci: no retained summary (a run writes one to ${TMPDIR:-/tmp}/sift-ci-summary)" >&2; exit 2; }
+	(( ${#files[@]} )) || files=(/dev/shm/sift-ci-summary/*.tsv "${TMPDIR:-/tmp}"/sift-ci-summary/*.tsv)
+	files=($(for f in ${files[@]+"${files[@]}"}; do [[ -f $f ]] && printf '%s\n' "$f"; done))
+	[[ ${#files[@]} -gt 0 ]] || { echo "ci: no retained summary (a run writes one to /dev/shm/sift-ci-summary or ${TMPDIR:-/tmp}/sift-ci-summary)" >&2; exit 2; }
 	if [[ $MODE == summary ]]; then summary_report ${files[@]+"${files[@]}"}; else scratch_table "$REPO/scripts/ci/scratch.tsv" ${files[@]+"${files[@]}"}; fi
 	exit
 fi

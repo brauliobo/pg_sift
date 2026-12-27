@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The work of a stored map summary read against the raw read it replaces, the inputs of sift_preagg_elem_cube_per_cell
-# and sift_preagg_elem_raw_budget (src/col/f2/agg/preagg_lattice.h).
+# and sift_preagg_elem_raw_budget (src/col/f2/agg/ffi.h).
 #
 #   scripts/bench/preagg-cell-cost.sh [--runs N] [--codes "4 16 250"]
 #

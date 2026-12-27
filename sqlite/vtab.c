@@ -1,3 +1,4 @@
+#include "bm25/runs.h"
 /*
  * vtab.c - the SQLite virtual table module "sift":
  *

@@ -1,3 +1,4 @@
+#include "bm25/runs.h"
 /*
  * write.c - the write path and the upkeep of the SQLite table: the analyzer and the in-memory buffer, flush and merge of segments,
  * xUpdate, the commands (INSERT INTO t(t, rank) VALUES('merge', 4)), rebuild and the integrity check.

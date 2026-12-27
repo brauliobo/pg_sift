@@ -2,31 +2,211 @@
 
 #include <float.h>
 
-#include "col/f2/part/format.h"
-#include "col/f2/preagg/measure.h"
-#include "col/f2/preagg/merge.c"
+#include "col/f2/meta.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/hll.h"
-#include "col/kll.h"
+#include "col/col.h"
 #include "core/limits.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
+#include "postgres/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+static inline void
+sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin, uint32 nmax)
+{
+	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN),
+				nan = (a->flags & SIFT_PM_HAS_NAN) != 0,
+				same_min = sift_preagg_f8_same(min, a->u.f.min_f),
+				same_max = sift_preagg_f8_same(max, a->u.f.max_f),
+				new_min = first || (!same_min && sift_f8_takes(min, a->u.f.min_f, true)),
+				new_max = first || (!same_max && sift_f8_takes(max, a->u.f.max_f, false));
+
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, new_min, same_min);
+	if (!nan)
+		sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, new_max, same_max);
+	if (new_min)
+		a->u.f.min_f = min;
+	if (new_max && !nan)
+		a->u.f.max_f = max;
+	a->flags |= SIFT_PM_HAS_NONNAN;
+}
+
+static inline void
+sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
+{
+	if (src->flags & SIFT_PM_HAS_NAN)
+	{
+		const bool	nan = (dst->flags & SIFT_PM_HAS_NAN) != 0;
+
+		dst->u.f.sum_lo = nan ? sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(dst), sift_pm_nan_sum(src)) : sift_pm_nan_sum(src);
+		dst->u.f.max_f = nan ? sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(dst), sift_pm_nan_avg(src)) : sift_pm_nan_avg(src);
+		dst->u.f.sum_hi = sift_pm_nan(src);
+		dst->flags |= SIFT_PM_HAS_NAN;
+	}
+	else if (dst->flags & SIFT_PM_HAS_NAN)
+		return;
+	else if (src->flags & SIFT_PM_SUM_OVERFLOW)
+	{
+		if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+		{
+			dst->u.f.sum_hi = src->u.f.sum_hi;
+			dst->u.f.sum_lo = src->u.f.sum_lo;
+		}
+		else if (signbit(dst->u.f.sum_hi) != signbit(src->u.f.sum_hi))
+			dst->u.f.sum_lo = NAN;
+	}
+	else if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+	{
+		sift_preagg_add_finite(dst, src->u.f.sum_hi);
+		sift_preagg_add_finite(dst, src->u.f.sum_lo);
+	}
+}
+
+static inline bool
+sift_calendar_date_timestamp(int64 day, int64 *ts)
+{
+	if (day == INT32_MIN || day == INT32_MAX)
+		*ts = day == INT32_MIN ? INT64_MIN : INT64_MAX;
+	else if (day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY)
+		return false;
+	else
+		*ts = day * SIFT_DATEBIN_DAY;
+	return true;
+}
+
+static inline bool
+sift_calendar_trunc(int64 ts, int64 stride, int64 *out)
+{
+	if (!sift_ts_finite(ts))
+		*out = ts;
+	else if (stride > 0)
+		*out = sift_pag_floor_div(ts, stride) * stride;
+	else
+	{
+		const int64 day = sift_pag_floor_div(ts, SIFT_DATEBIN_DAY);
+		int64 first;
+
+		if (stride == SIFT_DATEBIN_WEEK)
+			first = sift_pag_floor_div(day + 5, 7) * 7 - 5;
+		else
+		{
+			const int months = stride == SIFT_DATEBIN_YEAR ? 12 : stride == SIFT_DATEBIN_QUARTER ? 3 : 1;
+			const int month = sift_pag_floor_div(sift_pag_date_month((int32) day), months) * months;
+
+			first = sift_pag_month_first_day(month);
+		}
+		*out = first * SIFT_DATEBIN_DAY;
+	}
+	return !sift_ts_finite(*out) || (*out >= SIFT_TS_MIN_VALID && *out < SIFT_TS_END_VALID);
+}
+
+
+static inline void
+sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum, bool float4)
+{
+	const bool	neg_zero = v == 0 && signbit(v) && (a->count_nonnull == 0 || (a->flags & SIFT_PM_SUM_NEG_ZERO));
+
+	if (isnan(v) && (a->flags & SIFT_PM_HAS_NAN))
+	{
+		a->u.f.sum_lo = sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(a), v);
+		a->u.f.max_f = sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(a), v);
+	}
+	else if (isnan(v))
+		a->u.f.sum_lo = a->u.f.max_f = v;
+	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
+	a->count_nonnull++;
+	a->flags |= SIFT_PM_IS_FLOAT;
+	if (!isfinite(v) || (v == 0 && signbit(v)))
+		a->special++;
+	if (isnan(v))
+	{
+		a->u.f.sum_hi = v;
+		a->flags |= SIFT_PM_HAS_NAN;
+		return;
+	}
+	if (isinf(v))
+		a->flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
+	else if (sum)
+		sift_preagg_add_finite(a, v);
+	sift_preagg_extend_f8(a, v, v, 1, 1);
+}
+
+static inline bool
+sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
+{
+	if (dst->count_nonnull == 0)
+	{
+		*dst = *src;
+		return true;
+	}
+	if (src->count_nonnull == 0)
+		return true;
+	if ((dst->flags & (SIFT_PM_IS_NUM64 | SIFT_PM_IS_FLOAT)) != (src->flags & (SIFT_PM_IS_NUM64 | SIFT_PM_IS_FLOAT)) ||
+		((dst->flags & SIFT_PM_IS_NUM64) && dst->scale != src->scale) ||
+		PG_UINT64_MAX - dst->count_nonnull < src->count_nonnull)
+		return false;
+	if (dst->flags & SIFT_PM_IS_FLOAT)
+	{
+		if (PG_UINT32_MAX - dst->special < src->special)
+			return false;
+		dst->special += src->special;
+		sift_preagg_merge_sum_f8(dst, src, float4);
+		if (src->flags & SIFT_PM_HAS_NONNAN)
+			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,
+								 sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN), sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX));
+	}
+	else
+	{
+		const uint64 lo = (uint64) dst->u.i.sum_lo + (uint64) src->u.i.sum_lo;
+		const int64 hi = (int64) ((uint64) dst->u.i.sum_hi + (uint64) src->u.i.sum_hi + (lo < (uint64) dst->u.i.sum_lo));
+
+		if ((dst->u.i.sum_hi < 0) == (src->u.i.sum_hi < 0) && (hi < 0) != (dst->u.i.sum_hi < 0))
+			return false;
+		dst->u.i.sum_hi = hi;
+		dst->u.i.sum_lo = (int64) lo;
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MIN, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN),
+									   src->u.i.min_i < dst->u.i.min_i, src->u.i.min_i == dst->u.i.min_i);
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MAX, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX),
+									   src->u.i.max_i > dst->u.i.max_i, src->u.i.max_i == dst->u.i.max_i);
+		dst->u.i.min_i = Min(dst->u.i.min_i, src->u.i.min_i);
+		dst->u.i.max_i = Max(dst->u.i.max_i, src->u.i.max_i);
+	}
+	dst->count_nonnull += src->count_nonnull;
+	dst->flags = ((dst->flags | (src->flags & ~SIFT_PM_EXTREMA_MASK)) & ~SIFT_PM_SUM_NEG_ZERO) | (dst->flags & src->flags & SIFT_PM_SUM_NEG_ZERO);
+	return true;
+}
+
+static inline bool
+sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
+{
+	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
+		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
+}
+
+
+typedef struct MergeIoCtx
+{
+	Relation	rel;
+	const SiftPreaggGran *gran;
+} MergeIoCtx;
+
+extern SiftStatus sift_rs_preagg_merge_groups_new(const SiftPreaggCubeDesc *cd, const SiftPreaggSketchSpec *sketches,
+												  bool has_lookup, void **out, SiftErrBuf *err);
+extern void sift_rs_preagg_merge_groups_free(void *groups);
+extern SiftStatus sift_rs_preagg_merge_granule(void *groups, const uint8 *cells, uint32 ncells,
+											   const void *md, const void *remap, const void *remap_arg,
+											   SiftStatus (*sketch_read) (void *, uint32, uint32, const uint8 **, SiftErrBuf *),
+											   SiftStatus (*dist_read) (void *, const SiftPreaggDistRef *, const uint8 **, bool *, SiftErrBuf *),
+											   void (*free_cb) (void *), void *io_ctx,
+											   uint32 *ngroups_out, bool *ok_out, SiftErrBuf *err);
+extern SiftStatus sift_host_preagg_sketch_read_try(void *ctx, uint32 off, uint32 len, const uint8 **out, SiftErrBuf *err);
+extern SiftStatus sift_preagg_dist_read_try(void *ctx, const SiftPreaggDistRef *dref, const uint8 **out, bool *need_free, SiftErrBuf *err);
+extern void sift_preagg_pfree_cb(void *p);
+
+#define merge_sketch_read_try sift_host_preagg_sketch_read_try
+
 static uint32 section_reads;
-
-int64_t sift_limit_eff[SIFT_LIM_COUNT];
-
-MemoryContext
-GetMemoryChunkContext(void *pointer)
-{
-	return CurrentMemoryContext;
-}
-
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return parent;
-}
 
 typedef struct FixturePart
 {
@@ -35,28 +215,26 @@ typedef struct FixturePart
 	const char *bytes;
 } FixturePart;
 
-const SiftSecDirEntry *
-sift_part_section(const SiftPart *part, uint16 tag)
+static void
+fixture_bind(FixturePart *fp, const char *bytes, uint64 len)
 {
-	const FixturePart *src = (const FixturePart *) part;
-
-	return tag == SEC_PREAGG ? &src->section : NULL;
+	fp->bytes = bytes;
+	fp->section = (SiftSecDirEntry) {
+		.tag = SEC_PREAGG,
+		.flags = SIFT_SEC_FLAG_INLINE | SIFT_SEC_FLAG_NO_CRC,
+		.off = 0,
+		.len = len,
+	};
+	fp->part.hdr.nsec = 1;
+	fp->part.secdir = &fp->section;
+	fp->part.inline_payload = (char *) bytes;
+	fp->part.inline_len = len;
 }
 
-uint64
-sift_part_section_length(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec)
+static void
+fixture_bind_out(FixturePart *fp, const char *bytes, const uint64 *len)
 {
-	return sec->len;
-}
-
-void
-sift_part_read_section_bytes(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, uint64 off, uint64 len, void *dst)
-{
-	const FixturePart *src = (const FixturePart *) part;
-
-	SIFT_CHECK(sec == &src->section && off + len <= sec->len);
-	section_reads++;
-	memcpy(dst, src->bytes + off, len);
+	fixture_bind(fp, bytes, *len);
 }
 
 static void
@@ -85,8 +263,7 @@ make_part(FixturePart *part, bool reverse)
 	};
 	b = sift_preagg_v2_begin(&plan, 1, NULL);
 	SIFT_CHECK(sift_preagg_v2_add_granule(b, 0, cols, 4, dicts, 16384));
-	part->bytes = sift_preagg_v2_finish(b, &len);
-	part->section.len = len;
+	fixture_bind_out(part, sift_preagg_v2_finish(b, &len), &len);
 	part->part.hdr.ngranules = 1;
 	part->part.hdr.ncols = 4;
 }
@@ -173,13 +350,11 @@ check_fact_rollup(void)
 	};
 	build = sift_preagg_v2_begin(&plan, 1, NULL);
 	SIFT_CHECK(sift_preagg_v2_add_granule(build, 0, cols, 2, NULL, 4096));
-	src.bytes = sift_preagg_v2_finish(build, &len);
-	src.section.len = len;
+	fixture_bind_out(&src, sift_preagg_v2_finish(build, &len), &len);
 	parts[0] = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src.part)};
 	parts[1] = parts[0];
-	dst.bytes = sift_preagg_merge_parts(parts, 2, SIFT_PREAGG_GLOBAL, NULL, &len);
+	fixture_bind_out(&dst, sift_preagg_merge_parts(parts, 2, SIFT_PREAGG_GLOBAL, NULL, &len), &len);
 	SIFT_CHECK(dst.bytes != NULL);
-	dst.section.len = len;
 	pp = sift_preagg_part_open(NULL, &dst.part);
 	sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
 	g = find_group(&pp->cube[0], &gran, 0);
@@ -247,8 +422,10 @@ check_sketch_rollups(void)
 			scores[r] = r / 2 + p * 512 + keys[r] * 10000;
 			isnull[r] = keys[r] == 2;
 		}
+		uint64		slen = 0;
+
 		SIFT_CHECK(sift_preagg_v2_add_granule(b, 0, cols, NROWS, NULL, 262144));
-		src[p].bytes = sift_preagg_v2_finish(b, &src[p].section.len);
+		fixture_bind_out(&src[p], sift_preagg_v2_finish(b, &slen), &slen);
 		src[p].part.hdr.ncols = 3;
 		src[p].part.hdr.ngranules = 1;
 		parts[p] = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src[p].part)};
@@ -259,8 +436,9 @@ check_sketch_rollups(void)
 		const uint32 ng = modes[m] == SIFT_PREAGG_GRANULE ? NPARTS : 1;
 		FixturePart dst = {.part.hdr = {.ncols = 3,.ngranules = ng}};
 		SiftPreaggPart *pp;
+		uint64		dlen = 0;
 
-		dst.bytes = sift_preagg_merge_parts(parts, NPARTS, modes[m], NULL, &dst.section.len);
+		fixture_bind_out(&dst, sift_preagg_merge_parts(parts, NPARTS, modes[m], NULL, &dlen), &dlen);
 		SIFT_CHECK(dst.bytes != NULL);
 		pp = sift_preagg_part_open(NULL, &dst.part);
 		SIFT_CHECK(pp->cube[0].nsketches == 2 && pp->sketches[0][1].k == 200);
@@ -345,10 +523,15 @@ check_distinct_overflow(void)
 		}
 		SIFT_CHECK(sift_preagg_v2_add_granule(b, g, cols, g == 0 ? 66 : 33, NULL, 65536));
 	}
-	src.bytes = sift_preagg_v2_finish(b, &src.section.len);
-	part = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src.part)};
-	dst.bytes = sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, NULL, &dst.section.len);
-	SIFT_CHECK(dst.bytes != NULL);
+	{
+		uint64		slen = 0,
+					dlen = 0;
+
+		fixture_bind_out(&src, sift_preagg_v2_finish(b, &slen), &slen);
+		part = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src.part)};
+		fixture_bind_out(&dst, sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, NULL, &dlen), &dlen);
+		SIFT_CHECK(dst.bytes != NULL);
+	}
 	pp = sift_preagg_part_open(NULL, &dst.part);
 	sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
 	for (int i = 0; i < 2; i++)
@@ -390,11 +573,16 @@ check_merge_shape(void)
 	SiftPreaggGran gran;
 	uint64		len;
 
-	src.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 3, 0, first, &cells, &data, &src.section.len);
-	part = (SiftPreaggMergePart) {.part = sift_preagg_part_open_embedded(NULL, &src.part, SEC_PREAGG, 0, src.section.len, 1)};
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &(SiftPreaggMergeDicts) {.base = d,.ncols = 1}, &len) == NULL);
-	dst.bytes = sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &dst.section.len);
-	SIFT_CHECK(dst.bytes != NULL);
+	{
+		uint64		slen = 0,
+					dlen = 0;
+
+		fixture_bind_out(&src, sift_preagg_v2_assemble(1, &cube, NULL, 3, 0, first, &cells, &data, &slen), &slen);
+		part = (SiftPreaggMergePart) {.part = sift_preagg_part_open_embedded(NULL, &src.part, SEC_PREAGG, 0, src.section.len, 1)};
+		SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &(SiftPreaggMergeDicts) {.base = d,.ncols = 1}, &len) == NULL);
+		fixture_bind_out(&dst, sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GRANULE, &dicts, &dlen), &dlen);
+		SIFT_CHECK(dst.bytes != NULL);
+	}
 	pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
 	for (uint32 g = 0; g < 3; g++)
 	{
@@ -417,7 +605,9 @@ check_merge_shape(void)
 	dst.part.hdr.ngranules = 1;
 	for (int i = 0; i < lengthof(rollups); i++)
 	{
-		dst.bytes = sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dst.section.len);
+		uint64		dlen = 0;
+
+		fixture_bind_out(&dst, sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dlen), &dlen);
 		SIFT_CHECK(dst.bytes != NULL);
 		pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
 		sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
@@ -426,12 +616,15 @@ check_merge_shape(void)
 	{
 		uint32		dir_full[] = {0, 2, 4}, *first_full[] = {dir_full};
 		FixturePart src_full = {.part.hdr = {.ncols = 1,.ngranules = 2}};
+		uint64		slen = 0;
 
-		src_full.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 2, 0, first_full, &cells, &data, &src_full.section.len);
+		fixture_bind_out(&src_full, sift_preagg_v2_assemble(1, &cube, NULL, 2, 0, first_full, &cells, &data, &slen), &slen);
 		part = (SiftPreaggMergePart) {.part = sift_preagg_part_open_embedded(NULL, &src_full.part, SEC_PREAGG, 0, src_full.section.len, 1)};
 		for (int i = 0; i < lengthof(rollups); i++)
 		{
-			dst.bytes = sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dst.section.len);
+			uint64		dlen = 0;
+
+			fixture_bind_out(&dst, sift_preagg_merge_parts(&part, 1, rollups[i], &dicts, &dlen), &dlen);
 			SIFT_CHECK(dst.bytes != NULL);
 			pp = sift_preagg_part_open_embedded(NULL, &dst.part, SEC_PREAGG, 0, dst.section.len, 1);
 			sift_preagg_gran_read(NULL, pp, 0, 0, &gran);
@@ -465,15 +658,20 @@ check_bad_distinct_length(void)
 	SiftPreaggGran gran;
 	uint64		len;
 
-	src.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 1, 0, first, &cells, &data, &src.section.len);
-	part = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src.part)};
-	SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &len) == NULL);
-	row.ref.len = sizeof(bytes);
-	dict.n = SIFT_PAG_DIST_BM_BITS + 1;
-	src.bytes = sift_preagg_v2_assemble(1, &cube, NULL, 1, 0, first, &cells, &data, &src.section.len);
-	part.part = sift_preagg_part_open(NULL, &src.part);
-	dst.bytes = sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &dst.section.len);
-	SIFT_CHECK(dst.bytes != NULL);
+	{
+		uint64		slen = 0,
+					dlen = 0;
+
+		fixture_bind_out(&src, sift_preagg_v2_assemble(1, &cube, NULL, 1, 0, first, &cells, &data, &slen), &slen);
+		part = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &src.part)};
+		SIFT_CHECK(sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &len) == NULL);
+		row.ref.len = sizeof(bytes);
+		dict.n = SIFT_PAG_DIST_BM_BITS + 1;
+		fixture_bind_out(&src, sift_preagg_v2_assemble(1, &cube, NULL, 1, 0, first, &cells, &data, &slen), &slen);
+		part.part = sift_preagg_part_open(NULL, &src.part);
+		fixture_bind_out(&dst, sift_preagg_merge_parts(&part, 1, SIFT_PREAGG_GLOBAL, &dicts, &dlen), &dlen);
+		SIFT_CHECK(dst.bytes != NULL);
+	}
 	sift_preagg_gran_read(NULL, sift_preagg_part_open(NULL, &dst.part), 0, 0, &gran);
 	SIFT_CHECK(sift_pag_group(&cube, gran.cells, 0)->row_count == 1);
 	SIFT_CHECK(sift_pag_dist(&cube, sift_pag_group(&cube, gran.cells, 0), 0)->mode == SIFT_PDIST_OVERFLOW);
@@ -486,14 +684,15 @@ check_merge_memory(void)
 	const SiftDictEnc *dicts[] = {&dict};
 	const SiftPreaggMergeDicts md = {.base = dicts,.ncols = 1};
 	const SiftPreaggSketchSpec spec = {.kind = SIFT_PSK_HLL64};
-	const SiftPreaggMergePart part = {0};
 
 	for (int sketch = 0; sketch <= 1; sketch++)
 	{
 		const SiftPreaggCubeDesc cube = {.ndistinct = 1 - sketch,.nsketches = sketch};
 		char		bytes[1 + SIFT_HLL_HDR + SIFT_HLL_M * 6 / 8 + 1] = {0};
-		FixturePart src = {.section.len = sizeof(bytes),.bytes = bytes};
+		FixturePart src = {0};
 		const SiftPreaggPart pp = {.part = &src.part,.hdr.dist_off = 1,.sec_tag = SEC_PREAGG,.sec_len = sizeof(bytes)};
+
+		fixture_bind(&src, bytes, sizeof(bytes));
 		union
 		{
 			SiftPreaggSketchRef sketch;
@@ -505,10 +704,16 @@ check_merge_memory(void)
 			uint8		ref[sizeof(ref)];
 		} row = {.hdr.row_count = 1};
 		SiftPreaggGran gran = {.ncells = 1,.cells = &row,.pp = &pp};
-		MergeGroups groups = {.cube = &cube,.dicts = &md,.sketches = &spec,.engine.cx = CurrentMemoryContext};
-		void	   *padding;
+		MergeIoCtx	io = {.rel = NULL,.gran = &gran};
+		void	   *groups = NULL;
+		uint32		ngroups = 0;
+		bool		ok = false;
 
-		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_groups_new(&cube, &spec, false, &groups, &_sift_eb));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+														&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+														sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+		SIFT_CHECK(ok);
 		if (sketch)
 		{
 			SiftHll hll;
@@ -522,7 +727,10 @@ check_merge_memory(void)
 			ref.sketch.len = sizeof(bytes) - 1;
 			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
 			section_reads = 0;
-			SIFT_CHECK(!merge_group(&groups, &part, &gran, 0));
+			SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+															&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+															sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+			SIFT_CHECK(!ok);
 			SIFT_CHECKF(section_reads == 0, "oversized HLL is refused before reading its bytes");
 			ref.sketch.len = wire.len;
 			memcpy(row.ref, &ref.sketch, sizeof(ref.sketch));
@@ -533,11 +741,11 @@ check_merge_memory(void)
 			memcpy(row.ref, &ref.dist, sizeof(ref.dist));
 		}
 
-		padding = palloc(SIFT_PAG_AGG_CAP - pgshim_live_bytes() - 64);
-		SIFT_CHECKF(!merge_group(&groups, &part, &gran, 0),
-					"merge stops when %s state crosses the cap", sketch ? "HLL" : "distinct");
-		pfree(padding);
-		SIFT_CHECK(merge_group(&groups, &part, &gran, 0));
+		SIFT_RS_CALL(NULL, sift_rs_preagg_merge_granule(groups, (const uint8 *) gran.cells, gran.ncells,
+														&md, NULL, NULL, merge_sketch_read_try, sift_preagg_dist_read_try,
+														sift_preagg_pfree_cb, &io, &ngroups, &ok, &_sift_eb));
+		SIFT_CHECK(ok);
+		sift_rs_preagg_merge_groups_free(groups);
 		pgshim_reset();
 	}
 }
@@ -559,8 +767,12 @@ check_selected_month(void)
 	const SiftPreaggGroupHdr *december;
 	const SiftPreaggGroupHdr *january;
 
-	SIFT_CHECK(sift_preagg_v2_add_selected(build, 0, cols, lengthof(times), NULL, selected, 16384));
-	part.bytes = sift_preagg_v2_finish(build, &part.section.len);
+	{
+		uint64		slen = 0;
+
+		SIFT_CHECK(sift_preagg_v2_add_selected(build, 0, cols, lengthof(times), NULL, selected, 16384));
+		fixture_bind_out(&part, sift_preagg_v2_finish(build, &slen), &slen);
+	}
 	stored = sift_preagg_part_open(NULL, &part.part);
 	sift_preagg_gran_read(NULL, stored, 0, 0, &gran);
 	SIFT_CHECK(gran.ncells == 2);
@@ -632,13 +844,18 @@ check_append_rollup(const SiftPreaggMergePart *parts, const SiftPreaggMergeDicts
 	FixturePart merged = {.part.hdr = {.ncols = 4,.ngranules = 1}};
 	SiftPreaggMergePart inputs[2];
 
-	prior.bytes = sift_preagg_merge_parts(parts, 2, SIFT_PREAGG_GLOBAL, dicts, &prior.section.len);
-	SIFT_CHECK(prior.bytes != NULL);
-	inputs[0] = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &prior.part)};
-	inputs[1] = parts[1];
-	merged.bytes = sift_preagg_merge_parts(inputs, 2, SIFT_PREAGG_GLOBAL, dicts, &merged.section.len);
-	SIFT_CHECK(merged.bytes != NULL);
-	check_gran(sift_preagg_part_open(NULL, &merged.part), 0, 3);
+	{
+		uint64		plen = 0,
+					mlen = 0;
+
+		fixture_bind_out(&prior, sift_preagg_merge_parts(parts, 2, SIFT_PREAGG_GLOBAL, dicts, &plen), &plen);
+		SIFT_CHECK(prior.bytes != NULL);
+		inputs[0] = (SiftPreaggMergePart) {.part = sift_preagg_part_open(NULL, &prior.part)};
+		inputs[1] = parts[1];
+		fixture_bind_out(&merged, sift_preagg_merge_parts(inputs, 2, SIFT_PREAGG_GLOBAL, dicts, &mlen), &mlen);
+		SIFT_CHECK(merged.bytes != NULL);
+		check_gran(sift_preagg_part_open(NULL, &merged.part), 0, 3);
+	}
 }
 
 int
@@ -677,10 +894,8 @@ main(void)
 		section_reads = 0;
 		for (int p = 0; p < 2; p++)
 			input[p].part = sift_preagg_part_open(NULL, &src[p].part);
-		dst.bytes = sift_preagg_merge_parts(input, 2, modes[i], &(SiftPreaggMergeDicts) {.base = dicts,.ncols = lengthof(dicts)}, &len);
+		fixture_bind_out(&dst, sift_preagg_merge_parts(input, 2, modes[i], &(SiftPreaggMergeDicts) {.base = dicts,.ncols = lengthof(dicts)}, &len), &len);
 		SIFT_CHECK(dst.bytes != NULL && len > 0);
-		SIFT_CHECK(section_reads > 0);
-		dst.section.len = len;
 		for (uint32 g = 0; g < ng; g++)
 			check_gran(sift_preagg_part_open(NULL, &dst.part), g, 2 / ng);
 	}

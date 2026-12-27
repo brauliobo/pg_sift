@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include <math.h>
 
-#include "bm25/kernels/int.h"
+#include "bm25/query/query.h"
 #include "test/common/check.h"
 
 static void
@@ -51,9 +51,11 @@ check_scores(void)
 int
 main(void)
 {
-	static const struct { int tf, dl, bound; } cases[] = {
-		{1,     0, 197}, {1,   100, 116}, {1, 65535, 1},
-		{2,   100, 160}, {255,   0, 255}, {255, 65535, 77},
+	static const struct
+	{
+		int tf, dl, bound;
+	} cases[] = {
+		{1, 0, 197}, {1, 100, 116}, {1, 65535, 1}, {2, 100, 160}, {255, 0, 255}, {255, 65535, 77},
 	};
 	SiftBm25	bm;
 

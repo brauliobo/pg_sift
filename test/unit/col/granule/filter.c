@@ -8,15 +8,12 @@
 
 #include "lib/stringinfo.h"
 
-#include "col/codec/codec.h"
-#include "col/compress.h"
-#include "col/granule/cfilt/cc.h"
-#include "col/granule/cfilt/str_simd.h"
+#include "col/hll.h"
+#include "col/ffi.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
-#include "core/par/arena.h"
+#include "core/sift.h"
 #include "core/cpu.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -626,7 +623,8 @@ level_use(SiftSimdLevel l)
 	sift_cpu.active = l;
 	sift_cck = sift_cc_kernels_for(l);
 	sift_colk = sift_col_kernels_for(l);
-	sift_cf_simd = sift_cf_simd_for(l); sift_like_simd = sift_like_simd_for(l);
+	sift_cf_simd = sift_cf_simd_for(l);
+	sift_like_simd = sift_like_simd_for(l);
 }
 
 /* ---- the kernels on the chunks of the codec: sets and ranges of keys, on every node the writer makes of five shapes of keys and six policies ---- */

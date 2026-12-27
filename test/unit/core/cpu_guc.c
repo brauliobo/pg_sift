@@ -10,3 +10,10 @@ DefineCustomEnumVariable(const char *name, const char *short_desc, const char *l
 	*value = boot;
 	assign(boot, NULL);
 }
+
+void
+sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *))
+{
+	*var = boot;
+	assign(boot, NULL);
+}

@@ -77,6 +77,7 @@ SELECT same(repeat('(', 30) || 'tok5' || repeat(')', 30));
 
 SELECT hits(repeat('(', 100000) || 'tok5' || repeat(')', 100000));
 ERROR:  sift query: nesting deeper than 1024 at position 1025
+HINT:  Nest fewer groups.
 CONTEXT:  sift index "public.q_idx"
 SQL statement "SELECT count(*) FROM q WHERE body @@> $1"
 PL/pgSQL function hits(text) line 4 at EXECUTE
@@ -170,11 +171,13 @@ SELECT hits('/(((((((((((a*)*)*)*)*)*)*)*)*)*)*)*b/');
 
 SELECT hits('/' || repeat('a?', 5000) || '/');
 ERROR:  sift query: regular expression longer than 1000 bytes at position 1
+HINT:  Use a shorter regular expression.
 CONTEXT:  sift index "public.q_idx"
 SQL statement "SELECT count(*) FROM q WHERE body @@> $1"
 PL/pgSQL function hits(text) line 4 at EXECUTE
 SELECT hits('/' || repeat('(', 3000) || 'a' || repeat(')', 3000) || '/');
 ERROR:  sift query: regular expression longer than 1000 bytes at position 1
+HINT:  Use a shorter regular expression.
 CONTEXT:  sift index "public.q_idx"
 SQL statement "SELECT count(*) FROM q WHERE body @@> $1"
 PL/pgSQL function hits(text) line 4 at EXECUTE
@@ -187,6 +190,7 @@ SELECT hits('tok5^0');
 
 SELECT hits('tok5^99999999999999999999');
 ERROR:  sift query: boost must be between 0 and 1e+18 at position 6
+HINT:  Use a smaller boost value.
 CONTEXT:  sift index "public.q_idx"
 SQL statement "SELECT count(*) FROM q WHERE body @@> $1"
 PL/pgSQL function hits(text) line 4 at EXECUTE

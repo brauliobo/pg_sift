@@ -1,0 +1,363 @@
+use crate::f2::manifest::col_delta::sift_col_delta_decode_col;
+use crate::f2::manifest::col_delta_types::{CSiftColDeltaPatch, CSiftColDeltaStage};
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPartSpec};
+use crate::f2::storage::col_delta::{
+    CD_ATT_TID_REMAP, CD_COMPAT_NATIVE_MVCC, CMetaCommon, check_interrupts, run_pg,
+    sift_cd_pg_col_info, sift_cd_pg_host_load_info_try, sift_cd_pg_part_spec_clone_try,
+    sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
+    sift_cd_pg_vis_filter,
+};
+use crate::f2::storage::common::pg_alloc_in;
+use crate::f2::storage::l0::ops::CStageBy;
+use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
+use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
+use crate::host::sift_col_shred_reset_keys;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
+use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
+use sift_host::SiftError;
+pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
+    vis_ctx: *mut c_void,
+    tidx: *const c_void,
+    tids: *const u64,
+    nrows: u16,
+    sel_mask: *mut u64,
+) -> u16 {
+    unsafe { sift_cd_pg_vis_filter(vis_ctx, tidx, tids, nrows, sel_mask) }
+}
+pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(
+    _store: *const CSiftF2Store,
+    meta: *const CMetaCommon,
+) -> bool {
+    unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
+}
+fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8, SiftError> {
+    if src.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let dst = pg_alloc_in(cx, len, false)?;
+    if len > 0 {
+        unsafe { ptr::copy_nonoverlapping(src, dst, len) };
+    }
+    Ok(dst)
+}
+fn dup_cstr_in_cx(cx: *mut HostMemCtx, src: *const c_char) -> Result<*mut c_char, SiftError> {
+    unsafe {
+        let bytes = if src.is_null() {
+            b"".as_slice()
+        } else {
+            CStr::from_ptr(src).to_bytes()
+        };
+        let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
+        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
+        Ok(dst.cast::<c_char>())
+    }
+}
+unsafe fn host_load_options_impl(
+    rel: *mut HostRel,
+    s: *mut CSiftF2Store,
+    cx: *mut HostMemCtx,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
+            (ptr::null(), ptr::null(), ptr::null(), ptr::null());
+        let mut track = false;
+        let mut eb = SiftErrBuf::default();
+        let st = sift_cd_pg_host_load_info_try(
+            rel,
+            cx,
+            &mut r_raw,
+            &mut f_raw,
+            &mut skip_s,
+            &mut tslice_s,
+            &mut track,
+            &mut eb,
+        );
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let mut schema = ptr::null();
+        sift_cd_pg_col_info(
+            ptr::null_mut(),
+            r_raw,
+            0,
+            ptr::null_mut(),
+            &mut schema,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        let (st_ref, f) = (&mut *s, &*f_raw);
+        let empty = dup_cstr_in_cx(cx, ptr::null())?;
+        st_ref.opts.key_order = empty;
+        st_ref.opts.paths = empty;
+        st_ref.opts.compression = empty;
+        st_ref.opts.scope = empty;
+        st_ref.opts.connect = empty;
+        st_ref.opts.preagg = empty;
+        st_ref.opts.sketches = empty;
+        st_ref.opts.skip_index = dup_cstr_in_cx(cx, skip_s)?;
+        st_ref.opts.time_slice = dup_cstr_in_cx(cx, tslice_s)?;
+        st_ref.opts.auto_maint = true;
+        st_ref.opts.vacuum_truncate = true;
+        st_ref.opts.track_changes = track;
+        st_ref.host_data = r_raw.cast_mut();
+        st_ref.schema = schema.cast_mut();
+        st_ref.ncols = f.ncols;
+        let nc = f.ncols.max(0) as usize;
+        st_ref.kinds = copy_in_cx(cx, f.kinds.cast(), nc * core::mem::size_of::<i32>())?.cast();
+        st_ref.hints = copy_in_cx(cx, f.hints, nc)?;
+        st_ref.scales = copy_in_cx(cx, f.scales, nc)?;
+        st_ref.parent = copy_in_cx(cx, f.parent.cast(), nc * core::mem::size_of::<i16>())?.cast();
+        st_ref.has_groups = f.has_groups;
+        st_ref.time_unit = f.time_unit;
+        st_ref.epoch_kind = f.epoch_kind;
+        st_ref.epoch_mult = f.epoch_mult;
+        let natts = st_ref.natts.max(0) as usize;
+        let att_first =
+            pg_alloc_in(cx, (natts + 1) * core::mem::size_of::<c_int>(), false)?.cast::<c_int>();
+        let leaf_attno =
+            pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<i16>(), false)?.cast::<i16>();
+        for a in 0..=natts {
+            *att_first.add(a) = -1;
+        }
+        for i in (0..nc).rev() {
+            let a = (*(*schema).cols.add(i)).attno as usize;
+            let mut is_json = false;
+            sift_cd_pg_col_info(
+                ptr::null_mut(),
+                r_raw,
+                a as c_int,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut is_json,
+            );
+            *leaf_attno.add(i) = a as i16;
+            *att_first.add(a) = i as c_int;
+            st_ref.has_jsonb = st_ref.has_jsonb || is_json;
+        }
+        st_ref.att_first = att_first;
+        st_ref.leaf_attno = leaf_attno;
+        st_ref.key_leaf =
+            copy_in_cx(cx, f.key_leaf.cast(), nc * core::mem::size_of::<bool>())?.cast();
+        st_ref.key_len = copy_in_cx(cx, f.key_len.cast(), nc * core::mem::size_of::<u16>())?.cast();
+        st_ref.key_attno =
+            copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
+        let key_name = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?
+            .cast::<*const c_char>();
+        for (i, &kptr) in sift_pg_base::guard::opt_slice(f.key, nc).iter().enumerate() {
+            if !kptr.is_null() {
+                let klen = (*f.key_len.add(i)) as usize;
+                let buf = pg_alloc_in(cx, klen + 1, true)?;
+                ptr::copy_nonoverlapping(kptr.cast::<u8>(), buf, klen);
+                *key_name.add(i) = buf.cast::<c_char>();
+            }
+        }
+        st_ref.key_name = key_name;
+        st_ref.has_keys = f.has_keys;
+        st_ref.nkey = f.nkey;
+        st_ref.key_cols = f.key_cols;
+        let mut eb2 = SiftErrBuf::default();
+        let st2 = sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec, &mut eb2);
+        sift_pg_base::pg::error::check_status(st2, &eb2)?;
+        st_ref.spec.kinds = st_ref.kinds;
+        st_ref.spec.hints = st_ref.hints;
+        st_ref.spec.scales = st_ref.scales;
+        st_ref.spec.sort_cols = st_ref.key_cols.as_mut_ptr();
+        st_ref.spec.key_leaf = if st_ref.has_keys {
+            st_ref.key_leaf
+        } else {
+            ptr::null_mut()
+        };
+        st_ref.spec.parent = if st_ref.has_groups {
+            st_ref.parent
+        } else {
+            ptr::null_mut()
+        };
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_rs_cd_host_load_options(
+    rel: *mut HostRel,
+    s: *mut CSiftF2Store,
+    cx: *mut HostMemCtx,
+) {
+    run_pg(rel, || unsafe { host_load_options_impl(rel, s, cx) });
+}
+pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(
+    rel: *mut HostRel,
+    _store: *const CSiftF2Store,
+) {
+    let mut shred = ptr::null_mut();
+    unsafe {
+        sift_cd_pg_col_info(
+            rel,
+            ptr::null(),
+            0,
+            &mut shred,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        sift_col_shred_reset_keys(shred.cast());
+    }
+}
+pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
+    s: *const CSiftF2Store,
+    attno: c_int,
+    key: *const c_char,
+    len: c_int,
+) -> c_int {
+    unsafe {
+        if s.is_null() || key.is_null() || len < 0 {
+            return -1;
+        }
+        let (st, want) = (
+            &*s,
+            core::slice::from_raw_parts(key.cast::<u8>(), len as usize),
+        );
+        for c in 0..st.ncols.max(0) as usize {
+            if *st.key_leaf.add(c)
+                && (*st.key_attno.add(c) as c_int) == attno
+                && (*st.key_len.add(c) as usize) == want.len()
+            {
+                let kp = *st.key_name.add(c);
+                if !kp.is_null() && core::slice::from_raw_parts(kp.cast::<u8>(), want.len()) == want
+                {
+                    return c as c_int;
+                }
+            }
+        }
+        -1
+    }
+}
+unsafe fn record_new_tid(rec: *const u8) -> Result<u64, SiftError> {
+    unsafe {
+        let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
+        let mut p = rec.add(core::mem::size_of::<SiftColDeltaEntryHdr>());
+        let end = rec.add(h.rec_bytes as usize);
+        let mut patch = CSiftColDeltaPatch::default();
+        for _ in 0..h.ncols {
+            p = sift_col_delta_decode_col(p, end, &mut patch);
+            if p.is_null() {
+                return Err(SiftError::invariant("invalid staged column delta record"));
+            }
+            if patch.attnum == CD_ATT_TID_REMAP {
+                return Ok(patch.val_bits);
+            }
+        }
+        Err(SiftError::invariant(
+            "staged column delta record missing TID remap",
+        ))
+    }
+}
+struct RestoreGuard {
+    rc: *mut c_void,
+}
+impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+        if !self.rc.is_null() {
+            let mut eb = SiftErrBuf::default();
+            let _ = unsafe { sift_cd_pg_restore_close_try(self.rc, &mut eb) };
+            self.rc = ptr::null_mut();
+        }
+    }
+}
+unsafe fn restore_rows_impl(
+    index: *mut HostRel,
+    st: *mut HostTransactionStage,
+    cd: *const CSiftColDeltaStage,
+    ord: *const c_int,
+    mut lo: c_int,
+    hi: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut rc = ptr::null_mut();
+        let mut eb = SiftErrBuf::default();
+        let open_st = sift_cd_pg_restore_open_try(index, &mut rc, &mut eb);
+        sift_pg_base::pg::error::check_status(open_st, &eb)?;
+        let guard = RestoreGuard { rc };
+        while cd.is_null() || lo < hi {
+            check_interrupts()?;
+            let (new_tid, old_tid, by) = if cd.is_null() {
+                let mut ntid = 0u64;
+                let mut by: CStageBy = zeroed();
+                let mut popped = false;
+                sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
+                if !popped {
+                    break;
+                }
+                (ntid, 0u64, by)
+            } else {
+                let idx = (*ord.add(lo as usize)) as usize;
+                lo += 1;
+                let it = &*(*cd).items.add(idx);
+                if it.rec.is_null() {
+                    continue;
+                }
+                let h = ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>());
+                let old_tid = ((h.tid_blk as u64) << 16) | (h.tid_off as u64);
+                let new_tid = record_new_tid(it.rec)?;
+                let by = CStageBy {
+                    xid: h.xmin,
+                    cid: h.cid,
+                    sub: it.subxid,
+                    ..Default::default()
+                };
+                (new_tid, old_tid, by)
+            };
+            let mut step_eb = SiftErrBuf::default();
+            let sst = sift_cd_pg_restore_step_try(
+                guard.rc,
+                st,
+                new_tid,
+                old_tid,
+                !cd.is_null(),
+                by,
+                &mut step_eb,
+            );
+            sift_pg_base::pg::error::check_status(sst, &step_eb)?;
+        }
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_cdi_restore_updates(
+    index: *mut HostRel,
+    st: *mut HostTransactionStage,
+) {
+    run_pg(index, || unsafe {
+        restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0)
+    });
+}
+pub unsafe fn sift_cdi_fallback(
+    index: *mut HostRel,
+    cd: *const CSiftColDeltaStage,
+    ord: *const c_int,
+    lo: c_int,
+    hi: c_int,
+) {
+    run_pg(index, || {
+        let mut f_ptr = ptr::null();
+        unsafe {
+            sift_cd_pg_col_info(
+                index,
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut f_ptr,
+                ptr::null_mut(),
+            );
+            let mut st_ptr = ptr::null_mut();
+            let mut seb = SiftErrBuf::default();
+            let gs = sift_r3_stage_get(
+                index,
+                (&(*f_ptr).spec as *const CSiftPartSpec).cast(),
+                &mut st_ptr,
+                &mut seb,
+            );
+            sift_pg_base::pg::error::check_status(gs, &seb)?;
+            restore_rows_impl(index, st_ptr, cd, ord, lo, hi)
+        }
+    });
+}

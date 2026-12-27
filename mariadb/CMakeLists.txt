@@ -38,21 +38,16 @@ message(STATUS "MariaDB headers: ${MDB_INC} (${MDB_VER})")
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION SIFT_VERSION LIMIT_COUNT 1)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
-set(SRC ${ROOT}/src)
-# the sources include each other by their path from src/ (src/agg and src/compat: see src/areas.mk)
-set(SIFT_INCDIRS ${SRC})
-
-# the portable core: the .c files of the list every host shares
-file(STRINGS ${SRC}/portable.list portable REGEX "^[^#].*\\.c$")
-list(TRANSFORM portable PREPEND ${SRC}/)
+set(SIFT_INCDIRS ${ROOT}/include ${ROOT})
 
 # the host: the C library vocabulary of sqlite/host (its host.c and its regular expression engine as they are), the mapped store and the glue
-set(HOST ${ROOT}/sqlite/host/host.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
-  ${ROOT}/sqlite/host/regex.c ${ROOT}/sqlite/host/regex_parse.c ${ROOT}/sqlite/host/regex_exec.c host/store.c host/stubs.c)
+set(HOST ${ROOT}/sqlite/host/core.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
+  ${ROOT}/sqlite/host/rs.c ${ROOT}/sqlite/host/bm25.c ${ROOT}/sqlite/host/core_util.c ${ROOT}/sqlite/host/regex.c ${ROOT}/sqlite/host/regex_parse.c ${ROOT}/sqlite/host/regex_exec.c host/store.c host/stubs.c host/rs_store.c)
+set_source_files_properties(${ROOT}/sqlite/host/rs.c PROPERTIES COMPILE_DEFINITIONS SIFT_RS_EXTERNAL_STORE)
 set(GLUE engine.c docs.c persist.c delta.c query.c feed.c merge.c cfg_check.c)
 set(UDF udf.c udf_host.c udf_query.c udf_drain.c)
 
-add_library(sift_engine OBJECT ${portable} ${HOST} ${GLUE})
+add_library(sift_engine OBJECT ${HOST} ${GLUE})
 target_include_directories(sift_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR} ${SIFT_INCDIRS})
 target_compile_definitions(sift_engine PRIVATE _GNU_SOURCE SIFT_HOST_MARIADB
   SIFT_MDB_SERVER_VERSION="${MDB_VER}" SIFT_MDB_RELEASE="${SIFT_VERSION}")
@@ -65,18 +60,40 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(
   target_compile_options(sift_engine PRIVATE -march=armv8-a -mtune=generic)
 endif()
 
-# function multi-versioning of the hot loops (src/core/fmv.h): OFF compiles the baseline body only
+# function multi-versioning of the hot loops: OFF compiles the baseline body only
 option(SIFT_FMV "Compile the hot loops as multi-versioned functions" ON)
 if(NOT SIFT_FMV)
   target_compile_definitions(sift_engine PRIVATE SIFT_FMV_DISABLE=1)
 endif()
 
+# Build the Rust static library (libsift_rs.a) for the embedded host.
+set(SIFT_CARGO_TARGET ${CMAKE_CURRENT_BINARY_DIR}/cargo)
+set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_rs.a)
+file(GLOB_RECURSE SIFT_RS_SRCS
+  ${ROOT}/rust/Cargo.toml
+  ${ROOT}/rust/Cargo.lock
+  ${ROOT}/rust/.cargo/config.toml
+  ${ROOT}/rust/crates/*/Cargo.toml
+  ${ROOT}/rust/crates/*/src/*.rs)
+add_custom_command(
+  OUTPUT ${SIFT_RS_LIB}
+  COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=${SIFT_CARGO_TARGET}
+    cargo build --manifest-path ${ROOT}/rust/Cargo.toml -p sift-ffi --lib --locked
+    --profile release --no-default-features --features host-embed
+  DEPENDS ${SIFT_RS_SRCS}
+  COMMENT "Building libsift_rs.a (host-embed)")
+add_custom_target(sift_rs_build DEPENDS ${SIFT_RS_LIB})
+
 # the UDFs include MariaDB headers and nothing of the engine
 add_library(sift_udf SHARED ${UDF} $<TARGET_OBJECTS:sift_engine>)
+add_dependencies(sift_udf sift_rs_build)
 set_target_properties(sift_udf PROPERTIES PREFIX "lib" OUTPUT_NAME sift_udf)
 target_include_directories(sift_udf PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${MDB_INC} ${MDB_INC}/private)
 set_source_files_properties(${UDF} PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-Wall")
-target_link_libraries(sift_udf PRIVATE m ${CMAKE_DL_LIBS} Threads::Threads -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(SIFT_RS_LINK_EXTRA -static-libgcc)
+endif()
+target_link_libraries(sift_udf PRIVATE ${SIFT_RS_LIB} ${SIFT_RS_LINK_EXTRA} m ${CMAKE_DL_LIBS} Threads::Threads -Wl,--exclude-libs,ALL -Wl,-Bsymbolic)
 
 install(TARGETS sift_udf LIBRARY DESTINATION lib/mysql/plugin)
 install(FILES sql/functions.sql sql/sift.sql DESTINATION share/sift)

@@ -1,0 +1,354 @@
+use crate::f2::manifest::fsm::alloc::{
+    sift_rs_fsm_alloc_meta_page, sift_rs_fsm_grow_meta, sift_rs_fsm_meta_has_spare,
+};
+use crate::f2::manifest::fsm::check::sift_rs_fsm_stats_fast;
+use crate::f2::manifest::fsm::core::sift_fsm_slab_insert;
+use crate::f2::manifest::fsm::ops::{
+    sift_rs_fsm_meta_below_reserve, sift_rs_fsm_slab_free_class, sift_rs_fsm_slab_take_window,
+};
+use crate::f2::manifest::fsm::page::{sift_fsm_root_seal, sift_fsm_slab_page_seal};
+use crate::f2::manifest::fsm::rt::{
+    fsm_meta_mut, high_water_check_inner, pop_class_in_inner, read_root_inner,
+    set_high_water_inner, sift_fsm_high_water,
+};
+use crate::f2::manifest::fsm::rt_chain::{
+    dir_add_inner, dir_put_inner, dir_read_inner, sift_fsm_dir_fits, sift_fsm_dir_free,
+};
+use crate::f2::manifest::fsm::rt_lists::{slab_mark_inner, slab_pick_inner, slab_take_inner};
+use crate::f2::manifest::fsm::rt_reclaim::{
+    queue_new_head_inner, release_mvcc_in_inner, release_room_inner,
+};
+use crate::f2::manifest::fsm::rt_sweep::sift_fsm_track_alloc;
+use crate::f2::manifest::fsm::slab_sweep::{
+    sift_rs_fsm_eval_meta_batch_take, sift_rs_fsm_expand_pool_window,
+};
+use crate::f2::manifest::pg_io::{
+    BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CFsmCtx, CSiftXlog, PgBuf, PgXlog, XLOG_PAGE_LIMIT,
+    pg_call_res, pg_check_interrupts, sift_f2_pg_point_try, sift_f2_pg_rel_locator,
+};
+use crate::f2::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftFsmStats};
+use crate::host::sift_lease_page_drain;
+use core::ffi::c_int;
+use core::ptr;
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+use sift_f2_fsm::wire::{
+    SIFT_FSM_META_SLAB, SIFT_FSM_POOL_SPAN, SIFT_FSM_SLAB_FIRST, SIFT_FSM_SLABS_OFF,
+    SIFT_FSM_STRUCT_OFF, SIFT_FSM_VERSION, SiftFsmExtent, SiftFsmStructQueue,
+};
+use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
+use sift_host::SiftError;
+use sift_shm::RelFileLocator;
+const SIFT_FSM_SMALL_SLAB_LIMIT: u32 = 3;
+const SIFT_FSM_SMALL_META_RESERVE: u32 = 8;
+const SIFT_FSM_META_RESERVE: u32 = 16;
+#[inline]
+pub(crate) unsafe fn root_slabs_hdr(root: *mut u8) -> *mut CSiftFsmSlabTableHdr {
+    unsafe { root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF).cast() }
+}
+#[inline]
+pub(crate) unsafe fn fsm_struct_mut<'a>(root: *mut u8) -> &'a mut SiftFsmStructQueue {
+    unsafe {
+        &mut *root
+            .add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF)
+            .cast::<SiftFsmStructQueue>()
+    }
+}
+#[inline]
+unsafe fn next_slab_blocks(t: *const CSiftFsmSlabTableHdr) -> u32 {
+    unsafe {
+        let ns = (*t).nslabs;
+        let slabs = t.add(1).cast::<sift_f2_fsm::wire::SiftFsmSlab>();
+        let mut total = 0u32;
+        for i in 0..ns as usize {
+            total = total.saturating_add((*slabs.add(i)).nblocks);
+        }
+        if ns + 1 > SIFT_FSM_SMALL_SLAB_LIMIT {
+            let res = if ns + 1 <= SIFT_FSM_SMALL_SLAB_LIMIT {
+                SIFT_FSM_SMALL_META_RESERVE
+            } else {
+                SIFT_FSM_META_RESERVE
+            };
+            total = total.max(res + 1);
+        }
+        let mut n = SIFT_FSM_SLAB_FIRST;
+        while n < total && n < SIFT_FSM_META_SLAB {
+            n *= 2;
+        }
+        n
+    }
+}
+#[inline]
+fn ceil_log2_32(x: u32) -> i32 {
+    if x <= 1 {
+        0
+    } else {
+        (32 - (x - 1).leading_zeros()) as i32
+    }
+}
+pub(crate) unsafe fn sift_fsm_slab_add(root: *mut u8, start: u32, nblocks: u32) {
+    unsafe {
+        let _ = sift_fsm_slab_insert(root_slabs_hdr(root), start, nblocks);
+        fsm_meta_mut(root).meta_free_count += nblocks;
+    }
+}
+fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
+    unsafe {
+        let mut x = PgXlog::start(c.rel, c.buf0)?;
+        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+        let mut nblocks = next_slab_blocks(root_slabs_hdr(root_buf.page));
+        let cls =
+            sift_rs_fsm_slab_free_class(fsm_meta_mut(root_buf.page), ceil_log2_32(nblocks), split);
+        if (*root_slabs_hdr(root_buf.page)).chain == 0 || cls < 0 {
+            let _ = x.register_borrowed(c.buf0, 0)?;
+        }
+        let root = x.register_owned(root_buf, 0)?;
+        let mut e = SiftFsmExtent {
+            start: INVALID_BLOCK_NUMBER,
+            nblocks: 0,
+            fence: 0,
+        };
+        let mut emptied = INVALID_BLOCK_NUMBER;
+        if cls >= 0 {
+            let popped = pop_class_in_inner(c, &mut x.raw, root, cls, &mut e, &mut emptied)?;
+            if !popped {
+                return Err(SiftError::invariant(
+                    "the free slab extent exists under the allocator lock",
+                ));
+            }
+            nblocks = nblocks.min(e.nblocks);
+        } else {
+            e.start = sift_fsm_high_water(c);
+            high_water_check_inner(e.start, nblocks)?;
+            set_high_water_inner(c, &mut x.raw, e.start + nblocks)?;
+        }
+        sift_f2_pg_point_try(c"sift-fsm-claim-slab".as_ptr())?;
+        let mut d = dir_read_inner(c.rel, root, &mut x.raw)?;
+        let res: Result<Option<u32>, SiftError> = (|| {
+            dir_add_inner(&mut d, c, e.start, nblocks)?;
+            if e.nblocks > nblocks {
+                let rest = CSiftExtent {
+                    start: e.start + nblocks,
+                    nblocks: e.nblocks - nblocks,
+                };
+                if x.raw.n == XLOG_PAGE_LIMIT {
+                    return Ok(None);
+                }
+                release_mvcc_in_inner(c.rel, &mut x.raw, root, &[rest], 0)?;
+            }
+            if emptied != INVALID_BLOCK_NUMBER && sift_fsm_dir_fits(&d, emptied) {
+                dir_put_inner(&mut d, emptied)?;
+                emptied = INVALID_BLOCK_NUMBER;
+            }
+            Ok(Some(emptied))
+        })();
+        sift_fsm_dir_free(&mut d);
+        let Some(emptied_out) = res? else {
+            x.abort();
+            return claim_slab_record(c, false);
+        };
+        sift_fsm_root_seal(root);
+        x.finish()?;
+        Ok(emptied_out)
+    }
+}
+pub(crate) fn stats_fast_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftFsmStats, SiftError> {
+    let mut st = CSiftFsmStats::default();
+    unsafe { sift_rs_fsm_stats_fast(rel, &mut st) }?;
+    Ok(st)
+}
+pub(crate) fn claim_slab_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
+    unsafe {
+        pg_check_interrupts()?;
+        let before = stats_fast_inner(c.rel)?.meta_free;
+        let split = {
+            let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+            let want = ceil_log2_32(next_slab_blocks(root_slabs_hdr(root_buf.page)));
+            let m = fsm_meta_mut(root_buf.page);
+            m.meta_free_count > 0 && sift_rs_fsm_slab_free_class(m, want, true) > want
+        };
+        if split && !release_room_inner(c.rel, 1)? {
+            queue_new_head_inner(c)?;
+        }
+        let emptied = claim_slab_record(c, split)?;
+        if emptied != INVALID_BLOCK_NUMBER {
+            slab_mark_inner(c.rel, &emptied, 1, true)?;
+        }
+        if stats_fast_inner(c.rel)?.meta_free <= before {
+            return Err(SiftError::corrupt_index(
+                "Claiming an allocator slab did not make metadata pages available.",
+            ));
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn adopt_slabs_inner(
+    ctx: &mut CFsmCtx,
+    ext: &[CSiftExtent],
+    n: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        if n <= 0 || ext.is_empty() {
+            return Ok(());
+        }
+        let rel = ctx.rel;
+        for &e in ext {
+            let mut x = PgXlog::start(rel, ctx.buf0)?;
+            let _ = x.register_borrowed(ctx.buf0, 0)?;
+            let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
+            let root = x.register_owned(root_buf, 0)?;
+            let mut d = dir_read_inner(rel, root, &mut x.raw)?;
+            let res = dir_add_inner(&mut d, ctx, e.start, e.nblocks);
+            sift_fsm_dir_free(&mut d);
+            res?;
+            sift_fsm_root_seal(root);
+            x.finish()?;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_fsm_meta_has_spare(rel: *mut sift_abi::HostRel) -> bool {
+    pg_call_res(rel, || {
+        let mut spare = false;
+        unsafe { sift_rs_fsm_meta_has_spare(rel, &mut spare) }?;
+        Ok(spare)
+    })
+}
+pub(crate) fn slab_drain_pool_inner(c: &CFsmCtx) -> Result<(), SiftError> {
+    unsafe {
+        let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
+        let loc = sift_f2_pg_rel_locator(c.rel).cast::<RelFileLocator>();
+        let n = sift_lease_page_drain(loc, pages.as_mut_ptr());
+        if n > 0 {
+            slab_mark_inner(c.rel, pages.as_ptr(), n, true)?;
+        }
+        Ok(())
+    }
+}
+pub(crate) fn grow_meta_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
+    unsafe { sift_rs_fsm_grow_meta(core::ptr::from_mut(c).cast()) }
+}
+pub(crate) fn slab_meta_take_inner(c: &CFsmCtx) -> Result<u32, SiftError> {
+    unsafe {
+        let mut x = PgXlog::start(c.rel, INVALID_BUFFER)?;
+        let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
+        let root = x.register_owned(root_buf, 0)?;
+        let below = c.shared && {
+            let m = fsm_meta_mut(root);
+            let ns = (*root_slabs_hdr(root)).nslabs;
+            let sp = if m.version == SIFT_FSM_VERSION {
+                fsm_struct_mut(root).blocks
+            } else {
+                0
+            };
+            sift_rs_fsm_meta_below_reserve(m.meta_free_count, ns, m.quarantine_extents, sp)
+        };
+        let blk = if below {
+            INVALID_BLOCK_NUMBER
+        } else {
+            slab_take_inner(c.rel, &mut x.raw, root)?
+        };
+        if blk == INVALID_BLOCK_NUMBER {
+            x.abort();
+        } else {
+            sift_fsm_root_seal(root);
+            x.finish()?;
+        }
+        Ok(blk)
+    }
+}
+pub(crate) unsafe fn slab_take_window_inner(
+    rel: *mut sift_abi::HostRel,
+    x: *mut CSiftXlog,
+    root: *mut u8,
+    n: c_int,
+    lo: &mut u32,
+    mask: &mut u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut page = ptr::null_mut();
+        let s = slab_pick_inner(rel, x, root, &mut page)?;
+        *mask = 0;
+        if s.is_null() {
+            return Ok(());
+        }
+        {
+            let got = sift_rs_fsm_slab_take_window(s, n as u32, lo, mask);
+            fsm_meta_mut(root).meta_free_count -= got;
+            if page != root {
+                sift_fsm_slab_page_seal(page);
+            }
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_fsm_slab_take_window(
+    rel: *mut sift_abi::HostRel,
+    x: &mut CSiftXlog,
+    root: *mut u8,
+    n: c_int,
+    lo: &mut u32,
+    mask: &mut u32,
+) {
+    pg_call_res(rel, || unsafe {
+        slab_take_window_inner(rel, x, root, n, lo, mask)
+    });
+}
+pub(crate) fn alloc_meta_batch_inner(
+    rel: *mut sift_abi::HostRel,
+    out: &mut [u32; SIFT_FSM_POOL_SPAN as usize],
+    pool_lost: bool,
+) -> Result<i32, SiftError> {
+    unsafe {
+        sift_fsm_track_alloc(rel);
+        let _buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+        let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
+        let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
+        let root = x.register_owned(root_buf, 0)?;
+        let mut limit = 0i32;
+        (sift_rs_fsm_eval_meta_batch_take(
+            root.cast_const(),
+            pool_lost,
+            true,
+            SIFT_FSM_POOL_SPAN,
+            &mut limit,
+        ))?;
+        if limit <= 0 {
+            x.abort();
+            return Ok(limit);
+        }
+        let (mut lo, mut mask) = (0u32, 0u32);
+        {
+            sift_fsm_slab_take_window(rel, &mut x.raw, root, limit, &mut lo, &mut mask);
+            let m = fsm_meta_mut(root);
+            m.pool_lo = lo;
+            m.pool_mask = mask;
+        }
+        let mut got = 0u32;
+        (sift_rs_fsm_expand_pool_window(
+            lo,
+            mask,
+            SIFT_FSM_POOL_SPAN,
+            out.as_mut_ptr(),
+            SIFT_FSM_POOL_SPAN,
+            &mut got,
+        ))?;
+        sift_fsm_root_seal(root);
+        x.finish()?;
+        Ok(got as i32)
+    }
+}
+pub(crate) fn free_meta_batch_inner(
+    rel: *mut sift_abi::HostRel,
+    blks: &[u32],
+) -> Result<(), SiftError> {
+    if blks.is_empty() {
+        return Ok(());
+    }
+    let _buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+    unsafe { slab_mark_inner(rel, blks.as_ptr(), blks.len() as c_int, true) }
+}
+pub(crate) fn alloc_meta_page_inner(c: &mut CFsmCtx, grew: &mut bool) -> Result<u32, SiftError> {
+    let mut blk = INVALID_BLOCK_NUMBER;
+    unsafe { sift_rs_fsm_alloc_meta_page(core::ptr::from_mut(c).cast(), &mut blk, grew) }?;
+    Ok(blk)
+}

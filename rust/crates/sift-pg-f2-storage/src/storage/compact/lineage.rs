@@ -1,0 +1,164 @@
+pub use crate::f2::storage::abi::structs::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
+use crate::guard::opt_slice;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::ptr;
+pub use sift_abi::ffi::CSiftCompactLineageHdr;
+use sift_f2_compact::digest::{CompactLineageDict, CompactLineageGran, CompactLineageSrc};
+use sift_f2_compact::lineage_codec::{
+    DictMapLookup, lineage_dict_map_lookup, lineage_gmap_is_concat,
+};
+use sift_f2_wire::transform_log::SiftTransformRun;
+const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
+/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/f2.h`, 16 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftCompactLineageDict {
+    pub src_idx: u16,
+    pub leaf: u16,
+    pub ncodes: u32,
+    pub off: u32,
+    pub flags: u32,
+}
+const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
+/// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/f2.h`, 120 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftCompactLineageView {
+    pub hdr: CSiftCompactLineageHdr,
+    pub sources: *const CSiftCompactLineageSrc,
+    pub grans: *const CSiftCompactLineageGran,
+    pub dicts: *const CSiftCompactLineageDict,
+    pub codes: *const u32,
+    pub gran_att_bloom: *const u64,
+    pub event_folded_gs: *mut c_void,
+    pub backing: *mut c_void,
+    pub legacy_join: bool,
+    pub _pad: [u8; 7],
+}
+const _: () = assert!(size_of::<CSiftCompactLineageView>() == 120);
+/// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftTransformPart {
+    pub r#gen: u64,
+    pub rows: u64,
+    pub ndead: u64,
+    pub dv_gen: u64,
+    pub delta_digest: u64,
+    pub ngranules: u32,
+    pub flags: u32,
+}
+const _: () = assert!(size_of::<CSiftTransformPart>() == 48);
+/// C-ABI mirror of `SiftTransformRun` (`src/col/f2/journal.h`, 24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftTransformRun {
+    pub src_idx: u32,
+    pub src_first: u32,
+    pub dst_idx: u32,
+    pub dst_first: u32,
+    pub count: u32,
+    pub flags: u32,
+}
+const _: () = assert!(size_of::<CSiftTransformRun>() == 24);
+#[inline]
+pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
+    CompactLineageSrc {
+        src_gen: s.src_gen,
+        dv_gen: s.dv_gen,
+        live_rows: s.live_rows,
+        ndead: s.ndead,
+        ngranules: s.ngranules,
+        flags: s.flags,
+        reserved: s.reserved,
+    }
+}
+#[inline]
+fn to_gran_rs(g: &CSiftCompactLineageGran) -> CompactLineageGran {
+    CompactLineageGran {
+        src_idx: g.src_idx,
+        src_granule: g.src_granule,
+        flags: g.flags,
+        reserved: g.reserved,
+    }
+}
+#[inline]
+fn to_dict_rs(d: &CSiftCompactLineageDict) -> CompactLineageDict {
+    CompactLineageDict {
+        src_idx: d.src_idx,
+        leaf: d.leaf,
+        ncodes: d.ncodes,
+        off: d.off,
+        flags: d.flags,
+    }
+}
+#[inline]
+pub(crate) fn to_xrun_c(r: SiftTransformRun) -> CSiftTransformRun {
+    CSiftTransformRun {
+        src_idx: r.src_idx,
+        src_first: r.src_first,
+        dst_idx: r.dst_idx,
+        dst_first: r.dst_first,
+        count: r.count,
+        flags: r.flags,
+    }
+}
+pub(crate) unsafe fn sift_rs_lineage_gmap_is_concat(
+    view: *const CSiftCompactLineageView,
+    out_ok: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ok = if let Some(v) = view.as_ref() {
+            let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
+                .iter()
+                .map(to_src_rs)
+                .collect();
+            let grans: Vec<CompactLineageGran> = opt_slice(v.grans, v.hdr.ngranules as usize)
+                .iter()
+                .map(to_gran_rs)
+                .collect();
+            lineage_gmap_is_concat(v.hdr.flags, &srcs, &grans)
+        } else {
+            false
+        };
+        out_ok.write(ok);
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_lineage_dict_map(
+    view: *const CSiftCompactLineageView,
+    src_idx: u32,
+    leaf: u16,
+    unmapped_out: *mut bool,
+    ncodes_out: *mut u32,
+    codes_ptr_out: *mut *const u32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        unmapped_out.write(false);
+        ncodes_out.write(0);
+        codes_ptr_out.write(ptr::null());
+        let Some(v) = view.as_ref() else {
+            return Ok(());
+        };
+        let srcs: Vec<CompactLineageSrc> = opt_slice(v.sources, v.hdr.nsources as usize)
+            .iter()
+            .map(to_src_rs)
+            .collect();
+        let dicts: Vec<CompactLineageDict> = opt_slice(v.dicts, v.hdr.ndicts as usize)
+            .iter()
+            .map(to_dict_rs)
+            .collect();
+        match lineage_dict_map_lookup(v.hdr.flags, &srcs, &dicts, src_idx, leaf, v.legacy_join) {
+            DictMapLookup::Identity => {}
+            DictMapLookup::Unmapped => {
+                unmapped_out.write(true);
+            }
+            DictMapLookup::Mapped { off, ncodes } => {
+                ncodes_out.write(ncodes);
+                codes_ptr_out.write(v.codes.add(off as usize));
+            }
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,431 @@
+use crate::common::host_out;
+use crate::common::{corrupt_other_err, err_from_buf};
+use crate::common::{pg_alloc_u8 as pg_alloc, pg_free};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::ks::view::{
+    KS_VISIT_REFRESH_RUNS, KS_VISIT_WORD_CODES, RsKeyStore, sift_rs_ks_view_drop,
+};
+use crate::store::types::CSiftSegEntry;
+use core::ffi::{c_char, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_keystore::VRunHead;
+use sift_keystore::run_ops::{
+    build_word_slots, collect_epoch_runs, find_run_for_code, probe_word_slots, vrun_head_matches,
+    word_slot_capacity,
+};
+use sift_keystore::view::RunKey;
+use sift_pg_base::host_result;
+pub(crate) use sift_pg_col::host::types::{
+    CDICT_HEADER_U32S, CDictInfo, CDirSnapView, VRUN_HEAD_SIZE,
+};
+const CDICT_HEADER_BYTES: usize = CDICT_HEADER_U32S * 4;
+use crate::host::sift_member_hash_bytes;
+#[inline]
+pub unsafe fn sift_cdict_str(dict: *const c_void, code: u32, len_out: *mut u32) -> *const c_char {
+    unsafe { crate::table::col::dict_order::sift_cdict_str(dict.cast(), code, len_out) }
+}
+#[inline]
+pub(crate) unsafe fn sift_cdict_find_ordered(dict: *mut c_void, s: *const c_char, len: u32) -> i64 {
+    unsafe { crate::table::col::dict_order::sift_cdict_find_ordered(dict.cast(), s, len) }
+}
+fn sift_cache_room(bytes: usize) -> bool {
+    let mut ok = false;
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
+    st == SiftStatus::Ok && ok
+}
+use crate::col::ks::{
+    sift_ks_cache_resync_commit, sift_ks_close_rel_try, sift_ks_dir_read_try,
+    sift_ks_member_hash_bits, sift_ks_open_rel_try, sift_ks_own_view, sift_ks_read_run_try,
+    sift_ks_rel_info, sift_ks_rel_uninitialized_try, sift_ks_repalloc_try,
+};
+pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
+use crate::pg::externs::sift_host_pg_mcxt_delete;
+pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
+    let mut eb = SiftErrBuf::uninit_header();
+    let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
+}
+pub(crate) fn rel_name(rel: *mut HostRel) -> String {
+    let (mut oid, mut file) = (0u32, 0u32);
+    let mut buf = [0u8; 128];
+    unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), buf.len()) };
+    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).into_owned()
+}
+fn rel_key(rel: *mut HostRel, epoch: u64, generation: u64) -> RunKey {
+    let (mut oid, mut file) = (0u32, 0u32);
+    let mut buf = [0u8; 1];
+    unsafe { sift_ks_rel_info(rel, &mut oid, &mut file, buf.as_mut_ptr(), 0) };
+    RunKey {
+        epoch,
+        generation,
+        store_oid: oid,
+        rel_file: file,
+    }
+}
+pub(crate) fn ks_corrupt(rel: *mut HostRel, what: &str) -> sift_host::SiftError {
+    corrupt_other_err(format!("scope key store \"{}\": {what}", rel_name(rel)))
+}
+pub(crate) fn dir_runs(
+    rel: *mut HostRel,
+    segs: &[CSiftSegEntry],
+    epoch: u64,
+) -> Result<Vec<CSiftSegEntry>, sift_host::SiftError> {
+    collect_epoch_runs(segs, epoch).map_err(|msg| ks_corrupt(rel, msg))
+}
+pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftError> {
+    if ks.total != 0 {
+        return Ok(false);
+    }
+    host_out(false, |output, err| unsafe {
+        sift_ks_rel_uninitialized_try(ks.rel, output, err)
+    })
+}
+pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<CDirSnapView, sift_host::SiftError> {
+    unsafe {
+        let empty = is_uninitialized(ks)?;
+        let mut snap = CDirSnapView {
+            snap: ptr::null_mut(),
+            segs: ptr::null(),
+            nsegs: 0,
+            version: 0,
+        };
+        host_result!(sift_ks_dir_read_try(ks.rel, empty, &mut snap))?;
+        if !ks.has_runs || ks.version != snap.version {
+            let segs = opt_slice(snap.segs, snap.nsegs.max(0) as usize);
+            let runs = match dir_runs(ks.rel, segs, ks.epoch) {
+                Ok(r) => r,
+                Err(e) => {
+                    sift_ks_dir_free(snap.snap);
+                    return Err(e);
+                }
+            };
+            sift_ks_visit(KS_VISIT_REFRESH_RUNS);
+            ks.total = runs.last().map_or(0, |r| r.sum_dl + r.ndocs);
+            ks.runs = runs;
+            ks.has_runs = true;
+            ks.version = snap.version;
+        }
+        Ok(snap)
+    }
+}
+pub(crate) fn load_run(
+    ks: &mut RsKeyStore,
+    e: &CSiftSegEntry,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    unsafe {
+        let key = rel_key(ks.rel, ks.epoch, e.generation);
+        let cached = ks.get_cached(key);
+        if !cached.is_null() {
+            return Ok(cached);
+        }
+        if e.bytes < (VRUN_HEAD_SIZE + CDICT_HEADER_BYTES) as u64 {
+            return Err(ks_corrupt(ks.rel, "a run is shorter than its header"));
+        }
+        let mut vhead_bytes = [0u8; VRUN_HEAD_SIZE];
+        let mut cdict_hdr = [0u32; CDICT_HEADER_U32S];
+        let mut dict = ptr::null_mut();
+        let mut info = CDictInfo {
+            mcxt: ptr::null_mut(),
+            n: 0,
+            stored_order: false,
+            nbytes: 0,
+        };
+        let admitted = host_out(false, |output, err| {
+            sift_ks_read_run_try(
+                ks.rel,
+                e,
+                ks.view_cx,
+                &mut vhead_bytes,
+                &mut cdict_hdr,
+                &mut dict,
+                &mut info,
+                output,
+                err,
+            )
+        })?;
+        let head = VRunHead::decode(&vhead_bytes)
+            .map_err(|_| ks_corrupt(ks.rel, "a run does not match its directory entry"))?;
+        if !vrun_head_matches(&head, ks.epoch, e.sum_dl, e.ndocs) {
+            if !info.mcxt.is_null() {
+                sift_ks_mcxt_delete(info.mcxt);
+            }
+            return Err(ks_corrupt(
+                ks.rel,
+                "a run does not match its directory entry",
+            ));
+        }
+        if dict.is_null() || info.n != head.n || !info.stored_order {
+            if !info.mcxt.is_null() {
+                sift_ks_mcxt_delete(info.mcxt);
+            }
+            return Err(ks_corrupt(ks.rel, "a run does not parse"));
+        }
+        ks.put_cached(key, dict, info.mcxt, admitted);
+        Ok(dict)
+    }
+}
+pub(crate) fn get_string(
+    ks: &mut RsKeyStore,
+    code: u32,
+    len_out: &mut u32,
+) -> Result<*const c_char, sift_host::SiftError> {
+    unsafe {
+        if u64::from(code) >= ks.total {
+            let snap = refresh_view(ks)?;
+            sift_ks_dir_free(snap.snap);
+        }
+        if u64::from(code) >= ks.total {
+            return Err(ks_corrupt(ks.rel, "a code is past the codes of the store"));
+        }
+        let idx = find_run_for_code(&ks.runs, u64::from(code));
+        let e = ks.runs[idx];
+        let dict = load_run(ks, &e)?;
+        let local = (u64::from(code) - e.sum_dl) as u32;
+        Ok(sift_cdict_str(dict, local, len_out))
+    }
+}
+pub unsafe extern "C" fn sift_rs_ks_open_epoch(
+    store: u32,
+    lock: i32,
+    epoch: u64,
+    out: *mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        {
+            let _f = || {
+                let mut rel = ptr::null_mut();
+                let view_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
+                    sift_ks_open_rel_try(store, lock, &mut rel, output, err)
+                })?;
+                let ks =
+                    Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast::<c_void>();
+                let mut eb2 = SiftErrBuf::default();
+                let st2 = sift_ks_own_view(view_cx, ks, sift_rs_ks_view_drop, &mut eb2);
+                if st2 != SiftStatus::Ok {
+                    sift_rs_ks_view_drop(ks);
+                    let mut eb3 = SiftErrBuf::default();
+                    let _ = sift_ks_close_rel_try(rel, view_cx, &mut eb3);
+                    return Err(err_from_buf(st2, &eb2));
+                }
+                *out = ks;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
+    }
+}
+pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if ks_ptr.is_null() {
+            return Ok(());
+        }
+        let (rel, view_cx) = {
+            let ks = &*ks_ptr.cast::<RsKeyStore>();
+            (ks.rel, ks.view_cx)
+        };
+        host_result!(sift_ks_close_rel_try(rel, view_cx))
+    }
+}
+pub unsafe fn sift_rs_ks_refresh(ks_ptr: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let snap = refresh_view(ks)?;
+        sift_ks_dir_free(snap.snap);
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_ks_string(
+    ks_ptr: *mut c_void,
+    code: u32,
+    len_out: *mut u32,
+    str_out: *mut *const c_char,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        let mut len = 0u32;
+        let s = get_string(ks, code, &mut len)?;
+        *len_out = len;
+        *str_out = s;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_ks_find_code(
+    ks_ptr: *mut c_void,
+    s: *const c_char,
+    len: u32,
+    code_out: *mut i64,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+        if !ks.has_runs {
+            let snap = refresh_view(ks)?;
+            sift_ks_dir_free(snap.snap);
+        }
+        let (nruns, mut found) = (ks.runs.len(), -1i64);
+        for i in (0..nruns).rev() {
+            let e = ks.runs[i];
+            let d = load_run(ks, &e)?;
+            let code = sift_cdict_find_ordered(d, s, len);
+            if code >= 0 {
+                found = (e.sum_dl + code as u64) as i64;
+                break;
+            }
+        }
+        *code_out = found;
+        Ok(())
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sift_rs_ks_word_codes(
+    ks_ptr: *mut c_void,
+    words: *const i64,
+    nwords: u32,
+    out_ptr: *mut *mut i64,
+    nout_ptr: *mut u32,
+    cap_ptr: *mut u32,
+    all_matched_out: *mut bool,
+    limit: u32,
+    room_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        {
+            let _f = || {
+                let ks = &mut *ks_ptr.cast::<RsKeyStore>();
+                let nw = nwords as usize;
+                let word_slice = opt_slice(words, nw);
+                let mut matched = vec![false; nw];
+                let mut hits = 0u32;
+                let bits = sift_ks_member_hash_bits();
+                let mut room = true;
+                sift_ks_visit(KS_VISIT_WORD_CODES);
+                if !ks.has_runs {
+                    let snap = refresh_view(ks)?;
+                    sift_ks_dir_free(snap.snap);
+                }
+                let nruns = ks.runs.len();
+                for i in 0..nruns {
+                    if !room || nw == 0 {
+                        break;
+                    }
+                    let e = ks.runs[i];
+                    let d = load_run(ks, &e)?;
+                    let mut info = CDictInfo {
+                        mcxt: ptr::null_mut(),
+                        n: 0,
+                        stored_order: false,
+                        nbytes: 0,
+                    };
+                    sift_ks_cdict_info(d, &mut info);
+                    let cap_slots = word_slot_capacity(info.n);
+                    let bytes = cap_slots * size_of::<u32>();
+                    let pinned = ks.pinned_words();
+                    let (mut slots, cached_bits) = pinned.unwrap_or((ptr::null_mut(), 0));
+                    let mut kept_in_pin =
+                        pinned.is_some() && !slots.is_null() && cached_bits == bits;
+                    let dict_hash = |c: u32| -> u64 {
+                        let mut slen = 0u32;
+                        let s = sift_cdict_str(d, c, &mut slen);
+                        sift_member_hash_bytes(s, slen)
+                    };
+                    if !kept_in_pin {
+                        let keep = pinned.is_some() && (!slots.is_null() || sift_cache_room(bytes));
+                        if !slots.is_null() {
+                            opt_slice_mut(slots, cap_slots).fill(0);
+                        } else {
+                            let target_cx = if keep { info.mcxt } else { ptr::null_mut() };
+                            slots = pg_alloc(target_cx, bytes, true)?.cast::<u32>();
+                        }
+                        build_word_slots(opt_slice_mut(slots, cap_slots), info.n, dict_hash);
+                        if keep {
+                            if sift_ks_cache_resync_commit(info.mcxt) {
+                                ks.set_pinned_words(slots, bits);
+                                kept_in_pin = true;
+                            } else {
+                                ks.set_pinned_words(ptr::null_mut(), 0);
+                            }
+                        }
+                    }
+                    let slots_sl = opt_slice(slots, cap_slots);
+                    let probe_res = probe_word_slots(
+                        slots_sl,
+                        e.sum_dl,
+                        word_slice,
+                        &mut matched,
+                        &mut hits,
+                        dict_hash,
+                        |global_code| -> Result<bool, sift_host::SiftError> {
+                            let nout = *nout_ptr;
+                            if nout >= limit {
+                                return Ok(false);
+                            }
+                            let cap = *cap_ptr;
+                            if nout == cap {
+                                let new_cap = cap * 2;
+                                let new_buf: *mut c_void =
+                                    host_out(ptr::null_mut(), |output, err| {
+                                        sift_ks_repalloc_try(
+                                            (*out_ptr).cast::<c_void>(),
+                                            (new_cap as usize) * size_of::<i64>(),
+                                            output,
+                                            err,
+                                        )
+                                    })?;
+                                *out_ptr = new_buf.cast::<i64>();
+                                *cap_ptr = new_cap;
+                            }
+                            *(*out_ptr).add(nout as usize) = global_code;
+                            *nout_ptr = nout + 1;
+                            Ok(true)
+                        },
+                    );
+                    if !kept_in_pin {
+                        pg_free(slots);
+                    }
+                    if !probe_res? {
+                        room = false;
+                    }
+                }
+                *all_matched_out = hits == nwords;
+                *room_out = room;
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
+    }
+}
+pub extern "C" fn sift_rs_ks_run_cache_bytes(
+    cdict_struct_bytes: usize,
+    n_codes: u32,
+    str_bytes: u32,
+) -> usize {
+    sift_keystore::run_ops::run_cache_estimate_bytes(cdict_struct_bytes, n_codes, str_bytes)
+}
+pub extern "C" fn sift_rs_ks_is_store_rel(
+    relkind: core::ffi::c_char,
+    relam: u32,
+    ks_am: u32,
+) -> bool {
+    sift_keystore::run_ops::is_keystore_rel(relkind as u8, relam, ks_am)
+}
+pub unsafe extern "C" fn sift_rs_ks_name_matches(
+    was_nsp: u32,
+    target_nsp: u32,
+    cand: *const core::ffi::c_char,
+    cur_name: *const core::ffi::c_char,
+) -> bool {
+    if cand.is_null() || cur_name.is_null() {
+        return false;
+    }
+    let (a, b) = unsafe {
+        (
+            core::ffi::CStr::from_ptr(cand).to_str().unwrap_or(""),
+            core::ffi::CStr::from_ptr(cur_name).to_str().unwrap_or(""),
+        )
+    };
+    sift_keystore::run_ops::store_name_already_matches(was_nsp, target_nsp, a, b)
+}

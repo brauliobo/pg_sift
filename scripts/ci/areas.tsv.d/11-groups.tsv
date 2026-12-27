@@ -1,5 +1,5 @@
 =fg_col	^fast-gate-col$
 =fg_sql	^fast-gate-sql$
-^src/col/	{fg_col}
-^(sql/|pg_sift[^/]*\.control$|src/core/(guc|sql/)|src/col/am/options)	{fg_sql}
+^(include/col/|postgres/(include/col/|am/(col|scope)/|buf/)|rust/crates/sift-(col-|codec|granule|shred|vec|ht|sketches|f1-|f2-|pg-(col|f1|f2-)))	{fg_col}
+^(sql/|pg_sift[^/]*\.control$|postgres/rt/(guc|sql)|rust/crates/sift-pg-runtime/src/(guc|sql)|rust/crates/sift-col-am/src/options/)	{fg_sql}
 

@@ -990,7 +990,7 @@ FROM (VALUES
   ('SiftWindow', $q$SELECT 1 AS arm, k, (count(*) OVER (PARTITION BY k))::text FROM aux_win WHERE 1 / k > 0$q$, 'Custom Scan \(Sift Window\)'),
   ('IndexOnlyScan', $q$SELECT 1 AS arm, 0 AS k, u::text FROM aux_fuse WHERE u =! 4500$q$, 'Index Only Scan using aux_fuse_u_raise'),
   ('IndexScan', $q$SELECT 1 AS arm, 0 AS k, pad FROM aux_fuse WHERE u =! 4500$q$, 'Index Scan using aux_fuse_u_raise'),
-  ('BitmapIndexScan', $q$SELECT 1 AS arm, 0 AS k, count(pad)::text FROM aux_fuse WHERE u >=! 4500$q$, 'Bitmap Index Scan on aux_fuse_u_raise'),
+  ('BitmapIndexScan', $q$SELECT 1 AS arm, 0 AS k, count(length(pad))::text FROM aux_fuse WHERE u >=! 4500$q$, 'Bitmap Index Scan on aux_fuse_u_raise'),
   ('AppendPartPrune', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM part_pr WHERE k = (SELECT -1 OFFSET 0)$q$, 'Append')
 ) v(label, q, pat);
       label      | has_node 
@@ -1072,7 +1072,7 @@ FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t, (VALUES
      UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
  ('R5-2 BitmapIndexScan raising BTORDER_PROC',
   $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
-     UNION ALL SELECT 1, 0, count(pad)::text FROM aux_fuse WHERE u >=! 4500
+     UNION ALL SELECT 1, 0, count(length(pad))::text FROM aux_fuse WHERE u >=! 4500
      UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
  ('R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC',
   $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k

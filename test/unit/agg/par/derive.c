@@ -6,13 +6,19 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ht.h"
-#include "agg/par/run_int.h"
-#include "agg/expr/str.h"
+#include "agg/planning.h"
+#include "agg/par/ffi.h"
+#include "agg/expr/pg.h"
 #include "core/cpu.h"
-#include "core/hash.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
+
+static inline const uint8 *
+sift_strview_bytes(const SiftStrView *v)
+{
+	return v->len <= 12 ? (const uint8 *) v + offsetof(SiftStrView, prefix) : (const uint8 *) v->u.ptr;
+}
+
 
 SiftCpu		sift_cpu = {.flags = SIFT_CPU_AVX2,.detected = SIFT_SIMD_AVX2,.active = SIFT_SIMD_AVX2};
 
@@ -105,7 +111,12 @@ make_data(void)
 static ColView
 text_view(bool coded)
 {
-	return (ColView) {.kind = SIFT_CELL_STR,.s = coded ? NULL : (const char *const *) D->text,.slen = coded ? NULL : D->slen,.isnull = D->isnull,.dcode = coded ? D->dcode : NULL,.dict = coded ? &D->dict : NULL};
+	return (ColView){.kind = SIFT_CELL_STR,
+					 .s = coded ? NULL : (const char *const *) D->text,
+					 .slen = coded ? NULL : D->slen,
+					 .isnull = D->isnull,
+					 .dcode = coded ? D->dcode : NULL,
+					 .dict = coded ? &D->dict : NULL};
 }
 
 typedef struct Case
@@ -334,7 +345,12 @@ make_mask(uint64 *mask, int pattern)
 	for (uint32 r = 0; r < ROWS; r++)
 	{
 		const uint64 h = mix(r, 50 + pattern);
-		const bool	on = pattern == 0 ? true : pattern == 1 ? h % 2 == 0 : pattern == 2 ? h % 53 == 0 : pattern == 3 ? r == 5 : pattern == 4 ? r != 7 && r != ROWS - 1 : r < 64;
+		const bool on = pattern == 0   ? true
+						: pattern == 1 ? h % 2 == 0
+						: pattern == 2 ? h % 53 == 0
+						: pattern == 3 ? r == 5
+						: pattern == 4 ? r != 7 && r != ROWS - 1
+									   : r < 64;
 
 		mask[r / 64] |= (uint64) on << (r % 64);
 	}

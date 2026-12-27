@@ -1,0 +1,185 @@
+use crate::preagg::pdl::{SiftErrBuf, SiftError, SiftStatus, c_void};
+use core::ffi::c_char;
+leaf!(sift_pdl_pg_read_link(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_u2: u64, out_u3: u64));
+leaf!(sift_pdl_pg_verify_link(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> (out_u2: u64, out_u3: u64));
+leaf!(sift_pdl_pg_page_type(p0: *mut c_void, u0: u64) -> (out_u2: u64, out_u3: u64));
+leaf!(sift_pdl_pg_predicate_init(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
+leaf!(sift_pdl_pg_f2_slot_patch_datum(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0: u64) -> (out_u1: u64));
+leaf!(sift_pdl_pg_predicate_eval(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> (out_u0: u64));
+leaf!(sift_pdl_pg_pdl_bad_pred_walk(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+leaf!(sift_pdl_pg_col_meta_lock(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_p3: *mut c_void));
+leaf!(sift_pdl_pg_inspect_maintain_table_acl(p0: *mut c_void, u0: u64) -> ());
+leaf!(
+    sift_pdl_pg_inspect_require_ready(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p2: *mut c_void,
+        p3: *mut c_void,
+        u0: u64,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_agg_arms_noted(p0: *mut c_void, p1: *mut c_void, u0: u64) -> ());
+leaf!(
+    sift_pdl_pg_status_row(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p2: *mut c_void,
+        p3: *mut c_void,
+        u0: u64,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_tail_move_crash(u0: u64) -> ());
+leaf!(sift_pdl_pg_crash_point() -> ());
+leaf!(sift_pdl_pg_ledger_crash(u0: u64) -> ());
+leaf!(sift_pdl_pg_test_phase_wait(u0: u64) -> ());
+leaf!(sift_pdl_pg_get_current_timestamp(p0: *mut c_void) -> (out_i2: i64));
+leaf!(sift_pdl_pg_elog(p0: *mut c_void, u0: u64) -> ());
+leaf!(sift_pdl_pg_api_shrink_blocked_by(p0: *mut c_void, u0: u64, u2: u64, u3: u64) -> (out_p1: *mut c_void, out_u1: u64, out_u2: u64));
+leaf!(sift_pdl_pg_psprintf(p0: *mut sift_abi::PgErrorData, u0: u64, u1: u64) -> (out_p1: *mut c_void));
+leaf!(
+    sift_pdl_pg_buf_file_create_file_set(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p2: *mut c_void,
+        p3: *mut c_void,
+        p4: *mut c_void,
+        u0: u64,
+        u1: u64,
+        u2: u64,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_read_range(p0: *mut c_void, p1: *mut c_void, u0: u64) -> (out_p2: *mut c_void));
+leaf!(sift_pdl_pg_read_links(p0: *mut c_void, p1: *mut c_void) -> (out_i2: i64, out_p2: *mut c_void, out_u0: u64));
+leaf!(sift_pdl_pg_shared_file_set_init(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_shared_file_set_attach(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_enter(u0: u64) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_par_setup(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, u0: u64, u1: u64) -> (out_u0: u64));
+leaf!(sift_pdl_pg_par_launch(i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void) -> (out_u0: u64));
+leaf!(sift_pdl_pg_par_wait(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_end(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_worker_begin(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_worker_end(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_init(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_join(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_await(i2: i64, p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_arrive(p0: *mut c_void) -> (out_u0: u64));
+leaf!(sift_pdl_pg_par_barrier_lead(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_finish(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_par_barrier_leave(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_spool_arena_init(p0: *mut c_void, u0: u64) -> ());
+leaf!(sift_pdl_pg_spool_shared(p0: *mut c_void, p1: *mut c_void, p3: *mut c_void) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_spool_open(p0: *mut c_void, p1: *mut c_void, p3: *mut c_void, p4: *mut c_void) -> (out: *mut c_void));
+leaf!(
+    sift_pdl_pg_spool_delete(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p3: *mut c_void,
+        p4: *mut c_void,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_struct_read_begin(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_struct_read_end(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_manifest_walk_open(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_manifest_walk_close(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_fsm_note_orphans(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_f2_gate() -> ());
+leaf!(
+    sift_pdl_pg_mem_init_sub(
+        p0: *mut c_void,
+        p1: *mut c_void,
+        p2: *mut sift_abi::HostMemCtx,
+        u0: u64,
+        u1: u64,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_mem_end(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_spool_arena_size(u0: u64) -> (out_u0: u64));
+leaf!(sift_pdl_pg_buffer_is_valid(p0: *mut c_void) -> (out_u0: u64));
+leaf!(sift_pdl_pg_list_make1_oid(u0: u64) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_list_make2_oid(u0: u64, u1: u64) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_lappend(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_list_concat(p0: *mut c_void, p1: *mut c_void) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_list_free(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_bms_add_member(i2: i64, p0: *mut sift_abi::PgBitmapset) -> (out: *mut sift_abi::PgBitmapset));
+leaf!(sift_pdl_pg_bms_free(p0: *mut sift_abi::PgBitmapset) -> ());
+leaf!(sift_pdl_pg_palloc0(u0: u64, u1: u64) -> (out_u0: u64));
+leaf!(sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+leaf!(sift_pdl_pg_pfree(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_pstrdup(p0: *mut c_void) -> (out: *mut c_char));
+leaf!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_mem_allocset_exact_create(p0: *mut sift_abi::HostMemCtx, p1: *mut c_void, u0: u64) -> (out: *mut sift_abi::HostMemCtx));
+leaf!(sift_pdl_pg_memory_context_reset(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_memory_context_delete(p0: *mut sift_abi::HostMemCtx) -> ());
+leaf!(
+    sift_pdl_pg_memory_context_register_reset_callback(
+        p0: *mut sift_abi::HostMemCtx,
+        p1: *mut c_void,
+    ) -> ()
+);
+leaf!(sift_pdl_pg_list_append_unique_oid(p0: *mut c_void, u0: u64) -> (out: *mut c_void));
+leaf!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut c_void) -> ());
+leaf!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> ());
+leaf!(sift_pdl_pg_uncommitted_guard_rethrow(p0: *mut c_void, u0: u64) -> ());
+leaf!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_palloc_object(p0: *mut c_void, p1: *mut c_void) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_result_row(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_tuple_result(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_open_index(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_open_col_index(p0: *mut c_void, u0: u64) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_srf_begin(p0: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_srf_put(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_record_result(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_find_parts(i1: i64, i2: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> (out_i3: i64, out_p3: *mut c_void));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_find_gen(i1: i64, p0: *mut c_void, u0: u64) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_compact_gens(p0: *mut c_void, p1: *mut c_void) -> (out_i1: i64, out_p2: *mut c_void));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_spec(p0: *mut c_void, p1: *mut c_void, u0: u64, u1: u64) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_arg_bound(i1: i64, p0: *mut c_void, p1: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_check_compact_locks(p0: *mut c_void, u0: u64) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f2t_require_nonnull(i1: i64, p0: *mut c_void, p1: *mut c_void) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_test_for_each_part(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_construct_array_builtin(i1: i64, p0: *mut c_void, u0: u64) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_test_text(i1: i64, p0: *mut c_void) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_text_to_cstring(u0: u64) -> (out: *const c_char));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_palloc(p0: *mut c_void, u0: u64) -> (out_u1: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_compact_candidates(i1: i64, p0: *mut c_void) -> (out_i2: i64, out_p1: *mut c_void));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_compact_hot_cut(i1: i64, p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, p4: *mut c_void, u1: u64, u2: u64, u3: u64) -> (out_u0: u64));
+#[cfg(feature = "testing")]
+leaf!(
+    sift_pdl_pg_compact_test_delete_aborted(
+        i1: i64,
+        p0: *mut c_void,
+        p1: *mut c_void,
+        u0: u64,
+        u1: u64,
+    ) -> ()
+);
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_test_index(i1: i64, p0: *mut c_void, p1: *mut c_void) -> (out_i2: i64, out_p2: *mut c_void));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_qset_add(p0: *mut c_void) -> ());
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_f4_datum_wide(u0: u64, u1: u64, u2: u64) -> (out_u3: u64));
+#[cfg(feature = "testing")]
+leaf!(sift_pdl_pg_test_spec(i1: i64, p0: *mut c_void) -> (out_u0: u64, out_u1: u64));

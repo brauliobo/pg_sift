@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/preagg/derived_repack.c - col/f2/derived/derived.h:
+ * test/unit/col/f2/preagg/derived_repack.c - col/f2/derived/ffi.h:
  * sift_derived_part_needs_repack() triggers once a source part accumulates
  * more than SIFT_DERIVED_MAX_PAYLOAD_LEVELS distinct non-zero payload IDs.
  */
@@ -15,7 +15,96 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/derived/derived.h"
+#include "col/f2/preagg/ffi.h"
+
+static inline bool
+sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part_gen, SiftDerivedRepackSet *out)
+{
+	SiftDerivedRangeIter it;
+	struct
+	{
+		uint64		pid;
+		uint64		total;
+		uint64		live;
+	} seen[SIFT_DERIVED_MAX_PAYLOAD_LEVELS];
+	int			nseen = 0;
+	int			nrecs = 0;
+	uint64		total = 0;
+	uint64		live = 0;
+
+	if (out != NULL)
+	{
+		out->n = 0;
+		out->all = false;
+	}
+	if (previous == NULL)
+		return false;
+	sift_derived_range_iter_init(&it, previous, part_gen);
+	while (sift_derived_range_iter_next(&it))
+	{
+		const uint64 pid = it.range.payload_id;
+		const uint64 rec_total = (uint64) it.record.part.ngranules;
+		const uint64 rec_live = (uint64) it.range.len;
+		int			i;
+
+		if (pid == 0 || rec_total == 0)
+			continue;
+		nrecs++;
+		for (i = 0; i < nseen; i++)
+		{
+			if (seen[i].pid == pid)
+			{
+				seen[i].live += rec_live;
+				break;
+			}
+		}
+		if (i == nseen)
+		{
+			if (nseen == (int) lengthof(seen))
+			{
+				if (out != NULL)
+					out->all = true;
+				return true;
+			}
+			seen[nseen].pid = pid;
+			seen[nseen].total = rec_total;
+			seen[nseen].live = rec_live;
+			nseen++;
+		}
+	}
+	for (int i = 0; i < nseen; i++)
+	{
+		total += seen[i].total;
+		live += seen[i].live < seen[i].total ? seen[i].live : seen[i].total;
+		if (out != NULL && seen[i].live < seen[i].total && out->n < (int) lengthof(out->pids))
+			out->pids[out->n++] = seen[i].pid;
+	}
+	if (live == 0 || (total - live) * 100 < live * SIFT_PREAGG_DEAD_PCT)
+	{
+		if (out != NULL)
+			out->n = 0;
+		return false;
+	}
+	/*
+	 * Consolidate unshadowed slices too once a repacking payload has been split
+	 * into non-contiguous slices across other payloads (nrecs > nseen), or slice
+	 * count exceeds half the dead-pct bound or half the live granules.
+	 */
+	if (out != NULL &&
+		(nrecs > nseen ||
+		 nrecs * 2 > (100 + SIFT_PREAGG_DEAD_PCT - 1) / SIFT_PREAGG_DEAD_PCT + 1 ||
+		 (uint64) nrecs * 2 >= live))
+		out->all = true;
+	return true;
+}
+
+
+static inline bool
+sift_derived_part_needs_repack(const SiftDerivedLedger *previous, uint64 part_gen)
+{
+	return sift_derived_part_repack_payloads(previous, part_gen, NULL);
+}
+
 
 int
 sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)

@@ -1,1 +1,1 @@
-agg/distinct/sparse	src/col/f1/amscan/ordpath.c:sift_col_ordered_pair_mode
+agg/distinct/sparse	src/core/handler.c:sift_handler

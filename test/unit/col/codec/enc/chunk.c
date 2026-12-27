@@ -2,9 +2,28 @@
 
 #include <math.h>
 
-#include "col/f1/enc/enc.h"
+#include "col/f1/portable.h"
 #include "int.h"
-#include "core/popcount.h"
+#include "core/cpu.h"
+
+static inline int64
+sift_col_str_prefix(const char *s, uint32 len)
+{
+	uint64		b = 0;
+
+	for (uint32 i = 0; i < 8; i++)
+		b = b << 8 | (i < len ? (uint8) s[i] : 0);
+	return (int64) (b ^ UINT64CONST(0x8000000000000000));
+}
+
+static inline void
+sift_cchunk_strs_length(const SiftCChunk *c, uint32 lo, uint32 hi, uint64 *bits)
+{
+	SiftErrBuf	eb = {0};
+
+	sift_f1_enc_raise(sift_rs_cchunk_strs_length(c, lo, hi, bits, &eb), &eb);
+}
+
 
 static int64
 key_of(const SiftColDef *d, SiftCDict *segdict, const SiftColValue *v)

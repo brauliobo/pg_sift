@@ -1,0 +1,511 @@
+use super::*;
+pub(crate) fn wide_read_ranges_impl(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    ranges: *const CByteRange,
+    n: c_int,
+    dst_base: *mut c_char,
+    mode: c_int,
+) -> Result<(), SiftError> {
+    if n <= 0 {
+        return Ok(());
+    }
+    let cache_put = mode != SIFT_IOS_MAINT_SEQ;
+    if n == 1 {
+        let r0 = unsafe { *ranges };
+        return wide_read_one(
+            rel,
+            part,
+            r0.off,
+            r0.len as u64,
+            unsafe { dst_base.add(r0.dst_off as usize) },
+            cache_put,
+        );
+    }
+    let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
+    let mut pieces: Vec<(u32, u64, u32, u32)> = Vec::with_capacity((n as usize) * 2 + 8);
+    for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n as usize) } {
+        if r.len == 0 {
+            continue;
+        }
+        let off = r.off;
+        let len = r.len as u64;
+        if off < wp.meta.granules_sec_off
+            || off + len > wp.meta.granules_sec_off + wp.meta.granules_sec_len
+        {
+            wide_read_one(
+                rel,
+                part,
+                off,
+                len,
+                unsafe { dst_base.add(r.dst_off as usize) },
+                cache_put,
+            )?;
+            continue;
+        }
+        let mut lo = 0u32;
+        let mut hi = wp.ngranules;
+        while lo < hi {
+            let mid = lo + ((hi - lo) >> 1);
+            let g = unsafe { &*wp.granules.add(mid as usize) };
+            if g.virt_off + g.data_len as u64 <= off {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo >= wp.ngranules
+            || off + len
+                > unsafe {
+                    (*wp.granules.add(lo as usize)).virt_off
+                        + (*wp.granules.add(lo as usize)).data_len as u64
+                }
+        {
+            wide_read_one(
+                rel,
+                part,
+                off,
+                len,
+                unsafe { dst_base.add(r.dst_off as usize) },
+                cache_put,
+            )?;
+            continue;
+        }
+        let gi = unsafe { &*wp.granules.add(lo as usize) };
+        let rel_lo = (off - gi.virt_off) as u32;
+        let rel_hi = (off + len - gi.virt_off) as u32;
+        unsafe { ptr::write_bytes(dst_base.add(r.dst_off as usize), 0, len as usize) };
+        if rel_lo < gi.hdr_len {
+            let h_hi = rel_hi.min(gi.hdr_len);
+            pieces.push((
+                SIFT_WIDE_STREAM_HDR,
+                gi.hdr_raw_off + rel_lo as u64,
+                h_hi - rel_lo,
+                r.dst_off,
+            ));
+        }
+        if rel_hi > gi.hdr_len && gi.nchunks_stored > 0 {
+            let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
+            let mut ci = first_chunk(cs, gi.nchunks_stored, rel_lo);
+            while ci < gi.nchunks_stored {
+                let c = unsafe { &*cs.add(ci as usize) };
+                if c.virt_off >= rel_hi {
+                    break;
+                }
+                let c_lo = rel_lo.max(c.virt_off);
+                let c_hi = rel_hi.min(c.virt_off + c.len);
+                if c_lo < c_hi {
+                    pieces.push((
+                        c.stream_id as u32,
+                        c.raw_off + (c_lo - c.virt_off) as u64,
+                        c_hi - c_lo,
+                        r.dst_off + (c_lo - rel_lo),
+                    ));
+                }
+                ci += 1;
+            }
+        }
+    }
+    sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+    });
+    for (sid, raw_off, plen, dst_off) in pieces {
+        read_stream_span(
+            rel,
+            part,
+            sid,
+            raw_off,
+            plen as u64,
+            unsafe { dst_base.add(dst_off as usize) },
+            cache_put,
+        )?;
+    }
+    Ok(())
+}
+pub unsafe fn sift_wide_disk_bytes(wp: *const CWidePart) -> u64 {
+    if wp.is_null() {
+        0
+    } else {
+        unsafe { (*wp).meta.phys_bytes }
+    }
+}
+pub unsafe fn sift_r3_wide_open(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    out: *mut *mut CWidePart,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let sec = sift_part_section(part, SEC_WIDE_STREAMS);
+        let msz = core::mem::size_of::<CWideMeta>() as u64;
+        if sec.is_null() || (*sec).len != msz || ((*sec).flags & SIFT_SEC_FLAG_INLINE) == 0 {
+            return Err(corrupt_err(
+                "Wide part is missing inline SEC_WIDE_STREAMS metadata.".to_string(),
+            ));
+        }
+        let mut m = CWideMeta::default();
+        ptr::copy_nonoverlapping(
+            part_inline_payload(part)
+                .add((*sec).off as usize)
+                .cast::<u8>(),
+            (&raw mut m).cast::<u8>(),
+            msz as usize,
+        );
+        let mut check = m;
+        check.crc32c = 0;
+        if m.magic != SIFT_WIDE_META_MAGIC
+            || m.version < SIFT_WIDE_FORMAT_VER_1
+            || m.version > SIFT_WIDE_FORMAT_VER
+            || sift_r3_part_crc32c((&raw const check).cast(), msz as usize) != m.crc32c
+        {
+            return Err(corrupt_err(
+                "Wide part SEC_WIDE_STREAMS metadata is corrupted.".to_string(),
+            ));
+        }
+        let mut total_pages = 0u64;
+        let exts = part_extents(part);
+        for i in 0..part_total_extents(part) as usize {
+            total_pages += (*exts.add(i)).nblocks as u64;
+        }
+        let ihsz = core::mem::size_of::<CWideIdxHdr>() as u64;
+        if total_pages * (SIFT_PAGE_PAYLOAD as u64) < m.phys_bytes
+            || m.idx_phys_len < ihsz
+            || m.idx_phys_off + m.idx_phys_len > m.phys_bytes
+        {
+            return Err(corrupt_err(format!(
+                "Wide part extents ({total_pages} pages) do not cover {} physical bytes.",
+                m.phys_bytes
+            )));
+        }
+        let cx = sift_r3_mcxt_current();
+        let wp = scope_alloc(core::mem::size_of::<CWidePart>(), true)?.cast::<CWidePart>();
+        let mut blob = vec![0u8; m.idx_phys_len as usize];
+        part_read_phys_bytes_impl(
+            rel,
+            part,
+            m.idx_phys_off,
+            m.idx_phys_len,
+            blob.as_mut_ptr().cast(),
+        )?;
+        let mut ih = CWideIdxHdr::default();
+        ptr::copy_nonoverlapping(blob.as_ptr(), (&raw mut ih).cast::<u8>(), ihsz as usize);
+        if ih.magic != SIFT_WIDE_IDX_MAGIC
+            || ih.version != m.version
+            || ih.ngranules != m.ngranules
+            || ih.nstreams != m.nstreams
+        {
+            return Err(corrupt_err(
+                "Wide part footer index header is corrupted.".to_string(),
+            ));
+        }
+        let sz_sl = (ih.nstreams as usize + 1) * core::mem::size_of::<CWideStreamLoc>();
+        let sz_ng = (ih.n_nongran as usize) * core::mem::size_of::<CWideNonGranSeg>();
+        let sz_gr = (ih.ngranules as usize) * core::mem::size_of::<CWideGranIdx>();
+        let sz_ch = (ih.n_chunks as usize) * core::mem::size_of::<CWideChunkLoc>();
+        let sz_mk = (ih.n_marks as usize) * 24;
+        if (ihsz as usize) + sz_sl + sz_ng + sz_gr + sz_ch + sz_mk != m.idx_phys_len as usize {
+            return Err(corrupt_err(
+                "Wide part footer index length mismatch.".to_string(),
+            ));
+        }
+        let body = &blob[ihsz as usize..];
+        let crc = if ih.version >= SIFT_WIDE_FORMAT_VER {
+            let mut ih_check = ih;
+            ih_check.crc32c = 0;
+            sift_r3_part_crc32c_pair(
+                (&raw const ih_check).cast(),
+                ihsz as usize,
+                body.as_ptr().cast(),
+                body.len(),
+            )
+        } else {
+            sift_r3_part_crc32c(body.as_ptr().cast(), body.len())
+        };
+        if crc != ih.crc32c {
+            return Err(corrupt_err(
+                "Wide part footer index checksum mismatch.".to_string(),
+            ));
+        }
+        let mut at = 0usize;
+        let streams = scope_alloc(sz_sl, false)?.cast::<CWideStreamLoc>();
+        ptr::copy_nonoverlapping(body.as_ptr().add(at), streams.cast::<u8>(), sz_sl);
+        at += sz_sl;
+        let dirs = scope_alloc(
+            (ih.nstreams as usize + 1) * core::mem::size_of::<WideStreamDir>(),
+            true,
+        )?
+        .cast::<WideStreamDir>();
+        unsafe fn take_copy<T>(
+            body: &[u8],
+            at: &mut usize,
+            sz: usize,
+            cx: Option<*mut sift_abi::HostMemCtx>,
+        ) -> Result<*mut T, SiftError> {
+            if sz == 0 {
+                return Ok(ptr::null_mut());
+            }
+            let p = match cx {
+                Some(c) => alloc_in(c, sz, false)?,
+                None => scope_alloc(sz, false)?,
+            };
+            unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
+            *at += sz;
+            Ok(p.cast::<T>())
+        }
+        let nongran: *mut CWideNonGranSeg = take_copy(body, &mut at, sz_ng, None)?;
+        let granules: *mut CWideGranIdx = take_copy(body, &mut at, sz_gr, None)?;
+        let chunks: *mut CWideChunkLoc = take_copy(body, &mut at, sz_ch, Some(cx))?;
+        let marks: *mut u8 = take_copy(body, &mut at, sz_mk, None)?;
+        *wp = CWidePart {
+            cx,
+            meta: m,
+            streams,
+            dirs,
+            nongran,
+            n_nongran: ih.n_nongran,
+            granules,
+            ngranules: ih.ngranules,
+            chunks,
+            n_chunks: ih.n_chunks,
+            marks,
+            n_marks: ih.n_marks,
+        };
+        *out = wp;
+        Ok(())
+    }
+}
+pub fn sift_r3_wide_read_bytes(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    off: u64,
+    len: u64,
+    dst: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    wide_read_bytes_impl(rel, part, off, len, dst)
+}
+pub unsafe fn sift_r3_wide_read_ranges(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    ranges: *const CByteRange,
+    n: c_int,
+    dst_base: *mut c_char,
+    mode: c_int,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode)
+        })
+    }
+}
+pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    spans: *const [u32; 2],
+    nspans: c_int,
+    want: *const bool,
+    want_tids: bool,
+    pages_out: *mut u64,
+    max_pages: u32,
+    out: *mut u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let wp_p = part_wide(part).cast::<CWidePart>();
+            if wp_p.is_null() || nspans <= 0 || max_pages == 0 || !part_remote(part).is_null() {
+                *out = 0;
+                return Ok(());
+            }
+            let wp = &mut *wp_p;
+            let bs = wp.meta.block_size as u64;
+            if bs == 0 {
+                *out = 0;
+                return Ok(());
+            }
+            let mut glist: Vec<u32> = Vec::with_capacity(32);
+            for i in 0..nspans as usize {
+                if glist.len() >= 32 {
+                    break;
+                }
+                let sp = *spans.add(i);
+                for g in sp[0]..sp[1] {
+                    if glist.len() >= 32 {
+                        break;
+                    }
+                    if g < wp.ngranules {
+                        glist.push(g);
+                    }
+                }
+            }
+            if glist.is_empty() {
+                *out = 0;
+                return Ok(());
+            }
+            let ncols = part_ncols(part) as u32;
+            let mut pspans: Vec<(u64, u64)> = Vec::with_capacity(64);
+            for &g in &glist {
+                if pspans.len() >= 512 {
+                    break;
+                }
+                let gi = *wp.granules.add(g as usize);
+                let cs = wp.chunks.add(gi.chunk_base as usize);
+                for ci in 0..gi.nchunks_stored as usize {
+                    if pspans.len() >= 512 {
+                        break;
+                    }
+                    let c = *cs.add(ci);
+                    if c.len == 0 {
+                        continue;
+                    }
+                    let sid = c.stream_id as u32;
+                    if !want.is_null() {
+                        if sid == 0 {
+                            if !want_tids {
+                                continue;
+                            }
+                        } else if sid - 1 < ncols && !*want.add((sid - 1) as usize) {
+                            continue;
+                        }
+                    }
+                    let sd = &*wide_load_stream_dir(rel, part, wp, sid)?;
+                    if sd.hdr.nblocks == 0 {
+                        continue;
+                    }
+                    let b_lo = (c.raw_off / bs) as u32;
+                    let b_hi =
+                        (((c.raw_off + c.len as u64 - 1) / bs) as u32).min(sd.hdr.nblocks - 1);
+                    let slot = stream_slot_of(sid);
+                    let loc_off = (*wp.streams.add(slot)).phys_off;
+                    for b in b_lo..=b_hi {
+                        if pspans.len() >= 512 {
+                            break;
+                        }
+                        let bd = *sd.blocks.add(b as usize);
+                        if bd.comp_len == 0 {
+                            continue;
+                        }
+                        let poff = loc_off + bd.file_off;
+                        pspans.push((
+                            poff / (SIFT_PAGE_PAYLOAD as u64),
+                            (poff + bd.comp_len as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64),
+                        ));
+                    }
+                }
+            }
+            if pspans.is_empty() {
+                *out = 0;
+                return Ok(());
+            }
+            pspans.sort_unstable();
+            let mut npages = 0u32;
+            let mut run_first = pspans[0].0;
+            let mut run_last = pspans[0].1;
+            for i in 1..=pspans.len() {
+                if i < pspans.len() && pspans[i].0 <= run_last + 1 {
+                    run_last = run_last.max(pspans[i].1);
+                    continue;
+                }
+                for p in run_first..=run_last {
+                    if npages >= max_pages {
+                        break;
+                    }
+                    *pages_out.add(npages as usize) = p;
+                    npages += 1;
+                }
+                if npages >= max_pages {
+                    break;
+                }
+                if i < pspans.len() {
+                    run_first = pspans[i].0;
+                    run_last = pspans[i].1;
+                }
+            }
+            *out = npages;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_r3_wide_check(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let wp_p = part_wide(part).cast::<CWidePart>();
+        if wp_p.is_null() {
+            return Ok(());
+        }
+        let wp = &mut *wp_p;
+        if wp.meta.block_size != SIFT_WIDE_BLOCK_SIZE as u32 {
+            return Err(corrupt_err(format!(
+                "Wide part blocks are {} bytes.",
+                wp.meta.block_size
+            )));
+        }
+        let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE];
+        for slot in 0..=wp.meta.nstreams as usize {
+            let loc = *wp.streams.add(slot);
+            if loc.phys_len == 0 {
+                continue;
+            }
+            let sid = if slot == 0 {
+                SIFT_WIDE_STREAM_HDR
+            } else {
+                (slot - 1) as u32
+            };
+            let sd_p = wide_load_stream_dir(rel, part, wp, sid)?;
+            let sd = &*sd_p;
+            let data_base = (core::mem::size_of::<CWideStreamHdr>() as u64)
+                + (sd.hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
+            let mut raw = 0u64;
+            for bidx in 0..sd.hdr.nblocks {
+                sift_pg_base::pg::check_interrupts()?;
+                let bd = *sd.blocks.add(bidx as usize);
+                if bd.file_off < data_base
+                    || (bidx + 1 < sd.hdr.nblocks && bd.raw_len != wp.meta.block_size)
+                {
+                    return Err(corrupt_err(format!(
+                        "Wide stream {sid} block {bidx} lies at {} with {} bytes.",
+                        bd.file_off, bd.raw_len
+                    )));
+                }
+                let mut ctx = WideBlockLoadCtx {
+                    rel,
+                    part,
+                    loc,
+                    sd: sd_p,
+                    block_idx: bidx,
+                    err: None,
+                };
+                raw += wide_block_load_inner(
+                    &mut ctx,
+                    scratch.as_mut_ptr().cast(),
+                    wp.meta.block_size,
+                )? as u64;
+            }
+            if raw != sd.hdr.raw_bytes {
+                return Err(corrupt_err(format!(
+                    "Wide stream {sid} blocks hold {raw} bytes and its header {}.",
+                    sd.hdr.raw_bytes
+                )));
+            }
+        }
+        for (i, &cl) in sift_pg_base::guard::opt_slice(wp.chunks, wp.n_chunks as usize)
+            .iter()
+            .enumerate()
+        {
+            let slot = stream_slot_of(cl.stream_id as u32);
+            if cl.len > 0
+                && (slot > wp.meta.nstreams as usize
+                    || !(*wp.dirs.add(slot)).loaded
+                    || cl.raw_off + cl.len as u64 > (*wp.dirs.add(slot)).hdr.raw_bytes)
+            {
+                return Err(corrupt_err(format!(
+                    "Wide chunk {i} names [{}, +{}) of stream {}, which does not hold it.",
+                    cl.raw_off, cl.len, cl.stream_id
+                )));
+            }
+        }
+        Ok(())
+    }
+}

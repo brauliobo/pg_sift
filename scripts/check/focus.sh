@@ -82,13 +82,30 @@ def check(root, tables, pins, moved):
     moves = [l.rstrip("\n").split("\t") for l in open(moved) if l.strip() and not l.startswith("#")]
     renamed = {row[1]: row[0] for row in moves if len(row) == 2}
     splits = [row for row in moves if len(row) == 3]
+    retired_path = os.path.join(root, "scripts", "check", "retired-c-sources.list")
+    retired = (
+        {l.strip() for l in open(retired_path, encoding="utf-8") if l.strip() and not l.startswith("#")}
+        if os.path.isfile(retired_path)
+        else set()
+    )
     defined = {}
+
+    def resolve_path(p):
+        if os.path.isfile(p):
+            return p
+        if p.startswith("src/"):
+            rel = p[4:]
+            for cand in ("include/" + rel, "postgres/include/" + rel, "postgres/" + rel):
+                if os.path.isfile(cand):
+                    return cand
+        return p
 
     def where(fn):
         if not defined:
-            for p in glob.glob("src/**/*.[ch]", recursive=True):
-                for n in parse(p)[0]:
-                    defined.setdefault(n, p)
+            for pat in ("src/**/*.[ch]", "include/**/*.[ch]", "postgres/**/*.[ch]"):
+                for p in glob.glob(pat, recursive=True):
+                    for n in parse(p)[0]:
+                        defined.setdefault(n, p)
         return defined.get(fn)
 
     def in_split(path, fn):
@@ -118,8 +135,11 @@ def check(root, tables, pins, moved):
             bad.setdefault((name, "empty", "names no function: `affected --focus` never runs the test"), set()).add(row)
         for token in tokens.split():
             path, _, fn = token.partition(":")
+            orig_path = path
             path = renamed.get(path, path)
-            got = parse(path)
+            if orig_path.endswith(".c") and (orig_path in retired or path in retired):
+                continue
+            got = parse(resolve_path(path))
             if not fn and got or got and fn in got[0] or fn and in_split(path, fn):
                 continue
             elif got is None:
@@ -145,7 +165,8 @@ def check(root, tables, pins, moved):
         for l in open(pins[0], encoding="utf-8"):
             if l.strip() and not l.startswith("#"):
                 pinned.setdefault(l.split("\t")[0], set()).update(l.split("\t")[1].split())
-        for f in sorted({"src/core/errctx.c", "src/core/errctx.h"} | scope):
+        pg_h = "postgres/include/core/pg.h" if os.path.isfile("postgres/include/core/pg.h") else "src/core/pg.h"
+        for f in sorted({pg_h} | scope):
             for t in sorted(ctx - pinned.get(f, set())):
                 bad.setdefault((os.path.basename(pins[0]), f, "does not name a test whose expected output has a sift CONTEXT line"), set()).add(t)
     return bad
@@ -180,11 +201,15 @@ if mode == "--selftest":
         os.makedirs(d + "/test/sql")
         open(d + "/test/sql/t7.sql", "w").write("CREATE INDEX i ON t USING sift_col (a);\n")
         open(d + "/test/sql/t8.sql", "w").write("SELECT 1;\n")
+        os.makedirs(d + "/scripts/check")
+        open(d + "/scripts/check/retired-c-sources.list", "w").write("src/a/retired.c\nsrc/a/old.h\n")
+        open(d + "/scripts/focus/t9.tsv", "w").write("t9\tsrc/a/old.h:deleted src/a/retired.c:kept\n")
         found = run(d)
         got = {(t, w) for (_, t, w) in found}
         assert {f for (f, t, _) in found if t == "row"} == {"t3.tsv", "t4.tsv", "a/t6.tsv"}, "the rows to write differently are t3 (unsorted), t4 (no LF) and t6 (not named after its folder)"
         assert {f for (f, t, _) in found if t == "empty"} == {"t7.tsv"}, "the empty row told is t7's (it builds a sift index), not t8's"
-        want = {("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"),
+        want = {("src/a/old.h:deleted", "is not a file of src/"),
+                ("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"),
                 ("empty", "names no function: `affected --focus` never runs the test"), ("row", "is not one LF-ended line NAME<TAB>tokens, sorted and unique, as scripts/ci/focus-merge.py writes it")}
         if got != want:
             print("check-focus: selftest: got %s, want %s" % (sorted(got), sorted(want)), file=sys.stderr)

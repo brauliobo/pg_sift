@@ -7,11 +7,26 @@
 
 #include "miscadmin.h"
 
-#include "agg/ht/twolevel.h"
-#include "agg/ht/spill.h"
-#include "core/memtrack.h"
+#include "agg/planning.h"
+#include "core/cachebudget.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
+
+static inline uint32
+sift_tlht_bucket_of(uint64 hash)
+{
+	return SIFT_HASH_RADIX(hash, SIFT_TWOLEVEL_BITS);
+}
+
+
+static inline uint8 *
+sift_tlht_ext(const SiftTwoLevelHT *tl, const SiftAggSlot64 *slot)
+{
+	if (!tl->two_level)
+		return sift_ht_ext(&tl->single, slot);
+	return sift_ht_ext(&tl->buckets[sift_tlht_bucket_of(slot->hash64)], slot);
+}
+
 
 static inline uint64
 mix64(uint64 x)

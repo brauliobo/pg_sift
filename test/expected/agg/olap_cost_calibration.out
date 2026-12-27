@@ -131,6 +131,7 @@ EXECUTE oc_window('2025-02-01', '2025-03-01');
 (4 rows)
 
 -- no partition holds the window: the node opens none and answers no group
+SET sift.simd = 'scalar';
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_window('2030-01-01', '2030-02-01');
                                        QUERY PLAN                                       
 ----------------------------------------------------------------------------------------
@@ -151,11 +152,12 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE oc_wi
                Aggregates: count(*), sum(amount)
                Lookup Joins: p
                Lookup Work: 0 rows read, 0 rows loaded
-               Execution: SIMD: avx2
+               Execution: SIMD: scalar
                I/O and Memory: 0 async read batches (0 blocks), peak 0 bytes of 0 bytes
                ->  Seq Scan on oc_pairs p (never executed)
 (20 rows)
 
+RESET sift.simd;
 EXECUTE oc_window('2030-01-01', '2030-02-01');
  key_id | count | sum 
 --------+-------+-----

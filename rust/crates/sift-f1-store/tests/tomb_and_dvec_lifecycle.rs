@@ -1,0 +1,71 @@
+#![forbid(unsafe_code)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use sift_f1_store::tomb::{
+    SIFT_DV_BITMAP, SIFT_TOMB_CAP, SIFT_TOMB_HOT, SIFT_TOMB_SIZE, SiftTomb, SiftTombKind,
+    dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
+};
+use sift_f1_store::wire::{SiftPageType, WireCursor};
+use sift_host::{
+    BlockNo, BlockOwnerKind, RelHandle, ShadowDisk, SiftPageValidator, XlogGuard, init_sift_page,
+};
+
+fn alloc_live_block(disk: &ShadowDisk) -> BlockNo {
+    let ext = disk.alloc_extent(1).unwrap();
+    let blk = ext.start();
+    let mut tx = XlogGuard::start(disk, RelHandle::null()).unwrap();
+    let s = tx.register_full(blk).unwrap();
+    init_sift_page(tx.page_mut(s), SiftPageType::Free as u16, 0, 0, 0);
+    let proof = tx.commit(&SiftPageValidator).unwrap();
+    disk.promote_to_live(ext, &proof, BlockOwnerKind::Custom(2), 0);
+    blk
+}
+
+#[test]
+fn dvec_adaptive_list_vs_bitmap_rekey_and_corruption_rejection() {
+    // Sparse rows -> position list encoding (flags == 0).
+    let sparse_rows = vec![10u32, 50, 900, 12_000];
+    let sparse_slots = dv_encode(42, 7, 1001, 3, &sparse_rows).unwrap();
+    assert_eq!(sparse_slots.len(), dv_count_slots(&sparse_rows));
+    assert_eq!(sparse_slots[0].flags & SIFT_DV_BITMAP, 0);
+    let rec = dv_decode(&sparse_slots).unwrap();
+    assert!(!rec.bitmap);
+    assert_eq!(rec.gen_or_check(), 42);
+    assert_eq!(rec.rows().unwrap(), sparse_rows);
+
+    let mut bm = vec![0u64; 200];
+    rec.or_bits(&mut bm).unwrap();
+    for &r in &sparse_rows {
+        assert_eq!((bm[r as usize / 64] >> (r % 64)) & 1, 1);
+    }
+
+    // Dense rows -> bitmap encoding (flags & SIFT_DV_BITMAP != 0).
+    let dense_rows: Vec<u32> = (100..260).collect();
+    let mut dense_slots = dv_encode(42, 7, 1002, 1, &dense_rows).unwrap();
+    assert_ne!(dense_slots[0].flags & SIFT_DV_BITMAP, 0);
+    let drec = dv_decode(&dense_slots).unwrap();
+    assert!(drec.bitmap);
+    assert_eq!(drec.rows().unwrap(), dense_rows);
+
+    // Rekey contract: moves DVEC from (gen=42, part=7) -> (gen=99, part=3).
+    dv_rekey_slots(&mut dense_slots, 99, 3).unwrap();
+    let rekeyed = dv_decode(&dense_slots).unwrap();
+    assert_eq!(rekeyed.generation, 99);
+    assert_eq!(rekeyed.desc.part, 3);
+    assert_eq!(dense_slots[0].key, sift_dv_key(99, 3));
+    assert_eq!(rekeyed.rows().unwrap(), dense_rows);
+
+    // Unsorted input rejected; truncated slots rejected.
+    assert!(dv_encode(1, 0, 1, 0, &[5, 5]).is_err());
+    assert_eq!(dv_slots_of(&sparse_slots[..1]), None);
+    assert!(dv_decode(&sparse_slots[..2]).is_err());
+}
+
+trait DvGenExt {
+    fn gen_or_check(&self) -> u64;
+}
+impl DvGenExt for sift_f1_store::tomb::SiftDvRec {
+    fn gen_or_check(&self) -> u64 {
+        self.generation
+    }
+}

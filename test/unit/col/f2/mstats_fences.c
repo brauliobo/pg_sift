@@ -6,7 +6,7 @@
 #undef fprintf
 #undef printf
 
-#include "col/f2/mstats.h"
+#include "col/f2/portable.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

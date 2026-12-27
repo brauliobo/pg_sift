@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 source "$PWD/scripts/build/ccache-env.sh"
 
-UNITS='check-agg/vexpr/compile check-bm25/segcache_oom check-col/f2/cube/ceilings'
+UNITS='check-agg/vexpr/compile check-bm25/doc check-col/f2/cube/ceilings'
 
 python3 -I scripts/check/pg-struct.py --selftest
 python3 -I scripts/check/pg-struct.py

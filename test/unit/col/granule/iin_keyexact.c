@@ -7,11 +7,9 @@
 #include "lib/stringinfo.h"
 
 #include "col/f2/f2.h"
-#include "col/f2/pred/ext.h"
-#include "col/f2/pred/pred.h"
+#include "col/f2/ffi.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
-#include "col/like/simd.h"
+#include "col/col.h"
 #include "core/cpu.h"
 #include "fixture.h"
 #include "test/common/check.h"

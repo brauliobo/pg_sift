@@ -56,26 +56,34 @@ VACUUM ANALYZE elr, elrh, elru, lookup_cat, lookup_nulls, lookup_empty, lookup_d
 SET seq_page_cost = 1000;
 
 -- ===== EXPLAIN proving pushdown =====
+CREATE FUNCTION pg_temp.show_plan(q text) RETURNS TABLE("QUERY PLAN" text) LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		"QUERY PLAN" := regexp_replace(l, '(SubPlan|InitPlan) ([a-z]+_)?\d+', '\1', 'g');
+		RETURN NEXT;
+	END LOOP;
+END $$;
 
 -- pattern 1: INNER JOIN
-EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
+SELECT * FROM pg_temp.show_plan($$SELECT grp, count(*) FROM elr WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1
-) GROUP BY 1;
+) GROUP BY 1$$);
 
 -- pattern 2: strict LEFT JOIN (WHERE on nullable side is strict)
-EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
+SELECT * FROM pg_temp.show_plan($$SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) LEFT JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1
-) GROUP BY 1;
+) GROUP BY 1$$);
 
 -- pattern 3: IN (SELECT ...)
-EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elr WHERE EXISTS (
+SELECT * FROM pg_temp.show_plan($$SELECT grp, count(*) FROM elr WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) WHERE e.type IN (SELECT code FROM lookup_cat WHERE cat_id = 1)
-) GROUP BY 1;
+) GROUP BY 1$$);
 
 -- pattern 4: = ANY(ARRAY(SELECT ...))
-EXPLAIN (COSTS OFF) SELECT grp, count(*) FROM elrh WHERE EXISTS (
+SELECT * FROM pg_temp.show_plan($$SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) WHERE e.type = ANY(ARRAY(SELECT code FROM lookup_cat WHERE cat_id = 1))
-) GROUP BY 1;
+) GROUP BY 1$$);
 
 -- ===== PG parity: sift on vs off across sift_table, shredded sift_col, unshredded sift_col =====
 

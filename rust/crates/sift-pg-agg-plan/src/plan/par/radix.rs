@@ -1,0 +1,217 @@
+use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_POOL_MAX_BYTES;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_pg_agg_exec::abi::par::{SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK};
+use sift_pg_agg_exec::consts::{
+    CALL_OFF_ARG, CALL_OFF_KIND, CALL_OFF_NXCOLS, COL_OFF_SCALE, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE,
+    SIFT_AGG_SCALE_DATUM, SPEC_OFF_AGG, SPEC_OFF_NAGGS, SPEC_OFF_NSETS,
+};
+const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
+const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
+const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
+const SIFT_RADIX_CHUNK_BATCH: u32 = 4;
+const SIFT_RADIX_BATCH_POOL: u32 = 32;
+const SIFT_RADIX_STAGE_WORD: u64 = sift_pg_base::abi::consts::SIFT_RADIX_STAGE as u64;
+use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
+const PLEN_BIG: u32 = u16::MAX as u32;
+use sift_pg_agg_exec::abi::par::AGGREC_DIST_FUSED;
+pub use sift_pg_agg_exec::abi::par::CSiftAggDistRec;
+const _: () = assert!(size_of::<CSiftAggDistRec>() == 32);
+#[inline]
+const fn align_up(v: usize, a: usize) -> usize {
+    (v + a - 1) & !(a - 1)
+}
+#[inline]
+const fn mq_size_for(n_workers: c_int) -> usize {
+    if n_workers >= SIFT_RADIX_MQ_WIDE_WORKERS {
+        SIFT_RADIX_MQ_WIDE_SIZE
+    } else {
+        SIFT_RADIX_MQ_SIZE
+    }
+}
+pub fn sift_rs_par_coord_size_custom(
+    coord_sizeof: usize,
+    morsel1_sizeof: usize,
+    shm_align: usize,
+    max_chunks: u32,
+) -> usize {
+    let hdr = align_up(coord_sizeof, shm_align);
+    let mspan = align_up(morsel1_sizeof, shm_align);
+    shm_align + hdr + mspan + SIFT_RADIX_CHUNK_SIZE * (max_chunks as usize)
+}
+pub fn sift_rs_par_coord_size(
+    coord_sizeof: usize,
+    morsel1_sizeof: usize,
+    shm_align: usize,
+    max_chunks: u32,
+    n_workers: c_int,
+) -> usize {
+    sift_rs_par_coord_size_custom(coord_sizeof, morsel1_sizeof, shm_align, max_chunks)
+        + mq_size_for(n_workers) * (n_workers as usize)
+}
+pub fn sift_rs_par_mq_size_for(n_workers: c_int) -> usize {
+    mq_size_for(n_workers)
+}
+pub fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32 {
+    let budget = (hash_mem_limit / 2).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
+    (budget / SIFT_RADIX_CHUNK_SIZE as u64).max(1) as u32
+}
+pub fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32 {
+    let per = hash_mem_limit / u64::from(n_participants) / 4 / u64::from(n_parts);
+    per.clamp(SIFT_RADIX_STAGE_MIN, SIFT_RADIX_STAGE_WORD) as u32
+}
+pub unsafe fn sift_rs_radix_take_chunk(
+    next_free_chunk: *const AtomicU32,
+    max_chunks: u32,
+    n_participants: u32,
+    pool_next: *mut u32,
+    pool_end: *mut u32,
+) -> u32 {
+    let (pn, pe) = unsafe { (&mut *pool_next, &mut *pool_end) };
+    if *pn >= max_chunks {
+        return SIFT_RADIX_NO_CHUNK;
+    }
+    if *pn == *pe {
+        let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants {
+            SIFT_RADIX_CHUNK_BATCH
+        } else {
+            1
+        };
+        let got = unsafe { (*next_free_chunk).fetch_add(batch, Ordering::SeqCst) };
+        *pn = got;
+        *pe = got.saturating_add(batch);
+    }
+    if *pn < max_chunks {
+        let idx = *pn;
+        *pn += 1;
+        idx
+    } else {
+        SIFT_RADIX_NO_CHUNK
+    }
+}
+pub unsafe fn sift_rs_radix_reserve_fast(
+    head_atomic: *const AtomicU64,
+    len: u32,
+    payload_max: u32,
+    chunk_out: *mut u32,
+    at_out: *mut u32,
+    cur_out: *mut u32,
+) -> bool {
+    unsafe {
+        let ha = &*head_atomic;
+        let mut head = ha.load(Ordering::Acquire);
+        loop {
+            let cur = (head >> 32) as u32;
+            let used = head as u32;
+            if cur != SIFT_RADIX_NO_CHUNK && used.saturating_add(len) <= payload_max {
+                let next = (u64::from(cur) << 32) | u64::from(used + len);
+                match ha.compare_exchange_weak(head, next, Ordering::SeqCst, Ordering::Acquire) {
+                    Ok(_) => {
+                        *chunk_out = cur;
+                        *at_out = used;
+                        return true;
+                    }
+                    Err(actual) => {
+                        head = actual;
+                        continue;
+                    }
+                }
+            }
+            *cur_out = cur;
+            return false;
+        }
+    }
+}
+pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
+    size_of::<CSiftAggDistRec>() as u32
+        + if plen >= PLEN_BIG { 4 } else { 0 }
+        + if (flags & AGGREC_DIST_FUSED) != 0 {
+            8
+        } else {
+            0
+        }
+}
+pub unsafe fn sift_rs_dist_fill_value(
+    rec: *mut u8,
+    rlen: u32,
+    flags: u16,
+    slot: u32,
+    hash: u64,
+    value: u64,
+    mask: u64,
+    prefix: *const u8,
+    plen: u32,
+) {
+    unsafe {
+        let h = CSiftAggDistRec {
+            len: rlen,
+            plen: plen.min(PLEN_BIG) as u16,
+            flags,
+            hash64: hash,
+            value: value as i64,
+            slot: slot as u16,
+            pad: 0,
+            _tail: 0,
+        };
+        let mut at = size_of::<CSiftAggDistRec>();
+        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), rec, at);
+        if plen >= PLEN_BIG {
+            ptr::copy_nonoverlapping(plen.to_ne_bytes().as_ptr(), rec.add(at), 4);
+            at += 4;
+        }
+        if (flags & AGGREC_DIST_FUSED) != 0 {
+            ptr::copy_nonoverlapping(mask.to_ne_bytes().as_ptr(), rec.add(at), 8);
+            at += 8;
+        }
+        if plen > 0 && !prefix.is_null() {
+            ptr::copy_nonoverlapping(prefix, rec.add(at), plen as usize);
+        }
+        let pad = (rlen as usize).saturating_sub(at + plen as usize);
+        if pad > 0 {
+            ptr::write_bytes(rec.add(at + plen as usize), 0, pad);
+        }
+    }
+}
+pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const c_void) -> bool {
+    unsafe {
+        use sift_abi::agg::SAGG_AVG_DISTINCT;
+        use sift_abi::agg::SAGG_SUM_DISTINCT;
+        let base = spec.cast::<u8>();
+        let (naggs, agg_ptr, nsets) = (
+            *base.add(SPEC_OFF_NAGGS).cast::<i32>(),
+            *base.add(SPEC_OFF_AGG).cast::<*const u8>(),
+            *base.add(SPEC_OFF_NSETS).cast::<i32>(),
+        );
+        if nsets != 0 || agg_ptr.is_null() || naggs <= 0 {
+            return false;
+        }
+        let mut any = false;
+        for j in 0..naggs as usize {
+            let call = agg_ptr.add(j * SIFT_AGG_CALL_SIZE);
+            let (kind, nxcols, typid, scale) = (
+                *call.add(CALL_OFF_KIND).cast::<u32>(),
+                *call.add(CALL_OFF_NXCOLS).cast::<i32>(),
+                *call.add(CALL_OFF_ARG + COL_OFF_TYPID).cast::<u32>(),
+                *call.add(CALL_OFF_ARG + COL_OFF_SCALE).cast::<i32>(),
+            );
+            let is_dist = matches!(
+                kind,
+                SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
+            );
+            if is_dist {
+                if kind != SAGG_COUNT_DISTINCT || nxcols != 0 || scale == SIFT_AGG_SCALE_DATUM {
+                    return false;
+                }
+                let flat_oid = matches!(typid, 16 | 20 | 21 | 23 | 1082 | 1114 | 1184 | 1700);
+                if !flat_oid {
+                    return false;
+                }
+                any = true;
+            }
+        }
+        any
+    }
+}

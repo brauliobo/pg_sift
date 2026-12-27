@@ -4,7 +4,7 @@
 #   - no ERROR has SQLSTATE XX000: a condition the code rules out is SIFT_INVARIANT(cond, "text") (core/host.h), anything else
 #     a reachable condition with its own errcode (54000, 0A000, 55000, 40001, XX001/XX002 for corruption, ...).
 #   - a corruption error (SIFT_DAMAGE_*, core/damage.h) whose message does not name the index (the SIFT_CORRUPT macros do; a decoder gets bytes and
-#     cannot) is raised under a context scope of the index (core/errctx.h): its file is listed in scripts/check/errctx.tsv with the files whose entry points push the
+#     cannot) is raised under a context scope of the index (core/pg.h): its file is listed in scripts/check/errctx.tsv with the files whose entry points push the
 #     scope, each of which must call sift_errctx_push. A file with such a message that is not listed is an error; "-" lists a known gap.
 #   - no message, detail, hint or context names a relation by its OID (`index %u`): a name, or sift_rel_label(oid) when it may be gone (core/sift.h);
 #   - a hint that writes DDL for a relation (`ALTER INDEX %s`, `REINDEX INDEX %s`, `DROP INDEX %s`) passes the name through sift_col_index_ref(), sift_index_ident() or quote_identifier(): a name that
@@ -16,12 +16,13 @@
 #   scripts/check/errors.sh
 set -euo pipefail
 
-SRC=$(cd "$(dirname "$0")/../../src" && pwd)
-exec python3 -I - "$SRC" "$(dirname "$0")/errctx.tsv" <<'PY'
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+exec python3 -I - "$ROOT" "$(dirname "$0")/errctx.tsv" <<'PY'
 import multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 
-src = sys.argv[1]
+root = sys.argv[1]
+src = os.path.join(root, "include")
 registry = sys.argv[2]
 NEEDS_HELP = {"ERRCODE_PROGRAM_LIMIT_EXCEEDED", "ERRCODE_FEATURE_NOT_SUPPORTED", "ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE"}
 call = re.compile(r"\b(ereport|elog)\s*\(")
@@ -76,7 +77,7 @@ def scan(path):
     root, name = os.path.split(path)
     with open(path, encoding="utf-8") as f:
         raw = f.read()
-    if (re.search(r"(^|_)test(_am)?\.c$", name) or os.path.basename(root) == "test") and "SIFT_TESTING" in raw:
+    if (re.search(r"(^|_)test(_[a-z0-9]+)*\.c$", name) or os.path.basename(root) == "test") and "SIFT_TESTING" in raw:
         return None
     text, notes = blank(raw)
     bad, unnamed = [], set()
@@ -84,7 +85,8 @@ def scan(path):
         end = balanced(text, m.end() - 1)
         body = raw[m.end():end - 1]
         n = text.count("\n", 0, m.start()) + 1
-        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n)):
+        end_line = text.count("\n", 0, end) + 1
+        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n, end_line)):
             continue
         where = f"{os.path.relpath(path, os.path.dirname(src))}:{n}"
         if oid_name.search(body):
@@ -100,7 +102,8 @@ def scan(path):
         if not level or level.group(1) not in ("ERROR", "FATAL"):
             continue
         n = text.count("\n", 0, m.start()) + 1
-        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n)):
+        end_line = text.count("\n", 0, end) + 1
+        if any("check-errors: allow" in notes.get(k, "") for k in (n - 2, n - 1, n, end_line)):
             continue
         where = f"{os.path.relpath(path, os.path.dirname(src))}:{n}"
         # the raw text keeps the names of the errcode and report calls (blank() kept every identifier)
@@ -121,7 +124,8 @@ def scan(path):
 
 
 # blank() walks every character: the 1,767 sources are split over the cores (a regex in its place backtracks and was 2.8 times slower), the sites kept in the order of the walk
-paths = [os.path.join(root, name) for root, _, names in os.walk(src) for name in sorted(names) if name.endswith((".c", ".h"))]
+pg_dir = os.path.join(os.path.dirname(src), "postgres")
+paths = [os.path.join(r, n) for base in (src, pg_dir) if os.path.isdir(base) for r, _, names in os.walk(base) for n in sorted(names) if n.endswith((".c", ".h"))]
 with ProcessPoolExecutor(min(os.cpu_count() or 1, 16), mp_context=multiprocessing.get_context("fork")) as pool:
     scanned = [r for r in pool.map(scan, paths, chunksize=16) if r is not None]
 bad = [b for sites, _ in scanned for b in sites]
@@ -137,7 +141,7 @@ with open(registry, encoding="utf-8") as f:
             name, _, rest = line.partition("\t")
             scopes[name.strip()] = rest.split()
 for name in sorted(unnamed - scopes.keys()):
-    bad.append(f"{name}: a corruption message that names no index, in a file scripts/check/errctx.tsv does not list (the context of core/errctx.h names it: list the file with the scope files that push it)")
+    bad.append(f"{name}: a corruption message that names no index, in a file scripts/check/errctx.tsv does not list (the context of core/pg.h names it: list the file with the scope files that push it)")
 for name in sorted(scopes.keys() - unnamed):
     bad.append(f"scripts/check/errctx.tsv: {name} has no corruption message that names no index (or is not a file of src/): remove the line")
 for name, pushers in sorted(scopes.items()):

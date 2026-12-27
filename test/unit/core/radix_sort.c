@@ -1,7 +1,7 @@
 #include "postgres.h"
 
-#include "core/cmp.h"
-#include "core/testrng.h"
+#include "core/cachebudget.h"
+#include "test/common/testrng.h"
 
 #include "test/common/check.h"
 

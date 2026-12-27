@@ -1,0 +1,794 @@
+use crate::f2::manifest::common::CSiftFsmStats;
+use crate::f2::manifest::fsm::check::sift_rs_fsm_check;
+use crate::f2::storage::abi::base::{
+    CColDef, CExtent, CGranuleDesc, CPartDesc, CPendDelRec, CSecDirEntry, SIFT_CELL_INT,
+    SIFT_CELL_STR, pg_free, sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try,
+};
+pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
+use crate::f2::storage::abi::granule::{
+    CChunkRef, CGranuleHeader, CGranulePartDict, CGranuleView, CPartDicts,
+};
+use crate::f2::storage::abi::structs::{
+    CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
+};
+use crate::f2::storage::granule::core::sift_rs_granule_open_part;
+use crate::f2::storage::granule::part::read_exports::{
+    sift_r3_part_dict_load, sift_r3_part_dicts, sift_r3_part_granule_dir,
+    sift_r3_part_read_granule_cols, sift_r3_part_tid_ends,
+};
+use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
+use crate::f2::storage::granule::part::write::sift_r3_part_write_rows;
+use crate::f2::storage::granule::part::write_abi::CPartIn;
+use crate::f2::storage::part::base::format_exports::{
+    sift_r3_part_open, sift_r3_part_open_desc, sift_r3_part_write,
+};
+use crate::f2::storage::part::base::read::{
+    part_read_bytes_impl, part_read_phys_bytes_impl, sift_r3_part_blocks,
+};
+use crate::f2::storage::root::entry::sift_rs_f2_pending_dead;
+use crate::f2::storage::root::pg_prims::{
+    PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE, mf_read_parts, mf_read_range,
+};
+use crate::f2::storage::test_sql::host::{
+    F2T_FROZEN_XID, F2tCall, LOCK_ACCESS_SHARE, RelGuard, arg_i64, arg_opt_i64, check_st, d_i64,
+    err_msg, host_call, pg_xact_ctx, rel_info,
+};
+use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::zeroed;
+use core::{ptr, slice};
+use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_host::SiftError;
+static F2_KINDS: [i32; F2_NCOLS] = [
+    SIFT_CELL_INT as i32,
+    SIFT_CELL_STR as i32,
+    SIFT_CELL_INT as i32,
+    SIFT_CELL_INT as i32,
+];
+static F2_SORT: [u16; 1] = [0];
+static F2_DECL: SiftPreaggDecl = SiftPreaggDecl {
+    ndims: 1,
+    dim: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    nmeas: 1,
+    meas: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    ndist: 0,
+    dist: [0; 8],
+    nrdims: 0,
+    rdim: [0; 16],
+    nrmeas: 0,
+    rmeas: [0; 16],
+    nbuckets: 0,
+    bleaf: [0; 16],
+    bcut: [[0.0; 2]; 16],
+};
+const ENC_NAMES: [&str; 27] = [
+    "?",
+    "TID_DELTA",
+    "INT_FOR",
+    "INT_DELTA",
+    "INT_CONST",
+    "DICT_CODE",
+    "STR_INLINE",
+    "FLOAT_RAW",
+    "LIST_LEN",
+    "ALL_NULL",
+    "BOOL_BITS",
+    "NUM64",
+    "NUM128",
+    "UUID16",
+    "INTERVAL16",
+    "RLE",
+    "ALP",
+    "SCALE",
+    "STR_VIEW",
+    "TID_BLOCK",
+    "FLOAT_BSS",
+    "STR_FSST",
+    "STR_BLOCK",
+    "FIXED16",
+    "KEY_PRESENT",
+    "ALP_RD",
+    "STR_PROMO",
+];
+pub fn enc_label(enc: u16) -> &'static str {
+    let idx = (enc & 0xFF) as usize;
+    ENC_NAMES.get(idx).copied().unwrap_or("?")
+}
+#[inline]
+pub fn splitmix_next(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+#[inline]
+pub fn lcg_rnd(state: &mut u64) -> u64 {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    *state >> 17
+}
+pub fn encode_key(v: i64) -> [u8; SIFT_BOUND_BYTES] {
+    let mut out = [0u8; SIFT_BOUND_BYTES];
+    let u = (v as u64) ^ (1u64 << 63);
+    out[0] = 1;
+    out[1..9].copy_from_slice(&u.to_be_bytes());
+    out
+}
+pub fn decode_key(k: &[u8]) -> Option<i64> {
+    if k.len() < 9 || k[0] == 0 {
+        return None;
+    }
+    let mut bytes = [0u8; 8];
+    bytes.copy_from_slice(&k[1..9]);
+    let u = u64::from_be_bytes(bytes);
+    Some((u ^ (1u64 << 63)) as i64)
+}
+pub fn bound_datum(k: &[u8]) -> (u64, bool) {
+    match decode_key(k) {
+        Some(v) => (d_i64(v), false),
+        None => (d_i64(0), true),
+    }
+}
+pub fn arg_bound_rs(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+) -> Result<[u8; SIFT_BOUND_BYTES], SiftError> {
+    Ok(match arg_opt_i64(fcinfo, idx)? {
+        Some(v) => encode_key(v),
+        None => [0u8; SIFT_BOUND_BYTES],
+    })
+}
+pub fn make_test_spec(preagg: bool) -> CSiftPartSpec {
+    let mut spec: CSiftPartSpec = unsafe { zeroed() };
+    spec.ncols = F2_NCOLS as c_int;
+    spec.kinds = F2_KINDS.as_ptr();
+    spec.nsort = 1;
+    spec.sort_cols = F2_SORT.as_ptr();
+    spec.preagg = preagg;
+    spec.preagg_decl = (&raw const F2_DECL).cast();
+    spec
+}
+#[inline]
+pub fn make_tid(base: i64, i: i32) -> u64 {
+    (((base + i64::from(i / 100)) as u64) << 16) | ((i % 100 + 1) as u64)
+}
+pub fn gen_row(mode: i32, k: i64) -> (i64, bool, i64, bool, String, bool) {
+    let mut m = ((k.wrapping_mul(7)) % 100 + 100) % 100;
+    let mut d = ((k % 5) + 5) % 5;
+    let (mut mnull, dnull, mut snull) = (false, false, false);
+    let s = format!("row{k}");
+    if mode == 1 {
+        mnull = true;
+        d = 3;
+    } else if mode == 2 {
+        mnull = k % 3 == 0;
+        snull = k % 7 == 0;
+    } else if mode == 3 {
+        snull = k % 61 != 0;
+    }
+    let _ = &mut m;
+    (m, mnull, d, dnull, s, snull)
+}
+pub fn xmin_of_rs(arg: i64) -> Result<u32, SiftError> {
+    if arg == 0 {
+        return Ok(F2T_FROZEN_XID);
+    }
+    if arg < 0 {
+        return Ok(pg_xact_ctx(1)?.cur_xid);
+    }
+    Ok(arg as u32)
+}
+pub fn col_meta_read(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
+    let mut meta: SiftColMetaPageData = unsafe { zeroed() };
+    let mut c = F2tCall::default().ptrs((rel, &raw mut meta));
+    host_call(40, &mut c)?;
+    Ok(meta)
+}
+pub fn manifest_new_gen(rel: *mut HostRel, count: u64) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default().p(0, rel).with_u([count]);
+    host_call(43, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn manifest_check(rel: *mut HostRel) -> Result<u64, SiftError> {
+    let mut c = F2tCall::default().p(0, rel);
+    host_call(46, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn fsm_check_rs(rel: *mut HostRel) -> Result<CSiftFsmStats, SiftError> {
+    let mut c = F2tCall::default().p(0, rel);
+    host_call(79, &mut c)?;
+    let info = rel_info(rel, false)?;
+    let mut out = CSiftFsmStats::default();
+    unsafe {
+        sift_rs_fsm_check(
+            rel,
+            info.relkind == crate::f2::storage::test_sql::host::RELKIND_INDEX_BYTE,
+            &mut out,
+        )
+    }?;
+    Ok(out)
+}
+pub fn check_compact_locks_rs(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
+    unsafe {
+        let info = rel_info(rel, false)?;
+        let mut c = F2tCall::default().with_i([2]).with_u([
+            u64::from(info.lock_db_id),
+            u64::from(info.lock_rel_id),
+            u64::from(F2T_SPLIT_LOCK_BLKNO),
+        ]);
+        host_call(28, &mut c)?;
+        let held_compact =
+            sift_part_lock_mode_held(rel, part_id as u32, F2T_PART_COMPACT, PG_EXCLUSIVE_LOCK);
+        let held_change =
+            sift_part_lock_mode_held(rel, part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
+        if c.b[0] || held_compact || held_change {
+            return Err(err_msg("compaction left a heavyweight lock held"));
+        }
+        Ok(())
+    }
+}
+pub fn find_parts_rs(
+    rel: *mut HostRel,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idarg: i32,
+    loarg: i32,
+) -> Result<(CSiftPartitionEntry, Vec<CSiftPartDesc>), SiftError> {
+    unsafe {
+        let part_id = arg_i64(fcinfo, idarg)?;
+        let lo = arg_bound_rs(fcinfo, loarg)?;
+        let mr = mf_read_range(rel, lo.as_ptr(), ptr::null())?;
+        if mr.n == 0 || mr.entries.is_null() {
+            if !mr.entries.is_null() {
+                pg_free(mr.entries);
+            }
+            return Err(err_msg(format!(
+                "partition {part_id} is not in the manifest"
+            )));
+        }
+        let entry = *mr.entries;
+        pg_free(mr.entries);
+        if entry.part_id != part_id as u64 {
+            return Err(err_msg(format!(
+                "partition {part_id} is not in the manifest"
+            )));
+        }
+        let parts = read_parts_vec(rel, &entry)?;
+        Ok((entry, parts))
+    }
+}
+pub fn read_parts_vec(
+    rel: *mut HostRel,
+    entry: &CSiftPartitionEntry,
+) -> Result<Vec<CSiftPartDesc>, SiftError> {
+    unsafe {
+        let (ptr, np) = mf_read_parts(rel, entry)?;
+        let out = if np > 0 && !ptr.is_null() {
+            slice::from_raw_parts(ptr.cast::<CSiftPartDesc>(), np as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !ptr.is_null() {
+            pg_free(ptr);
+        }
+        Ok(out)
+    }
+}
+pub fn read_all_partitions(
+    rel: *mut HostRel,
+) -> Result<(u64, Vec<CSiftPartitionEntry>), SiftError> {
+    unsafe {
+        let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
+        let entries = if mr.n > 0 && !mr.entries.is_null() {
+            slice::from_raw_parts(mr.entries, mr.n as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !mr.entries.is_null() {
+            pg_free(mr.entries);
+        }
+        Ok((mr.version, entries))
+    }
+}
+pub fn find_gen_rs(parts: &[CSiftPartDesc], pgen: u64) -> Result<CSiftPartDesc, SiftError> {
+    parts
+        .iter()
+        .copied()
+        .find(|p| p.part_gen == pgen)
+        .ok_or_else(|| err_msg(format!("no part of generation {pgen}")))
+}
+pub fn for_each_part_rs<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftError>
+where
+    F: FnMut(&CSiftPartitionEntry, &CSiftPartDesc) -> Result<(), SiftError>,
+{
+    let (_, entries) = read_all_partitions(rel)?;
+    for e in &entries {
+        let parts = read_parts_vec(rel, e)?;
+        for pd in &parts {
+            f(e, pd)?;
+        }
+    }
+    Ok(())
+}
+pub fn part_open_rs(
+    rel: *mut HostRel,
+    header_blk: u32,
+    part_gen: u64,
+    part_id: u32,
+) -> Result<*mut CSiftPart, SiftError> {
+    let mut out = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out, &mut eb) };
+    check_st(st, &eb)?;
+    Ok(out)
+}
+pub fn part_open_desc_rs(
+    rel: *mut HostRel,
+    pd: &CSiftPartDesc,
+    part_id: u32,
+) -> Result<*mut CSiftPart, SiftError> {
+    let mut out = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe {
+        sift_r3_part_open_desc(
+            rel,
+            (&raw const *pd).cast::<CPartDesc>(),
+            part_id,
+            &mut out,
+            &mut eb,
+        )
+    };
+    check_st(st, &eb)?;
+    Ok(out)
+}
+pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry> {
+    unsafe {
+        if part.is_null() {
+            return None;
+        }
+        let (nsec, secdir) = ((*part).hdr.nsec as usize, (*part).secdir);
+        if nsec == 0 || secdir.is_null() {
+            return None;
+        }
+        let secs = slice::from_raw_parts(secdir, nsec);
+        secs.iter().copied().find(|s| s.tag == tag)
+    }
+}
+pub fn part_granule_dir_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> Result<*mut CGranuleDesc, SiftError> {
+    let mut out = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_r3_part_granule_dir(rel, part, &mut out, &mut eb) };
+    check_st(st, &eb)?;
+    Ok(out)
+}
+pub fn part_tid_ends_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> Result<*const u32, SiftError> {
+    let mut out = ptr::null();
+    sift_r3_part_tid_ends(rel, part, &mut out)?;
+    Ok(out)
+}
+fn part_read_raw_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    off: u64,
+    dst: &mut [u8],
+    phys: bool,
+) -> Result<(), SiftError> {
+    let f = if phys {
+        part_read_phys_bytes_impl
+    } else {
+        part_read_bytes_impl
+    };
+    f(rel, part, off, dst.len() as u64, dst.as_mut_ptr().cast())
+}
+pub fn part_read_bytes_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    off: u64,
+    dst: &mut [u8],
+) -> Result<(), SiftError> {
+    part_read_raw_rs(rel, part, off, dst, false)
+}
+pub fn part_read_phys_bytes_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    phys_off: u64,
+    dst: &mut [u8],
+) -> Result<(), SiftError> {
+    part_read_raw_rs(rel, part, phys_off, dst, true)
+}
+pub fn part_read_sec_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    tag: u16,
+) -> Result<Option<(*mut u8, u64)>, SiftError> {
+    let (mut ptr_out, mut len_out) = (ptr::null_mut(), 0u64);
+    let mut eb = SiftErrBuf::default();
+    let st =
+        unsafe { sift_f2d_part_read_sec_try(rel, part, tag, &mut len_out, &mut ptr_out, &mut eb) };
+    check_st(st, &eb)?;
+    if ptr_out.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some((ptr_out.cast::<u8>(), len_out)))
+    }
+}
+pub fn part_read_sec_bytes_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    sec: &CSecDirEntry,
+    off: u64,
+    dst: &mut [u8],
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe {
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            part,
+            sec,
+            off,
+            dst.len() as u64,
+            dst.as_mut_ptr().cast(),
+            &mut eb,
+        )
+    };
+    check_st(st, &eb)
+}
+pub fn part_read_granule_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    g: u32,
+) -> Result<(*mut c_char, CGranuleDesc), SiftError> {
+    let (mut gd, mut rec) = (CGranuleDesc::default(), ptr::null_mut());
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe {
+        crate::guard::run_ffi(&mut eb, || {
+            sift_r3_part_read_granule_cols(rel, part, g, ptr::null(), &mut gd, &mut rec)
+        })
+    };
+    check_st(st, &eb)?;
+    Ok((rec, gd))
+}
+pub fn part_read_tids_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    dir: *const CGranuleDesc,
+    g: u32,
+) -> Result<*mut u64, SiftError> {
+    let mut out = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_r3_part_read_tids(rel, part, dir, g, &mut out, &mut eb) };
+    check_st(st, &eb)?;
+    Ok(out)
+}
+pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
+    unsafe {
+        let mut n: c_int = 0;
+        let mut ptr_out = ptr::null_mut();
+        let mut eb = SiftErrBuf::default();
+        let st = crate::guard::run_ffi(&mut eb, || sift_r3_part_blocks(part, &mut n, &mut ptr_out));
+        check_st(st, &eb)?;
+        let out = if n > 0 && !ptr_out.is_null() {
+            slice::from_raw_parts(ptr_out, n as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        if !ptr_out.is_null() {
+            pg_free(ptr_out);
+        }
+        Ok(out)
+    }
+}
+pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
+    unsafe {
+        let mut out: CSiftPartDesc = zeroed();
+        let mut eb = SiftErrBuf::default();
+        let st = crate::guard::run_ffi(&mut eb, || {
+            sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>())
+        });
+        check_st(st, &eb)?;
+        Ok(out)
+    }
+}
+pub fn part_write_rows_rs(
+    rel: *mut HostRel,
+    part_id: u32,
+    part_gen: u64,
+    level: u16,
+    tier: i32,
+    rows: *const c_void,
+) -> Result<CSiftPartDesc, SiftError> {
+    unsafe {
+        let mut out: CSiftPartDesc = zeroed();
+        let mut eb = SiftErrBuf::default();
+        let st = crate::guard::run_ffi(&mut eb, || {
+            sift_r3_part_write_rows(
+                rel,
+                part_id,
+                part_gen,
+                level,
+                tier,
+                rows,
+                ptr::null_mut(),
+                (&raw mut out).cast::<CPartDesc>(),
+            )
+        });
+        check_st(st, &eb)?;
+        Ok(out)
+    }
+}
+pub fn part_dicts_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+) -> Result<*const CPartDicts, SiftError> {
+    let mut out = ptr::null();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { crate::guard::run_ffi(&mut eb, || sift_r3_part_dicts(rel, part, &mut out)) };
+    check_st(st, &eb)?;
+    Ok(out)
+}
+pub fn part_dict_load_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    col: i32,
+    kind: u16,
+) -> Result<*const CGranulePartDict, SiftError> {
+    let mut out = ptr::null();
+    let mut eb = SiftErrBuf::default();
+    let st = unsafe { sift_r3_part_dict_load(rel, part, col, kind, &mut out, &mut eb) };
+    check_st(st, &eb)?;
+    Ok(out.cast::<CGranulePartDict>())
+}
+pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
+    unsafe {
+        let dir = part_granule_dir_rs(rel, part)?;
+        let ng = (*part).hdr.ngranules as usize;
+        if ng == 0 || dir.is_null() {
+            return Ok(vec![0u16]);
+        }
+        let ds = slice::from_raw_parts(dir, ng);
+        Ok(ds.iter().map(|g| g.nrows).collect())
+    }
+}
+pub fn col_def_label(d: &CColDef) -> String {
+    unsafe {
+        let ptr = if !d.path.is_null() {
+            let cs = core::ffi::CStr::from_ptr(d.path);
+            if !cs.to_bytes().is_empty() {
+                d.path
+            } else {
+                d.name
+            }
+        } else {
+            d.name
+        };
+        if ptr.is_null() {
+            return String::new();
+        }
+        core::ffi::CStr::from_ptr(ptr)
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+pub fn col_def_has_path(d: &CColDef) -> bool {
+    if d.path.is_null() {
+        return false;
+    }
+    !unsafe { core::ffi::CStr::from_ptr(d.path) }
+        .to_bytes()
+        .is_empty()
+}
+pub fn part_l0_head_rs(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<u32, SiftError> {
+    let tv = part_tail_read_rs(rel, entry, None)?;
+    Ok(tv.l0_head)
+}
+pub fn part_pd_head_rs(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result<u32, SiftError> {
+    let tv = part_tail_read_rs(rel, entry, None)?;
+    Ok(tv.pd_head)
+}
+/// C-ABI prefix of `SiftPartTailView` (`src/core/f2/meta.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CF2tPartTailView {
+    pub tail_blk: u32,
+    pub _pad0: u32,
+    pub tail_gen: u64,
+    pub tail_seq: u64,
+    pub tail_ver: u16,
+    pub _pad1: u16,
+    pub l0_head: u32,
+    pub l0_pages: u32,
+    pub _pad2: u32,
+    pub l0_rows: u64,
+    pub pd_head: u32,
+    pub pd_pages: u32,
+    pub pd_recs: u64,
+    pub _rest: [u8; 256],
+}
+pub fn part_tail_read_rs(
+    rel: *mut HostRel,
+    entry: &CSiftPartitionEntry,
+    ver: Option<u64>,
+) -> Result<CF2tPartTailView, SiftError> {
+    let mut tv: CF2tPartTailView = unsafe { zeroed() };
+    let mut c = F2tCall::default().ptrs((rel, (&raw const *entry).cast_mut(), &raw mut tv));
+    if let Some(v) = ver {
+        c.b[0] = true;
+        c.u[0] = v;
+    }
+    host_call(83, &mut c)?;
+    Ok(tv)
+}
+pub const F2T_PARTENTRY_TAIL_BACKED: u32 = 1 << 8;
+#[inline]
+pub fn partentry_is_tail_backed(e: &CSiftPartitionEntry) -> bool {
+    (e.flags & F2T_PARTENTRY_TAIL_BACKED) != 0
+}
+#[inline]
+pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {
+    if partentry_is_tail_backed(e) {
+        e.pend_del_blk
+    } else {
+        INVALID_BLOCK_NUMBER
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub fn manifest_commit_rs(
+    rel: *mut HostRel,
+    part_id: u64,
+    key_lo: *const u8,
+    drop_gens: *const u64,
+    ndrop: i32,
+    add_parts: *const CSiftPartDesc,
+    nadd: i32,
+    key_sig: u32,
+    release: *const CExtent,
+    nrelease: i32,
+    update_scopes: *const c_void,
+    nupdate_scopes: i32,
+) -> Result<u64, SiftError> {
+    let mut c = F2tCall {
+        p: [
+            rel.cast(),
+            key_lo.cast_mut().cast(),
+            drop_gens.cast_mut().cast(),
+            add_parts.cast_mut().cast(),
+            release.cast_mut().cast(),
+            update_scopes.cast_mut(),
+        ],
+        u: [part_id, u64::from(key_sig), 0, 0, 0, 0],
+        i: [
+            i64::from(ndrop),
+            i64::from(nadd),
+            i64::from(nrelease),
+            i64::from(nupdate_scopes),
+            0,
+            0,
+        ],
+        ..F2tCall::default()
+    };
+    host_call(45, &mut c)?;
+    Ok(c.u[0])
+}
+pub fn open_part_granule_rs(
+    rel: *mut HostRel,
+    part: *const CSiftPart,
+    g: u32,
+) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {
+    unsafe {
+        let (rec, gd) = part_read_granule_rs(rel, part, g)?;
+        let mut v: CGranuleView = zeroed();
+        let mut eb = SiftErrBuf::default();
+        let st = crate::guard::run_ffi(&mut eb, || {
+            sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)
+        });
+        if st != sift_abi::SiftStatus::Ok {
+            pg_free(rec);
+            check_st(st, &eb)?;
+        }
+        Ok((rec, gd, v))
+    }
+}
+pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef> {
+    unsafe {
+        let nc = ((*v.hdr).nchunks as usize).min(max_chunks);
+        slice::from_raw_parts(
+            v.hdr
+                .byte_add(core::mem::size_of::<CGranuleHeader>())
+                .cast::<CChunkRef>(),
+            nc,
+        )
+        .to_vec()
+    }
+}
+/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
+pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
+/// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`, 608 bytes).
+#[repr(C)]
+#[derive(Debug)]
+pub struct CPlanSnap {
+    pub _locator: [u32; 3],
+    pub _pad0: u32,
+    pub manifest_version: u64,
+    pub _scope_dir_gen: u64,
+    pub total_rows: u64,
+    pub _total_dead: u64,
+    pub _total_bytes: u64,
+    pub _tail_appends: u64,
+    pub _tail_stats: [u64; 2],
+    pub _tail_stats_cached: bool,
+    pub _pad1: [u8; 3],
+    pub npartitions: c_int,
+    pub partitions: *const CSiftPartitionEntry,
+    pub partlists: *const CPlanPartList,
+    pub tails: *const c_void,
+    pub _rest: [u8; 496],
+}
+pub fn pend_del_read_chain_rs(
+    rel: *mut HostRel,
+    part_id: u64,
+    pd_head: u32,
+) -> Result<(*mut CPendDelRec, c_int, c_int), SiftError> {
+    let mut c = F2tCall::default()
+        .p(0, rel)
+        .with_u([part_id, u64::from(pd_head)]);
+    host_call(98, &mut c)?;
+    Ok((c.p[1].cast(), c.i[0] as c_int, c.i[1] as c_int))
+}
+pub fn pending_dead_vec_rs(
+    rel: *mut HostRel,
+    e: &CSiftPartitionEntry,
+    snap: *mut sift_abi::HostSnap,
+) -> Result<Vec<u64>, SiftError> {
+    unsafe {
+        let mut pend_ptr = ptr::null_mut();
+        let mut npend: c_int = 0;
+        sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)?;
+        if npend > 0 && !pend_ptr.is_null() {
+            Ok(slice::from_raw_parts(pend_ptr, npend as usize).to_vec())
+        } else {
+            Ok(Vec::new())
+        }
+    }
+}
+pub fn plan_cache_get_rs(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
+    let cx = pg_xact_ctx(0)?.cur_cx;
+    let mut pc = F2tCall::default().ptrs((rel, cx));
+    host_call(113, &mut pc)?;
+    Ok(pc.p[2])
+}
+pub fn dv_read_stream_rs(
+    rel: *mut HostRel,
+    d: &CSiftPartDesc,
+    rows: &[u16],
+) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
+    let (mut dv, mut slen) = (ptr::null_mut(), 0u32);
+    let mut eb = SiftErrBuf::default();
+    check_st(
+        unsafe {
+            crate::guard::run_ffi(&mut eb, || {
+                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
+                    rel,
+                    (&raw const *d).cast::<CPartDesc>(),
+                    rows.as_ptr(),
+                    &mut slen,
+                    &mut dv,
+                )
+            })
+        },
+        &eb,
+    )?;
+    Ok(dv)
+}
+pub fn open_idx_share_nolock(fcinfo: *mut sift_abi::HostCallInfo) -> Result<RelGuard, SiftError> {
+    RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, 0)
+}

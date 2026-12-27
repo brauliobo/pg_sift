@@ -1,0 +1,358 @@
+use crate::plan::s1::host::s1_exec_6;
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
+pub use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
+use sift_planner::hybrid_scan::{
+    HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower,
+    hybrid_classify_string_lit, hybrid_has_non_ascii, hybrid_has_upper_or_high,
+    hybrid_match_page_next, hybrid_point_type, hybrid_table_output_type, hybrid_type_usable,
+};
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftMatchKeys {
+    pub it: *mut c_void,
+    pub pm: CSiftPageMatch,
+    pub word: c_int,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CHybridRow {
+    pub key: u64,
+    pub score: f32,
+    pub value_at: usize,
+    pub need_heap: bool,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct CHybridParHdr {
+    pub magic: u32,
+    pub n_units: u32,
+    pub blk_step: u32,
+    pub nblocks: u32,
+    pub agg_off: usize,
+    pub dir_dp: u64,
+    pub chunks: AtomicU64,
+    pub bridge_tids: AtomicU64,
+    pub grans_seen: AtomicU64,
+    pub grans_skipped: AtomicU64,
+    pub rows_agg: AtomicU64,
+    pub heap_vet_rows: AtomicU64,
+    pub workers_ran: AtomicU64,
+}
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CHybridParTotals {
+    pub chunks: u64,
+    pub bridge_tids: u64,
+    pub grans_seen: u64,
+    pub grans_skipped: u64,
+    pub rows_agg: u64,
+    pub heap_vet_rows: u64,
+    pub workers_ran: u64,
+}
+pub fn sift_hybrid_point_type(typid: u32) -> bool {
+    hybrid_point_type(typid)
+}
+#[inline]
+pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {
+    let blk = (key >> 16) as u32;
+    let off = (key & 0xFFFF) as u16;
+    CItemPointerData {
+        bi_hi: (blk >> 16) as u16,
+        bi_lo: (blk & 0xFFFF) as u16,
+        ip_posid: off,
+    }
+}
+pub unsafe extern "C" fn sift_match_page_next(
+    pm: *mut CSiftPageMatch,
+    word: *mut c_int,
+    key: *mut u64,
+) -> bool {
+    unsafe {
+        let (pm_ref, w_ref) = (&mut *pm, &mut *word);
+        if let Some(k) = hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, w_ref) {
+            *key = k;
+            true
+        } else {
+            false
+        }
+    }
+}
+fn iter_next_page(it: *mut c_void, pm: &mut CSiftPageMatch) -> Result<bool, SiftError> {
+    Ok(s1_exec_6(
+        50,
+        [
+            0,
+            0,
+            it as usize as u64,
+            (pm as *mut CSiftPageMatch) as usize as u64,
+            0,
+            0,
+        ],
+        29,
+        0,
+    )?[0]
+        != 0)
+}
+pub unsafe fn match_keys_next_impl(
+    mk: *mut CSiftMatchKeys,
+    key: *mut u64,
+    score: *mut f32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        *score = 0.0;
+        let mk_ref = &mut *mk;
+        loop {
+            if let Some(k) =
+                hybrid_match_page_next(&mut mk_ref.pm.offmask, mk_ref.pm.blk, &mut mk_ref.word)
+            {
+                *key = k;
+                return Ok(true);
+            }
+            if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+                return Ok(false);
+            }
+            mk_ref.word = 0;
+        }
+    }
+}
+pub unsafe fn match_pages_next_impl(
+    mk: *mut CSiftMatchKeys,
+    blk: *mut u32,
+    offmask: *mut u64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let mk_ref = &mut *mk;
+        if !iter_next_page(mk_ref.it, &mut mk_ref.pm)? {
+            return Ok(false);
+        }
+        *blk = mk_ref.pm.blk;
+        ptr::copy_nonoverlapping(mk_ref.pm.offmask.as_ptr(), offmask, SIFT_OFFMASK_WORDS);
+        Ok(true)
+    }
+}
+pub fn hybrid_usable_output_core(
+    is_table: bool,
+    typid: u32,
+    col_flags: u32,
+    bad_flags: u32,
+) -> bool {
+    if is_table {
+        return hybrid_table_output_type(typid);
+    }
+    if (col_flags & bad_flags) != 0 {
+        return false;
+    }
+    hybrid_type_usable(typid) || hybrid_array_output_type(typid)
+}
+pub unsafe fn hybrid_visible_batch_impl(
+    vis: u64,
+    tid: &[u64],
+    n: c_int,
+    vm_trusted: u64,
+    vm_arg: u64,
+    live: *mut u64,
+) -> Result<(), SiftError> {
+    let n_u = n.max(0) as usize;
+    if n_u == 0 {
+        return Ok(());
+    }
+    let nwords = n_u.div_ceil(64);
+    let (tids, live_s) = unsafe { (tid, slice::from_raw_parts_mut(live, nwords)) };
+    let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
+    let mut rows: Vec<usize> = Vec::with_capacity(n_u);
+    for (i, &t) in tids.iter().enumerate() {
+        if ((live_s[i >> 6] >> (i & 63)) & 1) != 0 {
+            rows.push(i);
+            blocks.push((t >> 16) as u32);
+        }
+    }
+    let m = rows.len();
+    if m == 0 {
+        return Ok(());
+    }
+    let mut allvis = vec![0u64; m.div_ceil(64) + 1];
+    let _ = s1_exec_6(
+        50,
+        [
+            0,
+            1,
+            vis,
+            blocks.as_ptr() as usize as u64,
+            m as u64,
+            allvis.as_mut_ptr() as usize as u64,
+        ],
+        29,
+        0,
+    )?;
+    if vm_trusted != 0 {
+        let trusted = s1_exec_6(50, [0, 3, vm_trusted, vm_arg, 0, 0], 29, 0)?[0] != 0;
+        if !trusted {
+            allvis.fill(0);
+        }
+    }
+    let mut dirty: Vec<(u32, usize)> = Vec::new();
+    for j in 0..m {
+        if ((allvis[j >> 6] >> (j & 63)) & 1) == 0 {
+            dirty.push((blocks[j], rows[j]));
+        }
+    }
+    if dirty.is_empty() {
+        return Ok(());
+    }
+    dirty.sort_unstable();
+    let max_off = (SIFT_OFFMASK_WORDS * 64) as u32;
+    let mut i = 0usize;
+    while i < dirty.len() {
+        let blk = dirty[i].0;
+        let mut j = i + 1;
+        while j < dirty.len() && dirty[j].0 == blk {
+            j += 1;
+        }
+        let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
+        for &(_, r) in &dirty[i..j] {
+            let off = (tids[r] & 0xFFFF) as u32;
+            if off > 0 && off <= max_off {
+                let idx = (off - 1) as usize;
+                offmask[idx >> 6] |= 1u64 << (idx & 63);
+            }
+        }
+        let _ = s1_exec_6(
+            50,
+            [
+                0,
+                2,
+                vis,
+                u64::from(blk),
+                offmask.as_mut_ptr() as usize as u64,
+                0,
+            ],
+            29,
+            0,
+        )?;
+        for &(_, r) in &dirty[i..j] {
+            let off = (tids[r] & 0xFFFF) as u32;
+            let keep = if off > 0 && off <= max_off {
+                let idx = (off - 1) as usize;
+                ((offmask[idx >> 6] >> (idx & 63)) & 1) != 0
+            } else {
+                false
+            };
+            if !keep {
+                live_s[r >> 6] &= !(1u64 << (r & 63));
+            }
+        }
+        i = j;
+    }
+    Ok(())
+}
+pub fn hybrid_par_hdr_init_core(hdr: &CHybridParHdr) {
+    let h = hdr;
+    h.chunks.store(0, Ordering::Relaxed);
+    h.bridge_tids.store(0, Ordering::Relaxed);
+    h.grans_seen.store(0, Ordering::Relaxed);
+    h.grans_skipped.store(0, Ordering::Relaxed);
+    h.rows_agg.store(0, Ordering::Relaxed);
+    h.heap_vet_rows.store(0, Ordering::Relaxed);
+    h.workers_ran.store(0, Ordering::Relaxed);
+}
+pub fn hybrid_par_hdr_publish_core(
+    hdr: &CHybridParHdr,
+    chunks: u64,
+    bridge_tids: u64,
+    grans_seen: u64,
+    grans_skipped: u64,
+    rows_agg: u64,
+    heap_vet_rows: u64,
+    is_worker: bool,
+) {
+    let h = hdr;
+    h.chunks.fetch_add(chunks, Ordering::Relaxed);
+    h.bridge_tids.fetch_add(bridge_tids, Ordering::Relaxed);
+    h.grans_seen.fetch_add(grans_seen, Ordering::Relaxed);
+    h.grans_skipped.fetch_add(grans_skipped, Ordering::Relaxed);
+    h.rows_agg.fetch_add(rows_agg, Ordering::Relaxed);
+    h.heap_vet_rows.fetch_add(heap_vet_rows, Ordering::Relaxed);
+    if is_worker {
+        h.workers_ran.fetch_add(1, Ordering::Relaxed);
+    }
+}
+pub fn hybrid_par_hdr_totals_core(h: &CHybridParHdr, out: &mut CHybridParTotals) {
+    let totals = CHybridParTotals {
+        chunks: h.chunks.load(Ordering::Relaxed),
+        bridge_tids: h.bridge_tids.load(Ordering::Relaxed),
+        grans_seen: h.grans_seen.load(Ordering::Relaxed),
+        grans_skipped: h.grans_skipped.load(Ordering::Relaxed),
+        rows_agg: h.rows_agg.load(Ordering::Relaxed),
+        heap_vet_rows: h.heap_vet_rows.load(Ordering::Relaxed),
+        workers_ran: h.workers_ran.load(Ordering::Relaxed),
+    };
+    *out = totals;
+}
+pub unsafe fn hybrid_eval_string_core(
+    is_ieq: bool,
+    fold: bool,
+    src: *const c_char,
+    len: u32,
+    dst: *mut c_char,
+    litlen_out: &mut u32,
+    col_op_out: &mut u32,
+    nvals_out: &mut c_int,
+) -> c_int {
+    unsafe {
+        let n = len as usize;
+        let src_s = if n == 0 || src.is_null() {
+            &[]
+        } else {
+            slice::from_raw_parts(src.cast::<u8>(), n)
+        };
+        let dst_s = if n == 0 {
+            &mut []
+        } else {
+            slice::from_raw_parts_mut(dst.cast::<u8>(), n)
+        };
+        if fold {
+            hybrid_ascii_lower(src_s, dst_s);
+        } else if n > 0 {
+            dst_s.copy_from_slice(src_s);
+        }
+        let mut litlen = len;
+        let shape = if !is_ieq {
+            (crate::hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen))
+                as u32
+        } else {
+            sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
+        };
+        let lit_slice = if litlen == 0 {
+            &[]
+        } else {
+            slice::from_raw_parts(dst.cast::<u8>(), litlen as usize)
+        };
+        *litlen_out = litlen;
+        match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
+            HybridStringVerdict::ToHeap => 1,
+            HybridStringVerdict::Unsat => 2,
+            HybridStringVerdict::Pred { col_op, nvals } => {
+                *col_op_out = col_op;
+                *nvals_out = nvals;
+                0
+            }
+        }
+    }
+}
+pub unsafe fn hybrid_iin_elem_class_core(s: *const c_char, len: u32) -> c_int {
+    let bytes = if len == 0 || s.is_null() {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
+    };
+    if hybrid_has_non_ascii(bytes) {
+        1
+    } else if hybrid_has_upper_or_high(bytes) {
+        2
+    } else {
+        0
+    }
+}

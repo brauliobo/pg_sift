@@ -1,0 +1,198 @@
+pub(crate) use crate::leaf::ops::sift_f2e_pg_bms_is_member;
+use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
+use crate::source::pred::CSiftPredSet;
+use core::ffi::{c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::format::SIFT_PCUBE_KIND;
+pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
+pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_f2_storage::storage::l0::zone_verdict::{
+    SiftColPred, ZoneVerdict, sift_f2_zone_verdict,
+};
+use sift_pg_table::col::api::SiftColSchema;
+#[inline]
+pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSet {
+    if o.psets.is_null() {
+        return ptr::null_mut();
+    }
+    o.psets.cast::<CSiftPredSet>().wrapping_add(k)
+}
+/// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/journal.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftPreaggPlanPredQuery {
+    pub layout: *const CSiftPreaggBindLayout,
+    pub offer: *const CSiftF2GranOffer,
+    pub schema: *const SiftColSchema,
+    pub preds: *const SiftColPred,
+    pub npred: c_int,
+    pub implied: *const sift_abi::PgBitmapset,
+    pub psets: *mut CSiftPredSet,
+    pub want_kind: c_int,
+    pub reject_all_uncovered_without_zones: bool,
+    pub cube_ok: Option<unsafe extern "C" fn(*const CSiftPreaggCubeDesc, *mut c_void) -> bool>,
+    pub cube_arg: *mut c_void,
+}
+pub unsafe fn sift_preagg_cube_covers_preds(
+    cd: *const CSiftPreaggCubeDesc,
+    o: *const CSiftF2GranOffer,
+    schema: *const SiftColSchema,
+    preds: *const SiftColPred,
+    npred: c_int,
+    implied: *const sift_abi::PgBitmapset,
+    psets: *mut CSiftPredSet,
+    uncovered_out: *mut c_int,
+    decided_ok_out: *mut bool,
+) -> bool {
+    unsafe {
+        if cd.is_null() {
+            return false;
+        }
+        let cdr = &*cd;
+        let sc = if !o.is_null() { (*o).schema } else { schema };
+        if sc.is_null() {
+            return false;
+        }
+        let cols = (*sc).cols;
+        let ps = if npred <= 0 || preds.is_null() {
+            &[][..]
+        } else {
+            slice::from_raw_parts(preds, npred as usize)
+        };
+        let (mut uncovered, mut decided_ok) = (0i32, true);
+        let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        for (k, p) in ps.iter().enumerate() {
+            let phys = if !o.is_null() {
+                (*o).offer_leaf(p.col)
+            } else {
+                p.col
+            };
+            let d = cols.add(p.col as usize);
+            let mut in_cube = sift_f2e_pg_bms_is_member(k as c_int, implied);
+            for dim in 0..ndims {
+                if in_cube {
+                    break;
+                }
+                if c_int::from(cdr.dim_leaf[dim]) == phys {
+                    if sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[dim])) {
+                        in_cube = true;
+                    }
+                }
+            }
+            if in_cube {
+                continue;
+            }
+            uncovered += 1;
+            if !o.is_null() {
+                let or = &*o;
+                if or.preds == preds && (k as c_int) < or.npreds {
+                    if !or.decided.is_null() {
+                        if *or.decided.add(k) {
+                            continue;
+                        }
+                    }
+                    if !or.gd.is_null() {
+                        if !or.zones.is_null() {
+                            let zexc = if or.exceptions.is_null() {
+                                false
+                            } else {
+                                *or.exceptions.add(k)
+                            };
+                            let pset = if !psets.is_null() {
+                                psets.add(k).cast::<c_void>()
+                            } else {
+                                offer_pred_set(or, k).cast()
+                            };
+                            let z = *or.zones.add(k);
+                            if z.is_null() {
+                                decided_ok = false;
+                            } else {
+                                let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+                                let v = sift_f2_zone_verdict(d, p, z, nrows, zexc, pset.cast());
+                                if v != ZoneVerdict::ZAll {
+                                    decided_ok = false;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                } else if !or.gd.is_null() {
+                    continue;
+                }
+            }
+            decided_ok = false;
+        }
+        sift_pg_base::guard::write_opt(uncovered_out, uncovered);
+        sift_pg_base::guard::write_opt(decided_ok_out, decided_ok);
+        uncovered == 0 || (!o.is_null() && decided_ok)
+    }
+}
+pub(crate) unsafe fn sift_rs_preagg_layout_cube_preds_ok(
+    q: *const CSiftPreaggPlanPredQuery,
+    c: c_int,
+) -> bool {
+    unsafe {
+        if q.is_null() || c < 0 {
+            return false;
+        }
+        let qr = &*q;
+        if qr.layout.is_null() {
+            return false;
+        }
+        let layout = &*qr.layout;
+        if c >= layout.ncubes || (c as usize) >= SIFT_PREAGG_MAX_CUBES {
+            return false;
+        }
+        let cd = &layout.cube[c as usize];
+        if qr.want_kind >= 0 && (cd.flags & SIFT_PCUBE_KIND) != (qr.want_kind as u8) {
+            return false;
+        }
+        let o = qr.offer;
+        let all_pass = if qr.npred == 0 {
+            true
+        } else if !o.is_null() {
+            (*o).rows_pass
+        } else {
+            false
+        };
+        if all_pass {
+            return true;
+        }
+        let have_decided = if o.is_null() {
+            false
+        } else {
+            !(*o).decided.is_null() && (*o).npreds == qr.npred
+        };
+        let have_zones = if o.is_null() || have_decided {
+            false
+        } else {
+            !(*o).zones.is_null()
+                && (*o).preds == qr.preds
+                && (*o).npreds == qr.npred
+                && !(*o).gd.is_null()
+        };
+        let (mut uncovered, mut decided_ok) = (0i32, true);
+        if sift_preagg_cube_covers_preds(
+            cd,
+            o,
+            qr.schema,
+            qr.preds,
+            qr.npred,
+            qr.implied,
+            qr.psets,
+            &mut uncovered,
+            &mut decided_ok,
+        ) {
+            if qr.reject_all_uncovered_without_zones
+                && !have_decided
+                && !have_zones
+                && uncovered == qr.npred
+            {
+                return false;
+            }
+            return true;
+        }
+        false
+    }
+}

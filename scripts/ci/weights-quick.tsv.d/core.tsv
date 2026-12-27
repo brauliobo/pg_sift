@@ -17,7 +17,7 @@ release-library-regress	40	40	40	40
 release-library-regress-1	36	36	36	36
 difftest-col-tbl	23	32	22	24
 shapes-matrix	31	31	31	31
-scaling-c	28	28	28	28
+scaling-c	300	300	300	300
 lifecycle	27	27	27	27
 regress-batch	27	27	27	27
 soak	26	26	26	26

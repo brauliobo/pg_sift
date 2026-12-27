@@ -2,7 +2,7 @@
 
 #include "common/pg_prng.h"
 
-#include "bm25/kernels/int.h"
+#include "bm25/query/query.h"
 
 #include "test/common/check.h"
 

@@ -1,0 +1,97 @@
+pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_COLS_PER_REC;
+pub use crate::f2::manifest::col_delta::{sift_col_delta_decode_col, sift_col_delta_encode};
+use core::mem::size_of;
+pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_f2_manifest::col_delta::{
+    SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64, put_varint_u64, unzigzag_u64,
+    varint_len_u64, zigzag_i64,
+};
+pub(crate) const SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR: usize = 13;
+pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
+pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_REC_BYTES;
+pub(crate) const SIFT_COL_DELTA_MAX_ROW_ORDINAL: i64 = 8192;
+pub(crate) use crate::abi::consts::SIFT_CDENT_FLAG_SUBXID;
+pub(crate) const SIFT_CDENT_FLAG_NOOP: u8 = 1 << 1;
+pub(crate) const SIFT_CDENT_FLAG_HAS_TIME0: u8 = 1 << 2;
+pub(crate) const SIFT_CDENT_FLAG_HAS_TIME1: u8 = 1 << 3;
+pub(crate) use crate::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
+pub(crate) const SIFT_CDENT_FLAG_DIRTY_SCOPE: u8 = 1 << 6;
+pub(crate) const SIFT_CDENT_FLAG_BATCH: u8 = 1 << 7;
+pub(crate) const SIFT_CDENT_BATCH_FLAGS: u8 = SIFT_CDENT_FLAG_SUBXID
+    | SIFT_CDENT_FLAG_HAS_TIME0
+    | SIFT_CDENT_FLAG_HAS_TIME1
+    | SIFT_CDENT_FLAG_LEAF_ADDR
+    | SIFT_CDENT_FLAG_DIRTY_SCOPE;
+pub use crate::abi::consts::SIFT_CDCOL_IS_NULL;
+pub(crate) use crate::abi::consts::SIFT_CDPG_LEAVES;
+pub use crate::abi::consts::{SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_KIND_MASK};
+pub use crate::f2::consts::SIFT_CDCOL_KEY_ABSENT;
+pub use sift_pg_table::types::SIFT_CDCOL_KIND_SHIFT;
+pub(crate) const BATCH_FIXED_BYTES: usize = size_of::<SiftColDeltaEntryHdr>() + 4;
+pub(crate) const STR_AGAIN: u64 = 1;
+pub(crate) const STR_NULL: u64 = 3;
+pub use crate::abi::sift_types::{CSiftCell, CSiftColDeltaPatch};
+pub use crate::f2::manifest::fm_entry::sift_col_delta_stage_book;
+pub use sift_pg_table::types::{
+    CSiftColDeltaBatch, CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaRecs, CSiftColDeltaRun,
+    CSiftColDeltaStage, CSiftColDeltaTarget, CSiftStageColDelta,
+};
+#[inline]
+pub const fn col_kind(flags: u8) -> u32 {
+    ((flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT) as u32
+}
+#[inline]
+pub(crate) const fn pack_col_flags(isnull: bool, kind: u32) -> u8 {
+    (if isnull { SIFT_CDCOL_IS_NULL } else { 0 }) | (((kind & 3) as u8) << SIFT_CDCOL_KIND_SHIFT)
+}
+#[inline]
+pub(crate) const fn hdr_tid(h: &SiftColDeltaEntryHdr) -> u64 {
+    ((h.tid_blk as u64) << 16) | (h.tid_off as u64)
+}
+#[inline]
+pub(crate) const fn zigzag(v: i64) -> u64 {
+    zigzag_i64(v)
+}
+#[inline]
+pub const fn unzigzag(v: u64) -> i64 {
+    unzigzag_u64(v)
+}
+#[inline]
+pub(crate) const fn varint_len(v: u64) -> u32 {
+    varint_len_u64(v)
+}
+#[inline]
+pub(crate) fn put_varint(v: u64, dst: &mut [u8], pos: &mut usize) {
+    put_varint_u64(v, dst, pos);
+}
+#[inline]
+pub(crate) unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
+    unsafe {
+        if p >= end {
+            return None;
+        }
+        let slice = core::slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let (n, val) = decode_varint_u64(slice)?;
+        Some((p.add(n), val))
+    }
+}
+#[inline]
+pub(crate) unsafe fn get_varint32_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
+    unsafe {
+        if p >= end {
+            return None;
+        }
+        let slice = core::slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let (n, val) = decode_varint_u32(slice)?;
+        Some((p.add(n), val))
+    }
+}
+pub use sift_abi::align::align8;
+#[inline]
+pub(crate) const fn batch_cflags(cflags: u8) -> u8 {
+    if col_kind(cflags) == SIFT_CELL_STR {
+        cflags & !SIFT_CDCOL_IS_NULL
+    } else {
+        cflags
+    }
+}

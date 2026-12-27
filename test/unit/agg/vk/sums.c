@@ -6,7 +6,7 @@
 
 #include <math.h>
 
-#include "agg/vk/job.h"
+#include "agg/vk/vk.h"
 #include "test/common/check.h"
 
 static int64_t

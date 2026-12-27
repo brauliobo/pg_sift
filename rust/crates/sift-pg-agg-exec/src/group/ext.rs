@@ -1,0 +1,571 @@
+use crate::abi::agg::{CAggAcc, CSiftAggGroup};
+use crate::abi::spec::CSiftAggCall;
+use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
+use crate::abi::vec::{CSiftStrView, SVEC_DICT32};
+use crate::common::{status, vec_int_at, vec_is_valid};
+use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
+use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
+use crate::shared::exec_abi_vec::CSiftVec;
+use crate::spill::group_abi::SIFT_TSLOT_INLINE;
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::{ptr, slice};
+use sift_abi::agg::{
+    SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP,
+};
+use sift_abi::pg::VARHDRSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
+pub const SIFT_MOM_OVERFLOW: i64 = 1;
+const SIFT_TSLOT_INLINE_MAX: usize = 8;
+const SIFT_AGG_FSUM_POS_ZERO: u64 = 8;
+const SIFT_AGG_FSUM_FLAG_SHIFT: u32 = 56;
+use crate::abi::{agg::CSiftTextArena, handles::resize_text};
+use crate::vexpr::ordered_set_scan::osa_accum_fused_val;
+use sift_host::SiftError;
+unsafe extern "C" {
+    fn fma(x: f64, y: f64, z: f64) -> f64;
+}
+pub unsafe extern "C" fn sift_agg_ext_kind(
+    name: *const c_char,
+    argtype: u32,
+    kind_out: *mut u32,
+) -> bool {
+    unsafe {
+        let s = CStr::from_ptr(name).to_bytes();
+        let matched = if argtype == FLOAT8OID || argtype == FLOAT4OID {
+            match s {
+                b"stddev" | b"stddev_samp" => Some(SAGG_STDDEV_SAMP),
+                b"stddev_pop" => Some(SAGG_STDDEV_POP),
+                b"variance" | b"var_samp" => Some(SAGG_VAR_SAMP),
+                b"var_pop" => Some(SAGG_VAR_POP),
+                _ => None,
+            }
+        } else if argtype == BOOLOID {
+            match s {
+                b"bool_or" => Some(SAGG_BOOL_OR),
+                b"bool_and" | b"every" => Some(SAGG_BOOL_AND),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(k) = matched {
+            *kind_out = k;
+            true
+        } else {
+            false
+        }
+    }
+}
+use crate::group::gid_fold::fsum_fast_bin_ok;
+pub unsafe fn group_sum_f64_batch(
+    a: &mut CAggAcc,
+    v: *const f64,
+    mask: *const u64,
+    n: u16,
+) -> bool {
+    unsafe {
+        if fsum_has_nan(a) {
+            return false;
+        }
+        let (mut bin, mut saw_pzero) = (-1i32, 0u8);
+        let n_u = usize::from(n);
+        let words = n_u.div_ceil(64);
+        for w in 0..words {
+            let mut bits = *mask.add(w);
+            if w + 1 == words && (n_u & 63) != 0 {
+                bits &= (1u64 << (n_u & 63)) - 1;
+            }
+            while bits != 0 {
+                let r = (w << 6) + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let b = (*v.add(r)).to_bits();
+                if (b << 1) == 0 {
+                    if b == 0 {
+                        saw_pzero = 1;
+                    }
+                    continue;
+                }
+                if !fsum_fast_bin_ok(b, &mut bin) {
+                    return false;
+                }
+            }
+        }
+        if saw_pzero != 0 {
+            a.n |= (SIFT_AGG_FSUM_POS_ZERO << SIFT_AGG_FSUM_FLAG_SHIFT) as i64;
+        }
+        if bin >= 0 {
+            let sum = (crate::common::aggk().sum_f64_fast)(v, mask, n, 0.0);
+            if !sum.is_finite() {
+                return false;
+            }
+            gid_fsum_deposit(a, sum, bin, 0, 0);
+        }
+        true
+    }
+}
+#[inline]
+fn mom_add(acc: &mut CAggAcc, x: f64, fused: bool) {
+    let n0 = acc.n as f64;
+    let n = n0 + 1.0;
+    let cur_sx = f64::from_bits(acc.v0);
+    let mut cur_sxx = f64::from_bits(acc.v1 as u64);
+    let sx = cur_sx + x;
+    if acc.n > 0 {
+        let tmp = if fused {
+            unsafe { fma(x, n, -sx) }
+        } else {
+            (x * n) - sx
+        };
+        cur_sxx += tmp * tmp / (n * n0);
+        if sx.is_infinite() || cur_sxx.is_infinite() {
+            if !cur_sx.is_infinite() && !x.is_infinite() {
+                acc.aux |= SIFT_MOM_OVERFLOW;
+            }
+            cur_sxx = f64::NAN;
+        }
+    } else if x.is_nan() || x.is_infinite() {
+        cur_sxx = f64::NAN;
+    }
+    acc.v0 = sx.to_bits();
+    acc.v1 = cur_sxx.to_bits() as i64;
+    acc.n += 1;
+}
+#[inline]
+fn mom_merge(d: &mut CAggAcc, s: &CAggAcc) {
+    if s.n == 0 {
+        return;
+    }
+    if d.n == 0 {
+        *d = *s;
+        return;
+    }
+    let (n1, n2) = (d.n as f64, s.n as f64);
+    let d_sx = f64::from_bits(d.v0);
+    let s_sx = f64::from_bits(s.v0);
+    let d_sxx = f64::from_bits(d.v1 as u64);
+    let s_sxx = f64::from_bits(s.v1 as u64);
+    let (sx, tmp) = (d_sx + s_sx, d_sx / n1 - s_sx / n2);
+    let scale = (n1 / (n1 + n2)) * n2;
+    let sxx = d_sxx + s_sxx + tmp * scale * tmp;
+    if (sx.is_infinite() && !d_sx.is_infinite() && !s_sx.is_infinite())
+        || (sxx.is_infinite() && !d_sxx.is_infinite() && !s_sxx.is_infinite())
+    {
+        d.aux |= SIFT_MOM_OVERFLOW;
+    }
+    d.aux |= s.aux;
+    d.n += s.n;
+    d.v0 = sx.to_bits();
+    d.v1 = sxx.to_bits() as i64;
+}
+#[inline]
+fn count_row(acc: &mut CAggAcc, key: i64) {
+    if acc.n > 0 && acc.v1 == key {
+        return;
+    }
+    if acc.n == 0 {
+        acc.v0 = key as u64;
+    }
+    acc.n += 1;
+    acc.v1 = key;
+}
+#[inline]
+fn merge_rows(d: &mut CAggAcc, s: &CAggAcc) {
+    if s.n == 0 {
+        return;
+    }
+    if d.n == 0 {
+        *d = *s;
+        return;
+    }
+    let after = (d.v1 as u64) == s.v0;
+    let before = !after && (s.v1 as u64) == d.v0;
+    d.n += s.n - i64::from(after || before);
+    if before {
+        d.v0 = s.v0;
+    } else {
+        d.v1 = s.v1;
+    }
+}
+#[inline]
+unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
+    unsafe {
+        let b0 = *p;
+        if (b0 & 1) != 0 {
+            let sz = usize::from(b0 >> 1);
+            (p.add(1), sz.saturating_sub(1))
+        } else {
+            let h = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
+            let sz = (h >> 2) as usize;
+            (p.add(4), sz.saturating_sub(4))
+        }
+    }
+}
+#[inline]
+fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
+    let len = s.v1 as usize;
+    let ptr_b = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
+        ptr::from_ref(&s.v0).cast::<u8>()
+    } else {
+        s.v0 as usize as *const u8
+    };
+    (ptr_b, len)
+}
+unsafe fn tslot_set(
+    ar: &mut CSiftTextArena,
+    s: &mut CAggAcc,
+    p: *const u8,
+    len: usize,
+) -> Result<(), SiftError> {
+    unsafe {
+        let room = ((s.aux as u64) >> 8) as usize;
+        if len <= SIFT_TSLOT_INLINE_MAX {
+            if room > 0 {
+                resize_text(ar, s.v0 as usize as *mut c_void, room, 0)?;
+            }
+            s.v0 = 0;
+            s.aux = SIFT_TSLOT_INLINE as i64;
+            if len > 0 {
+                ptr::copy_nonoverlapping(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len);
+            }
+            s.v1 = len as i64;
+            return Ok(());
+        }
+        let dst = if room >= len {
+            s.v0 as usize as *mut u8
+        } else {
+            let old = if room != 0 {
+                s.v0 as usize as *mut c_void
+            } else {
+                ptr::null_mut()
+            };
+            resize_text(ar, old, room, len)?.cast::<u8>()
+        };
+        s.v0 = dst as usize as u64;
+        s.aux = (room.max(len) as i64) << 8;
+        ptr::copy_nonoverlapping(p, dst, len);
+        s.v1 = len as i64;
+        Ok(())
+    }
+}
+unsafe fn tslot_offer(
+    ar: &mut CSiftTextArena,
+    s: &mut CAggAcc,
+    is_min: bool,
+    p: *const u8,
+    len: usize,
+) -> Result<(), SiftError> {
+    unsafe {
+        if s.n > 0 {
+            let (wp, wlen) = tslot_bytes(s);
+            let (a, b) = (
+                slice::from_raw_parts(p, len),
+                slice::from_raw_parts(wp, wlen),
+            );
+            let c = a.cmp(b);
+            let skip = if is_min {
+                c != core::cmp::Ordering::Less
+            } else {
+                c != core::cmp::Ordering::Greater
+            };
+            if skip {
+                s.n += 1;
+                return Ok(());
+            }
+        }
+        tslot_set(ar, s, p, len)?;
+        s.n += 1;
+        Ok(())
+    }
+}
+unsafe fn string_append(
+    ar: &mut CSiftTextArena,
+    s: &mut CAggAcc,
+    sep_ptr: *const u8,
+    p: *const u8,
+    len: usize,
+    add_n: i64,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (sep_b, seplen) = if s.n == 0 || sep_ptr.is_null() {
+            (ptr::null(), 0usize)
+        } else {
+            varlena_bytes(sep_ptr)
+        };
+        let oldlen = s.v1 as usize;
+        let need = oldlen + seplen + len;
+        let room = ((s.aux as u64) >> 8) as usize;
+        if need > PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize) {
+            return Err(SiftError::limit(
+                "string_agg result is over 1 GB",
+                "Aggregate fewer rows per group or use shorter input values.",
+            ));
+        }
+        if need > room.max(SIFT_TSLOT_INLINE_MAX) {
+            let grow =
+                need.max((PG_MAX_ALLOC_SIZE - (VARHDRSZ as usize)).min(room.saturating_mul(2)));
+            let old = if room != 0 {
+                s.v0 as usize as *mut c_void
+            } else {
+                ptr::null_mut()
+            };
+            let dst = resize_text(ar, old, room, grow)?.cast::<u8>();
+            if room == 0 && oldlen > 0 {
+                ptr::copy_nonoverlapping(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen);
+            }
+            s.v0 = dst as usize as u64;
+            s.aux = (grow as i64) << 8;
+        } else if room == 0 {
+            s.aux = SIFT_TSLOT_INLINE as i64;
+        }
+        let dst = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
+            ptr::from_mut(&mut s.v0).cast::<u8>()
+        } else {
+            s.v0 as usize as *mut u8
+        };
+        if seplen > 0 {
+            ptr::copy_nonoverlapping(sep_b, dst.add(oldlen), seplen);
+        }
+        if len > 0 {
+            ptr::copy_nonoverlapping(p, dst.add(oldlen + seplen), len);
+        }
+        s.v1 = need as i64;
+        s.n += add_n;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_group_ext_fold_row(
+    g_raw: *mut c_void,
+    a_raw: *const c_void,
+    acc_raw: *mut CAggAcc,
+    v_raw: *const CSiftVec,
+    r: u16,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        status(
+            fold_row(
+                &mut (*g_raw.cast::<CSiftAggGroup>()).tx,
+                &*a_raw.cast(),
+                &mut *acc_raw,
+                &*v_raw,
+                r,
+            ),
+            err,
+        )
+    }
+}
+fn fold_row(
+    ar: &mut CSiftTextArena,
+    a: &CSiftAggCall,
+    acc: &mut CAggAcc,
+    v: &CSiftVec,
+    r: u16,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (kind, ru) = (a.kind, usize::from(r));
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                let x = *v.data.cast::<f64>().add(ru);
+                let fused = osa_accum_fused_val();
+                mom_add(acc, x, fused);
+                Ok(())
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                let x = u64::from(vec_int_at(v, ru) != 0);
+                let is_or = kind == SAGG_BOOL_OR;
+                acc.v0 = if acc.n == 0 {
+                    x
+                } else if is_or {
+                    acc.v0 | x
+                } else {
+                    acc.v0 & x
+                };
+                acc.n += 1;
+                Ok(())
+            }
+            SAGG_COUNT_ROWS => {
+                count_row(acc, vec_int_at(v, ru));
+                Ok(())
+            }
+            _ => {
+                let (p, len) = if v.r#type == SVEC_DICT32 {
+                    let d = &*v.dict.cast::<CSiftGranuleDict>();
+                    let code = *v.data.cast::<u32>().add(ru) as usize;
+                    let off0 = *d.off.add(code) as usize;
+                    let off1 = *d.off.add(code + 1) as usize;
+                    (d.bytes.cast::<u8>().add(off0), off1 - off0)
+                } else {
+                    let sv = &*v.data.cast::<CSiftStrView>().add(ru);
+                    let b = sv.as_bytes();
+                    (b.as_ptr(), b.len())
+                };
+                if kind == SAGG_STRING_AGG {
+                    let sep = a.sep.cast::<u8>();
+                    string_append(ar, acc, sep, p, len, 1)
+                } else {
+                    tslot_offer(ar, acc, kind == SAGG_MIN, p, len)
+                }
+            }
+        }
+    }
+}
+pub unsafe fn sift_rs_group_ext_plain(
+    g_raw: *mut c_void,
+    a_raw: *const c_void,
+    acc: *mut CAggAcc,
+    v: *const CSiftVec,
+    take: *const u64,
+    n_raw: u16,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let tx = &mut (*g_raw.cast::<CSiftAggGroup>()).tx;
+        let call = &*a_raw.cast::<CSiftAggCall>();
+        let batch = (0..usize::from(n_raw)).try_for_each(|r| {
+            if (*take.add(r >> 6) >> (r & 63)) & 1 != 0 && vec_is_valid(&*v, r) {
+                fold_row(tx, call, &mut *acc, &*v, r as u16)?;
+            }
+            Ok(())
+        });
+        status(batch, err)
+    }
+}
+unsafe fn merge_text(
+    ar: &mut CSiftTextArena,
+    a: &CSiftAggCall,
+    d: &mut CAggAcc,
+    s: &CAggAcc,
+    bytes: *const u8,
+) -> Result<(), SiftError> {
+    if s.n == 0 {
+        return Ok(());
+    }
+    unsafe {
+        if a.kind == SAGG_STRING_AGG {
+            string_append(ar, d, a.sep.cast(), bytes, s.v1 as usize, s.n)
+        } else {
+            tslot_offer(ar, d, a.kind == SAGG_MIN, bytes, s.v1 as usize)?;
+            d.n += s.n - 1;
+            Ok(())
+        }
+    }
+}
+pub(crate) unsafe fn group_ext_merge_text(
+    g: *mut CSiftAggGroup,
+    a: &CSiftAggCall,
+    d: *mut CAggAcc,
+    s: *const CAggAcc,
+    bytes: *const core::ffi::c_char,
+) -> Result<(), SiftError> {
+    unsafe { merge_text(&mut (*g).tx, a, &mut *d, &*s, bytes.cast()) }
+}
+pub unsafe fn sift_rs_group_ext_merge(
+    g_raw: *mut c_void,
+    a_raw: *const c_void,
+    d_raw: *mut CAggAcc,
+    s_raw: *const CAggAcc,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        status(
+            group_ext_merge(g_raw.cast(), a_raw.cast(), d_raw, s_raw),
+            err,
+        )
+    }
+}
+pub(crate) unsafe fn group_ext_merge(
+    g: *mut CSiftAggGroup,
+    a: *const CSiftAggCall,
+    d: *mut CAggAcc,
+    s: *const CAggAcc,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (a, d, s) = (&*a, &mut *d, &*s);
+        let kind = a.kind;
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                mom_merge(d, s);
+                Ok(())
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                if s.n != 0 {
+                    let is_or = kind == SAGG_BOOL_OR;
+                    d.v0 = if d.n == 0 {
+                        s.v0
+                    } else if is_or {
+                        d.v0 | s.v0
+                    } else {
+                        d.v0 & s.v0
+                    };
+                    d.n += s.n;
+                }
+                Ok(())
+            }
+            SAGG_COUNT_ROWS => {
+                merge_rows(d, s);
+                Ok(())
+            }
+            _ => {
+                if s.n == 0 {
+                    return Ok(());
+                }
+                let (p, _) = tslot_bytes(s);
+                merge_text(&mut (*g).tx, a, d, s, p)
+            }
+        }
+    }
+}
+pub unsafe fn sift_rs_group_ext_final(
+    a_raw: *const c_void,
+    acc_raw: &CAggAcc,
+    i_out: &mut i64,
+    f_out: &mut f64,
+    p_out: &mut *const c_char,
+    len_out: &mut u32,
+) -> c_int {
+    unsafe {
+        let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, acc_raw);
+        if kind == SAGG_COUNT_ROWS {
+            *i_out = acc.n;
+            return 1;
+        }
+        if acc.n == 0 {
+            return 0;
+        }
+        match kind {
+            SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
+                if (acc.aux & SIFT_MOM_OVERFLOW) != 0 {
+                    return -1;
+                }
+                let samp = kind == SAGG_VAR_SAMP || kind == SAGG_STDDEV_SAMP;
+                if samp && acc.n == 1 {
+                    return 0;
+                }
+                let sxx = f64::from_bits(acc.v1 as u64);
+                let denom = if samp {
+                    (acc.n as f64) - 1.0
+                } else {
+                    acc.n as f64
+                };
+                let v = sxx / denom;
+                let res = if kind == SAGG_STDDEV_POP || kind == SAGG_STDDEV_SAMP {
+                    v.sqrt()
+                } else {
+                    v
+                };
+                *f_out = res;
+                2
+            }
+            SAGG_BOOL_OR | SAGG_BOOL_AND => {
+                *i_out = i64::from(acc.v0 != 0);
+                3
+            }
+            _ => {
+                let (p, len) = tslot_bytes(acc);
+                *p_out = p.cast();
+                *len_out = len as u32;
+                4
+            }
+        }
+    }
+}

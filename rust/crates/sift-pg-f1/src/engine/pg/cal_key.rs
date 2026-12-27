@@ -1,0 +1,385 @@
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner};
+use crate::abi::src::SiftVecC;
+use crate::abi::ws::SIFT_AGG_MAX_COLS;
+use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
+use crate::engine::preagg_orch::{PredHostCbs, SiftF1PredC, SiftSrcHistC};
+use crate::engine::{
+    SAGG_SRC_ATTR, SCL_SCALAR, SCV_I32, SCV_I64, SF1V_ALL, SF1V_NONE, SF1V_SOME, SVD_PG_EXPR,
+    SVEC_I64, sift_agg_key_bin_ptr, sift_rs_eng_grain_in,
+};
+use crate::execution_kernels::agg_abi::CSiftAggSpec;
+use crate::leaf::pg;
+use crate::pagg::types::sift_cpagg_cal_cell;
+use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
+use crate::root::scan_sample_exports::sift_rs_eng_cal_bin_cells;
+use crate::store_run::sift_f1_att_leaf;
+use core::ffi::{c_int, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::pg::{
+    BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
+};
+use sift_host::SiftError;
+use sift_pg_agg_exec::CSiftBatchSel;
+use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg_leaf;
+/// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftSrcFoldArgsC {
+    pub spec: *const c_void,
+    pub group: *mut c_void,
+    pub stats: *mut c_void,
+    pub star: *mut c_void,
+    pub rows: *mut c_void,
+    pub gate: *const c_void,
+    pub emit: Option<
+        unsafe extern "C" fn(*mut c_void, *const c_void, *const *mut c_void, *const *mut c_void),
+    >,
+    pub emit_arg: *mut c_void,
+    pub host: *mut c_void,
+    pub is_table: bool,
+    pub quals: *mut sift_abi::PgList,
+    pub estate: *mut sift_abi::PgExecutorState,
+}
+#[repr(C)]
+struct SiftVxOutC {
+    vec: SiftVecC,
+    data: *mut c_void,
+    valid: [u64; SIFT_VEC_WORDS],
+    nan: [u64; SIFT_VEC_WORDS],
+}
+#[repr(C)]
+pub(crate) struct SiftAggPgItemC {
+    pub expr: *const c_void,
+    pub restype: u32,
+    pub nin: c_int,
+    pub col: [CSiftAggCol; SIFT_AGG_MAX_COLS],
+}
+#[repr(C)]
+pub(crate) struct SiftF1CalKeyC {
+    pub x: *mut c_void,
+    bin: [u8; 64],
+    pub typid: u32,
+    pub cells: c_int,
+    in_buf: *mut i64,
+    valid: [u64; SIFT_VEC_WORDS],
+    out: SiftVxOutC,
+}
+#[repr(C)]
+pub(crate) struct SiftF1CalTestC {
+    pub x: *mut c_void,
+    pub typid: u32,
+    pub cells: c_int,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftF1ZoneTestsC {
+    pub n: c_int,
+    pub pred: *mut SiftF1PredC,
+}
+#[inline]
+pub(crate) fn leaf_plain(l: *const SiftSrcLeafC) -> bool {
+    if l.is_null() {
+        return false;
+    }
+    let lr = unsafe { &*l };
+    lr.kind == SCL_SCALAR
+        && lr.parent < 0
+        && lr.path.is_null()
+        && !lr.wide
+        && !lr.lossy
+        && !lr.scope
+}
+#[inline]
+pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
+    if !leaf_plain(l) {
+        return false;
+    }
+    let lr = unsafe { &*l };
+    (lr.vtype == SCV_I32 || lr.vtype == SCV_I64)
+        && matches!(
+            lr.typid,
+            BOOLOID | INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
+        )
+}
+#[inline]
+fn cal_group_value(typid: u32, h: &SiftSrcHistC, r: u32) -> i64 {
+    let k = unsafe { *h.key.add(r as usize) };
+    if h.grain == 0 || typid == DATEOID {
+        k
+    } else {
+        k.wrapping_mul(USECS_PER_DAY)
+    }
+}
+#[inline]
+fn cal_null_group(h: &SiftSrcHistC, r: u32) -> bool {
+    h.has_null && r == h.ngroups - 1
+}
+unsafe fn cal_key_open_impl(
+    cx: *mut HostMemCtx,
+    spec_p: *const CSiftAggSpec,
+    lay: *const SiftSrcLayoutC,
+    leaf_out: &mut c_int,
+) -> Result<*mut SiftF1CalKeyC, SiftError> {
+    unsafe {
+        let spec = &*spec_p;
+        let key = &*spec.key;
+        let bin = sift_agg_key_bin_ptr(spec, 0);
+        let d_idx = key.derive;
+        let d = if d_idx > 0 {
+            ptr::from_ref(&spec.derive[(d_idx - 1) as usize])
+        } else {
+            ptr::null()
+        };
+        if key.src != SAGG_SRC_ATTR || key.jleaf > 0 {
+            return Ok(ptr::null_mut());
+        }
+        let cells;
+        let mut x: *mut c_void = ptr::null_mut();
+        let l: *const SiftSrcLeafC = if !bin.is_null() {
+            let br = &*bin;
+            cells = sift_rs_eng_cal_bin_cells(br.status as c_int, br.stride_us, br.origin);
+            if d.is_null() {
+                sift_f1_att_leaf(lay, key.attno)
+            } else {
+                ptr::null()
+            }
+        } else {
+            if d.is_null() || { (*d).kind } != SVD_PG_EXPR {
+                return Ok(ptr::null_mut());
+            }
+            let mut it: SiftAggPgItemC = MaybeUninit::zeroed().assume_init();
+            let _ri =
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 0, p0: spec_p.cast_mut(), p1: d.cast_mut(), p2: ptr::from_mut(&mut it)).try_run()?
+        ;
+            let lp = if it.nin == 1 && it.col[0].src == SAGG_SRC_ATTR {
+                sift_f1_att_leaf(lay, it.col[0].attno)
+            } else {
+                ptr::null()
+            };
+            if lp.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let mut rg =
+                pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 1, p0: it.expr.cast_mut());
+            rg.try_call()?;
+            cells = rg.i32s_3;
+            if cells == 0 {
+                return Ok(ptr::null_mut());
+            }
+            let rx =
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 2, p0: cx, p1: spec_p.cast_mut(), p2: d.cast_mut(), p3: ptr::from_mut(&mut it), u32s_0: it.col[0].typid, i32s_3: it.col[0].scale).try_run()?
+        ;
+            x = rx.p4;
+            lp
+        };
+        if !leaf_int(l) || cells == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let old = mcxt_switch(cx);
+        let k_res = (|| -> Result<*mut SiftF1CalKeyC, SiftError> {
+            let k = (palloc_cur(size_of::<SiftF1CalKeyC>(), true)?).cast::<SiftF1CalKeyC>();
+            let in_buf = (palloc_cur(SIFT_VEC_LEN * size_of::<i64>() + 64, true)?).cast::<i64>();
+            {
+                (*k).x = x;
+                if !bin.is_null() {
+                    let _rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: (*k).bin.as_mut_ptr(), b0: true).try_run()?;
+                }
+                (*k).typid = (*l).typid;
+                (*k).cells = cells;
+                (*k).in_buf = in_buf;
+                let _rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!((*k).out), p1: cx).try_run()?;
+                *leaf_out = (*l).id;
+            }
+            Ok(k)
+        })();
+        mcxt_switch(old);
+        k_res
+    }
+}
+pub(crate) unsafe fn sift_f1_cal_key_open(
+    cx: *mut HostMemCtx,
+    spec: *const CSiftAggSpec,
+    lay: *const SiftSrcLayoutC,
+    leaf: &mut c_int,
+) -> *mut SiftF1CalKeyC {
+    let mut out = ptr::null_mut();
+    unsafe {
+        pg_global::result(|| {
+            out = cal_key_open_impl(cx, spec, lay, &mut *(leaf))?;
+            Ok(())
+        });
+    }
+    out
+}
+pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const c_void, hr: &SiftSrcHistC) -> bool {
+    let k = unsafe { &*ck.cast::<SiftF1CalKeyC>() };
+    hr.grain == 0 || sift_rs_eng_grain_in(k.cells, hr.grain)
+}
+pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
+    ck: *mut c_void,
+    h: &SiftSrcHistC,
+    r: u32,
+    row: c_int,
+) {
+    unsafe {
+        let (k, hr) = (&mut *ck.cast::<SiftF1CalKeyC>(), h);
+        if cal_null_group(hr, r) {
+            return;
+        }
+        let idx = row as usize;
+        k.valid[idx >> 6] |= 1u64 << (idx & 63);
+        *k.in_buf.add(idx) = cal_group_value(k.typid, hr, r);
+    }
+}
+pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
+    ck: *mut c_void,
+    n: c_int,
+    out: &mut *mut SiftVecC,
+) -> Result<(), SiftError> {
+    unsafe {
+        let k = &mut *ck.cast::<SiftF1CalKeyC>();
+        let mut bs: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
+        bs.n_raw = n as u16;
+        bs.n_active = n as u16;
+        bs.all_active = true;
+        for i in 0..n as usize {
+            bs.mask[i >> 6] |= 1u64 << (i & 63);
+        }
+        let in_v = calendar_input(k.in_buf.cast(), k.valid.as_mut_ptr(), n as u16);
+        let inp: [*const SiftVecC; 1] = [&in_v];
+        if !k.x.is_null() {
+            let _rd =
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: k.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), p3: ptr::addr_of_mut!(k.out), b0: true).try_run()?
+        ;
+        } else {
+            let _rdb =
+            pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: k.bin.as_mut_ptr(), p1: ptr::from_ref(&bs).cast_mut(), p2: ptr::from_ref(&in_v).cast_mut(), p3: k.out.data, b1: true).try_run()?
+        ;
+            k.out.valid = k.valid;
+            k.out.vec = SiftVecC {
+                data: k.out.data,
+                valid: k.out.valid.as_mut_ptr(),
+                sel: ptr::null_mut(),
+                len: bs.n_raw,
+                all_valid: false,
+                dense: true,
+                r#type: SVEC_I64 as c_int,
+                scale: 0,
+                dict: ptr::null(),
+                nan: ptr::null(),
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
+            };
+        }
+        k.valid = [0; SIFT_VEC_WORDS];
+        *out = ptr::addr_of_mut!(k.out.vec);
+        Ok(())
+    }
+}
+fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftError> {
+    unsafe {
+        let mut bs: CSiftBatchSel = MaybeUninit::zeroed().assume_init();
+        bs.mask[0] = 1;
+        bs.n_raw = 1;
+        bs.n_active = 1;
+        bs.all_active = true;
+        let mut valid = u64::from(!isnull);
+        let in_v = calendar_input(ptr::from_ref(&v).cast_mut().cast(), &mut valid, 1);
+        let inp: [*const SiftVecC; 1] = [&in_v];
+        let _re =
+        pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?
+    ;
+        let rb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 8, p0: t.x).try_run()?;
+        Ok(rb.b0)
+    }
+}
+unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
+    let mut out = false;
+    unsafe {
+        pg_global::result(|| {
+            let hr = &*h;
+            if !(hr.grain == 0 || cal_null_group(hr, r)) {
+                return Err(SiftError::invariant(
+                    "a calendar test is made on a cell by its verdict, not as a group of values",
+                ));
+            }
+            let isnull = cal_null_group(hr, r);
+            let v = if isnull { 0 } else { *hr.key.add(r as usize) };
+            out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
+            Ok(())
+        });
+    }
+    out
+}
+unsafe extern "C" fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
+    let mut out = SF1V_SOME;
+    unsafe {
+        pg_global::result(|| {
+            let t = &*cal.cast::<SiftF1CalTestC>();
+            let hr = &*h;
+            if !sift_rs_eng_grain_in(t.cells, hr.grain) {
+                out = SF1V_SOME;
+            } else if cal_test_at(t, cal_group_value(t.typid, hr, r), false)? {
+                out = SF1V_ALL;
+            } else {
+                out = SF1V_NONE;
+            }
+            Ok(())
+        });
+    }
+    out
+}
+unsafe extern "C" fn ph_cal_next(grain: c_int, day: i64) -> i64 {
+    sift_cpagg_cal_cell(grain, day)
+}
+unsafe extern "C" fn ph_text_bytes(tp: *const c_void, p: *mut *const u8, len: *mut u32) {
+    unsafe {
+        let r = (pg::scan_datum_get_text_pp(tp as usize as u64)).unwrap_or_default();
+        *p = r.0.cast();
+        *len = r.1;
+    }
+}
+unsafe extern "C" fn ph_varstr_cmp(
+    a: *const u8,
+    al: c_int,
+    b: *const u8,
+    bl: c_int,
+    coll: u32,
+) -> c_int {
+    let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut(), p1: b.cast_mut(), i32s_2: al, i32s_3: bl, u32s_0: coll);
+    let _ = unsafe { r.try_call() };
+    r.i32s_2
+}
+static PRED_CBS: PredHostCbs = PredHostCbs {
+    cal_passes: ph_cal_passes,
+    cal_cell: ph_cal_cell,
+    cal_next_cell: ph_cal_next,
+    text_bytes: ph_text_bytes,
+    varstr_cmp: ph_varstr_cmp,
+};
+pub(crate) fn sift_f1_pred_cbs_ptr() -> *const PredHostCbs {
+    &PRED_CBS
+}
+fn calendar_input(data: *mut c_void, valid: *mut u64, len: u16) -> SiftVecC {
+    SiftVecC {
+        data,
+        valid,
+        len,
+        sel: ptr::null_mut(),
+        all_valid: false,
+        dense: true,
+        r#type: SVEC_I64 as c_int,
+        scale: 0,
+        dict: ptr::null(),
+        nan: ptr::null(),
+        typid: 0,
+        typlen: 0,
+        typbyval: false,
+    }
+}

@@ -19,7 +19,7 @@ typedef struct SiftFieldDlRef       /* one per SB and field; 16 bytes (StaticAss
 {
     uint64  off;        /* stream offset of the record */
     uint32  len;        /* its bytes, 0: no doc of the SB has a word in the field */
-    uint8   dlcode;     /* width of the rows, SIFT_DL_CODE_BITS: 0 = 16, 1 = 8, 2 = 4 bits */
+    uint8   dlcode;     /* width of the rows: 0 = 16, 1 = 8, 2 = 4 bits */
     uint8   pad[3];
 } SiftFieldDlRef;
 

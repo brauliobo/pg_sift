@@ -1,0 +1,53 @@
+[package]
+name = "sift-pg-bm25"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+
+[features]
+default = []
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg"]
+host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed"]
+testing = ["sift-pg-base/testing", "sift-pg-core/testing"]
+sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3"]
+simd-none = ["sift-simd/simd-none", "sift-pg-base/simd-none", "sift-pg-core/simd-none"]
+have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4"]
+have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd"]
+
+[dependencies]
+sift-abi.workspace = true
+sift-host.workspace = true
+sift-pg-base.workspace = true
+sift-pg-core.workspace = true
+sift-simd.workspace = true
+sift-bm25.workspace = true
+sift-codec.workspace = true
+sift-f2-wire.workspace = true
+sift-shm.workspace = true
+
+# C-ABI unsafe boundary of the BM25 engine.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

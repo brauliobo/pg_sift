@@ -583,7 +583,7 @@ INSERT INTO da SELECT g, g FROM generate_series(1, 2000) g;
 INSERT INTO db SELECT g, g FROM generate_series(1, 2000) g;
 INSERT INTO dc SELECT g, g FROM generate_series(1, 2000) g;
 VACUUM (FREEZE, ANALYZE) da, db, dc;
-SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
+SELECT c.label, c.same, regexp_replace(c.outcome, 'for operator \d+', 'for an operator') AS outcome FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  ('hash join of a raising hash', 'SELECT count(*) FROM %s f LEFT JOIN (da a JOIN db b ON a.k ===# b.k) ON a.id = f.dim_id WHERE f.id + f.v < 0'),
  ('left hash join of a raising hash, sub-select', $q$SELECT count(*) FROM %s f LEFT JOIN (SELECT a.id, a.k FROM da a LEFT JOIN db b ON a.k ===# b.k OFFSET 0) s
    ON s.id = f.dim_id WHERE f.id + f.v < 0$q$),

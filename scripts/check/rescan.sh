@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# A custom node hands its rescan to its children through sift_agg_rescan_child / sift_agg_rescan_propagate (src/agg/rescan.h): the child takes the changed parameters of the node and
+# A custom node hands its rescan to its children through sift_agg_rescan_child / sift_agg_rescan_propagate (src/agg/ffi.h): the child takes the changed parameters of the node and
 # rescans now, or on its next ExecProcNode when they change it. A node that does it by hand forgets one of the two (a stale child replays its rows, or a child rescans twice). This fails on
 # an UpdateChangedParamSet call in src/ other than the helper's own (src/agg/source_rel.c): call the helper, and make it say what the node needs.
 #   scripts/check/rescan.sh [DIR]   check the tree under DIR (default: the repo)
 #   scripts/check/rescan.sh --selftest   a call is found, the helper's and a comment are not
 set -uo pipefail
 scan() { # DIR [SOURCE_DIR]
-	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bUpdateChangedParamSet\(' "${2:-src}" | grep -v '/agg/source_rel\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
+	(cd "$1" && grep -rnE --include='*.c' --include='*.h' '\bUpdateChangedParamSet\(' "${2:-src}" | grep -vE '/(agg/(source_rel|inset/keys_host)|agg/pg/rescan)\.c:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)')
 }
 if [[ ${1:-} == --selftest ]]; then
 	d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT
@@ -20,7 +20,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 bad=$(scan "${1:-$(cd "$(dirname "$0")/../.." && pwd)}")
 if [[ -n $bad ]]; then
-	echo "FAIL: a node rescans its child by hand; call sift_agg_rescan_child or sift_agg_rescan_propagate (src/agg/rescan.h), extending it if the node needs more:"
+	echo "FAIL: a node rescans its child by hand; call sift_agg_rescan_child or sift_agg_rescan_propagate (src/agg/ffi.h), extending it if the node needs more:"
 	sed 's/^/  /' <<<"$bad"
 	exit 1
 fi

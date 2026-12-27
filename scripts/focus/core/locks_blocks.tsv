@@ -1,1 +1,1 @@
-core/locks_blocks	src/col/am/am.c:col_translatestrategy
+core/locks_blocks	src/col/am/router_pg.c:col_translatestrategy

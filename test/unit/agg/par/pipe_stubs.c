@@ -7,11 +7,10 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
-#include "agg/datum.h"
-#include "agg/expr/str.h"
-#include "agg/join/lookup.h"
+#include "agg/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/topn/rows.h"
+#include "agg/two/ffi.h"
+#include "core/scan_types.h"
 
 #define SERVER_CALL() (fprintf(stderr, "unit: %s is a server call\n", __func__), abort())
 
@@ -107,6 +106,58 @@ sift_agg_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const Lis
 
 void
 sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid)
+{
+	SERVER_CALL();
+}
+
+bool
+initplan_ok(PlannerInfo *root, Param *prm)
+{
+	SERVER_CALL();
+}
+
+bool
+lut_subplan_ok(PlannerInfo *root, SubPlan *sp)
+{
+	SERVER_CALL();
+}
+
+#undef agg_node_may_raise
+bool
+agg_node_may_raise(Node *n)
+{
+	SERVER_CALL();
+}
+
+#undef agg_node_quiet
+bool
+agg_node_quiet(Node *n)
+{
+	SERVER_CALL();
+}
+
+#undef agg_query_has_extern_param
+bool
+agg_query_has_extern_param(const Node *node)
+{
+	SERVER_CALL();
+}
+
+#undef agg_type_equal_image
+bool
+agg_type_equal_image(Oid typid, Oid coll)
+{
+	SERVER_CALL();
+}
+
+bool
+sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job)
+{
+	SERVER_CALL();
+}
+
+void
+sift_pin_win_release(SiftPinWin *w, uint32 item)
 {
 	SERVER_CALL();
 }

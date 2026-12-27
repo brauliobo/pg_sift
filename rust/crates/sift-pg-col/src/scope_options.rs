@@ -1,0 +1,90 @@
+use crate::host::types::agg::{CScopeRel, OwnedScopeSpec as CScopeSpec};
+pub use crate::host::types::agg::{SiftRsScopeParsed, SiftRsScopeRelView, SiftRsScopeSpecView};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_scope_plan::decl::parse_scope_option_strict;
+pub unsafe fn sift_rs_scope_parse(
+    text: *const c_char,
+    out: *mut *mut SiftRsScopeParsed,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let out_slot = out
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_rs_scope_parse: null out"))?;
+            *out_slot = ptr::null_mut();
+            if text.is_null() {
+                return Err(SiftError::invalid("a name is expected here"));
+            }
+            let s = CStr::from_ptr(text)
+                .to_str()
+                .map_err(|_| SiftError::invalid("invalid UTF-8 in scope option"))?;
+            let decls =
+                parse_scope_option_strict(s).map_err(|pe| SiftError::invalid(pe.message))?;
+            let parsed = SiftRsScopeParsed {
+                specs: decls.iter().map(CScopeSpec::from_decl).collect(),
+            };
+            *out_slot = Box::into_raw(Box::new(parsed));
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_rs_scope_parsed_drop(p: *mut c_void) {
+    if !p.is_null() {
+        unsafe { drop(Box::from_raw(p.cast::<SiftRsScopeParsed>())) };
+    }
+}
+pub unsafe fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -> c_int {
+    unsafe { p.as_ref() }.map_or(0, |s| s.specs.len() as c_int)
+}
+pub unsafe fn sift_rs_scope_parsed_get(
+    p: *const SiftRsScopeParsed,
+    idx: c_int,
+    out: *mut SiftRsScopeSpecView,
+) -> bool {
+    unsafe {
+        let (Some(parsed), Some(slot)) = (p.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some(sp) = usize::try_from(idx).ok().and_then(|i| parsed.specs.get(i)) else {
+            return false;
+        };
+        *slot = SiftRsScopeSpecView {
+            key_name: sp.key_name.as_ptr(),
+            fk: sp.fk.as_ptr(),
+            rel: sp.rel.as_view(),
+            has_joined: sp.joined.is_some(),
+            joined: sp
+                .joined
+                .as_ref()
+                .map_or_else(SiftRsScopeRelView::default, CScopeRel::as_view),
+            has_via: sp.via.is_some(),
+            via: sp
+                .via
+                .as_ref()
+                .map_or_else(SiftRsScopeRelView::default, CScopeRel::as_view),
+            ncols: sp.cols.len() as u32,
+            max_multiplicity: sp.max_multiplicity,
+            raw_text: sp.raw_text.as_ptr(),
+        };
+        true
+    }
+}
+pub unsafe fn sift_rs_scope_parsed_col(
+    p: *const SiftRsScopeParsed,
+    spec_idx: c_int,
+    col_idx: u32,
+) -> *const c_char {
+    let Some(parsed) = (unsafe { p.as_ref() }) else {
+        return ptr::null();
+    };
+    usize::try_from(spec_idx)
+        .ok()
+        .and_then(|i| parsed.specs.get(i))
+        .and_then(|sp| sp.cols.get(col_idx as usize))
+        .map_or(ptr::null(), |c| c.as_ptr())
+}

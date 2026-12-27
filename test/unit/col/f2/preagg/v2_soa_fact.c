@@ -7,10 +7,10 @@
 #include "port/pg_crc32c.h"
 #include "utils/rel.h"
 
-#include "col/f2/part/format.h"
-#include "col/f2/preagg/distinct.h"
+#include "col/f2/meta.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/preagg/v2_soa.h"
+#include "col/f2/journal.h"
 #include "core/limits.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -504,10 +504,10 @@ void sift_col_stats_open(void) { pgshim_unreached("sift_col_stats_open"); }
 void sift_defaults_decode(void) { pgshim_unreached("sift_defaults_decode"); }
 void sift_defaults_free(void) { pgshim_unreached("sift_defaults_free"); }
 void sift_defaults_status_text(void) { pgshim_unreached("sift_defaults_status_text"); }
-void sift_deps_sec_validate(void) { pgshim_unreached("sift_deps_sec_validate"); }
+const char *sift_deps_sec_validate(const void *sec, uint64 len, uint32 ngranules) { pgshim_unreached("sift_deps_sec_validate"); }
 void sift_derived_list_decode(void) { pgshim_unreached("sift_derived_list_decode"); }
 void sift_key_marks_verify(void) { pgshim_unreached("sift_key_marks_verify"); }
 void sift_lookup_raw_decode(void) { pgshim_unreached("sift_lookup_raw_decode"); }
 void sift_lookup_route_validate(void) { pgshim_unreached("sift_lookup_route_validate"); }
-void sift_mstats_open(void) { pgshim_unreached("sift_mstats_open"); }
+const char *sift_mstats_open(const void *blob, uint64 len, uint16 ncols, uint32 ngranules, SiftMStats *ms) { pgshim_unreached("sift_mstats_open"); }
 void sift_preagg_cell_counts_validate(void) { pgshim_unreached("sift_preagg_cell_counts_validate"); }

@@ -1,0 +1,302 @@
+use crate::group::cmp::CSiftCompact;
+use crate::par::group_key::*;
+use crate::par::tseries::CSiftParGroupBatch;
+use core::cmp::Ordering;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::{ptr, slice};
+use sift_ht::hash::hash1;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
+pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
+    let n = i32::from(s.nk) + i32::from(s.nsum);
+    let words = if partial {
+        (n + 1) as u32
+    } else if n <= 1 {
+        1
+    } else {
+        cmp_slot_words(n)
+    };
+    8 * words
+}
+pub unsafe fn pgk_batch_bytes(
+    sp: &CSiftParGroupSpec,
+    b: *const CSiftParGroupBatch,
+    strbytes: &mut usize,
+) -> u64 {
+    unsafe {
+        let (s, batch) = (sp, &*b);
+        let base_rec = if s.strs != 0 {
+            8 * (u64::from(s.nk) + u64::from(s.nsum))
+        } else {
+            u64::from(pgk_word_rec_size(sp, false))
+        };
+        let (mut bytes, mut sb) = (u64::from(batch.n) * base_rec, 0usize);
+        for j in 0..s.nk as usize {
+            if !is_str(s, j) {
+                continue;
+            }
+            let col = slice::from_raw_parts(batch.str_vals[j], batch.n as usize);
+            for sr in col {
+                bytes += u64::from(pad8(sr.len));
+                if sr.len != SIFT_STR_NULL {
+                    sb += sr.len as usize;
+                }
+            }
+        }
+        *strbytes = sb;
+        bytes
+    }
+}
+#[inline]
+unsafe fn radix_reserve_local(o: *mut c_void, part: u32, len: u32) -> *mut u8 {
+    let ro = o.cast::<CRadixOut>();
+    let pi = part as usize;
+    unsafe {
+        let fill = u32::from((*ro).fill[pi]);
+        if len > SIFT_RADIX_LINE as u32 - fill {
+            return sift_radix_reserve_flush(ro, part, len).cast::<u8>();
+        }
+        (*ro).fill[pi] = (fill + len) as u8;
+        (*ro).st[pi].nrec += 1;
+        (*ro).line[pi].0.as_mut_ptr().add(fill as usize)
+    }
+}
+unsafe fn put_words(
+    o: *mut c_void,
+    part: u32,
+    sp: &CSiftParGroupSpec,
+    partial: bool,
+    r: &CSiftParGroupRow,
+) -> bool {
+    unsafe {
+        let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
+        let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
+        if dst.is_null() {
+            return false;
+        }
+        let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
+        ptr::copy_nonoverlapping(r.key.as_ptr(), dst, nk);
+        let mut i = nk;
+        if partial {
+            *dst.add(i) = r.count;
+            i += 1;
+        }
+        for m in 0..nsum {
+            *dst.add(i) = r.sum[m];
+            i += 1;
+        }
+        while i < words {
+            *dst.add(i) = 0;
+            i += 1;
+        }
+        true
+    }
+}
+unsafe fn put_mixed(
+    o: *mut c_void,
+    part: u32,
+    sp: &CSiftParGroupSpec,
+    partial: bool,
+    r: &CSiftParGroupRow,
+    h32: &[u32; 32],
+) -> bool {
+    unsafe {
+        let mut size = 8u64 * (u64::from(sp.nk) + u64::from(sp.nsum) + u64::from(partial));
+        for j in 0..sp.nk as usize {
+            if is_str(sp, j) {
+                size += u64::from(pad8(r.str_vals[j].len));
+            }
+        }
+        if size > u64::from(u32::MAX) {
+            return false;
+        }
+        let mut q = radix_reserve_local(o, part, size as u32);
+        if q.is_null() {
+            return false;
+        }
+        for (j, &hv) in h32.iter().enumerate().take(sp.nk as usize) {
+            let text = is_str(sp, j);
+            let t = r.str_vals[j];
+            let body = if text { pad8(t.len) as usize } else { 0 };
+            let hdr = if text {
+                (u64::from(t.len) << 32) | u64::from(hv)
+            } else {
+                r.key[j]
+            };
+            ptr::copy_nonoverlapping(hdr.to_ne_bytes().as_ptr(), q, 8);
+            q = q.add(8);
+            if body > 0 {
+                let len = t.len as usize;
+                ptr::copy_nonoverlapping(t.p, q, len);
+                ptr::write_bytes(q.add(len), 0, body - len);
+                q = q.add(body);
+            }
+        }
+        if partial {
+            ptr::copy_nonoverlapping(r.count.to_ne_bytes().as_ptr(), q, 8);
+            q = q.add(8);
+        }
+        let sum_bytes = (sp.nsum as usize) * size_of::<u64>();
+        if sum_bytes > 0 {
+            ptr::copy_nonoverlapping(r.sum.as_ptr().cast::<u8>(), q, sum_bytes);
+        }
+        true
+    }
+}
+pub unsafe fn pgk_put(
+    c: &CSiftCompact,
+    sp: *const CSiftParGroupSpec,
+    o: *mut c_void,
+    partial: bool,
+    r: *const CSiftParGroupRow,
+) -> bool {
+    unsafe {
+        let (t, spec, row) = (c, &*sp, &*r);
+        let mut h32 = [0u32; 32];
+        let h = if spec.strs == 0 {
+            cmp_key_hash_local(t, row.key.as_ptr())
+        } else {
+            let mut acc = 0u64;
+            for (j, hslot) in h32.iter_mut().enumerate().take(spec.nk as usize) {
+                let text = is_str(spec, j);
+                let x = if !text {
+                    row.key[j]
+                } else if row.str_vals[j].len == SIFT_STR_NULL {
+                    0
+                } else {
+                    cmp_str_hash(opt_slice(row.str_vals[j].p, row.str_vals[j].len as usize))
+                };
+                if text {
+                    *hslot = cmp_h32(x);
+                }
+                acc = if spec.nk == 1 { x } else { hash1(x ^ acc) };
+            }
+            acc
+        };
+        let part = (h >> (64 - SIFT_RADIX_BITS)) as u32;
+        if spec.strs != 0 {
+            put_mixed(o, part, spec, partial, row, &h32)
+        } else {
+            put_words(o, part, spec, partial, row)
+        }
+    }
+}
+pub unsafe fn pgk_put_to(
+    sp: *const CSiftParGroupSpec,
+    o: *mut c_void,
+    part: u32,
+    partial: bool,
+    r: *const CSiftParGroupRow,
+) -> bool {
+    unsafe {
+        let (spec, row) = (&*sp, &*r);
+        let h32 = [0u32; 32];
+        if spec.strs != 0 {
+            put_mixed(o, part, spec, partial, row, &h32)
+        } else {
+            put_words(o, part, spec, partial, row)
+        }
+    }
+}
+pub unsafe fn pgk_parse(
+    sp: *const CSiftParGroupSpec,
+    partial: bool,
+    b: *const u8,
+    r: *mut CSiftParGroupRow,
+    h32: *mut u32,
+) -> u32 {
+    unsafe {
+        let (spec, row) = (&*sp, &mut *r);
+        let mut q = b;
+        for j in 0..spec.nk as usize {
+            let mut x_b = [0u8; 8];
+            ptr::copy_nonoverlapping(q, x_b.as_mut_ptr(), 8);
+            q = q.add(8);
+            let x = u64::from_ne_bytes(x_b);
+            if !is_str(spec, j) {
+                row.key[j] = x;
+            } else {
+                let len = (x >> 32) as u32;
+                row.str_vals[j] = CSiftStrRef { p: q, len };
+                *h32.add(j) = x as u32;
+                q = q.add(pad8(len) as usize);
+            }
+        }
+        row.count = 1;
+        if partial {
+            let mut cnt_b = [0u8; 8];
+            ptr::copy_nonoverlapping(q, cnt_b.as_mut_ptr(), 8);
+            row.count = u64::from_ne_bytes(cnt_b);
+        }
+        let sum_bytes = (spec.nsum as usize) * size_of::<u64>();
+        if sum_bytes > 0 {
+            ptr::copy_nonoverlapping(
+                q.add(if partial { 8 } else { 0 }),
+                row.sum.as_mut_ptr().cast::<u8>(),
+                sum_bytes,
+            );
+        }
+        if spec.strs != 0 {
+            let diff = (q.offset_from(b)) as u32;
+            diff + 8 * (u32::from(partial) + spec.nsum as u32)
+        } else {
+            pgk_word_rec_size(&*sp, partial)
+        }
+    }
+}
+pub unsafe fn pgk_cmp(s: &CSiftParGroupSpec, a: CSiftParGroupKey, b: CSiftParGroupKey) -> c_int {
+    unsafe {
+        let nkeys = (i32::from(s.nk) - i32::from(s.has_knulls)) as usize;
+        let anulls = if s.has_knulls { *a.word.add(nkeys) } else { 0 };
+        let bnulls = if s.has_knulls { *b.word.add(nkeys) } else { 0 };
+        for j in 0..nkeys {
+            let ord = if !is_str(s, j) {
+                let na = ((anulls >> j) & 1) != 0;
+                let nb = ((bnulls >> j) & 1) != 0;
+                if na || nb {
+                    if na == nb {
+                        Ordering::Equal
+                    } else if na == s.str_nulls_last {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    }
+                } else {
+                    (*a.word.add(j)).cmp(&*b.word.add(j))
+                }
+            } else {
+                let (x, y) = (*a.str_vals.add(j), *b.str_vals.add(j));
+                if x.len == SIFT_STR_NULL || y.len == SIFT_STR_NULL {
+                    if x.len == y.len {
+                        Ordering::Equal
+                    } else if (x.len == SIFT_STR_NULL) == s.str_nulls_last {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Less
+                    }
+                } else {
+                    let xb = if x.len == 0 {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(x.p, x.len as usize)
+                    };
+                    let yb = if y.len == 0 {
+                        &[]
+                    } else {
+                        slice::from_raw_parts(y.p, y.len as usize)
+                    };
+                    xb.cmp(yb)
+                }
+            };
+            if ord != Ordering::Equal {
+                return match ord {
+                    Ordering::Less => -1,
+                    Ordering::Greater => 1,
+                    Ordering::Equal => 0,
+                };
+            }
+        }
+        0
+    }
+}

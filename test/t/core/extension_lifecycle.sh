@@ -174,8 +174,8 @@ if (( PG_MAJOR >= 18 )); then
 	# a patch release moves the extension version: the steps are those scripts/release.sh --ext-version writes (4.2.1, 4.2.2 and 4.2.3 here), with the real chain up to 4.2, and only the
 	# script of the next minor (4.2 -> 4.3, empty here) is written for the minor: a database at any patch release reaches it by the script back to 4.2
 	PAT=$(dir life)/patch
-	mkdir -p "$PAT/extension" "$PAT/next/extension" "$PAT/tree/scripts" "$PAT/tree/src/core" "$PAT/tree/sql" && cp "$REPO/scripts/release.sh" "$PAT/tree/scripts/"
-	printf "default_version = '4.2'\n" >"$PAT/tree/pg_sift.control"; printf '#define SIFT_MODULE_VERSION\t\t"4.2"\n' >"$PAT/tree/src/core/ops.h"
+	mkdir -p "$PAT/extension" "$PAT/next/extension" "$PAT/tree/scripts" "$PAT/tree/postgres/include/core" "$PAT/tree/sql" && cp "$REPO/scripts/release.sh" "$PAT/tree/scripts/"
+	printf "default_version = '4.2'\n" >"$PAT/tree/pg_sift.control"; printf '#define SIFT_MODULE_VERSION\t\t"4.2"\n' >"$PAT/tree/postgres/include/core/ffi.h"
 	gid=(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t)
 	( cd "$PAT/tree" && git init -q && git add -A && env "${gid[@]}" git commit -q -m base && for v in 4.2.1 4.2.2 4.2.3; do env "${gid[@]}" scripts/release.sh $v --ext-version || exit 1; done ) >/dev/null
 	cp "$UPD"/extension/pg_sift--*.sql "$PAT/extension/" && rm -f "$PAT"/extension/pg_sift--4.2*.sql && cp "$PAT"/tree/sql/*.sql "$PAT/extension/"

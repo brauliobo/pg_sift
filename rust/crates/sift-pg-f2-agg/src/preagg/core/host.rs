@@ -1,0 +1,788 @@
+pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
+#[inline]
+pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
+    unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
+}
+use super::abi::{
+    CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView,
+    CSiftPreaggCubeStats, CSiftPreaggPart,
+};
+pub(crate) use crate::common::err_failed as has_err;
+use crate::common::host_alloc_in;
+pub(crate) use crate::leaf::ops::{
+    copy_predicate, copy_relname, pg_string_value, sift_f2e_pg_bms_is_member,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels,
+    sift_pg_pp_env, sift_pg_pp_expr_leaf, sift_pg_pp_node_view, sift_pg_pp_note_stat,
+    sift_pg_pp_plan_op, sift_pg_pp_pred_ctx_op, sift_pg_pp_rel_info, sift_pg_pp_rel_op,
+    sift_preagg_stored_oid_allowed, veto_append,
+};
+use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf};
+use sift_pg_f2_scope::preagg::derived::abi::{
+    SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
+};
+use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_f2_storage::storage::leaf;
+use sift_pg_f2_storage::storage::leaf::{A_LIST_OP, A_MCXT_CREATE, F2AggLeafArgs};
+pub(crate) use sift_pg_f2_storage::storage::leaf::{
+    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int, pg_list_nth_oid,
+};
+use sift_pg_table::col::api::SiftColSchema;
+pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub(crate) struct CSiftPreaggCdDigest {
+    pub delta_cut: u64,
+    pub h0: u64,
+    pub h1: u64,
+}
+pub(crate) use crate::leaf::pg_context::sift_r3_pg_count_index_scan;
+pub(crate) use sift_pg_f2_storage::storage::root::stor::{
+    sift_derived_proj_orderable, sift_f2_pin_unhold,
+};
+unsafe extern "C" {
+    #[link_name = "sift_f2agg_mcxt_create"]
+    fn sift_f2agg_mcxt_create_raw(
+        parent: *mut HostMemCtx,
+        name: *const c_char,
+        err: *mut SiftErrBuf,
+    ) -> *mut HostMemCtx;
+}
+pub(crate) use crate::leaf::pg_context::bms_free;
+pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
+pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
+pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
+pub(crate) use sift_pg_base::pg::externs::bms_next_member;
+#[inline]
+pub(crate) unsafe fn sift_agg_agg_linear(
+    spec: *const c_void,
+    agg: *const c_void,
+    out: *mut c_void,
+) -> bool {
+    unsafe {
+        sift_pg_agg_plan::plan::node::misc::sift_agg_agg_linear(spec.cast(), agg.cast(), out.cast())
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_agg_star_dim_try(
+    spec: *const c_void,
+    dim: c_int,
+) -> *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim {
+    (unsafe { sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try(spec.cast(), dim) })
+        .cast()
+}
+#[inline]
+pub(crate) unsafe fn sift_derived_cursor_find(
+    cur: *mut c_void,
+    ledger: *const SiftDerivedLedger,
+    r#gen: u64,
+    g: u32,
+    gran_only: bool,
+) -> *const SiftDerivedRecord {
+    unsafe {
+        sift_pg_f2_scope::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
+            cur.cast(),
+            ledger,
+            r#gen,
+            g,
+            gran_only,
+        )
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_derived_granule_record(
+    ledger: *const SiftDerivedLedger,
+    r#gen: u64,
+    g: u32,
+) -> *const SiftDerivedRecord {
+    unsafe {
+        sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_granule_record(ledger, r#gen, g)
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_derived_record(
+    ledger: *const SiftDerivedLedger,
+    r#gen: u64,
+) -> *const SiftDerivedRecord {
+    unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_record(ledger, r#gen) }
+}
+#[inline]
+pub(crate) unsafe fn sift_derived_get(
+    ledger: *const SiftDerivedLedger,
+    idx: c_int,
+    out: *mut SiftDerivedRecord,
+) -> *const SiftDerivedRecord {
+    (unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_get(ledger, idx, out) })
+        .cast_const()
+}
+#[inline]
+pub(crate) unsafe fn sift_agg_spec_cubeable(
+    spec: *const c_void,
+    sketches: bool,
+    paths: bool,
+    sets: bool,
+) -> bool {
+    unsafe {
+        sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable(
+            spec.cast(),
+            sketches,
+            paths,
+            sets,
+        )
+    }
+}
+pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
+#[inline]
+pub(crate) unsafe fn sift_preagg_cd_slot(cd: *const c_void, g: u32) -> CSiftPreaggCdDigest {
+    unsafe {
+        {
+            let _r = sift_pg_f2_scope::preagg::api::cd_stamp::sift_preagg_cd_slot(cd, g);
+            core::ptr::read((&raw const _r).cast())
+        }
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
+    spec: *const c_void,
+    slot: c_int,
+    ext: *mut c_void,
+    ld: *mut u32,
+    m_out: *mut c_int,
+    mr_out: *mut c_int,
+) -> bool {
+    unsafe {
+        sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok(
+            spec.cast(),
+            slot,
+            ext.cast(),
+            ld,
+            m_out,
+            mr_out,
+        )
+    }
+}
+pub(crate) use sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined;
+#[inline]
+pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool {
+    unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
+}
+pub(crate) unsafe fn sift_pg_pp_rel_schema(
+    heap: *mut HostRel,
+    base: *mut c_void,
+    sc_out: &mut *const SiftColSchema,
+    first_out: *mut *const c_int,
+    nkey_out: *mut c_int,
+    key_cols_out: *mut *const u16,
+    stale_out: *mut bool,
+    err: *mut SiftErrBuf,
+) {
+    unsafe {
+        if heap == base.cast() {
+            let mut st: *mut CSiftF2StoreView = ptr::null_mut();
+            sift_pg_pp_call_c(
+                15,
+                base,
+                ptr::addr_of_mut!(st).cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+                0,
+                err,
+            );
+            if has_err(err) || st.is_null() {
+                return;
+            }
+            *sc_out = (*st).schema;
+            if !first_out.is_null() {
+                *first_out = (*st).att_first;
+            }
+            if !nkey_out.is_null() {
+                *nkey_out = (*st).nkey;
+            }
+            if !key_cols_out.is_null() {
+                *key_cols_out = (*st).key_cols.as_ptr();
+            }
+            sift_pg_base::guard::write_opt(stale_out, false);
+        } else {
+            let mut ptrs = [ptr::null::<c_void>(); 3];
+            let mut ints = [0i32; 2];
+            sift_pg_pp_rel_op(
+                11,
+                0,
+                base.cast(),
+                0,
+                ptrs.as_mut_ptr().cast(),
+                ints.as_mut_ptr().cast(),
+                err,
+            );
+            return_on_error!(err);
+            *sc_out = ptrs[0].cast();
+            if !first_out.is_null() {
+                *first_out = ptrs[1].cast();
+            }
+            if !nkey_out.is_null() {
+                *nkey_out = ints[0];
+            }
+            if !key_cols_out.is_null() {
+                *key_cols_out = ptrs[2].cast();
+            }
+            if !stale_out.is_null() {
+                *stale_out = ints[1] != 0;
+            }
+        }
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn sift_pg_pp_derived_op(
+    op: c_int,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    base: *mut c_void,
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    b_io: *mut CSiftDerivedBase,
+    spec_out: *mut *const c_void,
+    hdr_out: *mut SiftDerivedLinkHeader,
+    oid_out: *mut u32,
+    gran_out: *mut u32,
+    err: &mut SiftErrBuf,
+) {
+    unsafe {
+        match op {
+            0 => {
+                sift_pg_pp_call_c(
+                    45,
+                    heap.cast(),
+                    index.cast(),
+                    base,
+                    b_io.cast(),
+                    store as usize as u64,
+                    0,
+                    err,
+                );
+            }
+            1 => {
+                sift_pg_pp_call_c(46, heap.cast(), index.cast(), base, b_io.cast(), 0, 0, err);
+            }
+            2 => {
+                sift_pg_pp_call_c(
+                    47,
+                    heap.cast(),
+                    index.cast(),
+                    b_io.cast(),
+                    spec_out.cast(),
+                    0,
+                    0,
+                    err,
+                );
+            }
+            3 => {
+                sift_pg_pp_call_c(
+                    48,
+                    b_io.cast(),
+                    index.cast(),
+                    ptr::null_mut(),
+                    hdr_out.cast(),
+                    0,
+                    0,
+                    err,
+                );
+            }
+            4 => {
+                sift_pg_pp_call_c(
+                    49,
+                    heap.cast(),
+                    oid_out.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    err,
+                );
+            }
+            5 => {
+                sift_pg_pp_call_c(
+                    50,
+                    index.cast(),
+                    gran_out.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    err,
+                );
+            }
+            _ => {
+                sift_pg_pp_call_c(
+                    51,
+                    index.cast(),
+                    b_io.cast(),
+                    hdr_out.cast(),
+                    ptr::null_mut(),
+                    0,
+                    0,
+                    err,
+                );
+            }
+        }
+    }
+}
+#[inline]
+pub(crate) fn part_cube_bytes(pp: &CSiftPreaggPart, k: usize) -> u64 {
+    let start = pp.cube[k].cells_off;
+    let end = if k + 1 < pp.ncubes as usize {
+        u64::from(pp.cube[k + 1].gran_dir_off)
+    } else if pp.dist_off > 0 {
+        pp.dist_off
+    } else {
+        pp.sec_len
+    };
+    end.saturating_sub(start)
+}
+#[inline]
+pub(crate) fn sift_preagg_physical_cost(inp: &super::abi::CSiftPreaggCostInput) -> f64 {
+    let io_work = inp.cube_bytes / 144.0;
+    let base_work = inp.uncovered_rows + inp.boundary_rows + inp.fallback_work;
+    let tie = f64::from(inp.ndims) * 0.01 + f64::from(inp.cell_size) * 0.0001;
+    let empty_pen = if inp.cube_bytes <= 0.0 && inp.est_cells <= 0.0 {
+        1e12
+    } else {
+        0.0
+    };
+    empty_pen + base_work + io_work + inp.est_cells + tie
+}
+pub use sift_pg_f2_scope::preagg::common::sift_derived_classify_leaf;
+#[inline]
+pub(crate) fn sift_preagg_elem_raw_budget(rows: u64, match_frac: f64, row_elems: f64) -> f64 {
+    let r = rows as f64;
+    let frac = match_frac.clamp(0.01, 1.0);
+    r * (1.0 - frac) * 2.45 + r * frac * row_elems * 1.6
+}
+#[inline]
+pub(crate) fn sift_preagg_elem_cube_per_cell(cd: &CSiftPreaggCubeDesc, has_dist: bool) -> f64 {
+    let mut pc = 0.75 + 0.10 * f64::from(cd.ndims).max(1.0);
+    if has_dist {
+        pc += 0.10;
+    }
+    for d in 0..usize::from(cd.ndims) {
+        if cd.dim_kind[d] == sift_abi::format::SIFT_PDIM_DICT32
+            || cd.dim_kind[d] == sift_abi::format::SIFT_PDIM_IMAGE32
+        {
+            pc += 0.05;
+        }
+    }
+    pc * 3.75
+}
+#[inline]
+pub(crate) fn sift_preagg_stored_read_work(summary_pages: f64, cell_work: f64) -> f64 {
+    summary_pages * 750.0 + cell_work
+}
+#[inline]
+pub(crate) const fn sift_preagg_delta_ok(nrows: u32, n: u16) -> bool {
+    let (cap, pct) = (1228u32, nrows * 15 / 100);
+    let lim = if cap < pct { cap } else { pct };
+    (n as u32) <= lim
+}
+#[inline]
+pub(crate) const fn sift_pag_month_first_day(month_id: i32) -> i32 {
+    let mid = month_id as i64;
+    let fm = mid.div_euclid(12);
+    let m = (mid - fm * 12) + 1;
+    let mut y = 2000 + fm;
+    if m <= 2 {
+        y -= 1;
+    }
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    (era * 146_097 + doe - 719_468 - 10_957) as i32
+}
+#[inline]
+pub(crate) fn sift_host_current_mcxt() -> *mut HostMemCtx {
+    sift_pg_agg_exec::sift_host_current_mcxt()
+}
+#[inline]
+pub(crate) unsafe fn sift_f2agg_mcxt_create(
+    parent: *mut HostMemCtx,
+    name: *const c_char,
+    err: *mut SiftErrBuf,
+) -> *mut HostMemCtx {
+    unsafe { sift_f2agg_mcxt_create_raw(parent, name, err) }
+}
+#[inline]
+pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(&mut SiftErrBuf) -> T>(
+    rel: *mut HostRel,
+    default: T,
+    f: F,
+) -> T {
+    let mut out = default;
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            out = f(eb);
+            crate::common::err_status(eb)
+        });
+    }
+    out
+}
+#[inline]
+pub(crate) fn pg_env() -> CPgEnvState {
+    let mut st = CPgEnvState::default();
+    sift_pg_pp_env(&mut st);
+    st
+}
+#[inline]
+pub(crate) unsafe fn pg_rel_info(
+    rel: *mut HostRel,
+    read_nblocks: bool,
+    err: *mut SiftErrBuf,
+) -> CPgRelInfo {
+    let mut info = CPgRelInfo {
+        oid: 0,
+        am: 0,
+        indrelid: 0,
+        relkind: 0,
+        is_index: false,
+        indisvalid: false,
+        indisready: false,
+        has_pred: false,
+        has_list_lookup: false,
+        has_unnest: false,
+        natts: 0,
+        nblocks: 0,
+        relname: ptr::null(),
+        unnest_opt: ptr::null(),
+        indpred: ptr::null_mut(),
+    };
+    unsafe { sift_pg_pp_rel_info(rel, read_nblocks, &mut info, err) };
+    info
+}
+#[inline]
+pub(crate) unsafe fn pg_rel_oid(rel: *const c_void) -> u32 {
+    if rel.is_null() {
+        return 0;
+    }
+    let mut eb = SiftErrBuf::default();
+    unsafe { pg_rel_info(rel.cast_mut().cast(), false, &mut eb).oid }
+}
+#[inline]
+fn pt_list_op(a: u64, b: u64, c: u64, d: c_int) -> u64 {
+    let mut o = 0u64;
+    let _ = sift_pg_agg_plan::plan::pb::rules_cte::pt_list_dispatch_rs(a, b, c, d, &mut o);
+    o
+}
+#[inline]
+pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
+    let _ = pt_list_op(l as usize as u64, i as u64, p as usize as u64, 18);
+}
+#[inline]
+pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
+    pt_list_op(l as usize as u64, p as usize as u64, 0, 6) != 0
+}
+#[inline]
+pub(crate) unsafe fn pg_bms_next(bms: *const PgBitmapset, prev: c_int) -> c_int {
+    unsafe { bms_next_member(bms, prev) }
+}
+#[inline]
+pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
+    if !bms.is_null() {
+        unsafe { bms_free(bms) };
+    }
+}
+#[inline]
+pub(crate) unsafe fn pg_list_append_ptr(
+    l: *mut PgList,
+    p: *mut c_void,
+    _err: &mut SiftErrBuf,
+) -> *mut PgList {
+    pt_list_op(l as usize as u64, p as usize as u64, 0, 7) as usize as *mut PgList
+}
+#[inline]
+pub(crate) unsafe fn pg_list_append_oid(
+    l: *mut PgList,
+    oid: u32,
+    err: &mut SiftErrBuf,
+) -> *mut PgList {
+    let args = F2AggLeafArgs::default().ws_arr([6, oid]).ptrs((l,));
+    let (status, result) = unsafe { args.run_a(A_LIST_OP, err) };
+    if status.is_ok() {
+        result.p[0].cast()
+    } else {
+        l
+    }
+}
+#[inline]
+pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
+    unsafe { host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes.max(1), 8, zero).cast::<u8>() }
+}
+#[inline]
+pub(crate) unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+    unsafe { leaf::pg_mcxt_switch(cx) }
+}
+#[inline]
+pub unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
+    unsafe { crate::leaf::pg_context::sift_r3_pg_mcxt_parent(cx) }
+}
+#[inline]
+pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {
+    unsafe { MemoryContextMemAllocated(cx, true) }
+}
+#[inline]
+pub(crate) unsafe fn pg_mcxt_create_exact(
+    parent: *mut HostMemCtx,
+    name: *const c_char,
+    err: &mut SiftErrBuf,
+) -> *mut HostMemCtx {
+    unsafe {
+        F2AggLeafArgs::ws(1, 0)
+            .ptrs((parent, name.cast_mut()))
+            .ptr_a(A_MCXT_CREATE, err)
+    }
+}
+#[inline]
+pub(crate) unsafe fn pg_alloc_aligned(
+    sz: usize,
+    align: usize,
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe { leaf::pg_mcxt_alloc(ptr::null_mut(), sz, align, false, err) }
+}
+#[inline]
+pub(crate) unsafe fn pg_pred_implied(
+    pred: *mut c_void,
+    clauses: *mut c_void,
+    single_clause: bool,
+    err: &mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        sift_pg_pp_expr_leaf(
+            9,
+            0,
+            0,
+            0,
+            u32::from(single_clause),
+            pred,
+            clauses.cast(),
+            err,
+        )
+    }
+}
+#[inline]
+pub(crate) unsafe fn pg_plan_rel_info(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut HostRel,
+    err: &mut SiftErrBuf,
+) -> CPgPlanRelInfo {
+    let mut o = CPgPlanRelInfo {
+        glob: ptr::null(),
+        glob_cx: ptr::null_mut(),
+        parent_root: ptr::null(),
+        parse: ptr::null(),
+        rtable_len: 0,
+        heap_oid: 0,
+        rows: 0.0,
+        tuples: 0.0,
+        all_baserels_eq: false,
+        has_pseudoconst_quals: false,
+        limit_of: 0,
+        indexlist: ptr::null_mut(),
+    };
+    unsafe {
+        sift_pg_pp_plan_op(
+            0,
+            root,
+            rel.cast(),
+            ptr::addr_of_mut!(o).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0.0,
+            0.0,
+            err,
+        );
+    }
+    o
+}
+#[inline]
+pub(crate) unsafe fn pg_ix_info(ix: *const c_void) -> (u32, u32, bool, bool, bool) {
+    let mut u = [0u32; 3];
+    unsafe {
+        sift_pg_pp_plan_op(
+            1,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ix.cast_mut(),
+            u.as_mut_ptr().cast(),
+            ptr::null_mut(),
+            0.0,
+            0.0,
+            ptr::null_mut(),
+        );
+    }
+    (
+        u[0],
+        u[1],
+        (u[2] & 1) != 0,
+        (u[2] & 2) != 0,
+        (u[2] & 4) != 0,
+    )
+}
+#[inline]
+pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: *const sift_abi::HostSnap) -> bool {
+    if snap.is_null() {
+        return false;
+    }
+    unsafe { *snap.cast::<u32>() == PG_SNAPSHOT_MVCC }
+}
+#[inline]
+pub(crate) unsafe fn cube_stat_at(
+    stats: *const CSiftPreaggCubeStats,
+    k: usize,
+) -> Option<CSiftPreaggCubeStats> {
+    if stats.is_null() {
+        None
+    } else {
+        Some(unsafe { *stats.add(k) })
+    }
+}
+#[inline]
+pub(crate) fn offer_leaf_of(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
+    unsafe { o.offer_leaf(leaf) }
+}
+#[inline]
+pub(crate) fn pg_node_view(n: *const c_void, strip: bool) -> CPgNodeView {
+    let mut v = CPgNodeView {
+        kind: 0,
+        flag: false,
+        subkind: 0,
+        varno: 0,
+        varlevelsup: 0,
+        opno: 0,
+        collid: 0,
+        typid: 0,
+        args: ptr::null(),
+        inner: ptr::null(),
+        constval: 0,
+    };
+    unsafe { sift_pg_pp_node_view(n, strip, &mut v) };
+    v
+}
+#[inline]
+pub(crate) unsafe fn refuse_preagg_cand(
+    cand: &super::abi::CSiftRefusalCandidate,
+    why: u32,
+    relname: *const c_char,
+    is_shape: bool,
+    err: &mut SiftErrBuf,
+) {
+    unsafe {
+        sift_pg_pp_plan_op(
+            4,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::from_ref(cand).cast_mut().cast(),
+            why as usize as *mut c_void,
+            relname.cast_mut().cast(),
+            if is_shape { 1.0 } else { 0.0 },
+            0.0,
+            err,
+        );
+    }
+}
+#[inline]
+pub(crate) unsafe fn spec_range_days_inner(
+    root: *mut c_void,
+    rel: *mut HostRel,
+    heap: *mut HostRel,
+    base: *mut c_void,
+    spec: *const c_void,
+    err: &mut SiftErrBuf,
+) -> (bool, [f64; 3]) {
+    let args = [heap, base.cast(), spec.cast_mut().cast()];
+    let mut ok = false;
+    let mut days = [0.0f64; 3];
+    unsafe {
+        sift_pg_pp_plan_op(
+            6,
+            root.cast(),
+            rel.cast(),
+            args.as_ptr().cast_mut().cast(),
+            ptr::addr_of_mut!(ok).cast(),
+            days.as_mut_ptr().cast(),
+            0.0,
+            0.0,
+            err,
+        );
+    }
+    (ok, days)
+}
+#[inline]
+pub(crate) unsafe fn store_open_inner(
+    rel: *mut HostRel,
+    err: &mut SiftErrBuf,
+) -> *mut sift_pg_table::types::CSiftF2Store {
+    let mut st: *mut sift_pg_table::types::CSiftF2Store = ptr::null_mut();
+    unsafe {
+        sift_pg_pp_call_c(
+            15,
+            rel.cast(),
+            ptr::addr_of_mut!(st).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            0,
+            0,
+            err,
+        );
+    }
+    st
+}
+#[inline]
+pub(crate) unsafe fn rel_base_ok(
+    heap: *mut HostRel,
+    base: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> bool {
+    if base == heap.cast() {
+        return true;
+    }
+    unsafe {
+        let bi = pg_rel_info(base.cast(), false, err);
+        return_on_error!(err, false);
+        let (mut sc, mut stale) = (ptr::null(), false);
+        sift_pg_pp_rel_schema(
+            heap,
+            base,
+            &mut sc,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut stale,
+            err,
+        );
+        !has_err(err) && bi.indisvalid && bi.indisready && !stale
+    }
+}
+#[inline]
+pub(crate) unsafe fn pg_plan_cache_get(
+    rel: *mut HostRel,
+    snap: *mut sift_pg_table::types::CSiftF2Store,
+    plan_only: bool,
+    slab_view: bool,
+    err: &mut SiftErrBuf,
+) -> *const super::abi::CSiftPlanSnapshot {
+    let mut bp: *const super::abi::CSiftPlanSnapshot = ptr::null();
+    unsafe {
+        sift_pg_pp_call_c(
+            23,
+            rel.cast(),
+            snap.cast(),
+            ptr::addr_of_mut!(bp).cast(),
+            ptr::null_mut(),
+            u64::from(plan_only),
+            u64::from(slab_view),
+            err,
+        );
+    }
+    bp
+}

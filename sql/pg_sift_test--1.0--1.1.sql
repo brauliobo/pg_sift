@@ -65,6 +65,7 @@ CREATE FUNCTION sift._test_f2_alloc_stream(index regclass, nblocks int8) RETURNS
 CREATE FUNCTION sift._test_f2_alloc_below(index regclass, nblocks int8, max_blk int8) RETURNS TABLE(start int8, nblocks_out int4) AS 'MODULE_PATHNAME', 'sift_test_f2_alloc_below' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_meta_alloc(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_meta_alloc' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_release(index regclass, start int8, nblocks int4, safe text) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_release' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_release_uncommitted(index regclass, pages int4) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_release_uncommitted' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_reclaim(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_reclaim' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_note_orphans(rel regclass) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_note_orphans' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_sweep(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_sweep' LANGUAGE C STRICT;
@@ -120,7 +121,7 @@ CREATE FUNCTION sift._test_f2_key(nrows int4, nvalid int4, njnull int4 DEFAULT 0
 CREATE FUNCTION sift._test_f2_fsst(pattern text, nstrings int4, detail bool DEFAULT false) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_fsst' LANGUAGE C STRICT;
 -- The format major of an index of either format, from its block 0 (core/meta_peek.c): 1 or 2, 0 while it has no block
 CREATE FUNCTION sift._test_index_format(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_index_format' LANGUAGE C STRICT;
--- the ID of a phase gate by the name of its entry in src/core/test_phase.h: a test holds the advisory lock sift.test_phase_gate plus it
+-- the ID of a phase gate by the name of its entry in src/core/span.h: a test holds the advisory lock sift.test_phase_gate plus it
 CREATE FUNCTION sift._test_phase(name text) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_phase' LANGUAGE C STRICT;
 -- The Top-N tournament (src/agg/topn/test.c): the rows it outputs over arrays cut into granules, parts and partitions, and the units it did not read.
 CREATE FUNCTION sift._test_topn(k0 int8[], k1 int8[], k2 int8[], keep bool[], descs bool[], nulls_firsts bool[], granule_rows int4, granules_per_part int4,
@@ -530,3 +531,12 @@ CREATE FUNCTION sift._test_maint_rss_probe(alloc_kb int4, OUT rss_before int8, O
 	AS 'MODULE_PATHNAME', 'sift_test_maint_rss_probe' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_meta_linear(nparts int4, OUT elapsed_us int8, OUT ok bool) RETURNS record
 	AS 'MODULE_PATHNAME', 'sift_test_scope_meta_linear' LANGUAGE C STRICT;
+-- Phase 0 Rust FFI boundary smoke tests (postgres/test/pg_test_04.c)
+CREATE FUNCTION sift._test_rs_roundtrip(x bigint) RETURNS bigint
+	AS 'MODULE_PATHNAME', 'sift_test_rs_roundtrip' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_panic() RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_test_rs_panic' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_host_err(rel regclass) RETURNS void
+	AS 'MODULE_PATHNAME', 'sift_test_rs_host_err' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_rs_handle_abort(fail bool DEFAULT false) RETURNS bigint
+	AS 'MODULE_PATHNAME', 'sift_test_rs_handle_abort' LANGUAGE C STRICT;

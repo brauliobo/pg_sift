@@ -1,0 +1,502 @@
+use crate::f2::cube::abi::{
+    PG_MAX_ALLOC_SIZE, SIFT_L1_CELL_REL, SIFT_L1_MONTHS_FROM_DAYS, SIFT_L1_REL_OFF,
+    SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP,
+    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED, SiftCubeKeyPlanC,
+    SiftKeyExclC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
+    SiftScopeDayTableC, SiftScopeDimC, SiftScopeDirtyC, SiftScopeGroupExtC, SiftScopeGroupMC,
+    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMemberKeyC, SiftScopeMetaC,
+    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowHitC,
+    SiftScopeRowHitsC, SiftScopeShapeC, SiftScopeSubLossC, sift_f2a_bytes_read,
+    sift_f2a_dayblocks_unpack_key, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_dirty,
+    sift_f2a_scope_excl_merge_key, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
+    sift_f2a_scope_node_part_id, sift_f2a_scope_root_at,
+};
+use crate::f2::cube::cube::{
+    scube_init_inner, scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge,
+    sift_rs_f2a_smonth_merge_cube, sift_scube_dset_append, sift_scube_dset_ids, sift_scube_free,
+    sift_smonth_find, sift_smonth_free, sift_smonth_init,
+};
+use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
+use crate::f2::cube::dayblock::{
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_l1_excl_read,
+    sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_merge, sift_rs_f2a_smonth_from_days,
+    sift_sday_free, sift_sday_init, sift_syear_free,
+};
+use crate::f2::cube::delta::need_all_mask;
+use crate::f2::cube::dim::{sift_sdim_group_for, sift_sdim_search, sift_sdim_sort};
+use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_has_member};
+use crate::f2::cube::pairmap::{spm_key_of_res, spm_next_res, spm_owners_res};
+use crate::f2::cube::part_contrib_codec::load_cold;
+use crate::f2::cube::route::{sift_rs_f2a_scope_member_keys, sift_rs_f2a_scope_member_keys_exact};
+use crate::f2::cube::{palloc, pfree, set_err_hint};
+use core::ffi::{c_char, c_void};
+use core::mem::{MaybeUninit, size_of};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+#[inline]
+pub(crate) const fn mm_zero() -> SiftMeasMaskC {
+    SiftMeasMaskC { w: [0, 0] }
+}
+#[inline]
+pub(crate) const fn mm_test(m: SiftMeasMaskC, i: u32) -> bool {
+    let idx = (i >> 6) as usize;
+    if idx < 2 {
+        ((m.w[idx] >> (i & 63)) & 1) != 0
+    } else {
+        false
+    }
+}
+#[inline]
+pub(crate) fn mm_set(m: &mut SiftMeasMaskC, i: u32) {
+    let idx = (i >> 6) as usize;
+    if idx < 2 {
+        m.w[idx] |= 1u64 << (i & 63);
+    }
+}
+#[inline]
+pub(crate) const fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
+    SiftMeasMaskC {
+        w: [a.w[0] | b.w[0], a.w[1] | b.w[1]],
+    }
+}
+#[inline]
+pub(crate) const fn mm_andnot(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
+    SiftMeasMaskC {
+        w: [a.w[0] & !b.w[0], a.w[1] & !b.w[1]],
+    }
+}
+#[inline]
+pub(crate) const fn mm_any(m: SiftMeasMaskC) -> bool {
+    (m.w[0] | m.w[1]) != 0
+}
+#[inline]
+pub(crate) const fn sub_loss_any_leaf(l: &SiftScopeSubLossC) -> bool {
+    mm_any(mm_or(l.leaves, l.float_leaves))
+}
+#[inline]
+pub(crate) const fn sub_loss_any_group(l: &SiftScopeSubLossC) -> bool {
+    mm_any(mm_or(l.groups, l.float_groups)) || l.dsets != 0
+}
+#[inline]
+pub(crate) const fn sub_loss_any(l: &SiftScopeSubLossC) -> bool {
+    sub_loss_any_leaf(l) || sub_loss_any_group(l)
+}
+#[inline]
+pub(crate) const fn meas_only_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
+    crate::f2::cube::join::meas_only_shape(s)
+}
+#[inline]
+pub(crate) const fn block_end(n: &SiftScopeL1NodeC) -> u64 {
+    if n.excl_len > 0 {
+        n.excl_off as u64 + n.excl_len as u64
+    } else if n.day_len > 0 {
+        n.day_off as u64 + n.day_len as u64
+    } else if n.nmonths > 0 {
+        n.month_dir_off as u64 + (n.nmonths as u64) * (size_of::<SiftScopeMonthCellC>() as u64)
+    } else {
+        n.all_cube_off as u64 + n.all_cube_len as u64
+    }
+}
+#[inline]
+fn f8_signaling(x: f64) -> bool {
+    x.is_nan() && ((x.to_bits() & (1u64 << 51)) == 0)
+}
+#[inline]
+pub(crate) fn scube_leaf_add_f(l: &mut SiftScopeLeafAggC, x: f64) {
+    let prev = l.sum_f;
+    let sum = prev + x;
+    l.sum_f = sum;
+    if sum.is_nan() {
+        let kept = !f8_signaling(prev)
+            && !f8_signaling(x)
+            && !(prev.is_nan() && x.is_infinite())
+            && !(prev.is_infinite() && x.is_nan())
+            && (!prev.is_nan() || sum.to_bits() == prev.to_bits())
+            && (!x.is_nan() || sum.to_bits() == x.to_bits());
+        if !kept {
+            l.zflags |= SIFT_SLA_SKIP;
+        }
+    }
+}
+#[inline]
+fn shape_rec_size(s: &SiftScopeShapeC, nk: u32) -> usize {
+    let mut sz =
+        ((nk as usize) + 1) * size_of::<i64>() + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>();
+    if s.minmax {
+        sz += (s.nmeas as usize) * size_of::<SiftScopeGroupExtC>();
+    }
+    if s.dim_bins && mm_any(s.bin_meas) {
+        let nbin = (s.bin_meas.w[0].count_ones() + s.bin_meas.w[1].count_ones()) as usize;
+        sz += nbin * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+    }
+    sz
+}
+#[inline]
+unsafe fn dim_rec(s: &SiftScopeShapeC, d: &SiftScopeDimC, i: u32) -> *mut c_char {
+    unsafe {
+        d.groups
+            .add((i as usize) * shape_rec_size(s, u32::from(d.nk)))
+    }
+}
+#[inline]
+unsafe fn rec_m(rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupMC {
+    unsafe { rec.add(((nk as usize) + 1) * size_of::<i64>()) }.cast::<SiftScopeGroupMC>()
+}
+#[inline]
+unsafe fn rec_ext(s: &SiftScopeShapeC, rec: *mut c_char, nk: u32) -> *mut SiftScopeGroupExtC {
+    unsafe {
+        rec.add(
+            ((nk as usize) + 1) * size_of::<i64>()
+                + (s.nmeas as usize) * size_of::<SiftScopeGroupMC>(),
+        )
+    }
+    .cast::<SiftScopeGroupExtC>()
+}
+#[inline]
+fn repair_dim(cube: &mut SiftScopeCubeAccC, d: u32) -> *mut SiftScopeDimC {
+    if d < u32::from(cube.shape.ndims) {
+        &mut cube.dim[d as usize]
+    } else {
+        &mut cube.rollup[(d - u32::from(cube.shape.ndims)) as usize]
+    }
+}
+fn note_push(
+    v: &mut Vec<SiftScopeMemberKeyC>,
+    key: i64,
+    member: i64,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
+    if v.len() >= max_entries {
+        return set_err_hint(
+            err,
+            SiftStatus::ErrLimit,
+            "too many edited scope memberships",
+            "Reduce the number of scope keys per member.",
+        );
+    }
+    v.push(SiftScopeMemberKeyC { member, key });
+    SiftStatus::Ok
+}
+unsafe fn note_pair_changes(
+    old: *const SiftScopeMetaC,
+    pm: *const SiftScopePairMapC,
+    member: i64,
+    exact_mult: bool,
+    c: &mut Vec<SiftScopeMemberKeyC>,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let oldr = &*old;
+        let keys = sift_pg_base::try_status!(value, load_member_keys_vec(old, member, err));
+        let keys: &[i64] = &keys;
+        let mut it = crate::f2::cube::empty_owners();
+        crate::try_status!(spm_owners_res(pm, member, &mut it, err));
+        let (mut ord, mut more) = (0u32, false);
+        crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+        let (pmr, mut i) = (&*pm, 0usize);
+        while i < keys.len() || more {
+            let now = if more {
+                let mut kv = 0i64;
+                crate::try_status!(spm_key_of_res(pmr, ord, &mut kv, err));
+                kv
+            } else {
+                0
+            };
+            if i == keys.len() || (more && now < keys[i]) {
+                crate::try_status!(note_push(c, now, member, err));
+                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+            } else if !more || keys[i] < now {
+                crate::try_status!(note_push(c, keys[i], member, err));
+                i += 1;
+            } else {
+                if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
+                    crate::try_status!(note_push(c, now, member, err));
+                }
+                i += 1;
+                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+            }
+        }
+        SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn view_l1_node_span(
+    old: *const SiftScopeMetaC,
+    nd: *const SiftScopeL1NodeC,
+    rel_off: u32,
+    len: u32,
+    err: *mut SiftErrBuf,
+) -> Result<(*mut c_char, *const c_char), SiftStatus> {
+    unsafe {
+        let mut l1b = 0u64;
+        crate::check_status(sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err))?;
+        crate::f2::cube::bytes_view(
+            ptr::from_ref(&(*old).l1),
+            l1b + u64::from(rel_off),
+            u64::from(len),
+            err,
+        )
+    }
+}
+pub(crate) unsafe fn load_member_keys_vec(
+    old: *const SiftScopeMetaC,
+    member: i64,
+    err: &mut SiftErrBuf,
+) -> Result<Vec<i64>, SiftStatus> {
+    unsafe {
+        let mut local = [0i64; 16];
+        let mut n = 0u32;
+        crate::check_status(sift_rs_f2a_scope_member_keys(
+            old.cast::<c_void>(),
+            member,
+            local.as_mut_ptr(),
+            16,
+            &mut n,
+            err,
+        ))?;
+        if n <= 16 {
+            return Ok(local[..n as usize].to_vec());
+        }
+        let mut big = vec![0i64; n as usize];
+        let mut dummy = 0u32;
+        crate::check_status(sift_rs_f2a_scope_member_keys(
+            old.cast::<c_void>(),
+            member,
+            big.as_mut_ptr(),
+            n,
+            &mut dummy,
+            err,
+        ))?;
+        Ok(big)
+    }
+}
+unsafe fn note_owners(
+    pm: *const SiftScopePairMapC,
+    member: i64,
+    c: &mut Vec<SiftScopeMemberKeyC>,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_f2a_phase_visit_dirty(0);
+        crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
+            note_push(c, key, member, &mut *err)
+        })
+    }
+}
+pub unsafe fn sift_scope_member_lower(
+    v: *const c_void,
+    size: usize,
+    mut n: u32,
+    member: i64,
+) -> u32 {
+    sift_f2a_phase_visit_dirty(2);
+    let mut lo = 0u32;
+    let base = v.cast::<u8>();
+    while lo < n {
+        let mid = lo + (n - lo) / 2;
+        let val = unsafe { ptr::read_unaligned(base.add((mid as usize) * size).cast::<i64>()) };
+        if val < member {
+            lo = mid + 1;
+        } else {
+            n = mid;
+        }
+    }
+    lo
+}
+pub unsafe fn sift_rs_f2a_scope_held_granules(
+    held: *const SiftScopeRowHitsC,
+    dirty: *const SiftScopeDirtyC,
+    n: u32,
+    off: &mut *mut u32,
+    res_out: &mut *mut u32,
+    _err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_f2a_phase_visit_dirty(3);
+        let hr = &*held;
+        let mut kg: Vec<u64> = Vec::new();
+        for k in 0..n {
+            let dk = &*dirty.add(k as usize);
+            for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
+                let mut j = sift_scope_member_lower(
+                    hr.v.cast::<c_void>(),
+                    size_of::<SiftScopeRowHitC>(),
+                    hr.n,
+                    hm,
+                );
+                while j < hr.n {
+                    let hit = &*hr.v.add(j as usize);
+                    if hit.member != hm {
+                        break;
+                    }
+                    kg.push((u64::from(k) << 32) | u64::from(hit.granule));
+                    j += 1;
+                }
+            }
+        }
+        kg.sort_unstable();
+        kg.dedup();
+        let out = palloc(kg.len().max(1) * size_of::<u32>(), false).cast::<u32>();
+        let off_p = palloc(((n as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+        for (w, &val) in kg.iter().enumerate() {
+            *out.add(w) = val as u32;
+            *off_p.add(((val >> 32) as usize) + 1) += 1;
+        }
+        for k in 0..(n as usize) {
+            *off_p.add(k + 1) += *off_p.add(k);
+        }
+        *off = off_p;
+        *res_out = out;
+        SiftStatus::Ok
+    }
+}
+fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -> u32 {
+    unsafe {
+        sift_f2a_phase_visit_dirty(4);
+        let mut n = 0u32;
+        while *i < v.len() && v[*i].key == key {
+            let mem = v[*i].member;
+            let dup = n > 0 && { *out.add((n - 1) as usize) == mem };
+            if !dup {
+                *out.add(n as usize) = mem;
+                n += 1;
+            }
+            *i += 1;
+        }
+        n
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
+    old: *const SiftScopeMetaC,
+    pm: *mut SiftScopePairMapC,
+    members: *const i64,
+    nm: u32,
+    held: *const SiftScopeRowHitC,
+    nh: u32,
+    whole: bool,
+    out: *mut *mut SiftScopeDirtyC,
+    n_out: *mut u32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        sift_f2a_phase_visit_dirty(6);
+        let oldr = &*old;
+        let mut sorted = if nm > 0 && !members.is_null() {
+            core::slice::from_raw_parts(members, nm as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        sorted.sort_unstable();
+        let mut c: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(64);
+        let mut h: Vec<SiftScopeMemberKeyC> = Vec::with_capacity(16);
+        sift_f2a_phase_visit_dirty(1);
+        if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
+            let mut exact_mult = false;
+            crate::try_status!(sift_rs_f2a_scope_member_keys_exact(
+                old.cast::<c_void>(),
+                &mut exact_mult,
+                err
+            ));
+            for &m_id in &sorted {
+                crate::try_status!(note_pair_changes(old, pm, m_id, exact_mult, &mut c, err));
+            }
+        } else {
+            for k in 0..oldr.hdr.nkeys {
+                let mut root = SiftScopeL2RootC::default();
+                crate::try_status!(sift_f2a_scope_root_at(old, k, &mut root, err));
+                for v in 0..root.l1_count {
+                    let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
+                    {
+                        Ok(v) => v,
+                        Err(st) => return st,
+                    };
+                    let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
+                    while j < sorted.len() && sorted[j] <= nd1.member_hi {
+                        let mut has = false;
+                        crate::try_status!(sift_rs_f2a_scope_node_has_member(
+                            old, &nd1, sorted[j], &mut has, err
+                        ));
+                        if has {
+                            crate::try_status!(note_push(&mut c, root.scope_key, sorted[j], err));
+                        }
+                        j += 1;
+                    }
+                }
+            }
+            for &m_id in &sorted {
+                crate::try_status!(note_owners(pm, m_id, &mut c, err));
+            }
+        }
+        let nedited = c.len();
+        for i in 0..(nh as usize) {
+            let cur_m = (*held.add(i)).member;
+            let dup = i > 0 && { (*held.add(i - 1)).member == cur_m };
+            if !dup {
+                crate::try_status!(note_owners(pm, cur_m, &mut h, err));
+            }
+        }
+        if whole {
+            for item in &h {
+                crate::try_status!(note_push(&mut c, item.key, item.member, err));
+            }
+        }
+        sift_f2a_phase_visit_dirty(5);
+        let total = (c.len() + h.len()).max(1);
+        let dd = palloc(total * size_of::<SiftScopeDirtyC>(), false).cast::<SiftScopeDirtyC>();
+        let mem = palloc(total * size_of::<i64>(), false).cast::<i64>();
+        let mut edited: Vec<i64> = c[..nedited].iter().map(|x| x.key).collect();
+        edited.sort_unstable();
+        sift_host::sort::sort_unstable_by(&mut c[..], &mut |a, b| {
+            a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
+        });
+        sift_host::sort::sort_unstable_by(&mut h[..], &mut |a, b| {
+            a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
+        });
+        let (mut nd, mut i, mut j, mut u) = (0usize, 0usize, 0usize, 0usize);
+        while i < c.len() || j < h.len() {
+            let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
+                c[i].key
+            } else {
+                h[j].key
+            };
+            let at = edited.partition_point(|&x| x < key);
+            let nm_k = take_key(&c, &mut i, key, mem.add(u));
+            let m_ptr = mem.add(u);
+            u += nm_k as usize;
+            let nh_k = take_key(&h, &mut j, key, mem.add(u));
+            let h_ptr = mem.add(u);
+            u += nh_k as usize;
+            *dd.add(nd) = SiftScopeDirtyC {
+                key,
+                members: m_ptr,
+                nmembers: nm_k,
+                held: h_ptr,
+                nheld: nh_k,
+                rows_only: at == edited.len() || edited[at] != key,
+            };
+            nd += 1;
+        }
+        *out = dd;
+        *n_out = nd as u32;
+        SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
+    if !(*e).is_null() {
+        unsafe {
+            let ex = &mut **e;
+            sift_scube_free(&mut ex.all);
+            sift_syear_free(&mut ex.years);
+            sift_smonth_free(&mut ex.months);
+            sift_sday_free(&mut ex.days);
+            pfree(*e);
+        }
+        *e = ptr::null_mut();
+    }
+}
+pub(crate) mod repair;
+pub(crate) mod state;
+pub use repair::*;
+pub use state::*;
+use state::{load_node_months, project_cube_to_shape};

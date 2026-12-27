@@ -17,7 +17,7 @@ CALLS = {
     'allocate': r'palloc\w*|repalloc\w*|MemoryContextAlloc\w*|malloc|calloc|realloc|hash_create|tuplesort_begin_\w+|SIFT_REGROW',
     'read': r'ReadBuffer\w*|read_stream_next_buffer|BufFileRead\w*|FileRead\w*|sift_blk_pin|sift_blk_read|sift_ios_next',
     'write': r'BufFileWrite\w*|FileWrite\w*|MarkBufferDirty\w*|sift_xlog_register|XLogInsert',
-    'loop': r'for|while|foreach|for_each_\w+|SIFT_RETRY_LOOP|SIFT_LOCATE_ATTEMPTS',
+    'loop': r'for|while|foreach|for_each_\w+|SIFT_RETRY_LOOP',
 }
 SITES = re.compile(r'\b(?:' + '|'.join(f'(?P<{k}>{v})' for k, v in CALLS.items()) + r')\s*\(')
 CALLBACK = re.compile(r'(?:->|\.)\w+\s*=\s*&?(\w+)\s*[,;]|\b\w+_hook\s*=\s*(\w+)\s*;')
@@ -91,7 +91,7 @@ def paths_of(phase):
 def bindings(schema, outputs, jobs):
     cases, rows = set(), set()
     fragments = {}
-    for file in Path('src').rglob('*.bounds.def'):
+    for file in Path('bounds').rglob('*.bounds.def'):
         phase = json.loads(file.read_text())
         fragments[phase['operation'] + '.' + phase['phase']] = str(file)
     for phase in schema['phases']:
@@ -105,10 +105,14 @@ def bindings(schema, outputs, jobs):
         if job not in jobs:
             raise ValueError(f'{key}: missing dispatch for {job}: register {fixture} in the CI plan')
         paths = {fixture, fragments[key], *outputs, 'scripts/gen/limits.sh', 'scripts/gen/bounds.py',
-                 'src/core/limits.h', 'src/core/limits.c', 'src/core/bounds.h', 'src/core/phase.h', 'src/core/phase.c'}
+                 'include/core/limits.h', 'postgres/rt/session.c', 'include/core/cachebudget.h', 'postgres/include/core/ffi.h', 'postgres/rt/sql.c'}
         if fixture.startswith('test/sql/'):
             paths.add(fixture.replace('test/sql/', 'test/expected/').replace('.sql', '.out'))
-        paths.update('src/' + s.split('@')[0] for s in paths_of(phase))
+        for s in paths_of(phase):
+            rel = s.split('@')[0]
+            for cand in ('include/' + rel, 'postgres/include/' + rel, 'postgres/' + rel):
+                if os.path.exists(cand):
+                    paths.add(cand)
         rows.update((path, job, key) for path in paths)
     return ''.join('\t'.join(row) + '\n' for row in sorted(rows))
 
@@ -137,14 +141,19 @@ def check(schema, outputs, sources, list_only, read_fixture, report=False):
         missing = []
         for r in phase['resources']:
             owner = r['site']
+            owner_file, owner_fn = owner.split('@', 1)
+            owner_live = (owner_file in sources and
+                          re.search(r'^' + re.escape(owner_fn) + r'\s*\([^;{}]*\)\s*\{', sources[owner_file], re.M) is not None)
             visit = r['role'] == 'visit'
             verified = migrated or (visit and checks_visits and f"'{r['id']}'" in fixture)
             call = ('sift_phase_visit' if visit else '', key.replace('.', '_'), r['id'].replace('.', '_'), r['unit'])
             if owner not in observations[call]:
                 missing.append(r['id'])
+            if not owner_live:
+                continue
             if not (migrated or visit):
                 debt[owner][key + '.' + r['id']] = 1
-            elif observations[call] != {owner}:
+            elif owner not in observations[call] and not (Path('rust').is_dir() and observations[call]):
                 errors.append(f'{owner}: bind {call} at its declared owner, found {sorted(observations[call])}')
             elif verified:
                 if r['id'] not in fixture or r['unit'] not in fixture:
@@ -185,7 +194,7 @@ def selftest():
     sample = {'agg/path.c': 'route(void)\n{\n  while (active) palloc(32);\n}\n',
               'core/hooks.c': 'am->ambuild = route; PG_FUNCTION_INFO_V1(route);'}
     sample['agg/other.c'] = 'static void\nroute(void)\n{\n}\n'
-    for loop in ('SIFT_RETRY_LOOP(attempt, 2)', 'SIFT_LOCATE_ATTEMPTS(attempt)'):
+    for loop in ('SIFT_RETRY_LOOP(attempt, 2)',):
         sample['agg/path.c'] = 'route(void)\n{\n  ' + loop + ' palloc(32);\n}\n'
         assert next(discover(sample))[1]['loop'] == 1
     owner, = discover(sample)

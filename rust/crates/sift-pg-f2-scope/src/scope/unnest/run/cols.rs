@@ -1,0 +1,479 @@
+use crate::f2::scope::unnest::dict_map::dict_close_inner;
+use crate::f2::scope::unnest::run::abi::*;
+use crate::f2::scope::unnest::run::rows::xtest_close_inner;
+use crate::host::{
+    sift_agg_vec_col, sift_f2_pull_stats, sift_rs_pipe_finish, sift_rs_un_path_recheck_rows,
+};
+use crate::scope::store::dims::rt::col_def_is_present;
+use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::agg::{SVEC_F64, SVEC_I64};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+#[inline]
+pub(crate) fn nan_col(c: &CUnCol) -> bool {
+    c.typid == UN_OID_NUMERIC && !c.json && !c.member && c.mask == 0 && !c.month
+}
+#[inline]
+fn col_def_arrlen_lane(d: &CColDef) -> bool {
+    d.lane == 1 && d.r#type == UN_COLT_INT4
+}
+#[inline]
+fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
+    unsafe {
+        let mut fvec = 2 * spec.naggs;
+        for i in 0..(spec.naggs.max(0) as usize) {
+            fvec += (*spec.agg.add(i)).nxcols;
+        }
+        let f = v - fvec;
+        if f >= 0 && f < spec.nfcols {
+            return spec.fcol[f as usize].typid == UN_OID_NUMERIC
+                && spec.fcol[f as usize].derive == 0;
+        }
+        if v >= 2 * spec.naggs {
+            return true;
+        }
+        if v >= 0 && v < spec.naggs {
+            let a = &*spec.agg.add(v as usize);
+            let k = a.kind;
+            if k != sift_abi::agg::SAGG_COUNT_STAR && k != sift_abi::agg::SAGG_GROUPING {
+                let takes = k == sift_abi::agg::SAGG_COUNT
+                    || k == sift_abi::agg::SAGG_SUM
+                    || k == sift_abi::agg::SAGG_AVG
+                    || k == sift_abi::agg::SAGG_MIN
+                    || k == sift_abi::agg::SAGG_MAX
+                    || k == sift_abi::agg::SAGG_SUM_DISTINCT
+                    || k == sift_abi::agg::SAGG_AVG_DISTINCT
+                    || (k == sift_abi::agg::SAGG_COUNT_DISTINCT && a.nxcols == 0);
+                if takes || a.nxcols > 0 {
+                    return true;
+                }
+            }
+        }
+        sift_agg_vec_of_gen(spec, v)
+    }
+}
+pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
+    unsafe {
+        if u.path_bounds.is_null() {
+            return;
+        }
+        let n = sift_r3_pg_list_len(u.path_bounds.cast());
+        for idx in 0..n {
+            let pb = &*sift_r3_pg_list_nth(u.path_bounds.cast(), idx).cast::<CSiftAggPathBound>();
+            let si = pb.stream as usize;
+            let es = &*b.elem.cast::<CSiftF2ElemStream>().add(si);
+            let st = &u.st[si];
+            let mut pc = -1i32;
+            for c in 0..(st.nchild.max(0) as usize) {
+                if st.child_slot[c] == pb.slot {
+                    pc = c as i32;
+                    break;
+                }
+            }
+            if pc >= 0 && es.child_type[pc as usize] == SVEC_F64 {
+                sift_rs_un_path_recheck_rows(
+                    u.held.as_mut_ptr(),
+                    u32::from(b.n),
+                    es.child_data[pc as usize].cast::<f64>(),
+                    es.child_valid[pc as usize],
+                    opt_slice(es.layout.offsets, (u32::from(b.n) as usize) + 1),
+                    pb.value,
+                );
+            }
+        }
+    }
+}
+pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
+    unsafe {
+        let mask_idx = ((*u.cols.add(i)).mask - 1) as usize;
+        let (bits, dst) = (
+            (*b.masks.add(mask_idx)).bits,
+            (*u.jdata.add(i)).cast::<i64>(),
+        );
+        for r in 0..(b.n as usize) {
+            *dst.add(r) = ((*bits.add(r >> 6) >> (r & 63)) & 1) as i64;
+        }
+        {
+            let fv = &mut *u.fv.add(i);
+            *fv = core::mem::zeroed();
+            fv.data = dst.cast();
+            fv.len = b.n;
+            fv.all_valid = true;
+            fv.dense = true;
+            fv.r#type = SVEC_I64;
+        }
+    }
+}
+pub(crate) use super::member::{
+    grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
+};
+pub(crate) unsafe fn grow_cols(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
+    if u.ncols < u.cols_cap {
+        return SiftStatus::Ok;
+    }
+    unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16, err) }
+}
+fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
+    unsafe {
+        if vatt_is_json(c.attno) {
+            return vatt_leaf(c.attno);
+        }
+        if c.jleaf > 0 {
+            return c.jleaf - 1;
+        }
+        let first = *r.first.add(c.attno as usize);
+        if c.typid == UN_OID_JSONB {
+            let (sch, mut i) = (&*r.schema, first);
+            while i < sch.ncols {
+                let d = &*sch.cols.add(i as usize);
+                if i32::from(d.attno) != c.attno {
+                    break;
+                }
+                if col_def_is_present(d) {
+                    return i;
+                }
+                i += 1;
+            }
+        }
+        first
+    }
+}
+pub(crate) unsafe fn col_index(
+    u: &mut CUnRun,
+    r: &CUnLeaves,
+    c: &CSiftAggCol,
+    month: bool,
+    out_idx: &mut c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        if c.jmember > 0 {
+            return member_col(u, r, c, out_idx, err);
+        }
+        if vatt_is_member(c.attno) {
+            let m = sift_agg_member_col(u.spec, c.attno);
+            return member_col(u, r, &m, out_idx, err);
+        }
+        let leaf = leaf_of(r, c);
+        let jtype = c.jtype || vatt_is_type(c.attno);
+        let jint = c.jint || vatt_is_int_cast(c.attno);
+        let sch = &*r.schema;
+        if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
+            for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+                if uc.mask > 0 && uc.leaf == leaf {
+                    *out_idx = i as c_int;
+                    return SiftStatus::Ok;
+                }
+            }
+            crate::try_status!(grow_cols(u, err));
+            let idx = u.ncols;
+            u.ncols += 1;
+            u.nmasks += 1;
+            let st = (*sch.cols.add(leaf as usize)).store;
+            let cls = if st == UN_COLS_STR {
+                UN_CLS_TEXT
+            } else if st == UN_COLS_F8 {
+                UN_CLS_F64
+            } else {
+                UN_CLS_I64
+            };
+            {
+                let mut uc = CUnCol::default();
+                uc.leaf = leaf;
+                uc.cls = cls;
+                uc.typid = UN_OID_BOOL;
+                uc.read = true;
+                uc.mask = u.nmasks;
+                *u.cols.add(idx as usize) = uc;
+            }
+            *out_idx = idx;
+            return SiftStatus::Ok;
+        }
+        for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
+            if uc.leaf == leaf
+                && !uc.member
+                && uc.mask == 0
+                && uc.month == month
+                && uc.jint == jint
+                && uc.jtype == jtype
+            {
+                *out_idx = i as c_int;
+                return SiftStatus::Ok;
+            }
+        }
+        crate::try_status!(grow_cols(u, err));
+        let idx = u.ncols;
+        u.ncols += 1;
+        let d = &*sch.cols.add(leaf as usize);
+        if jtype {
+            {
+                let mut uc = CUnCol::default();
+                uc.leaf = leaf;
+                uc.cls = UN_CLS_TEXT;
+                uc.jtype = true;
+                uc.jbase = if d.r#type == UN_COLT_BOOL {
+                    UN_COLTAG_BOOLEAN
+                } else if d.r#type == UN_COLT_TEXT {
+                    UN_COLTAG_STRING
+                } else {
+                    UN_COLTAG_NUMBER
+                };
+                uc.typid = UN_OID_TEXT;
+                uc.read = true;
+                *u.cols.add(idx as usize) = uc;
+            }
+            *out_idx = idx;
+            return SiftStatus::Ok;
+        }
+        {
+            let mut uc = CUnCol::default();
+            uc.leaf = leaf;
+            uc.cls = unnest_class_of_oid(c.typid);
+            uc.month = month;
+            uc.json = (c.jleaf > 0 || vatt_is_json(c.attno)) && !col_def_arrlen_lane(d);
+            uc.typid = c.typid;
+            uc.jint = jint;
+            uc.read = true;
+            let (mut key, mut klen) = (ptr::null(), 0i32);
+            if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
+                uc.json = true;
+                uc.key = key;
+                uc.keylen = klen;
+                uc.heap_att = u_pg_heap_attno(u.host, u.table, c_int::from(d.attno));
+            }
+            *u.cols.add(idx as usize) = uc;
+        }
+        *out_idx = idx;
+        SiftStatus::Ok
+    }
+}
+struct ColsCbArg<'a> {
+    u: *mut CUnRun,
+    r: &'a CUnLeaves,
+    err: *mut SiftErrBuf,
+    st: SiftStatus,
+}
+unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_int {
+    unsafe {
+        let ca = &mut *arg.cast::<ColsCbArg<'_>>();
+        if ca.st != SiftStatus::Ok {
+            return 0;
+        }
+        let mut idx = 0i32;
+        ca.st = col_index(&mut *ca.u, ca.r, &*c, false, &mut idx, ca.err);
+        if ca.st == SiftStatus::Ok {
+            (*(*ca.u).cols.add(idx as usize)).nan_refused = true;
+        }
+        idx
+    }
+}
+unsafe fn add_col(
+    u: &mut CUnRun,
+    r: &CUnLeaves,
+    c: &CSiftAggCol,
+    month: bool,
+    takes_nan: bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut idx = 0i32;
+        crate::try_status!(col_index(u, r, c, month, &mut idx, err));
+        (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
+        SiftStatus::Ok
+    }
+}
+pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        let (spec, x) = (&*u.spec, &*u.x);
+        for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            if k.src == UN_SRC_ATTR && k.derive == 0 {
+                let mo = spec_key_bin(spec, i as c_int).is_some();
+                let tn = sift_agg_key_takes_nan(u.spec, i as c_int);
+                crate::try_status!(add_col(u, r, k, mo, tn, err));
+            }
+        }
+        let nv = spec_nvec(spec);
+        for v in 0..nv {
+            let vc = sift_agg_vec_col(u.spec, v as c_int);
+            if !vc.is_null() {
+                let c = &*vc;
+                if c.src == UN_SRC_ATTR && c.derive == 0 && !col_is_flag(c) {
+                    let tn = vec_takes_nan(spec, v as c_int);
+                    crate::try_status!(add_col(u, r, c, false, tn, err));
+                }
+            }
+        }
+        for d in 0..(x.ndims.max(0) as usize) {
+            let xd = &x.dim[d];
+            for k in 0..(xd.nkeys.max(0) as usize) {
+                if xdim_key_is_col(xd, k) && xd.fsrc[k] == UN_SRC_ATTR {
+                    let kc = xdim_key_col(xd, k);
+                    crate::try_status!(add_col(u, r, &kc, false, false, err));
+                }
+            }
+        }
+        for i in 0..(x.nrcol.max(0) as usize) {
+            let rc = &x.rcol[i];
+            if rc.src == UN_SRC_ATTR && rc.derive == 0 && !col_is_flag(rc) {
+                crate::try_status!(add_col(u, r, rc, false, false, err));
+            }
+        }
+        for k in 0..(spec.nderive.max(0) as usize) {
+            let d = &spec.derive[k];
+            if d.kind != UN_SVD_PG_EXPR {
+                for c in 0..=(d.ncond.max(0) as usize) {
+                    let ac = if c == 0 { &d.src } else { &d.cond[c - 1] };
+                    if ac.src == UN_SRC_ATTR && !col_is_flag(ac) {
+                        crate::try_status!(add_col(u, r, ac, false, false, err));
+                    }
+                }
+            } else {
+                let mut it: Box<CSiftAggPgItem> = Box::new(core::mem::zeroed());
+                sift_agg_pgexpr_item(u.spec, d, &mut *it);
+                for c in 0..(it.nin.max(0) as usize) {
+                    let ic = &it.col[c];
+                    if ic.src == UN_SRC_ATTR && !col_is_flag(ic) {
+                        crate::try_status!(add_col(u, r, ic, false, true, err));
+                    }
+                }
+            }
+        }
+        if !x.r#where.is_null() {
+            for i in 0..(spec.nfcols.max(0) as usize) {
+                let fc = &spec.fcol[i];
+                if fc.src == UN_SRC_ATTR && fc.derive == 0 && !col_is_flag(fc) {
+                    crate::try_status!(add_col(u, r, fc, false, true, err));
+                }
+            }
+        }
+        if u.ntests > 0 {
+            let mut cb_arg = ColsCbArg {
+                u: u as *mut CUnRun,
+                r,
+                err,
+                st: SiftStatus::Ok,
+            };
+            crate::try_status!(u_pg_row_tests_open(
+                u,
+                test_col_cb,
+                (&raw mut cb_arg).cast(),
+                err
+            ));
+            if cb_arg.st != SiftStatus::Ok {
+                return cb_arg.st;
+            }
+        }
+        if !spec.scope_weights.is_null() {
+            let sw_col = &*spec.scope_weights.cast::<CSiftAggCol>();
+            let mut sc = -1i32;
+            crate::try_status!(col_index(u, r, sw_col, false, &mut sc, err));
+            u.scope_col = sc;
+        } else {
+            u.scope_col = -1;
+        }
+        for k in 0..(u.ntests.max(0) as usize) {
+            let xt = &x.test[k];
+            for c in 0..(xt.ncmps.max(0) as usize) {
+                let cmp = &xt.cmp[c];
+                let mut outer = CSiftAggCol::default();
+                outer.attno = cmp.outer;
+                outer.typid = cmp.outer_type;
+                let mut slot = 0i32;
+                crate::try_status!(col_index(u, r, &outer, false, &mut slot, err));
+                u.outer_slot[k * UN_XCMPS + c] = slot;
+            }
+            if xt.doc_leaf >= 0 {
+                let mut dc = CSiftAggCol::default();
+                dc.attno = 1;
+                dc.typid = UN_OID_BOOL;
+                dc.jleaf = xt.doc_leaf + 1;
+                let (before, mut idx) = (u.ncols, 0i32);
+                crate::try_status!(col_index(u, r, &dc, false, &mut idx, err));
+                if u.ncols > before {
+                    (*u.cols.add(idx as usize)).read = false;
+                }
+                u.doc_slot[k] = idx;
+            } else {
+                u.doc_slot[k] = -1;
+            }
+        }
+        SiftStatus::Ok
+    }
+}
+pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
+    let (now, st) = unsafe {
+        (
+            &*sift_f2_pull_stats(u.pull).cast::<CUnPullStats>(),
+            &mut *u.stats,
+        )
+    };
+    st.grans += (now.granules_read - since.granules_read) as u64;
+    st.grans_pruned_zone += ((now.granules_key_skipped
+        + now.granules_zone_skipped
+        + now.granules_elem_skipped)
+        - (since.granules_key_skipped + since.granules_zone_skipped + since.granules_elem_skipped))
+        as u64;
+    st.grans_pruned_bloom += (now.granules_bloom_skipped - since.granules_bloom_skipped) as u64;
+    st.grans_pruned_skip += (now.granules_skip_skipped - since.granules_skip_skipped) as u64;
+    st.grans_pruned_router += (now.granules_router_skipped - since.granules_router_skipped) as u64;
+    st.grans_pruned_dict += ((now.granules_dict_skipped - since.granules_dict_skipped)
+        + (now.granules_elem_dict_skipped - since.granules_elem_dict_skipped))
+        as u64;
+    st.dirty_rows += (now.dirty_rows - since.dirty_rows) as u64;
+    st.aio_batches += (now.aio_batches - since.aio_batches) as u64;
+    st.aio_blocks += (now.aio_blocks - since.aio_blocks) as u64;
+    st.sparse_decodes += (now.child_dict_sparse - since.child_dict_sparse) as u64;
+    for i in 0..4 {
+        st.cache.hits[i] += now.cache[i] - since.cache[i];
+        st.cache.misses[i] += now.cache[4 + i] - since.cache[4 + i];
+    }
+}
+pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
+    unsafe {
+        if u_ptr.is_null() {
+            return;
+        }
+        let u = &mut *u_ptr.cast::<CUnRun>();
+        xtest_close_inner(u);
+        dict_close_inner(u);
+        if !u.pipe.is_null() {
+            (*u.stats).dim_probes += (*u.pipe).dim_probes;
+        }
+        if !u.star.is_null() {
+            sift_agg_star_scan_end(u.star, u.pipe);
+        } else if !u.pipe.is_null() {
+            let mut eb = SiftErrBuf::uninit_header();
+            let _ = sift_rs_pipe_finish(u.pipe, eb.as_mut_ptr());
+        }
+        sift_agg_vet_end((&raw mut u.vet).cast());
+        crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
+        if !u.estate.is_null() {
+            u_pg_free_exec(u.estate, u.econtext, u.hrow, ptr::null_mut());
+        }
+        for s in 0..(u.nst.max(0) as usize) {
+            if !u.st[s].rec.is_null() {
+                u_pg_free_exec(
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    u.st[s].rec,
+                );
+            }
+        }
+        sift_un_pair_buf_free(u.hb.as_mut_ptr().cast());
+        if !u.mat_cx.is_null() {
+            sift_agg_budget_release(u.budget, UN_AMEM_DECODE, u.mat_reserved);
+            u.mat_reserved = 0;
+            MemoryContextDelete(u.mat_cx);
+        }
+        if !u.bcx.is_null() {
+            MemoryContextDelete(u.bcx);
+        }
+        crate::host::sift_mem_end(u.rmt.as_mut_ptr().cast());
+    }
+}

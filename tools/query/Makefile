@@ -3,7 +3,7 @@
 #   python3 tools/query/gen.py -n 100000 -o /tmp/q.copy && tools/query/harness /tmp/q.copy
 include ../../test/common/rules.mk
 PG_LIB := $(PGLIB) -L$(shell $(PG_CONFIG) --pkglibdir)
-CFLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
+CFLAGS = -I../.. -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
 	$(SIFT_PREFIX_MAP) -ffp-contract=off -fwrapv -fno-strict-aliasing -Wall -Werror $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -D_GNU_SOURCE
 
 HARNESS ?= harness

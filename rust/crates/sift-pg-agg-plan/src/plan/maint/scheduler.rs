@@ -1,0 +1,247 @@
+use crate::hooks::{
+    host_check_interrupts_try as sift_maint_host_check_interrupts_try,
+    host_claim_wait_try as sift_maint_host_claim_wait_try,
+    host_merge_next_try as sift_maint_host_merge_next_try, host_now_us as sift_maint_host_now_us,
+    host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
+    host_vac_budget_try as sift_maint_host_vac_budget_try,
+    host_vac_ops_flags as sift_maint_host_vac_ops_flags,
+    host_vac_say_deferred_try as sift_maint_host_vac_say_deferred_try,
+    host_worker_ok_try as sift_maint_host_worker_ok_try,
+};
+use crate::plan::consts::{
+    SIFT_MSTEP_DEFERRED_INT as SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE_INT as SIFT_MSTEP_DONE,
+    SIFT_MSTEP_MORE_INT as SIFT_MSTEP_MORE,
+};
+use crate::plan::maint::orch::{SIFT_JOB_MERGE, SIFT_JOB_PROMOTE};
+use crate::plan::maint::orch::{
+    maint_written_bytes, read_dir_snap_info, sift_rs_mops_merge_step, sift_rs_mops_promote,
+};
+use core::cell::RefCell;
+use core::ffi::{c_int, c_void};
+use sift_abi::engine::SIFT_GOAL_VACUUM;
+use sift_maint::orch::{
+    LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
+    eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
+};
+use sift_maint::types::MaintMode;
+use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::host_result;
+sift_pg_base::pg_backend_local! {
+    static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
+}
+pub unsafe fn sift_rs_mops_f1_step(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut sift_abi::HostRel,
+    errctx_buf: *mut c_void,
+    out: *mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let began = sift_maint_host_now_us();
+        let snap = read_dir_snap_info(index)?;
+        let backoff_active = if snap.nsealed > 0 {
+            snap.in_p0
+        } else {
+            snap.in_bo
+        };
+        if f1_step_should_defer(snap.flags, backoff_active) {
+            host_result!(sift_maint_host_schedule_f1_retry_try(index, snap.retry_at))?;
+            if let Some(o) = out.as_mut() {
+                *o = SIFT_MSTEP_DEFERRED;
+            }
+            return Ok(());
+        }
+        let mut promoted = 0;
+        sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted)?;
+        if promoted > 0 {
+            sift_pg_base::host_result!(sift_maint_host_worker_ok_try(
+                index,
+                SIFT_JOB_PROMOTE,
+                began
+            ))?;
+            if let Some(o) = out.as_mut() {
+                *o = SIFT_MSTEP_MORE;
+            }
+            return Ok(());
+        }
+        let mut merged = false;
+        sift_rs_mops_merge_step(ops, index, false, errctx_buf, &mut merged)?;
+        if merged {
+            host_result!(sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began))?;
+            if let Some(o) = out.as_mut() {
+                *o = SIFT_MSTEP_MORE;
+            }
+            return Ok(());
+        }
+        if let Some(o) = out.as_mut() {
+            *o = SIFT_MSTEP_DONE;
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_maint_vacuum_merge(
+    ops: *const sift_abi::HostMaintOps,
+    index: *mut sift_abi::HostRel,
+    message_level: c_int,
+    deferred_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let start = maint_written_bytes();
+        let limit = sift_pg_base::guard::host_out(0u64, |output, eb| {
+            sift_maint_host_vac_budget_try(output, eb)
+        })?;
+        let (mut to_fixed, mut has_budget) = (false, false);
+        sift_maint_host_vac_ops_flags(ops, &mut to_fixed, &mut has_budget);
+        let mut deferred = false;
+        loop {
+            let mut busy = 0u64;
+            let r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
+                sift_maint_host_merge_next_try(
+                    ops,
+                    index,
+                    false,
+                    SIFT_GOAL_VACUUM,
+                    false,
+                    &mut busy,
+                    output,
+                    eb,
+                )
+            })?;
+            host_result!(sift_maint_host_check_interrupts_try())?;
+            let written = maint_written_bytes().saturating_sub(start);
+            match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
+                VacMergeAction::WaitClaim(sgen) => {
+                    host_result!(sift_maint_host_claim_wait_try(index, sgen))?;
+                }
+                VacMergeAction::Continue => {}
+                VacMergeAction::StopDone => break,
+                VacMergeAction::StopDeferred(w) => {
+                    host_result!(sift_maint_host_vac_say_deferred_try(message_level, w))?;
+                    deferred = true;
+                    break;
+                }
+            }
+        }
+        if let Some(o) = deferred_out.as_mut() {
+            *o = deferred;
+        }
+        Ok(())
+    }
+}
+pub fn sift_rs_maint_count_sealed(segs: &[CSiftSegEntry]) -> c_int {
+    let sl = segs;
+    count_sealed_kinds(sl.iter().map(|s| s.kind))
+}
+pub fn sift_rs_maint_room_segments(dir_cap: c_int, test_room: c_int) -> c_int {
+    room_segments_threshold(dir_cap, test_room)
+}
+/* ---- Server scheduler configuration & launcher policy (`sched_pg.c`) ---- */
+pub fn sift_rs_sched_cfg_set(async_on: bool, max_workers: c_int, naptime_ms: c_int) {
+    SERVER_CFG.with(|c| {
+        let mut cfg = c.borrow_mut();
+        cfg.async_on = async_on;
+        cfg.max_workers = max_workers;
+        cfg.naptime_ms = naptime_ms;
+    });
+}
+pub fn sift_rs_sched_cfg_set_launcher(registered: bool) {
+    SERVER_CFG.with(|c| c.borrow_mut().launcher_registered = registered);
+}
+pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
+    SERVER_CFG.with(|c| {
+        let mut cfg = c.borrow_mut();
+        cfg.worker_db = db;
+        cfg.session_launched = session_launched;
+    });
+}
+pub fn sift_maint_launcher_preloaded() -> bool {
+    SERVER_CFG.with(|c| c.borrow().launcher_registered)
+}
+pub extern "C" fn sift_maint_workers_disabled() -> bool {
+    SERVER_CFG.with(|c| c.borrow().workers_disabled())
+}
+pub extern "C" fn sift_maint_async_enabled() -> bool {
+    SERVER_CFG.with(|c| c.borrow().async_enabled())
+}
+pub fn sift_rs_sched_effective_cap(
+    configured: c_int,
+    max_worker_processes: c_int,
+    other_bgworkers: c_int,
+    legacy_workers: c_int,
+) -> c_int {
+    let cap =
+        crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
+    MaintServerCfg::clamp_legacy_cap(cap, configured, legacy_workers)
+}
+pub fn sift_rs_sched_should_yield_early(
+    has_table: bool,
+    active_workers: u32,
+    table_max_workers: u32,
+    worker_slot: u32,
+    throttled: bool,
+    has_earlier: bool,
+) -> bool {
+    SERVER_CFG.with(|c| {
+        c.borrow().must_yield_before_pacer(
+            has_table,
+            active_workers,
+            table_max_workers,
+            worker_slot,
+            throttled,
+            has_earlier,
+        )
+    })
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_sched_launcher_action(
+    starts_blocked: bool,
+    async_on: bool,
+    sgen: u32,
+    cleared_gen: u32,
+    table_idle: bool,
+    tail_deferred: bool,
+    horizon_streaming: bool,
+    horizon_watchable: bool,
+    naptime_ms: i64,
+    nap_ms_out: *mut i64,
+) -> c_int {
+    unsafe {
+        match eval_launcher_round(
+            starts_blocked,
+            async_on,
+            sgen,
+            cleared_gen,
+            table_idle,
+            tail_deferred,
+            horizon_streaming,
+            horizon_watchable,
+            naptime_ms,
+        ) {
+            LauncherAction::SleepUntilWoken => 0,
+            LauncherAction::NapMs(ms) => {
+                if let Some(o) = nap_ms_out.as_mut() {
+                    *o = ms;
+                }
+                1
+            }
+            LauncherAction::KickAndNapMs(ms) => {
+                if let Some(o) = nap_ms_out.as_mut() {
+                    *o = ms;
+                }
+                2
+            }
+        }
+    }
+}
+pub fn sift_rs_sched_should_dispatch_enq(
+    mode: c_int,
+    coalesced: bool,
+    session_bumped: bool,
+) -> bool {
+    let m = match mode {
+        1 => MaintMode::Local,
+        2 => MaintMode::Dynamic,
+        3 => MaintMode::Launcher,
+        _ => MaintMode::Off,
+    };
+    MaintServerCfg::should_dispatch_after_enqueue(m, coalesced, session_bumped)
+}

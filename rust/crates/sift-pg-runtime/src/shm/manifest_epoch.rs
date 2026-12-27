@@ -1,0 +1,291 @@
+pub(crate) use crate::crt::host::shm::sift_shm_host_epoch_reader_view;
+use crate::pg::externs::{sift_shm_host_spin_lock, sift_shm_host_spin_unlock};
+use crate::shm::lease::{sift_lease_invalidate, sift_lease_invalidate_db};
+use core::cell::RefCell;
+use core::ffi::c_void;
+use core::mem::size_of;
+use core::slice;
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_shm::RelFileLocator;
+const MAX_INVALIDATORS: usize = 8;
+pub(crate) use sift_pg_table::types::{InvalidateDbFn, InvalidateRelFn};
+#[derive(Copy, Clone, Default)]
+struct InvalidatorEntry {
+    on_rel: Option<InvalidateRelFn>,
+    on_db: Option<InvalidateDbFn>,
+    drop_only: bool,
+}
+struct InvalidatorTable {
+    entries: [InvalidatorEntry; MAX_INVALIDATORS],
+    len: usize,
+}
+sift_pg_base::pg_backend_local! {
+    static INVALIDATORS: RefCell<InvalidatorTable> = RefCell::new(InvalidatorTable {
+        entries: [InvalidatorEntry::default(); MAX_INVALIDATORS],
+        len: 0,
+    });
+}
+fn register_invalidator(
+    on_rel: Option<InvalidateRelFn>,
+    on_db: Option<InvalidateDbFn>,
+    drop_only: bool,
+) {
+    INVALIDATORS.with(|cell| {
+        let mut tbl = cell.borrow_mut();
+        for e in &tbl.entries[..tbl.len] {
+            let same_rel = e.on_rel.map(|f| f as usize) == on_rel.map(|f| f as usize);
+            let same_db = e.on_db.map(|f| f as usize) == on_db.map(|f| f as usize);
+            if same_rel && same_db && e.drop_only == drop_only {
+                return;
+            }
+        }
+        if tbl.len < MAX_INVALIDATORS {
+            let idx = tbl.len;
+            tbl.entries[idx] = InvalidatorEntry {
+                on_rel,
+                on_db,
+                drop_only,
+            };
+            tbl.len += 1;
+        }
+    });
+}
+pub fn sift_shm_manifest_register_invalidator(
+    on_rel: Option<InvalidateRelFn>,
+    on_db: Option<InvalidateDbFn>,
+) {
+    register_invalidator(on_rel, on_db, false);
+}
+pub fn sift_shm_manifest_register_drop(
+    on_rel: Option<InvalidateRelFn>,
+    on_db: Option<InvalidateDbFn>,
+) {
+    register_invalidator(on_rel, on_db, true);
+}
+unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
+    unsafe {
+        sift_lease_invalidate(locator);
+        let snapshot = INVALIDATORS.with(|cell| {
+            let tbl = cell.borrow();
+            (tbl.entries, tbl.len)
+        });
+        for e in &snapshot.0[..snapshot.1] {
+            if (!e.drop_only || committed_drop)
+                && let Some(f) = e.on_rel
+            {
+                f(locator);
+            }
+        }
+    }
+}
+pub unsafe extern "C" fn sift_shm_manifest_invalidate(locator: *const RelFileLocator) {
+    unsafe { dispatch_rel(locator, false) };
+}
+pub unsafe fn sift_shm_manifest_drop_rel(locator: *const RelFileLocator) {
+    unsafe { dispatch_rel(locator, true) };
+}
+pub fn sift_shm_manifest_invalidate_db(db: u32) {
+    sift_lease_invalidate_db(db);
+    let snapshot = INVALIDATORS.with(|cell| {
+        let tbl = cell.borrow();
+        (tbl.entries, tbl.len)
+    });
+    for e in &snapshot.0[..snapshot.1] {
+        if let Some(f) = e.on_db {
+            unsafe { f(db) };
+        }
+    }
+}
+pub const STRUCT_READERS: usize = 8;
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CStructReader {
+    pub locator: RelFileLocator,
+    pub depth: u32,
+    pub epoch: u64,
+}
+const _: () = assert!(size_of::<CStructReader>() == 24);
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CStructEpochStats {
+    pub samples: u64,
+    pub checked: u64,
+    pub conflicts: u64,
+    pub reader_blocked: u64,
+    pub replay_blocked: u64,
+    pub meta_locks: u64,
+    pub registrations: u64,
+    pub overflows: u64,
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CBackendReaderView {
+    pub lock: *mut c_void,
+    pub count: *mut AtomicU32,
+    pub used: *mut u32,
+    pub wide: *mut u32,
+    pub wide_epoch: *mut u64,
+    pub slots: *mut CStructReader,
+}
+#[inline]
+fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
+    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
+}
+unsafe fn reader_index(slots: *const CStructReader, count: u32, loc: RelFileLocator) -> u32 {
+    let s = unsafe { slice::from_raw_parts(slots, (count as usize).min(STRUCT_READERS)) };
+    for (i, r) in s.iter().enumerate() {
+        if loc_eq(r.locator, loc) {
+            return i as u32;
+        }
+    }
+    count
+}
+pub(crate) unsafe fn sift_rs_struct_epoch_clear(mine: *const CBackendReaderView) {
+    if mine.is_null() {
+        return;
+    }
+    unsafe {
+        let m = &*mine;
+        if (*m.count).load(Ordering::Relaxed) != 0 {
+            sift_shm_host_spin_lock(m.lock);
+            *m.used = 0;
+            *m.wide = 0;
+            (*m.count).store(0, Ordering::Relaxed);
+            sift_shm_host_spin_unlock(m.lock);
+        }
+    }
+}
+pub(crate) unsafe fn sift_rs_struct_epoch_enter(
+    mine: &CBackendReaderView,
+    clock: *const AtomicU64,
+    stats: *mut CStructEpochStats,
+    loc: *const RelFileLocator,
+    out_touch_xact: &mut bool,
+) -> bool {
+    unsafe {
+        let (m, l) = (mine, *loc);
+        *out_touch_xact = false;
+        let used = *m.used;
+        let i = reader_index(m.slots, used, l);
+        if i < used {
+            (*m.slots.add(i as usize)).depth += 1;
+            return true;
+        }
+        let n = (*m.count).load(Ordering::Relaxed);
+        if n == 0 {
+            *out_touch_xact = true;
+        }
+        let epoch = (*clock).load(Ordering::Relaxed);
+        let mut widened = false;
+        sift_shm_host_spin_lock(m.lock);
+        let cur_used = *m.used;
+        if (cur_used as usize) < STRUCT_READERS {
+            *m.slots.add(cur_used as usize) = CStructReader {
+                locator: l,
+                depth: 1,
+                epoch,
+            };
+            *m.used = cur_used + 1;
+        } else {
+            let cur_wide = *m.wide;
+            *m.wide = cur_wide + 1;
+            if cur_wide == 0 {
+                *m.wide_epoch = epoch;
+                widened = true;
+            }
+        }
+        (*m.count).store(n + 1, Ordering::Relaxed);
+        sift_shm_host_spin_unlock(m.lock);
+        fence(Ordering::SeqCst);
+        if widened {
+            (*stats).overflows += 1;
+        }
+        (*stats).registrations += 1;
+        true
+    }
+}
+pub(crate) unsafe fn sift_rs_struct_epoch_leave(
+    m: &CBackendReaderView,
+    loc: *const RelFileLocator,
+) -> bool {
+    unsafe {
+        let (l, used) = (*loc, *m.used);
+        let i = reader_index(m.slots, used, l);
+        if i < used {
+            let slot = &mut *m.slots.add(i as usize);
+            slot.depth -= 1;
+            if slot.depth != 0 {
+                return true;
+            }
+        }
+        if i >= used && *m.wide == 0 {
+            return false;
+        }
+        fence(Ordering::SeqCst);
+        sift_shm_host_spin_lock(m.lock);
+        if i < *m.used {
+            let last = *m.used - 1;
+            *m.used = last;
+            *m.slots.add(i as usize) = *m.slots.add(last as usize);
+        } else {
+            *m.wide -= 1;
+        }
+        let prev = (*m.count).load(Ordering::Relaxed);
+        (*m.count).store(prev.saturating_sub(1), Ordering::Relaxed);
+        sift_shm_host_spin_unlock(m.lock);
+        true
+    }
+}
+pub(crate) fn sift_rs_struct_epoch_advance(c: &AtomicU64, persisted: u64) -> u64 {
+    let mut old = c.load(Ordering::Relaxed);
+    loop {
+        let retire = old.max(persisted.wrapping_add(1));
+        match c.compare_exchange_weak(
+            old,
+            retire.wrapping_add(1),
+            Ordering::SeqCst,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => return retire,
+            Err(actual) => old = actual,
+        }
+    }
+}
+pub(crate) unsafe fn sift_rs_struct_epoch_floor(
+    epochs_raw: *mut c_void,
+    max_backends: i32,
+    loc: *const RelFileLocator,
+    stats: *mut CStructEpochStats,
+) -> u64 {
+    if epochs_raw.is_null() {
+        return 0;
+    }
+    let mut floor = u64::MAX;
+    unsafe {
+        let l = *loc;
+        (*stats).samples += 1;
+        for i in 0..max_backends {
+            let mut rv = CBackendReaderView::default();
+            sift_shm_host_epoch_reader_view(epochs_raw, i, &raw mut rv);
+            let b = rv;
+            if (*b.count).load(Ordering::Relaxed) == 0 {
+                continue;
+            }
+            sift_shm_host_spin_lock(b.lock);
+            let used = *b.used;
+            let slot = reader_index(b.slots, used, l);
+            if slot < used {
+                floor = floor.min((*b.slots.add(slot as usize)).epoch);
+            }
+            if *b.wide > 0 {
+                floor = floor.min(*b.wide_epoch);
+            }
+            if slot < used || *b.wide > 0 {
+                (*stats).conflicts += 1;
+            }
+            (*stats).checked += u64::from((slot + 1).min(used));
+            sift_shm_host_spin_unlock(b.lock);
+        }
+    }
+    floor
+}

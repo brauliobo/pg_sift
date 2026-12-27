@@ -16,27 +16,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-TOO_BIG='src/agg/kern/test.c'
 CLANG_FLAGS='-Wconstant-conversion -Wconditional-uninitialized -Warray-bounds -Wformat=2 -Wloop-analysis -Wunterminated-string-initialization -Werror=constant-conversion
 	-Wno-comma -Wno-cast-function-type-strict -Wno-format-nonliteral -Wno-unknown-warning-option'
 GCC_FLAGS='-O2 -fanalyzer -include scripts/check/pg-alloc-attrs.h -Wno-analyzer-too-complex -Wno-analyzer-malloc-leak -Wno-analyzer-fd-leak
 	-Wno-analyzer-imprecise-fp-arithmetic -Werror=analyzer-use-after-free -Werror=analyzer-double-free -Werror=analyzer-null-argument -Werror=analyzer-deref-before-check'
 TIDY_CHECKS='-*,bugprone-*,clang-analyzer-core.uninitialized.*,clang-analyzer-core.CallAndMessage,-bugprone-easily-swappable-parameters,-bugprone-implicit-widening-of-multiplication-result,-bugprone-narrowing-conversions,-bugprone-signed-bitwise,-bugprone-assignment-in-if-condition,-bugprone-multi-level-implicit-pointer-conversion,-bugprone-macro-parentheses,-bugprone-reserved-identifier,-bugprone-branch-clone,-bugprone-switch-missing-default-case,-bugprone-sizeof-expression,-bugprone-suspicious-include,-bugprone-casting-through-void,-bugprone-inc-dec-in-conditions,-bugprone-too-small-loop-variable,-bugprone-not-null-terminated-result,-bugprone-suspicious-string-compare,-bugprone-misplaced-widening-cast,-bugprone-tagged-union-member-count,-bugprone-unchecked-string-to-number-conversion,-bugprone-command-processor,-bugprone-bitwise-pointer-cast,-bugprone-signal-handler,-bugprone-unhandled-self-assignment,-bugprone-forward-declaration-namespace,-bugprone-incorrect-roundings,-bugprone-integer-division,-bugprone-chained-comparison,-bugprone-suspicious-missing-comma,-bugprone-suspicious-realloc-usage,-bugprone-misleading-setter-of-reference,-bugprone-derived-method-shadowing-base-method,-bugprone-invalid-enum-default-initialization'
-INC="-Isrc -I. -I$(${PG_CONFIG:-pg_config} --includedir-server) -D_GNU_SOURCE -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD -DSIFT_TESTING"
+INC="-Iinclude -Ipostgres/include -Ipostgres -I. -I$(${PG_CONFIG:-pg_config} --includedir-server) -D_GNU_SOURCE -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD -DSIFT_TESTING"
 
-# includers HEADER: the sources of src/ that include it, directly or through one header of src/
+# includers HEADER: the sources of postgres/ that include it, directly or through one header of include/ or postgres/
 includers() {
-	local h=${1#src/} i
-	git grep -l -F "#include \"$h\"" -- 'src/*.c' || true
-	for i in $(git grep -l -F "#include \"$h\"" -- 'src/*.h'); do git grep -l -F "#include \"${i#src/}\"" -- 'src/*.c' || true; done
+	local h=${1#include/} i
+	h=${h#postgres/include/}
+	h=${h#postgres/}
+	git grep -l -F "#include \"$h\"" -- 'postgres/*.c' || true
+	for i in $(git grep -l -F "#include \"$h\"" -- 'include/*.h' 'postgres/*.h'); do
+		local ih=${i#include/}
+		ih=${ih#postgres/include/}
+		ih=${ih#postgres/}
+		git grep -l -F "#include \"$ih\"" -- 'postgres/*.c' || true
+	done
 }
 
-# sources FILE...: the sources the files stand for, once each, without the one too big to analyze
+# sources FILE...: the sources the files stand for, once each
 sources() {
 	local f
 	for f; do
-		case $f in src/*.c) [[ -f $f ]] && echo "$f" ;; src/*.h) [[ -f $f ]] && includers "$f" ;; esac
-	done | sort -u | grep -vxF "$TOO_BIG" || true
+		case $f in postgres/*.c) [[ -f $f ]] && echo "$f" ;; include/*.h|postgres/*.h) [[ -f $f ]] && includers "$f" ;; esac
+	done | sort -u || true
 }
 
 tmp=$(mktemp -d)
@@ -51,15 +57,15 @@ set -- ${args[@]+"${args[@]}"}
 if [[ -n ${CI:-} || $tidy == 1 ]]; then tools+=(clang-tidy); fi
 diff_mode=0
 case ${1:---diff} in
-	--all) mapfile -t files < <(sources $(git ls-files 'src/*.c')) ;;
+	--all) mapfile -t files < <(sources $(git ls-files 'postgres/*.c')) ;;
 	--files) shift; mapfile -t files < <(sources "$@") ;;
 	--diff)
 		base=${2:-${ANALYZE_BASE:-origin/${GITHUB_BASE_REF:-main}}}
 		base=$(git merge-base "$base" HEAD)
 		diff_mode=1
-		mapfile -t files < <(sources $(git diff --name-only --diff-filter=d "$base" -- 'src/*.c' 'src/*.h'))
+		mapfile -t files < <(sources $(git diff --name-only --diff-filter=d "$base" -- 'include/*.h' 'postgres/*.c' 'postgres/*.h'))
 		# the lines the change wrote, as FILE:LINE: an error elsewhere in the files predates it, and is reported without failing the change
-		git diff -U0 --diff-filter=d "$base" -- 'src/*.c' 'src/*.h' | awk '/^\+\+\+ b\// { f = substr($0, 7) } /^@@/ { split($3, a, ","); n = a[2] == "" ? 1 : a[2]
+		git diff -U0 --diff-filter=d "$base" -- 'include/*.h' 'postgres/*.c' 'postgres/*.h' | awk '/^\+\+\+ b\// { f = substr($0, 7) } /^@@/ { split($3, a, ","); n = a[2] == "" ? 1 : a[2]
 			for (i = 0; i < n; i++) print f ":" substr(a[1], 2) + i }' >"$tmp/changed" ;;
 	*) sed -n '2,/^((/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
 esac
@@ -71,7 +77,7 @@ INC="$INC -I$build/gen"
 
 clang_file() { clang -fsyntax-only $CLANG_FLAGS $INC "$1"; }
 gcc_file() { gcc -c -o /dev/null $GCC_FLAGS $INC "$1"; }
-clang_tidy_file() { clang-tidy --quiet --header-filter="(^|$PWD/)src/" --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
+clang_tidy_file() { clang-tidy --quiet --header-filter="(^|$PWD/)(include|postgres)/" --checks="$TIDY_CHECKS" --warnings-as-errors='*' "$1" -- $INC; }
 # one FUNCTION FILE DIR: the output of FUNCTION FILE, and an error when it was killed or failed without reporting an error, in a file of its own under DIR
 one() {
 	local out rc=0

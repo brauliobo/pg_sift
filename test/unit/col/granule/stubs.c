@@ -9,7 +9,7 @@
 #include "utils/rel.h"
 
 #include "col/granule/granule.h"
-#include "core/meta_peek.h"
+#include "core/ffi.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 

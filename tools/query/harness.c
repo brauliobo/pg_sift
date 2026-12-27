@@ -20,9 +20,9 @@
 #include "mb/pg_wchar.h"
 #include "regex/regex.h"
 
-#include "bm25/query/query.h"
+#include "bm25/runs.h"
 #include "test/common/pgshim.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 volatile sig_atomic_t InterruptPending = false;
 

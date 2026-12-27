@@ -8,10 +8,10 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/par/unnest.h"
-#include "agg/vexpr/str.h"
-#include "core/hash.h"
-#include "core/par/pool.h"
+#include "agg/par/ffi.h"
+#include "agg/vec.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
 #include "host.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -632,22 +632,27 @@ main(void)
 }
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
-void sift_agg_elem_vatt_col(void) { pgshim_unreached("sift_agg_elem_vatt_col"); }
-void sift_agg_native_datum(void) { pgshim_unreached("sift_agg_native_datum"); }
-void sift_agg_numeric_nan(void) { pgshim_unreached("sift_agg_numeric_nan"); }
+SiftAggCol sift_agg_elem_vatt_col(int attno, Oid typid) { pgshim_unreached("sift_agg_elem_vatt_col"); }
+Datum sift_agg_native_datum(const SiftVec *v, uint16 r, Oid typid, int scale) { pgshim_unreached("sift_agg_native_datum"); }
+Datum sift_agg_numeric_nan(void) { pgshim_unreached("sift_agg_numeric_nan"); }
 bool sift_agg_param_value(ParamListInfo params, const Param *p, Datum *value, bool *isnull) { pgshim_unreached("sift_agg_param_value"); }
 void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r) { pgshim_unreached("sift_agg_pgexpr_eval_one"); }
 void sift_agg_pgexpr_resolve(SiftAggPgExpr *x) { pgshim_unreached("sift_agg_pgexpr_resolve"); }
 void sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const *cols, SiftBatchSel *bs) { pgshim_unreached("sift_agg_resid_filter_head"); }
-void sift_agg_result_put(void) { pgshim_unreached("sift_agg_result_put"); }
+void sift_agg_result_put(Oid typid, void *data, uint16 r, Datum d) { pgshim_unreached("sift_agg_result_put"); }
 void sift_agg_result_vec_type(void) { pgshim_unreached("sift_agg_result_vec_type"); }
-void sift_clause_eval(void) { pgshim_unreached("sift_clause_eval"); }
+void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 *out) { pgshim_unreached("sift_clause_eval"); }
 void sift_clause_pred_reach(void) { pgshim_unreached("sift_clause_pred_reach"); }
 int64 sift_col_numeric_key(int scale, Datum value, SiftColRound round) { pgshim_unreached("sift_col_numeric_key"); }
 bool sift_col_numeric_key_fits(int scale, Datum value) { pgshim_unreached("sift_col_numeric_key_fits"); }
 bool sift_conn_has(const SiftConnKeys *k, int64 key) { pgshim_unreached("sift_conn_has"); }
 void sift_in_set_build(void) { pgshim_unreached("sift_in_set_build"); }
-void sift_like_needle_borrow(void) { pgshim_unreached("sift_like_needle_borrow"); }
+void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold) { pgshim_unreached("sift_like_needle_borrow"); }
 void sift_like_parse(void) { pgshim_unreached("sift_like_parse"); }
-void sift_star_lazy_close(void) { pgshim_unreached("sift_star_lazy_close"); }
+void
+sift_star_lazy_close(SiftStarLazy *lz)
+{
+	(void) lz;
+	pgshim_unreached("sift_star_lazy_close");
+}
 SiftStrView sift_vx_strview(const uint8 *p, uint32 len) { pgshim_unreached("sift_vx_strview"); }

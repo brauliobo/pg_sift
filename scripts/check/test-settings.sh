@@ -62,13 +62,13 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 if [[ ${1:-} == --testing ]]; then
-	mapfile -t files < <(git ls-files 'src/*.c')
+	mapfile -t files < <(git ls-files 'postgres/*.c')
 	testing "${files[@]}"
 	exit 0
 fi
 
 allow=$(sed -n 's/^\(sift\.test_[a-z0-9_]*\)\t.*/\1/p' scripts/check/test-settings-shipped.allow | tr '\n' ' ')
-mapfile -t files < <(git ls-files 'src/*.c')
+mapfile -t files < <(git ls-files 'postgres/*.c')
 bad=$(outside "$allow" "${files[@]}")
 [[ -z $bad ]] || { echo "$bad"; echo "check-test-settings: a sift.test_ setting defined outside #ifdef SIFT_TESTING: move it into the testing block, or name it in scripts/check/test-settings-shipped.allow with its reason"; exit 1; }
 echo "check-test-settings: every sift.test_ setting of src/ is defined under SIFT_TESTING or named in scripts/check/test-settings-shipped.allow"

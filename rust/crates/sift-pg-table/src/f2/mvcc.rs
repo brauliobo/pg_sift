@@ -1,0 +1,189 @@
+use crate::common::SIFT_TBL_OFFMASK_WORDS;
+use crate::common::{SNAPSHOT_DIRTY, SNAPSHOT_MVCC, err_from_buf};
+use crate::host::{sift_cache_scan_bytes, sift_pdel_idx_free};
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr;
+use sift_abi::format::SIFT_DV_MASK_WORDS;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_table_am::gcache::PagePdelLru;
+sift_pg_base::pg_backend_local! {
+    static PD_EPOCHS: Cell<u64> = const { Cell::new(0) };
+}
+#[derive(Debug, Default)]
+pub struct SiftTblPagePdelRs {
+    cache: PagePdelLru<*mut c_void>,
+}
+use crate::leaf::mvcc::{
+    delta_visible, filter_page_visit_try, gbuf_tid_at, locate_visible_try, pdel_build_in_try,
+    predicate_scan_try, vis_begin_init, vis_deletes_try, vis_dirty_point_try, vis_failed_inserts,
+    vis_inserts_try, vis_row_try,
+};
+pub unsafe fn sift_rs_tbl_f2_vis_begin(
+    v: *mut c_void,
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+) {
+    let next_epoch = PD_EPOCHS.with(|c| {
+        let e = c.get().wrapping_add(1);
+        c.set(e);
+        e
+    });
+    unsafe { vis_begin_init(v, rel, snap, next_epoch) };
+}
+pub unsafe fn sift_rs_tbl_f2_delta_visible(v: *mut c_void, xmin: u32, cid: u32) -> bool {
+    unsafe { delta_visible(v, xmin, cid) }
+}
+pub unsafe fn sift_rs_tbl_f2_vis_row(
+    v: *mut c_void,
+    gb: *mut c_void,
+    row: u16,
+    pdel: *const c_void,
+    out: *mut bool,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || vis_row_try(v, gb, row, pdel, ptr::null(), out)) }
+}
+pub unsafe fn sift_rs_tbl_f2_vis_failed_inserts(gb: *const c_void, sel: *const u64) -> u16 {
+    unsafe { vis_failed_inserts(gb, sel) }
+}
+pub unsafe fn sift_rs_tbl_f2_vis_granule(
+    v: *mut c_void,
+    gb: *mut c_void,
+    pdel: *const c_void,
+    sel: *mut u64,
+    out: *mut u16,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut ins = 0u16;
+        (vis_inserts_try(v, gb, sel, &mut ins))?;
+        if ins == 0 {
+            *out = 0;
+            return Ok(());
+        }
+        vis_deletes_try(v, gb, pdel, sel, out)?;
+        Ok(())
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
+    v: *mut c_void,
+    rel: *mut HostRel,
+    store: &mut *mut c_void,
+    gb: *mut c_void,
+    row: u16,
+    entry: *const c_void,
+    manifest_ver: u64,
+    relocated: *mut c_void,
+    use_relocated: &mut bool,
+    out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        *use_relocated = false;
+        let (mut retry, mut vis_ok) = (false, false);
+        if manifest_ver != 0 {
+            (vis_dirty_point_try(v, gb, row, entry, manifest_ver, &mut retry, &mut vis_ok))?;
+            if vis_ok {
+                *out = true;
+                return Ok(());
+            }
+            if !retry {
+                *out = false;
+                return Ok(());
+            }
+        }
+        let tid = gbuf_tid_at(gb, row);
+        let (mut waiting, mut found) = (false, false);
+        (locate_visible_try(
+            rel,
+            store,
+            tid,
+            v,
+            false,
+            relocated,
+            ptr::null_mut(),
+            &mut waiting,
+            ptr::null_mut(),
+            &mut found,
+        ))?;
+        if found && !waiting {
+            *use_relocated = true;
+            *out = true;
+        } else {
+            *out = false;
+        }
+        let _ = (
+            SNAPSHOT_MVCC,
+            SNAPSHOT_DIRTY,
+            SIFT_DV_MASK_WORDS,
+            SIFT_TBL_OFFMASK_WORDS,
+        );
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_tbl_f2_predicate_scan(
+    rel: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { crate::guard::run_host_try(err, |eb| predicate_scan_try(rel, snap, eb)) }
+}
+unsafe extern "C" fn page_pdel_reset_cb(arg: *mut c_void) {
+    if arg.is_null() {
+        return;
+    }
+    unsafe {
+        let _ = Box::from_raw(arg.cast::<SiftTblPagePdelRs>());
+    }
+}
+pub unsafe fn sift_rs_mv_page_pdel_get(
+    pdel_ptr: *mut c_void,
+    part_id: u64,
+    pd_head: u32,
+    vis: *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    idx_out: &mut *const c_void,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let pdel = &mut *pdel_ptr.cast::<SiftTblPagePdelRs>();
+        let key = (part_id, pd_head);
+        if let Some(idx) = pdel.cache.touch_get(key) {
+            *idx_out = idx;
+            return Ok(());
+        }
+        let (mut index, mut bytes) = (ptr::null_mut(), 0usize);
+        (pdel_build_in_try(vis, part_id, pd_head, cx, &mut index, &mut bytes))?;
+        let limit = sift_cache_scan_bytes();
+        let evicted = pdel.cache.insert_within_budget(key, index, bytes, limit);
+        for old_idx in evicted {
+            sift_pdel_idx_free(old_idx);
+        }
+        *idx_out = index;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_tbl_f2_filter_page(
+    vis: *mut c_void,
+    vblock: u32,
+    offmask: *mut u64,
+    pdel_slot: &mut *mut c_void,
+    cx: *mut sift_abi::HostMemCtx,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        let mut pdel_ptr = *pdel_slot;
+        if pdel_ptr.is_null() {
+            let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast::<c_void>();
+            let st =
+                crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb);
+            if st != SiftStatus::Ok {
+                drop(Box::from_raw(boxed.cast::<SiftTblPagePdelRs>()));
+                return Err(err_from_buf(st, &eb));
+            }
+            pdel_ptr = boxed;
+            *pdel_slot = pdel_ptr;
+        }
+        filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx)?;
+        Ok(())
+    }
+}

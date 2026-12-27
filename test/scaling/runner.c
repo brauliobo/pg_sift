@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "cases.h"
+#include "core/span.h"
 #include "op_counters.h"
 
 static int
@@ -29,7 +30,9 @@ judge(const ScalingCase *c, const OpCounts *small, const OpCounts *big, int *pen
 		double		r = zero ? (small->v[g->kind] || big->v[g->kind] ? INFINITY : 0) : op_ratio(small, big, g->kind);
 		bool		missing = !zero && (!small->v[g->kind] || !big->v[g->kind]);
 		bool		over = r > g->max_ratio;
-		const char *verdict = missing ? "MISSING" : g->pending ? (over ? "PENDING" : "STALE") : (over ? "FAIL" : "PASS");
+		const char *verdict = missing	   ? "MISSING"
+							  : g->pending ? (over ? "PENDING" : "STALE")
+										   : (over ? "FAIL" : "PASS");
 
 		printf("%-7s %-16s %-11s %12llu -> %-12llu ratio %7.2f %s %5.2f%s%s\n", verdict, c->name, op_kind_name(g->kind),
 			   (unsigned long long) small->v[g->kind], (unsigned long long) big->v[g->kind], r, over ? ">" : "<=", g->max_ratio,
@@ -81,6 +84,8 @@ main(int argc, char **argv)
 				ran = 0,
 				gates = 0;
 
+	sift_rs_register_host();
+	sift_rs_agg_exec_install();
 	if (argc > 1 && strcmp(argv[1], "--negative-test") == 0)
 		return negative_test();
 	for (int i = 0; i < ncases; i++)

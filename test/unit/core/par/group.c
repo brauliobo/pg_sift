@@ -1,9 +1,9 @@
 #include "postgres.h"
 
-#include "agg/par/group.h"
+#include "agg/par/ffi.h"
 #include "agg/par/host.h"
-#include "core/hash.h"
-#include "core/par/pool.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

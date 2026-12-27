@@ -1,0 +1,558 @@
+use core::ffi::{c_char, c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_col_am::preds::{
+    BT_EQ_STRATEGY, BT_GT_STRATEGY, BT_LE_STRATEGY, BT_LT_STRATEGY, COL_STRAT_LIKE, COL_STRAT_NE,
+    COL_STRAT_NET_FIRST, COL_STRAT_NET_LAST, COL_STRAT_NOT_LIKE, COL_STRAT_RANGE_FIRST,
+    COL_STRAT_RANGE_LAST, COL_STRAT_STARTS_WITH, SIFT_LIKE_INFIX_MIN, is_int_pair, is_xtime_pair,
+    like_escape,
+};
+use sift_pg_base::abi::consts_shared::SK_ISNULL;
+use sift_pg_base::host_result;
+const SK_SEARCHNULL: u32 = 0x0040;
+use crate::col_am::preds_core::{
+    BYTEAOID, CColKeys, JSONBOID, SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_SHAPE,
+    SIFT_COLD_NOIMAGE, SIFT_COLS_STR, SIFT_COLT_NUMERIC, SIFT_LIKE_CONTAINS, def_is_present,
+    def_shape, empty_col_value, key_any, key_is_float, leaf_decides, like_pred_impl,
+    like_prefix_bytes, like_prefix_exact, narrow_lists, not_like_pred_impl, numeric_preds_impl,
+    oid_to_col_type, sift_like_parse, sift_r3_pred_coll_deterministic_try, strategy_op,
+    xtime_bound_impl,
+};
+use crate::common::SK_SEARCHARRAY;
+use crate::common::{pg_alloc_in, pg_strdup_in};
+use crate::types::SiftColPred;
+use sift_abi::pg::SK_SEARCHNOTNULL;
+use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_core::sys::root::col::abi::SiftColValue;
+pub const COL_STRAT_JSONB_EXISTS: u16 = 30;
+pub const COL_STRAT_JSONB_TYPE: u16 = 32;
+const COL_STRAT_JSONB_LENGTH: u16 = 33;
+const SIFT_COLW_R_EQ: c_int = 30;
+use sift_pg_base::abi::consts_shared::SIFT_COLW_R_CONTAINS;
+const SIFT_COLW_N_EQ: c_int = 31;
+const SIFT_COLW_N_SUB: c_int = 25;
+use sift_pg_col::am::predicate_values::{
+    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
+    sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try, sift_r3_pred_or_consts_try,
+    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
+};
+pub extern "C" fn xtime_pair(coltype: u32, argtype: u32) -> bool {
+    is_xtime_pair(oid_to_col_type(coltype), oid_to_col_type(argtype))
+}
+pub unsafe extern "C" fn sift_col_shape_op(def: *const SiftColDef, s: u16) -> c_int {
+    if def.is_null() {
+        return 0;
+    }
+    let d = unsafe { &*def };
+    if s == BT_EQ_STRATEGY {
+        return if def_shape(d) == 1 {
+            SIFT_COLW_R_EQ
+        } else {
+            SIFT_COLW_N_EQ
+        };
+    }
+    if (COL_STRAT_RANGE_FIRST..=COL_STRAT_RANGE_LAST).contains(&s) {
+        return SIFT_COLW_R_CONTAINS + c_int::from(s - COL_STRAT_RANGE_FIRST);
+    }
+    if (COL_STRAT_NET_FIRST..=COL_STRAT_NET_LAST).contains(&s) {
+        return SIFT_COLW_N_SUB + c_int::from(s - COL_STRAT_NET_FIRST);
+    }
+    0
+}
+pub unsafe fn sift_like_longest_run(pat: *const c_char, len: c_int, best: *mut c_char) -> c_int {
+    let mut n = 0u32;
+    unsafe {
+        sift_like_parse(
+            pat.cast::<u8>(),
+            len.max(0) as u32,
+            best.cast::<u8>(),
+            &mut n,
+        );
+    }
+    n as c_int
+}
+pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) -> c_int {
+    if preds.is_null() || n <= 0 {
+        return 0;
+    }
+    let slice = unsafe { core::slice::from_raw_parts_mut(preds, n as usize) };
+    let mut kept = 0usize;
+    for i in 0..slice.len() {
+        if slice[i].col >= 0 {
+            slice[kept] = slice[i];
+            kept += 1;
+        }
+    }
+    kept as c_int
+}
+pub unsafe fn sift_rs_col_xtime_bound(
+    coltype: u32,
+    argtype: u32,
+    d: usize,
+    strat: *mut c_int,
+    v: *mut i64,
+    out_rc: *mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let (mut s, mut val) = (*strat, *v);
+        let rc = xtime_bound_impl(coltype, argtype, d, &mut s, &mut val)?;
+        *strat = s;
+        *v = val;
+        *out_rc = rc;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_col_key_value(
+    argtype: u32,
+    typmod: i32,
+    d: usize,
+    v: *mut SiftColValue,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_host_try(err, |eb| {
+            sift_r3_pred_key_value_try(argtype, typmod, d, v, eb)
+        })
+    }
+}
+pub unsafe fn sift_rs_col_or_consts(
+    q: *const c_void,
+    opno: *mut u32,
+    vals: *mut *mut usize,
+    nvals: *mut c_int,
+    out_var: *mut *const c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_host_try(err, |eb| {
+            sift_r3_pred_or_consts_try(q, opno, vals, nvals, out_var, eb)
+        })
+    }
+}
+pub unsafe fn sift_rs_col_handed_sel(
+    root: *mut c_void,
+    path: *const c_void,
+    infix: bool,
+    out_sel: *mut f64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_host_try(err, |eb| {
+            sift_r3_pred_handed_sel_try(root, path, infix, out_sel, eb)
+        })
+    }
+}
+pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
+    pat: *const c_char,
+    len: c_int,
+    infix: bool,
+    out_pat: *mut *mut c_char,
+    out_kind: *mut c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let pat_bytes = if pat.is_null() || len <= 0 {
+                &[]
+            } else {
+                core::slice::from_raw_parts(pat.cast::<u8>(), len as usize)
+            };
+            let mut buf = vec![0u8; pat_bytes.len() + 1];
+            let mut rest = pat_bytes.len();
+            let n = like_prefix_bytes(pat_bytes, &mut buf, &mut rest);
+            if n > 0 && like_prefix_exact(pat_bytes, rest) {
+                *out_kind = 0;
+                *out_pat = ptr::null_mut();
+                return Ok(());
+            }
+            if n > 0 {
+                let escaped = like_escape(&buf[..n as usize], "", "%");
+                let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
+                *out_kind = 1;
+                *out_pat = c_str;
+                return Ok(());
+            }
+            if n == 0 && infix {
+                let mut run = 0u32;
+                let shape = sift_like_parse(
+                    pat_bytes.as_ptr(),
+                    pat_bytes.len() as u32,
+                    buf.as_mut_ptr(),
+                    &mut run,
+                );
+                if (run as usize) >= SIFT_LIKE_INFIX_MIN {
+                    if (shape as u32) == SIFT_LIKE_CONTAINS {
+                        *out_kind = 0;
+                        *out_pat = ptr::null_mut();
+                        return Ok(());
+                    }
+                    let escaped = like_escape(&buf[..run as usize], "%", "%");
+                    let c_str = pg_strdup_in(ptr::null_mut(), escaped.as_bytes())?;
+                    *out_kind = 1;
+                    *out_pat = c_str;
+                    return Ok(());
+                }
+            }
+            *out_kind = 2;
+            *out_pat = ptr::null_mut();
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_rs_col_eq_pred(
+    leaf: c_int,
+    eq: *const c_void,
+    p: *mut SiftColPred,
+    v: *mut SiftColValue,
+    out_ok: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut collid = 0u32;
+        let mut basetype = 0u32;
+        let mut typmod = 0i32;
+        let val = sift_pg_base::guard::host_out(0usize, |output, eb| {
+            sift_r3_pred_eq_info_try(eq, &mut collid, &mut basetype, &mut typmod, output, eb)
+        })?;
+        if collid != 0 {
+            let det = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_pred_coll_deterministic_try(collid, output, eb)
+            })?;
+            if !det {
+                *out_ok = false;
+                return Ok(());
+            }
+        }
+        host_result!(sift_r3_pred_key_value_try(basetype, typmod, val, v))?;
+        *p = SiftColPred {
+            col: leaf,
+            op: SIFT_COL_CMP_EQ,
+            nvals: 1,
+            vals: v.cast_const(),
+            collid,
+            exc_pass: false,
+        };
+        *out_ok = true;
+        Ok(())
+    }
+}
+pub unsafe extern "C" fn sift_rs_col_key_preds(
+    keys: *const c_void,
+    nkeys: c_int,
+    k_ptr: *mut CColKeys,
+    preds_ptr: *mut SiftColPred,
+    out_ok: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            if nkeys <= 0 {
+                *out_ok = true;
+                return Ok(());
+            }
+            let (k, preds) = (
+                &mut *k_ptr,
+                core::slice::from_raw_parts_mut(preds_ptr, nkeys as usize),
+            );
+            for (i, p) in preds.iter_mut().enumerate() {
+                let kv = sift_pg_base::guard::host_out(
+                    crate::col_am::preds_core::CScanKeyView::default(),
+                    |output, eb| {
+                        sift_r3_pred_extract_scankey_try(keys, i as c_int, k.idesc, output, eb)
+                    },
+                )?;
+                let flags = kv.sk_flags as u32;
+                let leaf = *k.first.add(kv.sk_attno as usize);
+                let def = &*k.defs.add(leaf as usize);
+                *p = SiftColPred {
+                    col: leaf,
+                    op: 0,
+                    nvals: 0,
+                    vals: ptr::null(),
+                    collid: if def.store == SIFT_COLS_STR {
+                        kv.sk_collation
+                    } else {
+                        0
+                    },
+                    exc_pass: false,
+                };
+                if kv.sk_strategy == COL_STRAT_JSONB_EXISTS {
+                    if (flags & SK_ISNULL as u32) != 0 {
+                        *out_ok = false;
+                        return Ok(());
+                    }
+                    let mut name_ptr = ptr::null();
+                    let name_len: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+                        sift_r3_pred_text_datum_bytes_try(kv.sk_argument, &mut name_ptr, output, eb)
+                    })?;
+                    let col_id = match k.key_leaf {
+                        None => -1,
+                        Some(func) => {
+                            let out_leaf = sift_pg_base::guard::host_out(-1, |output, eb| {
+                                sift_r3_pred_key_leaf_try(
+                                    func,
+                                    k.key_leaf_arg,
+                                    c_int::from(kv.sk_attno),
+                                    name_ptr,
+                                    name_len,
+                                    output,
+                                    eb,
+                                )
+                            })?;
+                            out_leaf
+                        }
+                    };
+                    *p = SiftColPred {
+                        col: col_id,
+                        op: SIFT_COL_CMP_KEY_EXISTS,
+                        nvals: 0,
+                        vals: ptr::null(),
+                        collid: 0,
+                        exc_pass: false,
+                    };
+                    k.recheck |= p.col < 0;
+                    continue;
+                }
+                if kv.sk_strategy == COL_STRAT_JSONB_TYPE {
+                    let arg = kv.sk_argument as i64;
+                    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
+                        .cast::<SiftColValue>();
+                    (*v).v.i = arg & 0xFFFF;
+                    *p = SiftColPred {
+                        col: (arg >> 16) as c_int,
+                        op: SIFT_COL_CMP_JSON_TYPE,
+                        nvals: 1,
+                        vals: v.cast_const(),
+                        collid: 0,
+                        exc_pass: false,
+                    };
+                    continue;
+                }
+                if kv.sk_strategy == COL_STRAT_JSONB_LENGTH {
+                    let arg = kv.sk_argument as i64;
+                    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
+                        .cast::<SiftColValue>();
+                    (*v).v.i = i64::from(arg as u32 as i32);
+                    *p = SiftColPred {
+                        col: (arg >> 36) as c_int,
+                        op: strategy_op(((arg >> 32) & 0xF) as u16),
+                        nvals: 1,
+                        vals: v.cast_const(),
+                        collid: 0,
+                        exc_pass: true,
+                    };
+                    continue;
+                }
+                let def_has_path = !def.path.is_null() && *def.path != 0;
+                if kv.coltype == JSONBOID
+                    && !k.whole_jsonb
+                    && def_has_path
+                    && (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0
+                {
+                    let mut found_leaf = -1;
+                    let mut idx = leaf;
+                    while idx < k.ndefs {
+                        let d = &*k.defs.add(idx as usize);
+                        if d.attno != kv.sk_attno {
+                            break;
+                        }
+                        if def_is_present(d) {
+                            found_leaf = idx;
+                            break;
+                        }
+                        idx += 1;
+                    }
+                    *p = SiftColPred {
+                        col: found_leaf,
+                        op: if (flags & SK_SEARCHNULL) != 0 {
+                            SIFT_COL_CMP_ISNULL
+                        } else {
+                            SIFT_COL_CMP_NOTNULL
+                        },
+                        nvals: 0,
+                        vals: ptr::null(),
+                        collid: 0,
+                        exc_pass: false,
+                    };
+                    k.recheck |= found_leaf < 0;
+                    continue;
+                }
+                if (def.flags & SIFT_COLD_NOIMAGE) != 0 {
+                    p.col = leaf + 1;
+                    if (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) == 0 {
+                        key_any(p, k);
+                        continue;
+                    }
+                }
+                if (flags & SK_SEARCHNULL) != 0 {
+                    p.op = SIFT_COL_CMP_ISNULL;
+                } else if (flags & SK_SEARCHNOTNULL) != 0 {
+                    p.op = SIFT_COL_CMP_NOTNULL;
+                } else if (flags & SK_ISNULL as u32) != 0 {
+                    *out_ok = false;
+                    return Ok(());
+                } else if (kv.coltype == BYTEAOID && !k.bare_bytea)
+                    || !leaf_decides(def, kv.coltype, kv.sk_collation)?
+                    || (kv.sk_strategy == COL_STRAT_NE && def_shape(def) != 0)
+                {
+                    key_any(p, k);
+                } else if def_shape(def) != 0 {
+                    if (flags & SK_SEARCHARRAY) != 0 {
+                        key_any(p, k);
+                        continue;
+                    }
+                    let op = sift_col_shape_op(def, kv.sk_strategy);
+                    let test_ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                        sift_r3_pred_shape_test_try(
+                            core::ptr::from_ref(def),
+                            kv.coltype,
+                            op,
+                            kv.sk_argument,
+                            output,
+                            eb,
+                        )
+                    })?;
+                    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?
+                        .cast::<SiftColValue>();
+                    (*v).v.s = test_ptr;
+                    p.op = SIFT_COL_CMP_SHAPE;
+                    p.nvals = 1;
+                    p.vals = v.cast_const();
+                } else if kv.sk_strategy >= COL_STRAT_RANGE_FIRST
+                    || (kv.sk_strategy == BT_EQ_STRATEGY && kv.is_range_type)
+                    || (kv.sk_strategy == COL_STRAT_NE
+                        && ((kv.argtype != kv.coltype
+                            && !is_int_pair(
+                                oid_to_col_type(kv.coltype),
+                                oid_to_col_type(kv.argtype),
+                            ))
+                            || def.col_type == SIFT_COLT_NUMERIC))
+                {
+                    key_any(p, k);
+                } else if def.col_type == SIFT_COLT_NUMERIC {
+                    if !numeric_preds_impl(def, &kv, p, k)? {
+                        *out_ok = false;
+                        return Ok(());
+                    }
+                } else if (flags & SK_SEARCHARRAY) != 0 && kv.sk_strategy > BT_GT_STRATEGY {
+                    key_any(p, k);
+                } else if (flags & SK_SEARCHARRAY) != 0 {
+                    let (elemtype, elems, nulls, count) =
+                        crate::col_am::preds_core::deconstruct_array_arg(kv.sk_argument)?;
+                    if is_xtime_pair(oid_to_col_type(kv.coltype), oid_to_col_type(elemtype)) {
+                        key_any(p, k);
+                        continue;
+                    }
+                    let vals = pg_alloc_in(
+                        ptr::null_mut(),
+                        count.max(1) * size_of::<SiftColValue>(),
+                        false,
+                    )?
+                    .cast::<SiftColValue>();
+                    let mut m = 0usize;
+                    let mut has_nan = false;
+                    for j in 0..count {
+                        if *nulls.add(j) {
+                            continue;
+                        }
+                        let el = *elems.add(j);
+                        sift_pg_base::host_result!(sift_r3_pred_key_value_try(
+                            elemtype,
+                            kv.typmod,
+                            el,
+                            vals.add(m)
+                        ))?;
+                        if key_is_float(elemtype) {
+                            has_nan |= (*vals.add(m)).v.f.is_nan();
+                        }
+                        m += 1;
+                    }
+                    if m == 0 {
+                        *out_ok = false;
+                        return Ok(());
+                    }
+                    if has_nan {
+                        key_any(p, k);
+                        continue;
+                    }
+                    if kv.sk_strategy != BT_EQ_STRATEGY {
+                        let up =
+                            kv.sk_strategy == BT_LT_STRATEGY || kv.sk_strategy == BT_LE_STRATEGY;
+                        let mut best = 0usize;
+                        for j in 1..m {
+                            let (more, less) = if key_is_float(elemtype) {
+                                let (vj, vb) = ((*vals.add(j)).v.f, (*vals.add(best)).v.f);
+                                (vj > vb, vj < vb)
+                            } else {
+                                let (vj, vb) = ((*vals.add(j)).v.i, (*vals.add(best)).v.i);
+                                (vj > vb, vj < vb)
+                            };
+                            if if up { more } else { less } {
+                                best = j;
+                            }
+                        }
+                        *vals = *vals.add(best);
+                        m = 1;
+                        p.op = strategy_op(kv.sk_strategy);
+                    } else {
+                        p.op = SIFT_COL_CMP_IN;
+                    }
+                    p.nvals = m as c_int;
+                    p.vals = vals.cast_const();
+                } else {
+                    let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), false)?
+                        .cast::<SiftColValue>();
+                    let mut strat = c_int::from(kv.sk_strategy);
+                    let mut bound = 0i64;
+                    let x = xtime_bound_impl(
+                        kv.coltype,
+                        kv.argtype,
+                        kv.sk_argument,
+                        &mut strat,
+                        &mut bound,
+                    )?;
+                    if x == 3 {
+                        *out_ok = false;
+                        return Ok(());
+                    }
+                    if x == 2 {
+                        key_any(p, k);
+                        continue;
+                    }
+                    if x == 1 {
+                        let mut cv = empty_col_value();
+                        cv.v.i = bound;
+                        *v = cv;
+                        p.op = strategy_op(strat as u16);
+                        p.nvals = 1;
+                        p.vals = v.cast_const();
+                        continue;
+                    }
+                    sift_pg_base::host_result!(sift_r3_pred_key_value_try(
+                        kv.argtype,
+                        kv.typmod,
+                        kv.sk_argument,
+                        v
+                    ))?;
+                    if kv.sk_strategy == COL_STRAT_LIKE || kv.sk_strategy == COL_STRAT_STARTS_WITH {
+                        like_pred_impl(k, p, v, kv.sk_strategy == COL_STRAT_STARTS_WITH, k.infix)?;
+                        continue;
+                    }
+                    if kv.sk_strategy == COL_STRAT_NOT_LIKE {
+                        not_like_pred_impl(p, v)?;
+                        continue;
+                    }
+                    p.op = strategy_op(kv.sk_strategy);
+                    p.nvals = 1;
+                    p.vals = v.cast_const();
+                }
+            }
+            let ok = narrow_lists(k, preds)?;
+            *out_ok = ok;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}

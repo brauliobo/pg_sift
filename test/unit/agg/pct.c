@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "agg/pct.h"
+#include "agg/ffi.h"
 #include "test/common/check.h"
 
 int

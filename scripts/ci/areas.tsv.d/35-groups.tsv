@@ -1,4 +1,4 @@
 =lifecycle	^lifecycle$
-^src/(agg/|col/|table/|core/(f2/|maint/|cache|progress|test_phase))	{lifecycle}
+^(include/(agg|col)/|postgres/(am/(col|scope|table)/|buf/|ast/|exec/|plan/|include/(agg|col|table)/)|rust/crates/sift-(agg-|col-|codec|granule|shred|vec|ht|sketches|f1-|f2-|table-|planner|plan-ir|cost|scope-plan|gpu|maint|pg-(agg-|col|f1|f2-|table|runtime)))	{lifecycle}
 ^(scripts/run/lifecycle\.sh|test/(scaling/|t/lib/lifecycle\.bash|common/sql/col/f2/(derived|mixed|work_bounds|lifecycle)\.sql))	{lifecycle}
 ^test/(sql|expected|isolation/(specs|expected)|t)/(.+/)(derived_delta_locality|compact_light_cycles|mixed_planning_budget|mixed_dependency_lifecycle|build_progress_live|locate_manifest_churn|drop_index_yield|async_disable_running|scope_parallel_memory|progress_live|maintenance_fanout)\.	{lifecycle}

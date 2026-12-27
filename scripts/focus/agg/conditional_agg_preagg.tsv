@@ -1,1 +1,1 @@
-agg/conditional_agg_preagg	src/agg/expr/num.c:case_agg_of src/agg/expr/num.c:filtered src/agg/expr/num.c:sift_vn_case_agg_to_filter src/agg/plan/plan.c:compile_agg src/agg/plan/plan.c:sift_agg_compile_agg_native
+agg/conditional_agg_preagg	src/agg/expr/num_pg.c:case_agg_of src/agg/plan/plan.c:sift_agg_compile_agg_native

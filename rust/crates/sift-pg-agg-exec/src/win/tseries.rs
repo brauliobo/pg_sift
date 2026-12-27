@@ -1,0 +1,214 @@
+use crate::abi::vec::CSiftBatchSel;
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::shared::exec_abi_vec::CSiftVec;
+use sift_agg_exec::{DateBinStatus, datebin_row};
+use sift_agg_vexpr::datebin::{
+    DATEBIN_MONTH, DATEBIN_QUARTER, DATEBIN_WEEK, DATEBIN_YEAR, datebin_batch_calendar,
+    datebin_batch_fixed,
+};
+use sift_vec::VEC_LEN;
+use sift_vec::winvar::{winvar_f64_add, winvar_f64_final, winvar_int_add, winvar_int_final};
+/// C-ABI mirror of `SiftDateBin` in `src/agg/engine.h`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftDateBin {
+    pub stride_us: i64,
+    pub origin: i64,
+    pub date_source: bool,
+    pub out_date: bool,
+    pub stride_status: u32,
+}
+#[inline]
+fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
+    sift_f2_preagg::spec::calendar_trunc(ts, stride)
+}
+pub unsafe fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return DateBinStatus::TsRange as u32;
+    };
+    if stride < 0 {
+        return match calendar_trunc(ts, stride) {
+            Some(v) => {
+                *dst = v;
+                DateBinStatus::Ok as u32
+            }
+            None => DateBinStatus::TsRange as u32,
+        };
+    }
+    match datebin_row(ts, origin, stride, 0) {
+        Ok(v) => {
+            *dst = v;
+            DateBinStatus::Ok as u32
+        }
+        Err(st) => st as u32,
+    }
+}
+pub unsafe fn sift_datebin_batch_run(
+    b: *const CSiftDateBin,
+    bs: *const CSiftBatchSel,
+    in_vec: *const CSiftVec,
+    out: *mut i64,
+    err_row: *mut u32,
+) -> u32 {
+    unsafe {
+        let (Some(b_ref), Some(bs_ref), Some(iv)) = (b.as_ref(), bs.as_ref(), in_vec.as_ref())
+        else {
+            return DateBinStatus::Ok as u32;
+        };
+        if out.is_null() {
+            return DateBinStatus::Ok as u32;
+        }
+        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
+        let nw = n_raw.div_ceil(64);
+        let (xs, valid, dst) = {
+            let xs = opt_slice(iv.data.cast::<i64>(), n_raw);
+            let valid = (!iv.all_valid && !iv.valid.is_null()).then(|| opt_slice(iv.valid, nw));
+            let dst = opt_slice_mut(out, n_raw);
+            (xs, valid, dst)
+        };
+        let stride = b_ref.stride_us;
+        let res = if matches!(
+            stride,
+            DATEBIN_MONTH | DATEBIN_WEEK | DATEBIN_QUARTER | DATEBIN_YEAR
+        ) {
+            datebin_batch_calendar(
+                stride,
+                bs_ref.n_raw,
+                bs_ref.n_active,
+                bs_ref.has_sel,
+                bs_ref.all_active,
+                &bs_ref.sel,
+                &bs_ref.mask,
+                xs,
+                valid,
+                dst,
+                calendar_trunc,
+            )
+        } else {
+            datebin_batch_fixed(
+                stride,
+                b_ref.origin,
+                bs_ref.n_raw,
+                bs_ref.n_active,
+                bs_ref.has_sel,
+                bs_ref.all_active,
+                &bs_ref.sel,
+                &bs_ref.mask,
+                xs,
+                valid,
+                dst,
+            )
+        };
+        match res {
+            Ok(()) => DateBinStatus::Ok as u32,
+            Err((st, row)) => {
+                if let Some(er) = err_row.as_mut() {
+                    *er = row;
+                }
+                st
+            }
+        }
+    }
+}
+/// C-ABI mirror of `SiftU256` (`src/agg/engine.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CSiftU256 {
+    pub w: [u64; 4],
+}
+/// 8-byte aligned 128-bit integer (`SiftWinI128` / `SiftWinU128` in `x_var.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct CAlign8U128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+impl CAlign8U128 {
+    #[inline]
+    const fn to_i128(self) -> i128 {
+        ((self.lo as u128) | ((self.hi as u128) << 64)) as i128
+    }
+    #[inline]
+    const fn from_u128(v: u128) -> Self {
+        Self {
+            lo: v as u64,
+            hi: (v >> 64) as u64,
+        }
+    }
+    #[inline]
+    const fn from_i128(v: i128) -> Self {
+        Self::from_u128(v as u128)
+    }
+}
+/// C-ABI mirror of `SiftWinVarF64` (`src/agg/engine.h`, size 24, align 8).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftWinVarF64 {
+    pub n: u64,
+    pub sx: f64,
+    pub sxx: f64,
+}
+/// C-ABI mirror of `SiftWinVarInt` (`src/agg/engine.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftWinVarInt {
+    pub n: u64,
+    pub sx: CAlign8U128,
+    pub sxx: CSiftU256,
+}
+/// C-ABI mirror of `SiftWinVarExact` (`src/agg/engine.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CSiftWinVarExact {
+    pub null: bool,
+    pub num: CSiftU256,
+    pub den: CAlign8U128,
+}
+pub unsafe fn sift_winvar_f64_add(s: *mut CSiftWinVarF64, x: f64) -> bool {
+    let Some(st) = (unsafe { s.as_mut() }) else {
+        return false;
+    };
+    winvar_f64_add(&mut st.n, &mut st.sx, &mut st.sxx, x)
+}
+pub unsafe fn sift_winvar_f64_final(s: *const CSiftWinVarF64, kind: u32, out: *mut f64) -> bool {
+    unsafe {
+        let (Some(st), Some(dst)) = (s.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some(val) = winvar_f64_final(st.n, st.sxx, kind) else {
+            return false;
+        };
+        *dst = val;
+        true
+    }
+}
+pub unsafe fn sift_winvar_int_add(s: *mut CSiftWinVarInt, x: i64) -> bool {
+    let Some(st) = (unsafe { s.as_mut() }) else {
+        return false;
+    };
+    let mut sx = st.sx.to_i128();
+    let ok = winvar_int_add(&mut st.n, &mut sx, &mut st.sxx.w, x);
+    st.sx = CAlign8U128::from_i128(sx);
+    ok
+}
+pub unsafe fn sift_winvar_int_final(
+    s: *const CSiftWinVarInt,
+    kind: u32,
+    out: *mut CSiftWinVarExact,
+) -> bool {
+    unsafe {
+        let (Some(st), Some(dst)) = (s.as_ref(), out.as_mut()) else {
+            return false;
+        };
+        let Some((is_null, num, den)) = winvar_int_final(st.n, st.sx.to_i128(), &st.sxx.w, kind)
+        else {
+            return false;
+        };
+        *dst = CSiftWinVarExact {
+            null: is_null,
+            num: CSiftU256 { w: num },
+            den: CAlign8U128::from_u128(den),
+        };
+        true
+    }
+}

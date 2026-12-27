@@ -1,0 +1,543 @@
+use crate::f2::storage::abi::{
+    SIFT_BOUND_BYTES, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_TTL_EXPIRED,
+    SIFT_TTL_PARTIAL, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
+};
+use crate::f2::storage::common::host_alloc_bytes;
+use crate::f2::storage::compact::runner::f2cv_op;
+use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan};
+use core::cmp::Reverse;
+use core::ffi::c_int;
+use core::{ptr, slice};
+use sift_abi::format::SIFT_PART_EXT_REMOTE;
+use sift_f2_compact::drop::drop_cutoff_units;
+use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
+use sift_f2_compact::tiered::{
+    SIFT_COMPACT_FANOUT, SIFT_COMPACT_L0_BYTES, SIFT_COMPACT_L0_FANOUT, SIFT_COMPACT_L0_MAX,
+    SIFT_COMPACT_L0_SHARE, SIFT_COMPACT_L1_MAX, SIFT_COMPACT_SMALL_MIN, dead_due,
+};
+use sift_f2_fsm::FsmStats;
+use sift_f2_manifest::wire::{
+    SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_HOT_ACTIVE, SIFT_PARTENTRY_L1_HIGH_MASK,
+    SIFT_PARTENTRY_L1_SUMMARY, SIFT_PARTENTRY_SMALL_L1_MASK, SIFT_PARTENTRY_SMALL_L1_SHIFT,
+};
+use sift_f2_wire::tags::SIFT_PART_FLAG_TIME_COLD;
+/// C-ABI mirror of `SiftDropResult` in `src/col/f2/ffi.h` (32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct SiftDropResult {
+    pub parts_dropped: i32,
+    pub rows_dropped: i64,
+    pub bytes_reclaimed: i64,
+    pub parts_partial: i32,
+    pub parts_unsettled: i32,
+}
+const _: () = assert!(core::mem::size_of::<SiftDropResult>() == 32);
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftTtlPlan {
+    pub drop_gens: *mut u64,
+    pub ndrop: c_int,
+    pub mark_gens: *mut u64,
+    pub nmark: c_int,
+    pub unmark_gens: *mut u64,
+    pub nunmark: c_int,
+    pub npartial: c_int,
+    pub nkeep: c_int,
+}
+const _: () = assert!(core::mem::size_of::<SiftTtlPlan>() == 56);
+pub fn sift_drop_cutoff_units(clock_us: i64, unit: i64) -> i64 {
+    let _ = core::mem::size_of::<FsmStats>();
+    drop_cutoff_units(clock_us, unit)
+}
+pub unsafe fn sift_drop_partition_skippable(
+    e: *const SiftPartitionEntry,
+    has_col_delta: bool,
+    slot: c_int,
+    cutoff: i64,
+) -> bool {
+    let Some(er) = (unsafe { e.as_ref() }) else {
+        return false;
+    };
+    let s = slot as usize;
+    s < er.time_min.len() && !has_col_delta && er.time_min[s] >= cutoff
+}
+pub unsafe fn sift_drop_time_dirty(anchor: *const SiftColDeltaAnchor, slot: c_int) -> bool {
+    let Some(ar) = (unsafe { anchor.as_ref() }) else {
+        return false;
+    };
+    let mask = if slot == 0 {
+        SIFT_CDLA_DIRTY_TIME0
+    } else {
+        SIFT_CDLA_DIRTY_TIME1
+    };
+    (ar.flags & mask) != 0
+}
+pub(crate) unsafe fn sift_drop_plan(
+    parts: *const SiftPartDesc,
+    np: c_int,
+    slot: c_int,
+    cutoff: i64,
+    horizon: u64,
+    time_dirty: bool,
+    tally: &mut SiftDropResult,
+) -> *mut SiftTtlPlan {
+    unsafe {
+        let plan = sift_ttl_plan(
+            parts.cast(),
+            np,
+            slot,
+            if time_dirty { i64::MIN } else { cutoff },
+            horizon,
+        )
+        .cast::<SiftTtlPlan>();
+        if plan.is_null() || np <= 0 || parts.is_null() {
+            return plan;
+        }
+        let (plan_r, tally_r, parts_s) = (
+            &*plan,
+            &mut *tally,
+            slice::from_raw_parts(parts, np as usize),
+        );
+        let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
+            slice::from_raw_parts(plan_r.drop_gens, plan_r.ndrop as usize)
+        } else {
+            &[]
+        };
+        let mut next = 0usize;
+        for d in parts_s {
+            let v = sift_ttl_classify((d as *const SiftPartDesc).cast(), slot, cutoff);
+            tally_r.parts_partial += i32::from(v == SIFT_TTL_PARTIAL);
+            if next < drop_gens.len() && drop_gens[next] == d.part_gen {
+                next += 1;
+                tally_r.parts_dropped += 1;
+                tally_r.rows_dropped += (d.nrows - d.ndead) as i64;
+                tally_r.bytes_reclaimed += d.nbytes as i64;
+            } else {
+                tally_r.parts_unsettled += i32::from(v == SIFT_TTL_EXPIRED);
+            }
+        }
+        plan
+    }
+}
+/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/journal.h` (120 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftHybClassItem {
+    pub p: u16,
+    pub g: u32,
+    pub rewrite: bool,
+    pub epoch_ok: bool,
+    pub small: bool,
+    pub has_lineage: bool,
+    pub src_part: u16,
+    pub src_g: u32,
+    pub epoch_id: i64,
+    pub col_diff_bloom: u64,
+    pub lo: [u8; SIFT_BOUND_BYTES],
+    pub hi: [u8; SIFT_BOUND_BYTES],
+}
+const _: () = assert!(core::mem::size_of::<SiftHybClassItem>() == 120);
+const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, epoch_id) == 24);
+const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, lo) == 40);
+const _: () = assert!(core::mem::offset_of!(SiftHybClassItem, hi) == 80);
+pub unsafe extern "C" fn sift_hyb_class_close(items: *mut SiftHybClassItem, n: u32, kb: u8) {
+    let n = n as usize;
+    if n == 0 || items.is_null() {
+        return;
+    }
+    let kb_len = usize::from(kb).min(SIFT_BOUND_BYTES);
+    let c_items = unsafe { slice::from_raw_parts_mut(items, n) };
+    let mut r_items: Vec<HybClassItem> = c_items
+        .iter()
+        .map(|it| HybClassItem {
+            part_idx: it.p,
+            granule: it.g,
+            rewrite: it.rewrite,
+            epoch_ok: it.epoch_ok,
+            small: it.small,
+            live_rows: 0,
+            src_nrows: 0,
+            rows_in_epoch: false,
+            epoch_id: it.epoch_id,
+            src_col_digests: None,
+            lo: it.lo,
+            hi: it.hi,
+        })
+        .collect();
+    hyb_class_close(&mut r_items, kb_len);
+    for (c_it, r_it) in c_items.iter_mut().zip(r_items.iter()) {
+        c_it.rewrite = r_it.rewrite;
+    }
+}
+/// C-ABI mirror of `SiftCompactMerge` in `src/col/f2/compact/merge.h` (32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftCompactMerge {
+    pub n: c_int,
+    pub bound: *mut [u8; SIFT_BOUND_BYTES],
+    pub done: *mut bool,
+    pub sequential: bool,
+}
+const _: () = assert!(core::mem::size_of::<SiftCompactMerge>() == 32);
+/// Minimal prefix of `SiftRowBuf` exposing `n` (offset 16) and `keys` (offset 56).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftRowBufKeysView {
+    pub _pad0: [u8; 16],
+    pub n: c_int,
+    pub _pad1: [u8; 36],
+    pub keys: *const [u8; SIFT_BOUND_BYTES],
+}
+const _: () = assert!(core::mem::offset_of!(SiftRowBufKeysView, n) == 16);
+const _: () = assert!(core::mem::offset_of!(SiftRowBufKeysView, keys) == 56);
+pub unsafe fn sift_compact_merge_begin(
+    at: *const *const SiftPartDesc,
+    n: c_int,
+    sequential: bool,
+) -> *mut SiftCompactMerge {
+    unsafe {
+        let cnt = n.max(0) as usize;
+        let alloc_n = cnt.max(1);
+        let m = host_alloc_bytes(core::mem::size_of::<SiftCompactMerge>(), false)
+            .cast::<SiftCompactMerge>();
+        let bound =
+            host_alloc_bytes(alloc_n * SIFT_BOUND_BYTES, false).cast::<[u8; SIFT_BOUND_BYTES]>();
+        let done = host_alloc_bytes(alloc_n, true).cast::<bool>();
+        if m.is_null() || bound.is_null() || done.is_null() {
+            return ptr::null_mut();
+        }
+        if cnt > 0 && !at.is_null() {
+            let (at_s, bound_s) = (
+                slice::from_raw_parts(at, cnt),
+                slice::from_raw_parts_mut(bound, cnt),
+            );
+            for i in 0..cnt {
+                bound_s[i] = (*at_s[i]).key_lo;
+            }
+        }
+        *m = SiftCompactMerge {
+            n,
+            bound,
+            done,
+            sequential,
+        };
+        m
+    }
+}
+pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
+    unsafe {
+        let Some(mr) = m.as_ref() else {
+            return -1;
+        };
+        let cnt = mr.n.max(0) as usize;
+        if cnt == 0 || mr.done.is_null() || mr.bound.is_null() {
+            return -1;
+        }
+        let (done, bound) = (
+            slice::from_raw_parts(mr.done, cnt),
+            slice::from_raw_parts(mr.bound, cnt),
+        );
+        let mut least: Option<usize> = None;
+        for i in 0..cnt {
+            if done[i] {
+                continue;
+            }
+            if mr.sequential {
+                return i as c_int;
+            }
+            if least.is_none_or(|l| bound[i] < bound[l]) {
+                least = Some(i);
+            }
+        }
+        least.map_or(-1, |l| l as c_int)
+    }
+}
+pub(crate) unsafe fn sift_compact_merge_read(
+    m: *mut SiftCompactMerge,
+    i: c_int,
+    rb: *const SiftRowBufKeysView,
+) {
+    unsafe {
+        let (Some(mr), Some(rbr)) = (m.as_mut(), rb.as_ref()) else {
+            return;
+        };
+        if mr.sequential
+            || i < 0
+            || i >= mr.n
+            || rbr.n <= 0
+            || rbr.keys.is_null()
+            || mr.bound.is_null()
+        {
+            return;
+        }
+        let (b, keys) = (
+            &mut *mr.bound.add(i as usize),
+            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+        );
+        for k in keys {
+            if *k > *b {
+                *b = *k;
+            }
+        }
+    }
+}
+pub(crate) unsafe fn sift_compact_merge_under(
+    m: *const SiftCompactMerge,
+    rb: *const SiftRowBufKeysView,
+) -> bool {
+    unsafe {
+        let next = sift_compact_merge_next(m);
+        if next < 0 {
+            return false;
+        }
+        let (Some(mr), Some(rbr)) = (m.as_ref(), rb.as_ref()) else {
+            return false;
+        };
+        if rbr.n <= 0 || rbr.keys.is_null() || mr.bound.is_null() {
+            return false;
+        }
+        let (b, keys) = (
+            &*mr.bound.add(next as usize),
+            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+        );
+        keys.iter().any(|k| *k > *b)
+    }
+}
+pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -> *mut c_int {
+    unsafe {
+        let cnt = n.max(0) as usize;
+        let alloc_n = cnt.max(1);
+        let out = host_alloc_bytes(alloc_n * core::mem::size_of::<c_int>(), false).cast::<c_int>();
+        if out.is_null() {
+            return ptr::null_mut();
+        }
+        if cnt > 0 && !at.is_null() {
+            let (at_s, ord) = (
+                slice::from_raw_parts(at, cnt),
+                slice::from_raw_parts_mut(out, cnt),
+            );
+            for (i, slot) in ord.iter_mut().enumerate() {
+                *slot = i as c_int;
+            }
+            sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
+                let (ka, kb) = (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo);
+                ka.cmp(kb).then_with(|| a.cmp(&b))
+            });
+        }
+        out
+    }
+}
+/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/f2.h` (40 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftCompactCut {
+    pub slot: c_int,
+    pub at: i64,
+    pub tier: bool,
+    pub epoch_kind: u32,
+    pub epoch_mult: u32,
+    pub time_unit: i64,
+}
+const _: () = assert!(core::mem::size_of::<SiftCompactCut>() == 40);
+/// C-ABI mirror of `SiftCompactGroup` in `src/col/f2/f2.h` (24 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftCompactGroup {
+    pub gens: *mut u64,
+    pub nbytes: u64,
+    pub n: c_int,
+    pub join: bool,
+    pub drain_l1: bool,
+}
+const _: () = assert!(core::mem::size_of::<SiftCompactGroup>() == 24);
+/// C-ABI mirror of `SiftCompactL0Pressure` in `src/col/f2/f2.h` (40 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct SiftCompactL0Pressure {
+    pub total_l0: u64,
+    pub npartitions: u32,
+    pub max_part_l0: u32,
+    pub partitions_with_pair: u32,
+    pub target_part_id: u64,
+    pub aggregate_crowded: bool,
+    pub partition_pressured: bool,
+}
+const _: () = assert!(core::mem::size_of::<SiftCompactL0Pressure>() == 40);
+#[inline]
+fn eff_limit(limit: unsafe extern "C" fn() -> i64, fallback: u64) -> u64 {
+    let v = unsafe { limit() };
+    if v >= 0 { v as u64 } else { fallback }
+}
+#[inline]
+const fn part_is_cold(p: &SiftPartDesc) -> bool {
+    ((p.flags as u32) & SIFT_PART_FLAG_TIME_COLD) != 0
+}
+#[inline]
+const fn plannable(p: &SiftPartDesc, level: u8, cold: bool) -> bool {
+    p.level == level && (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 && part_is_cold(p) == cold
+}
+pub fn sift_compact_l1_threshold() -> u32 {
+    let fanout = eff_limit(f2cv_op::sift_f2c_fanout, SIFT_COMPACT_FANOUT as u64) as u32;
+    let l1_max = eff_limit(f2cv_op::sift_f2c_l1_max, SIFT_COMPACT_L1_MAX as u64) as u32;
+    fanout.min(l1_max)
+}
+pub fn sift_compact_l1_due(count: u32) -> bool {
+    count >= sift_compact_l1_threshold()
+}
+pub unsafe fn sift_compact_dead_l0(part: *const SiftPartDesc, scale: f64) -> bool {
+    let Some(p) = (unsafe { part.as_ref() }) else {
+        return false;
+    };
+    plannable(p, 0, part_is_cold(p)) && dead_due(p.ndead, p.nrows, scale)
+}
+pub unsafe fn sift_compact_group_l0(
+    parts: *const SiftPartDesc,
+    nparts: c_int,
+    group: *const SiftCompactGroup,
+    dead_only: bool,
+    scale: f64,
+) -> bool {
+    unsafe {
+        let Some(gr) = group.as_ref() else {
+            return false;
+        };
+        if gr.join {
+            return false;
+        }
+        let gn = gr.n.max(0) as usize;
+        let pn = nparts.max(0) as usize;
+        if gn == 0 || pn == 0 || gr.gens.is_null() || parts.is_null() {
+            return true;
+        }
+        let (gens, parts_s) = (
+            slice::from_raw_parts(gr.gens, gn),
+            slice::from_raw_parts(parts, pn),
+        );
+        for &g in gens {
+            for p in parts_s {
+                if p.part_gen == g
+                    && (p.level != 0
+                        || (dead_only
+                            && !(plannable(p, 0, part_is_cold(p))
+                                && dead_due(p.ndead, p.nrows, scale))))
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+pub unsafe fn sift_compact_drains_l0(
+    parts: *const SiftPartDesc,
+    nparts: c_int,
+    group: *const SiftCompactGroup,
+    l0_count: c_int,
+    keep_dead: bool,
+    scale: f64,
+) -> bool {
+    let dead_only = l0_count < (SIFT_COMPACT_L0_FANOUT as c_int);
+    if dead_only && (l0_count != 1 || keep_dead) {
+        return false;
+    }
+    unsafe { sift_compact_group_l0(parts, nparts, group, dead_only, scale) }
+}
+pub fn sift_compact_l0_due(
+    count: c_int,
+    bytes: u64,
+    settled: u64,
+    crowded: bool,
+    threshold: c_int,
+) -> bool {
+    if threshold > 0 && count >= threshold {
+        return true;
+    }
+    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64) as c_int;
+    let l0_fanout = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as c_int;
+    count >= l0_max
+        || bytes >= SIFT_COMPACT_L0_BYTES
+        || (threshold <= 0
+            && count >= l0_fanout
+            && bytes.saturating_mul(SIFT_COMPACT_L0_SHARE) >= settled)
+        || (crowded && count >= 2)
+}
+pub unsafe fn sift_compact_light_maybe(
+    e: *const SiftPartitionEntry,
+    cut: *const SiftCompactCut,
+    keep_dead: bool,
+) -> bool {
+    unsafe {
+        let (Some(er), Some(cr)) = (e.as_ref(), cut.as_ref()) else {
+            return false;
+        };
+        let summarized = (er.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0;
+        let l1 = if summarized {
+            (er.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | u32::from(er.l1_count_low)
+        } else {
+            er.nparts.saturating_sub(u32::from(er.l0_count))
+        };
+        let small = if summarized {
+            (er.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT
+        } else {
+            l1
+        };
+        if er.l0_count == 0 && l1 == 0 {
+            return false;
+        }
+        (er.l0_count > 0
+            && sift_compact_l0_due(c_int::from(er.l0_count), er.total_bytes, 0, true, 0))
+            || sift_compact_l1_due(l1)
+            || small >= (SIFT_COMPACT_SMALL_MIN as u32)
+            || (!keep_dead && er.total_dead > 0)
+            || (er.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
+            || (cr.tier && cr.at != i64::MIN && (er.flags & SIFT_PARTENTRY_HOT_ACTIVE) != 0)
+            || (l1 > 0 && cr.epoch_kind != 0)
+    }
+}
+pub(crate) fn sift_compact_l0_crowded_count(l0: u64, n: u32) -> bool {
+    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64);
+    l0 >= (2u64 * u64::from(n)).max(l0_max)
+}
+pub unsafe fn sift_compact_l0_pressure(
+    entries: *const SiftPartitionEntry,
+    n: c_int,
+) -> SiftCompactL0Pressure {
+    let cnt = n.max(0) as usize;
+    let mut p = SiftCompactL0Pressure {
+        npartitions: cnt as u32,
+        ..SiftCompactL0Pressure::default()
+    };
+    let part_thresh = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as u32;
+    let slice_e = if cnt == 0 || entries.is_null() {
+        &[][..]
+    } else {
+        unsafe { slice::from_raw_parts(entries, cnt) }
+    };
+    let mut best: Option<&SiftPartitionEntry> = None;
+    for e in slice_e {
+        let l0 = u32::from(e.l0_count);
+        p.total_l0 += u64::from(l0);
+        p.max_part_l0 = p.max_part_l0.max(l0);
+        if l0 >= 2 {
+            p.partitions_with_pair += 1;
+            let key = (e.l0_count, Reverse(e.total_bytes), e.nparts);
+            if best.is_none_or(|b| key > (b.l0_count, Reverse(b.total_bytes), b.nparts)) {
+                best = Some(e);
+            }
+        }
+    }
+    p.partition_pressured = p.max_part_l0 >= part_thresh;
+    p.aggregate_crowded = sift_compact_l0_crowded_count(p.total_l0, p.npartitions);
+    p.target_part_id = if p.aggregate_crowded {
+        best.map_or(0, |b| b.part_id)
+    } else {
+        0
+    };
+    p
+}
+pub(crate) unsafe fn sift_compact_pressure_target(
+    entries: *const SiftPartitionEntry,
+    n: c_int,
+) -> u64 {
+    unsafe { sift_compact_l0_pressure(entries, n) }.target_part_id
+}

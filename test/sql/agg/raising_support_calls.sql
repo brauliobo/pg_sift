@@ -53,7 +53,12 @@ INSERT INTO inh_tx SELECT * FROM part_tx_a;
 CREATE INDEX ON part_tx_a USING sift (body);
 CREATE INDEX ON sub_tx_a USING sift (body);
 CREATE INDEX ON inh_tx USING sift (body);
+SELECT current_setting('server_version_num')::int >= 180000 AS vacuum_recurses \gset
+\if :vacuum_recurses
 VACUUM (FREEZE, ANALYZE) part_tx_a, sub_tx_a, ONLY inh_tx;
+\else
+VACUUM (FREEZE, ANALYZE) part_tx_a, sub_tx_a, inh_tx;
+\endif
 SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, unnest(ARRAY['part_tx', 'sub_tx', 'inh_tx']) p,
  check_plan(t || ': score of ' || p || ', NOT IN', format($q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM %s d
    WHERE d.body @@> 'word' AND sift.score(d.ctid) >= 0)$q$, t, p)) c;
@@ -108,7 +113,7 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
 
 -- A hashed NOT IN hashes the rows of its sub-select and compares those of a hash by the equality of their type: a range whose subtype comparison raises on equal bounds
-CREATE FUNCTION eq_raising_cmp(a int, b int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT btint4cmp(a, b) + 0 / (a - b)';
+CREATE FUNCTION eq_raising_cmp(a int, b int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN btint4cmp(a, b) + 0 / (a - b); END';
 CREATE OPERATOR CLASS eq_raising_int4_ops FOR TYPE int4 USING btree AS
   OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >, FUNCTION 1 eq_raising_cmp(int, int);
 CREATE TYPE raising_eq_range AS RANGE (subtype = int4, subtype_opclass = eq_raising_int4_ops);
@@ -177,7 +182,7 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  ('JSON_OBJECT WITH UNIQUE KEYS in a join', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id
    AND JSON_OBJECT(d.kind: 1, d.kind: 2 WITH UNIQUE KEYS) IS NOT NULL WHERE f.id + f.v < 0 GROUP BY 1$q$),
  ('multidimensional ARRAY in a join', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id
-   AND ARRAY[ARRAY[d.id], ARRAY[d.id, d.id]] IS NOT NULL WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
+   AND cardinality(ARRAY[ARRAY[d.id], ARRAY[d.id, d.id]]) >= 0 WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
 
 SET client_min_messages = warning;

@@ -1,0 +1,62 @@
+[package]
+name = "sift-pg-col"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+host-pg = [
+    "sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg",
+    "dep:sift-f2-part", "dep:sift-f2-preagg", "dep:sift-gpu", "dep:sift-keystore",
+]
+host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed"]
+testing = ["sift-pg-base/testing", "sift-pg-core/testing"]
+sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3"]
+simd-none = ["sift-pg-base/simd-none", "sift-pg-core/simd-none"]
+have-lz4 = ["sift-pg-base/have-lz4", "sift-pg-core/have-lz4"]
+have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd"]
+
+[dependencies]
+sift-abi.workspace = true
+sift-col-am.workspace = true
+sift-col-api.workspace = true
+sift-cost.workspace = true
+sift-f1-store.workspace = true
+sift-f2-part = { workspace = true, optional = true }
+sift-f2-preagg = { workspace = true, optional = true }
+sift-f2-wire.workspace = true
+sift-gpu = { workspace = true, optional = true }
+sift-host.workspace = true
+sift-keystore = { workspace = true, optional = true }
+sift-pg-base.workspace = true
+sift-pg-core.workspace = true
+sift-scope-plan.workspace = true
+sift-shm.workspace = true
+sift-shred.workspace = true
+sift-sketches.workspace = true
+sift-vec.workspace = true
+
+# C-ABI unsafe boundary shared by the sift-pg-* crates.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

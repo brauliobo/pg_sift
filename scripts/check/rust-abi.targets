@@ -1,0 +1,2 @@
+# Pointers only C knows: file<TAB>signature<TAB>expression<TAB>targets (a function, a function pointer typedef, Struct.field or function.param).
+# rust_abi_tramp.py checks the signature against the targets and fails on a line no call needs.

@@ -1,0 +1,217 @@
+use crate::core::batch::SiftColRowC;
+use crate::table::col::api::SiftColSchema;
+use crate::wbuf::arena::sift_rs_cwbuf_arena_gc;
+use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
+use crate::wbuf::lookup::sift_rs_cwbuf_summary;
+use crate::wbuf::pending::{
+    sift_rs_cwbuf_flush, sift_rs_cwbuf_pend, sift_rs_cwbuf_pending, sift_rs_cwbuf_rotate,
+    sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum,
+};
+use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
+use core::ffi::{c_int, c_void};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result_out;
+pub unsafe extern "C" fn sift_cwbuf_append(
+    index: *mut HostRel,
+    h: *mut SiftCWbufHintC,
+    schema: *const SiftColSchema,
+    row: *const SiftColRowC,
+    xmin: u32,
+    is_ref: bool,
+) -> bool {
+    unsafe {
+        pg_result_out(index, false, |o| {
+            sift_rs_cwbuf_append(index, h, schema, row, xmin, is_ref, o)
+        })
+    }
+}
+pub unsafe extern "C" fn sift_cwbuf_summary(
+    index: *mut HostRel,
+    entry: *const SiftSegEntryC,
+    nrows: *mut u64,
+    npages: *mut u64,
+) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_cwbuf_summary(index, entry, nrows, npages)
+        })
+    };
+}
+pub unsafe extern "C" fn sift_cwbuf_pending(index: *mut u32) -> bool {
+    unsafe { pg_global::result_out(false, |o| sift_rs_cwbuf_pending(index, o)) }
+}
+pub unsafe extern "C" fn sift_cwbuf_flush(index: *mut HostRel) -> bool {
+    unsafe { pg_result_out(index, false, |o| sift_rs_cwbuf_flush(index, o)) }
+}
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn sift_cwbuf_pend(
+    index: *mut HostRel,
+    h: *mut SiftCWbufHintC,
+    schema: *const SiftColSchema,
+    row: *const SiftColRowC,
+    xmin: u32,
+    is_ref: bool,
+    crossed: *mut bool,
+) -> bool {
+    unsafe {
+        pg_result_out(index, false, |o| {
+            sift_rs_cwbuf_pend(index, h, schema, row, xmin, is_ref, crossed, o)
+        })
+    }
+}
+pub unsafe extern "C" fn sift_cwbuf_seal(index: *mut HostRel, force: bool) -> u64 {
+    unsafe {
+        sift_pg_base::pg::frame::pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal(index, force, o))
+    }
+}
+pub unsafe extern "C" fn sift_cwbuf_rotate(index: *mut HostRel) -> u64 {
+    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_rotate(index, o)) }
+}
+pub unsafe extern "C" fn sift_cwbuf_seal_vacuum(index: *mut HostRel) -> u64 {
+    unsafe { pg_result_out(index, 0u64, |o| sift_rs_cwbuf_seal_vacuum(index, o)) }
+}
+pub unsafe extern "C" fn sift_cwbuf_arena_gc() {
+    unsafe { pg_global::result(|| sift_rs_cwbuf_arena_gc()) };
+}
+use crate::abi::ws::{SiftParPlanC, SiftUnitZoneC};
+use crate::leaf::reader_vtables::{
+    sift_b3_par_begin, sift_b3_par_end, sift_b3_par_morsel, sift_b3_par_morsel_begin,
+    sift_b3_par_plan, sift_b3_par_unmatched, sift_b3_par_zones, sift_b3_zone_compile,
+    sift_b3_zone_scan_arms, sift_b3_zone_scan_run, sift_b3_zone_scan_table,
+};
+use crate::store_run::zone::{
+    sift_rs_f1_dict_has_dict32, sift_rs_f1_zone_bind_quals, sift_rs_f1_zone_quals_keys,
+};
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftStoreParOpsC {
+    pub begin: unsafe extern "C" fn(
+        *const c_void,
+        *mut HostRel,
+        *mut HostRel,
+        *const c_void,
+        c_int,
+        *const c_void,
+        *mut sift_abi::HostSnap,
+        *mut c_void,
+        *mut c_void,
+        *mut c_void,
+        *const c_void,
+        *mut c_void,
+    ) -> *mut c_void,
+    pub plan: unsafe extern "C" fn(*mut c_void, *const c_void, *mut SiftParPlanC),
+    pub morsel_begin: unsafe extern "C" fn(*mut c_void, *const u64, u32),
+    pub morsel: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, u32, u32),
+    pub unmatched: unsafe extern "C" fn(*mut c_void),
+    pub end: unsafe extern "C" fn(*mut c_void),
+    pub zones: Option<
+        unsafe extern "C" fn(*mut c_void, *const SiftParPlanC, i16, *mut SiftUnitZoneC) -> bool,
+    >,
+    pub source_plan: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut SiftParPlanC)>,
+    pub plan_window: Option<unsafe extern "C" fn() -> usize>,
+    pub plan_stream:
+        Option<unsafe extern "C" fn(*mut c_void, *const c_void, usize, *const c_void, *mut c_void)>,
+    pub morsel_begin_stream: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void)>,
+    pub morsel_set_cdview: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void)>,
+}
+unsafe impl Sync for SiftStoreParOpsC {}
+#[unsafe(no_mangle)]
+pub static sift_f1_par_ops: SiftStoreParOpsC = SiftStoreParOpsC {
+    begin: sift_b3_par_begin,
+    plan: sift_b3_par_plan,
+    morsel_begin: sift_b3_par_morsel_begin,
+    morsel: sift_b3_par_morsel,
+    unmatched: sift_b3_par_unmatched,
+    end: sift_b3_par_end,
+    zones: Some(sift_b3_par_zones),
+    source_plan: None,
+    plan_window: None,
+    plan_stream: None,
+    morsel_begin_stream: None,
+    morsel_set_cdview: None,
+};
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftZoneOpsC {
+    pub table_text: bool,
+    pub table_star: bool,
+    pub table_json: bool,
+    pub _pad: u8,
+    pub batch_cols: c_int,
+    pub in_keys_max: u32,
+    pub _pad2: u32,
+    pub compile_quals: unsafe extern "C" fn(
+        *mut HostRel,
+        *mut c_void,
+        *mut c_void,
+        *mut HostMemCtx,
+    ) -> *mut c_void,
+    pub bind_quals: unsafe extern "C" fn(*mut HostRel, *mut c_void, *mut sift_abi::PgExprContext),
+    pub quals_keys: unsafe extern "C" fn(*const c_void, *mut *mut c_void, *mut c_int) -> bool,
+    pub scan_table: unsafe extern "C" fn(
+        *const c_void,
+        *mut c_void,
+        *mut HostRel,
+        *const c_void,
+        *mut sift_abi::HostSnap,
+        *const u64,
+        c_int,
+        *mut c_void,
+        *mut c_void,
+        *const c_void,
+        *mut c_void,
+    ),
+    pub scan_run: unsafe extern "C" fn(
+        *const c_void,
+        *mut c_void,
+        *mut HostRel,
+        *mut HostRel,
+        *const c_void,
+        c_int,
+        *mut sift_abi::HostSnap,
+        *const u64,
+        c_int,
+        *const c_void,
+        *mut c_void,
+        *mut c_void,
+        *const c_void,
+        *mut c_void,
+    ),
+    pub scan_arms: unsafe extern "C" fn(
+        *mut c_void,
+        *const c_void,
+        *mut HostRel,
+        *mut HostRel,
+        *const c_void,
+        c_int,
+        *mut sift_abi::HostSnap,
+    ),
+}
+unsafe impl Sync for SiftZoneOpsC {}
+#[unsafe(no_mangle)]
+pub static sift_f1_zone_ops: SiftZoneOpsC = SiftZoneOpsC {
+    table_text: true,
+    table_star: true,
+    table_json: false,
+    _pad: 0,
+    batch_cols: 16,
+    in_keys_max: 65536,
+    _pad2: 0,
+    compile_quals: sift_b3_zone_compile,
+    bind_quals: sift_rs_f1_zone_bind_quals,
+    quals_keys: sift_rs_f1_zone_quals_keys,
+    scan_table: sift_b3_zone_scan_table,
+    scan_run: sift_b3_zone_scan_run,
+    scan_arms: sift_b3_zone_scan_arms,
+};
+#[repr(C)]
+#[derive(Debug)]
+pub struct SiftDictOpsC {
+    pub has_dict32: unsafe extern "C" fn(u32, bool, c_int) -> bool,
+}
+unsafe impl Sync for SiftDictOpsC {}
+#[unsafe(no_mangle)]
+pub static sift_f1_dict_ops: SiftDictOpsC = SiftDictOpsC {
+    has_dict32: sift_rs_f1_dict_has_dict32,
+};

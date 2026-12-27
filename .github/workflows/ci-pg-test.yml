@@ -104,6 +104,11 @@ jobs:
         id: needs
         run: scripts/ci.sh --needs >> "$GITHUB_OUTPUT"
 
+      - uses: ./.github/actions/rust-lib
+        if: ${{ steps.needs.outputs.toolchain == 'yes' }}
+        with:
+          artifacts: testing|embed|scaling
+
       # The compatibility tests build released libraries from their tags
       - name: History and tags
         if: ${{ steps.needs.outputs.history == 'yes' }}
@@ -156,7 +161,7 @@ jobs:
           prefix="ccache-pg${{ matrix.pg }}-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
           version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
@@ -236,7 +241,7 @@ jobs:
           prefix="ccache-pg$PREVIOUS-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
           version=$("$SIFT_PG_OLD_BIN/pg_config" --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_NOHASHDIR=1"
@@ -289,6 +294,22 @@ jobs:
           [[ -n "${{ steps.needs.outputs.old-lib }}" || ${#extra_refs[@]} -gt 0 ]] || exit 0
           SIFT_MAKE_JOBS=$(nproc) scripts/compat/old-lib.sh warm ${{ steps.needs.outputs.old-lib }} "${extra_refs[@]}"
 
+      - name: Content of the older releases (warmed)
+        id: oldlib-warmed
+        if: ${{ steps.needs.outputs.history == 'yes' }}
+        run: |
+          shopt -s nullglob
+          echo "key=${{ steps.oldlib.outputs.jobs }}$(printf '%s\n' ~/.cache/sift/old-lib/*/root/.flavor ~/.cache/sift/upgrade/*-release | LC_ALL=C sort | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the older releases (warmed)
+        if: ${{ steps.needs.outputs.history == 'yes' && steps.oldlib-warmed.outputs.key != steps.oldlib-cache.outputs.cache-matched-key }}
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/sift/old-lib/*/root
+            ~/.cache/sift/upgrade/*-release
+          key: ${{ steps.oldlib-warmed.outputs.key }}
+
       # the last stage of make check is the leak gate (scripts/mem/leakcheck.sh): leak warnings, crashes and sanitizer
       # reports in the server logs of every suite, and the cluster checks recorded at each shutdown
       # includes the regression tests against the release library (SIFT_TESTING off, stage release-library-regress, Format 2.0 only), with its own leak gate
@@ -310,7 +331,7 @@ jobs:
           echo "key=${{ steps.oldlib.outputs.jobs }}$(printf '%s\n' ~/.cache/sift/old-lib/*/root/.flavor ~/.cache/sift/upgrade/*-release | LC_ALL=C sort | sha256sum | cut -c1-12)" >> "$GITHUB_OUTPUT"
 
       - name: Keep the older releases
-        if: ${{ !cancelled() && steps.needs.outputs.history == 'yes' && steps.oldlib-built.outputs.key != steps.oldlib-cache.outputs.cache-matched-key }}
+        if: ${{ !cancelled() && steps.needs.outputs.history == 'yes' && steps.oldlib-built.outputs.key != steps.oldlib-warmed.outputs.key && steps.oldlib-built.outputs.key != steps.oldlib-cache.outputs.cache-matched-key }}
         uses: actions/cache/save@v5
         with:
           path: |

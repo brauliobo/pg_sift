@@ -70,7 +70,7 @@ def allowed(root):
 
 
 def tracked(root):
-    out = subprocess.run(["git", "ls-files", "src/*.c", "src/*.h"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "ls-files", "src/*.c", "src/*.h", "include/*.h", "postgres/*.c", "postgres/*.h"], cwd=root, capture_output=True, text=True, check=True)
     return out.stdout.split()
 
 

@@ -4,8 +4,8 @@
  */
 #include "postgres.h"
 
-#include "core/f2/manifest/manifest.h"
-#include "col/f2/gpu/chunk.h"
+#include "core/f2/meta.h"
+#include "col/f2/ffi.h"
 #include "test/common/check.h"
 
 SiftVisClass
@@ -21,7 +21,7 @@ sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTran
 }
 
 uint32
-sift_chunk_validity_len(const SiftChunkRef *ref, uint32 nrows)
+sift_chunk_validity_len(const SiftChunkRef *ref, int nrows)
 {
 	abort();
 }

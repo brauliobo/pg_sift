@@ -1,0 +1,259 @@
+use crate::common::{
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
+    raise_pg_err,
+};
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_col_am::dispatch::FormatMajor;
+use sift_col_am::options::SiftColOptions;
+use sift_col_am::rel::{BuildHeapLock, plan_build_heap_lock};
+use sift_col_am::route::parse_repack_index_oid;
+use sift_pg_base::host_result;
+pub use sift_pg_col::host::types::{CParentKey, CVxidConflict};
+use std::ffi::CString;
+const LOCKMODE_SHARE: c_int = 5;
+const LOCKMODE_SHARE_ROW_EXCLUSIVE: c_int = 6;
+const LOCKMODE_ROW_EXCLUSIVE: c_int = 3;
+use sift_pg_col::am::index_maintenance::{
+    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
+    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
+    sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
+    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
+    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
+    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
+    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
+    sift_r3_lock_wait_for_lockers_try,
+};
+fn build_option<'a>(
+    stmt: *const c_void,
+    name: &core::ffi::CStr,
+) -> Result<&'a str, sift_host::SiftError> {
+    unsafe {
+        let ptr = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            sift_r3_lock_build_option_try(stmt, name.as_ptr(), output, eb)
+        })?;
+        Ok(cstr_str(ptr))
+    }
+}
+fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        let has_ext = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_lock_db_has_extension_try(output, eb)
+        })?;
+        if !has_ext {
+            return Ok(());
+        }
+        let text = build_option(stmt, c"connect")?;
+        if text.is_empty() || text == "off" || text == "auto:" {
+            return Ok(());
+        }
+        let (has_journal_ready, _tracks_addresses, ops) = query_build_ops_info()?;
+        if !has_journal_ready {
+            return Ok(());
+        }
+        let child: u32 = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
+            sift_r3_lock_child_relid_try(stmt, 0, output, eb)
+        })?;
+        if child == INVALID_OID {
+            return Ok(());
+        }
+        let is_heap = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_r3_lock_is_plain_heap_am_try(child, output, eb)
+        })?;
+        if !is_heap || sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
+            return Ok(());
+        }
+        let mut raw_keys = ptr::null_mut();
+        let mut nkeys: c_int = 0;
+        let st = if text == "auto" {
+            sift_r3_lock_collect_auto_parents_try(child, stmt, &mut raw_keys, &mut nkeys, &mut eb)
+        } else {
+            let c_text = CString::new(text).unwrap_or_default();
+            sift_r3_lock_collect_named_parents_try(
+                child,
+                c_text.as_ptr(),
+                &mut raw_keys,
+                &mut nkeys,
+                &mut eb,
+            )
+        };
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let mut pairs: Vec<(u32, i16)> = Vec::new();
+        if !raw_keys.is_null() && nkeys > 0 {
+            let slice = core::slice::from_raw_parts(raw_keys, nkeys as usize);
+            pairs.extend(slice.iter().map(|k| (k.table, k.att)));
+            sift_cpg_pfree(raw_keys.cast());
+        }
+        sift_host::sort::sort_by_key(&mut pairs[..], |&(table, _)| table);
+        for (table, att) in pairs {
+            if table >= child {
+                continue;
+            }
+            host_result!(sift_r3_lock_prelock_parent_try(table, att, ops))?;
+        }
+        Ok(())
+    }
+}
+fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
+    let (mut has_journal_ready, mut tracks_addresses) = (false, false);
+    let ops = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+        sift_r3_lock_build_ops_info_try(&mut has_journal_ready, &mut tracks_addresses, output, eb)
+    })?;
+    Ok((has_journal_ready, tracks_addresses, ops))
+}
+fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
+    unsafe {
+        if child == INVALID_OID || !sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
+            let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
+                sift_r3_lock_child_relid_try(stmt, mode, output, eb)
+            })?;
+            return Ok(oid);
+        }
+        if !sift_r3_lock_held_by_me(child, mode) {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_lock_conditional_oid_try(child, mode, output, eb)
+            })?;
+            if !ok {
+                let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    sift_r3_lock_rel_name_try(child, output, eb)
+                })?;
+                let name_str = cstr_str(rname).to_owned();
+                return Err(raise_pg_err(
+                    TABLE_ERR_LOCK_NOT_AVAILABLE,
+                    &format!("could not lock table \"{name_str}\" to build the index"),
+                    None,
+                    Some("Run the statement again."),
+                ));
+            }
+        }
+        Ok(child)
+    }
+}
+fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
+            sift_r3_lock_child_relid_try(stmt, 0, output, eb)
+        })?;
+        let connect = build_option(stmt, c"connect")?;
+        let scope = build_option(stmt, c"scope")?;
+        let track = build_option(stmt, c"track_changes")?;
+        let list_lookup = build_option(stmt, c"list_lookup")?;
+        let idxname = cstr_str(sift_r3_lock_stmt_idxname(stmt));
+        let is_repack = parse_repack_index_oid(idxname).is_some();
+        let (_has_journal_ready, tracks_addresses, _ops) = query_build_ops_info()?;
+        let mut is_plain = false;
+        if child != INVALID_OID {
+            host_result!(sift_r3_lock_is_plain_heap_try(child, &mut is_plain))?;
+        }
+        let opts = SiftColOptions {
+            track_changes: track.to_owned(),
+            connect: connect.to_owned(),
+            scope: scope.to_owned(),
+            list_lookup: (!list_lookup.is_empty()).then(|| list_lookup.to_owned()),
+            ..SiftColOptions::default()
+        };
+        let build_major = if tracks_addresses {
+            FormatMajor::F2
+        } else {
+            FormatMajor::F1
+        };
+        let want = plan_build_heap_lock(build_major, &opts, is_repack, is_plain);
+        if want == BuildHeapLock::ShareLock {
+            if sift_r3_lock_held_by_me(child, LOCKMODE_SHARE) {
+                return Ok(());
+            }
+            child = lock_child(stmt, child, LOCKMODE_SHARE)?;
+            if child == INVALID_OID {
+                return Ok(());
+            }
+            let still_plain = sift_pg_base::guard::host_out(false, |output, eb| {
+                sift_r3_lock_is_plain_heap_try(child, output, eb)
+            })?;
+            if still_plain {
+                return Ok(());
+            }
+            host_result!(sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE))?;
+        }
+        let _ = lock_child(stmt, child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
+    if !stmt.is_null() {
+        prepare_connect_impl(stmt)?;
+    }
+    Ok(())
+}
+pub unsafe fn sift_rs_col_drain_writers(
+    relid: u32,
+    mode: c_int,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let mut items = ptr::null_mut();
+            let count: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+                sift_r3_lock_get_conflicts_try(relid, mode, &mut items, output, eb)
+            })?;
+            if count > 0 && !items.is_null() {
+                let slice = core::slice::from_raw_parts(items, count as usize);
+                let shown = slice.len().min(8);
+                let mut detail = String::new();
+                for (i, c) in slice[..shown].iter().enumerate() {
+                    if i > 0 {
+                        detail.push_str(", ");
+                    }
+                    detail.push_str(&format!(
+                        "PID {} (vxid {}/{})",
+                        c.pid, c.proc_number, c.local_xid
+                    ));
+                }
+                if slice.len() > shown {
+                    detail.push_str(&format!(", and {} more", slice.len() - shown));
+                }
+                sift_cpg_pfree(items.cast());
+                let c_detail = CString::new(detail).unwrap_or_default();
+                sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(
+                    relid,
+                    count,
+                    c_detail.as_ptr()
+                ))?;
+            } else if !items.is_null() {
+                sift_cpg_pfree(items.cast());
+            }
+            host_result!(sift_r3_lock_wait_for_lockers_try(relid, mode))?;
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_rs_col_build_lock(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let mut is_evtrig = false;
+            let parse = sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig);
+            if !is_evtrig {
+                return Err(raise_pg_err(
+                    TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
+                    "not fired by the event trigger manager",
+                    None,
+                    None,
+                ));
+            }
+            let stmt = sift_r3_lock_ordinary_col_index(parse);
+            if !stmt.is_null() {
+                prepare_connect_impl(stmt)?;
+                lock_build_heap_impl(stmt)?;
+            }
+            Ok(())
+        };
+        crate::guard::run_ffi(err, _f)
+    }
+}
+use crate::types::sift_cpg_pfree;

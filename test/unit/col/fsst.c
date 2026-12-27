@@ -4,8 +4,8 @@
  */
 #include "postgres.h"
 
-#include "col/fsst.h"
-#include "core/testrng.h"
+#include "col/col.h"
+#include "test/common/testrng.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

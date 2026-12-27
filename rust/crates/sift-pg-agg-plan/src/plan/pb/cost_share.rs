@@ -1,0 +1,362 @@
+use super::backend;
+use super::backend::query;
+use super::card::const_array_len_rs;
+use super::cost::{
+    card_group_estimate_rs, card_leaf_rs, cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs,
+    lookups_guess_rs,
+};
+use super::price::{index_prune_rs, lead_heap_att_rs};
+use super::{
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_member_ptr, list_nth,
+    node_tag, pg_copy_object, pg_lappend,
+};
+use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
+use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
+use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
+use crate::plan::host::pg;
+use crate::plan::pb::range::range_join_strip_var;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::pg::{INT4OID, INT8OID};
+use sift_host::SiftError;
+fn same_var(n: *const c_void, vno: u32, vatt: i16) -> bool {
+    let a = range_join_strip_var(n);
+    if a.is_null() {
+        return false;
+    }
+    let vi = query::var_info(a.cast_mut());
+    vi.varno as u32 == vno && vi.attno as i16 == vatt
+}
+fn const_keys_clause(
+    ri: *const c_void,
+    vno: u32,
+    vatt: i16,
+) -> Result<Option<(*mut c_void, f64)>, SiftError> {
+    let rii = query::restrict_info(ri.cast_mut());
+    let c = rii.clause;
+    let tag = node_tag(c);
+    let mut keys = 0.0;
+    if tag == TAG_OPEXPR {
+        let oi = query::tail::op_func_info(c);
+        if list_len(oi.args) == 2
+            && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
+            && same_var(list_nth(oi.args, 0), vno, vatt)
+            && node_tag(list_nth(oi.args, 1)) == TAG_CONST
+        {
+            let ci = query::const_info(list_nth(oi.args, 1));
+            if ci.is_null == 0 {
+                keys = 1.0;
+            }
+        }
+    } else if tag == TAG_SAOP {
+        let oi = query::tail::op_func_info(c);
+        if oi.use_or != 0
+            && pg::operator_info(oi.op_or_result_type)?.restriction == F_EQSEL
+            && same_var(list_nth(oi.args, 0), vno, vatt)
+        {
+            keys = const_array_len_rs(list_nth(oi.args, 1))? as f64;
+        }
+    }
+    Ok(if keys > 0.0 { Some((c, keys)) } else { None })
+}
+fn cte_keys_clause(
+    root: *mut sift_abi::HostPlannerInfo,
+    dim: *mut sift_abi::HostRelOptInfo,
+    resno: i16,
+    fvar: *const c_void,
+) -> Result<Option<(*mut c_void, f64)>, SiftError> {
+    let dri = query::rel_info(dim.cast());
+    if dri.kind != RELOPT_BASEREL {
+        return Ok(None);
+    }
+    let rta = query::planner_rt(root, dri.relid);
+    let rti = query::rte_info(rta);
+    if rti.kind != RTE_CTE {
+        return Ok(None);
+    }
+    let body = cte_root_rs(root, rta.cast());
+    if body.is_null() {
+        return Ok(None);
+    }
+    let bpi = query::planner_info(body.cast());
+    let ql = query::query_lists(bpi.parse);
+    if !ql.set_operations.is_null() {
+        return Ok(None);
+    }
+    let ex = pg::ast_tle_by_resno(ql.targets.cast(), resno as i64);
+    if ex.is_null() {
+        return Ok(None);
+    }
+    let ti = query::tail::tle_info(ex);
+    let v = range_join_strip_var(ti.expr);
+    if v.is_null() {
+        return Ok(None);
+    }
+    let vi = query::var_info(v.cast_mut());
+    let fvi = query::var_info(fvar.cast_mut());
+    if vi.varno as i64 >= bpi.array_size || vi.typid != fvi.typid {
+        return Ok(None);
+    }
+    let pr = query::planner_rel(body.cast(), vi.varno as i64);
+    if pr.is_null() {
+        return Ok(None);
+    }
+    let brli = query::rel_lists(pr.cast());
+    for i in 0..list_len(brli.restrictions.cast()) {
+        if let Some((cl, keys)) = const_keys_clause(
+            list_nth(brli.restrictions.cast(), i),
+            vi.varno as u32,
+            vi.attno as i16,
+        )? {
+            let copy = pg_copy_object(cl)?;
+            let oi = query::tail::op_func_info(copy);
+            let fcopy = pg_copy_object(fvar)?;
+            crate::plan::host::client::list_replace(oi.args.cast(), 0, fcopy);
+            return Ok(Some((copy, keys)));
+        }
+    }
+    Ok(None)
+}
+fn subquery_limit(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::HostRelOptInfo,
+) -> f64 {
+    if rel.is_null() {
+        return -1.0;
+    }
+    let ri = query::rel_info(rel.cast_mut().cast());
+    if ri.kind == RELOPT_JOINREL {
+        let (mut best, mut r) = (-1.0f64, -1);
+        loop {
+            r = bms_next_member(ri.relids, r);
+            if r < 0 {
+                break;
+            }
+            let pr = query::planner_rel(root, r as i64);
+            let sub_lim = subquery_limit(root, pr);
+            if sub_lim >= 0.0 && (best < 0.0 || sub_lim < best) {
+                best = sub_lim;
+            }
+        }
+        return best;
+    }
+    if ri.kind != RELOPT_BASEREL {
+        return -1.0;
+    }
+    let sub = super::cost::relation_subroot(root, rel, ri.relid);
+    if sub.is_null() {
+        return -1.0;
+    }
+    let spi = query::planner_info(sub);
+    let qi = query::query_info(spi.parse);
+    if qi.limit_option != LIMIT_OPTION_COUNT
+        || qi.limit_count.is_null()
+        || node_tag(qi.limit_count) != TAG_CONST
+    {
+        return -1.0;
+    }
+    let ci = query::const_info(qi.limit_count);
+    if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) {
+        return -1.0;
+    }
+    if ci.integer >= 0 {
+        ci.integer as f64
+    } else {
+        -1.0
+    }
+}
+pub(super) fn join_key_share_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut sift_abi::HostRelOptInfo,
+    lead: i16,
+    fvar: *const c_void,
+    dim: *mut sift_abi::HostRelOptInfo,
+    dvar: *const c_void,
+) -> Result<(f64, f64), SiftError> {
+    let fvi = query::var_info(fvar.cast_mut());
+    let dvi = query::var_info(dvar.cast_mut());
+    if lead == 0 || fvi.attno as i16 != lead {
+        return Ok((1.0, 0.0));
+    }
+    let fri = query::rel_info(fact.cast());
+    if let Some((cl, keys)) = cte_keys_clause(root, dim, dvi.attno as i16, fvar)? {
+        let sa =
+            pg::clause_selectivity(root.cast(), cl, fri.relid as i64, 0, core::ptr::null_mut())?;
+        return Ok((sa, keys));
+    }
+    let dri = query::rel_info(dim.cast());
+    let mut keys = dri.rows.max(1.0) * lookup_keys_guess_rs(root, fact, fvi.attno as i16, dim)?;
+    let lim = subquery_limit(root, dim);
+    if lim >= 0.0 {
+        keys = keys.min(lim.max(1.0));
+    }
+    let sa = pg::variable_stats(root.cast(), fvar.cast_mut(), 0, 0.0)?;
+    Ok(((keys / sa.distinct_count.max(1.0)).min(1.0), keys))
+}
+fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut c_void, SiftError> {
+    let ri = query::rel_info(rel.cast());
+    let relid = ri.relid;
+    let rli = query::rel_lists(rel.cast());
+    let mut rest: *mut c_void = ptr::null_mut();
+    for i in 0..list_len(rli.restrictions.cast()) {
+        let r = list_nth(rli.restrictions.cast(), i);
+        let rii = query::restrict_info(r);
+        let ex = pg::ast_varattnos(rii.clause, relid)?;
+        if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
+            rest = pg_lappend(rest, r)?;
+        }
+    }
+    Ok(rest)
+}
+pub(super) fn off_key_sel_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    lead: i16,
+    cap: f64,
+) -> Result<f64, SiftError> {
+    let rest = off_key_quals(rel, lead)?;
+    if rest.is_null() {
+        return Ok(1.0f64.min(cap));
+    }
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
+    let baserestrict = rli.restrictions;
+    let statlist = rli.stats;
+    if statlist.is_null() && ri.tuples > 0.0 && ri.rows > 1.0 {
+        let n_all = list_len(baserestrict.cast());
+        let n_rest = list_len(rest);
+        if n_rest == n_all {
+            return Ok((ri.rows / ri.tuples).min(cap));
+        }
+        if n_all - n_rest == 1 {
+            let mut lead_sel = -1.0;
+            for i in 0..n_all {
+                let r = list_nth(baserestrict.cast(), i);
+                if !list_member_ptr(rest.cast(), r) {
+                    let rii = query::restrict_info(r);
+                    if (rii.flags & 1) == 0 && rii.selectivity > 0.0 && rii.selectivity <= 1.0 {
+                        lead_sel = rii.selectivity;
+                    }
+                    break;
+                }
+            }
+            if lead_sel > 0.0 {
+                return Ok(((ri.rows / ri.tuples) / lead_sel).min(1.0).min(cap));
+            }
+        }
+    }
+    let sa =
+        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    Ok(sa.min(cap))
+}
+pub fn off_key_prune_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    ix: *const sift_abi::HostIndexOptInfo,
+    cap: f64,
+) -> Result<(f64, f64), SiftError> {
+    let lead = lead_heap_att_rs(ix)?;
+    let rest = off_key_quals(rel, lead)?;
+    let ri = query::rel_info(rel.cast());
+    let sa =
+        pg::clauselist_selectivity(root.cast(), rest, ri.relid as i64, 0, core::ptr::null_mut())?;
+    let sel = sa.min(cap);
+    let prune = index_prune_rs(root, rel, ix, rest.cast())?.min(cap);
+    Ok((prune, sel))
+}
+pub fn stat_int_span_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    v: *const c_void,
+    require_unique: bool,
+) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
+    let stats = pg::variable_range(root.cast(), v.cast_mut(), u64::from(require_unique))?;
+    if stats.found != 0 {
+        Ok(Some((
+            stats.lo,
+            stats.hi,
+            stats.distinct_count,
+            stats.default_estimate != 0,
+        )))
+    } else {
+        Ok(None)
+    }
+}
+pub(super) fn base_lead_att(
+    relid: u32,
+    table: bool,
+    index: *mut sift_abi::HostIndexOptInfo,
+) -> Result<i16, SiftError> {
+    if table {
+        Ok(backend::sift_range::index_paths::table_lead(u64::from(relid))? as i16)
+    } else {
+        lead_heap_att_rs(index)
+    }
+}
+pub(super) fn stat_int_span(
+    root: *mut sift_abi::HostPlannerInfo,
+    var: *const c_void,
+    unique: bool,
+) -> Result<(bool, i64, i64, f64, bool), SiftError> {
+    if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
+        return Ok((true, lo, hi, ndv, default));
+    }
+    let stats = pg::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
+    Ok((
+        false,
+        i64::MAX,
+        i64::MIN,
+        stats.distinct_count,
+        stats.default_estimate != 0,
+    ))
+}
+pub(super) fn export_lookups_guess(
+    r: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    at: *mut c_void,
+    lk: *mut c_void,
+    n: c_int,
+    ir: f64,
+) -> Result<f64, SiftError> {
+    Ok(lookups_guess_rs(
+        r.cast(),
+        l,
+        at.cast(),
+        lk.cast(),
+        i64::from(n) as usize,
+        ir,
+    )?)
+}
+pub(super) fn export_cte_root(r: *mut c_void, t: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(cte_root_rs(r.cast(), t.cast()).cast())
+}
+pub(super) fn export_card_leaf(
+    ix: *mut sift_abi::HostIndexOptInfo,
+    c: c_int,
+) -> Result<i64, SiftError> {
+    Ok(card_leaf_rs(ix, i64::from(c) as i32)? as i64)
+}
+pub(super) fn export_card_group_est(
+    r: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    ix: *mut sift_abi::HostIndexOptInfo,
+    g: *mut c_void,
+    rw: f64,
+) -> Result<f64, SiftError> {
+    Ok(card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)?)
+}
+pub(super) fn export_group_spill_cost(
+    s: *mut c_void,
+    nb: *mut f64,
+    g: f64,
+    r: f64,
+) -> Result<f64, SiftError> {
+    Ok(group_spill_cost_rs(s, g, r, nb)?)
+}
+pub(super) fn export_lookup_keys_guess(
+    r: *mut c_void,
+    l: *mut sift_abi::HostRelOptInfo,
+    lk: *mut sift_abi::HostRelOptInfo,
+    a: i16,
+) -> Result<f64, SiftError> {
+    Ok(lookup_keys_guess_rs(r.cast(), l, a, lk)?)
+}

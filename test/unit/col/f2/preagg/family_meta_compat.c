@@ -5,12 +5,20 @@
  */
 #include "postgres.h"
 
-#include "col/f2/preagg/am.h"
-#include "col/f2/preagg/cost_synopsis.h"
-#include "col/f2/preagg/family_meta.h"
-#include "core/page_io.h"
+#include "col/f2/journal.h"
+#include "col/f2/preagg/ffi.h"
+#include "core/sift.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+
+static inline double
+sift_preagg_cube_meta_row_elems(const SiftPreaggCubeMeta *cm)
+{
+	return (cm != NULL && cm->elem_count > 0 && cm->member_row_count > 0)
+		? (double) cm->elem_count / (double) cm->member_row_count
+		: 0.0;
+}
+
 
 #define SYNOPSIS_CRC_FROM offsetof(SiftPreaggCostSynopsisHdr, derived_link_gen)
 

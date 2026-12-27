@@ -1,0 +1,443 @@
+use crate::test::radix::run_radix_par;
+use crate::test::store::{
+    run_agg_card, run_agg_check, run_agg_filter, run_agg_guards, run_agg_query_rls, run_store_ops,
+    run_store_rows,
+};
+use crate::test::suites::{
+    run_agg_cost, run_aggkern_equiv, run_aggkern_level, run_apipe, run_apipe_filter,
+    run_dist_cells, run_dist_set, run_du_bucket, run_du_stats, run_ht_ext, run_ht_grow,
+    run_ht_text_groups, run_salted_ht, run_sip, run_sip_adapt, run_sip_filter, run_sorts,
+    run_stream_exec,
+};
+use crate::test::suites_topn::{
+    run_agg_explain, run_f64_order, run_topn, run_topn_stats, run_window_tail_tie,
+};
+use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
+use crate::test::win::{run_window, run_window_stats};
+use core::ffi::{CStr, c_char, c_void};
+use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
+use sift_abi::{SiftErrBuf, SiftStatus};
+use std::ffi::CString;
+#[derive(Default, Copy, Clone, Debug)]
+pub struct SiftTestPgArgs {
+    pub p0: *mut c_void,
+    pub p1: *mut c_void,
+    pub p2: *mut c_void,
+    pub p3: *mut c_void,
+    pub u0: u64,
+    pub u1: u64,
+    pub u2: u64,
+    pub u3: u64,
+    pub i0: i64,
+    pub i1: i64,
+    pub n0: i32,
+    pub n1: i32,
+    pub f0: f64,
+    pub f1: f64,
+    pub b0: bool,
+    pub b1: bool,
+}
+pub type TestResult<T> = Result<T, SiftStatus>;
+pub use crate::test::leaves::pg_op;
+pub fn fc_arg(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(u64, bool, i32)> {
+    let mut a = SiftTestPgArgs {
+        p0: fcinfo.cast(),
+        n0: idx,
+        ..Default::default()
+    };
+    pg_op(1, &mut a, err)?;
+    Ok((a.u0, a.b0, a.n1))
+}
+pub fn fc_i64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<i64> {
+    Ok(fc_arg(fcinfo, idx, err)?.0 as i64)
+}
+pub fn fc_i32(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<i32> {
+    Ok(fc_arg(fcinfo, idx, err)?.0 as i32)
+}
+pub fn fc_oid(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<u32> {
+    Ok(fc_arg(fcinfo, idx, err)?.0 as u32)
+}
+pub fn fc_bool(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<bool> {
+    Ok(fc_arg(fcinfo, idx, err)?.0 != 0)
+}
+pub fn fc_f64(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<f64> {
+    Ok(f64::from_bits(fc_arg(fcinfo, idx, err)?.0))
+}
+pub fn datum_to_string(datum: u64, err: *mut SiftErrBuf) -> TestResult<String> {
+    let mut a = SiftTestPgArgs {
+        u0: datum,
+        n0: 0,
+        ..Default::default()
+    };
+    pg_op(2, &mut a, err)?;
+    if a.p0.is_null() {
+        return Ok(String::new());
+    }
+    Ok(unsafe { CStr::from_ptr(a.p0.cast::<c_char>()) }
+        .to_string_lossy()
+        .into_owned())
+}
+pub fn fc_string(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<String> {
+    let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
+    if isnull {
+        return Ok(String::new());
+    }
+    datum_to_string(d, err)
+}
+pub fn str_to_text_datum(s: &str, err: *mut SiftErrBuf) -> TestResult<u64> {
+    let cs = CString::new(s).unwrap_or_else(|_| CString::new("").unwrap_or_default());
+    let mut a = SiftTestPgArgs {
+        p0: cs.as_ptr().cast_mut().cast(),
+        n0: 1,
+        ..Default::default()
+    };
+    pg_op(2, &mut a, err)?;
+    Ok(a.u0)
+}
+pub fn deconstruct_arr(
+    arr_datum: u64,
+    oid: u32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(*const u64, *const bool, usize)> {
+    let mut a = SiftTestPgArgs {
+        u0: arr_datum,
+        n0: oid as i32,
+        ..Default::default()
+    };
+    pg_op(3, &mut a, err)?;
+    Ok((a.p0.cast(), a.p1.cast(), a.n1.max(0) as usize))
+}
+fn read_arr<T: Default>(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    oid: u32,
+    conv: impl Fn(u64) -> TestResult<T>,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<T>, Vec<bool>)> {
+    unsafe {
+        let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
+        if isnull {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let (dp, np, n) = deconstruct_arr(d, oid, err)?;
+        let datums = sift_pg_base::guard::opt_slice(dp, n);
+        let nulls = sift_pg_base::guard::opt_slice(np, n);
+        let mut vals = Vec::with_capacity(n);
+        for (&datum, &null) in datums.iter().zip(nulls) {
+            vals.push(if null { T::default() } else { conv(datum)? });
+        }
+        Ok((vals, nulls.to_vec()))
+    }
+}
+pub fn read_i64_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<i64>, Vec<bool>)> {
+    read_arr(fcinfo, idx, INT8OID, |v| Ok(v as i64), err)
+}
+pub fn read_i32_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: &mut SiftErrBuf,
+) -> TestResult<(Vec<i32>, Vec<bool>)> {
+    read_arr(fcinfo, idx, INT4OID, |v| Ok(v as i32), err)
+}
+pub fn read_f64_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<f64>, Vec<bool>)> {
+    read_arr(fcinfo, idx, FLOAT8OID, |v| Ok(f64::from_bits(v)), err)
+}
+pub fn read_bool_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<bool>, Vec<bool>)> {
+    read_arr(fcinfo, idx, BOOLOID, |v| Ok(v != 0), err)
+}
+pub fn read_text_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<String>, Vec<bool>)> {
+    read_arr(fcinfo, idx, TEXTOID, |v| datum_to_string(v, err), err)
+}
+pub fn read_raw_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    oid: u32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<u64>, Vec<bool>)> {
+    let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
+    if isnull {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let (dp, np, n) = deconstruct_arr(d, oid, err)?;
+    unsafe {
+        Ok((
+            sift_pg_base::guard::opt_slice(dp, n).to_vec(),
+            sift_pg_base::guard::opt_slice(np, n).to_vec(),
+        ))
+    }
+}
+pub fn init_srf(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    err: *mut SiftErrBuf,
+) -> TestResult<*mut c_void> {
+    let mut a = SiftTestPgArgs {
+        p0: fcinfo.cast(),
+        ..Default::default()
+    };
+    pg_op(4, &mut a, err)?;
+    Ok(a.p1)
+}
+pub fn srf_put(
+    rsi: *mut c_void,
+    vals: &[u64],
+    nulls: &[bool],
+    err: *mut SiftErrBuf,
+) -> TestResult<()> {
+    let mut a = SiftTestPgArgs {
+        p0: rsi,
+        p1: vals.as_ptr().cast_mut().cast(),
+        p2: nulls.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
+    pg_op(5, &mut a, err)
+}
+pub fn form_tuple(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    vals: &[u64],
+    nulls: &[bool],
+    err: *mut SiftErrBuf,
+) -> TestResult<u64> {
+    let mut a = SiftTestPgArgs {
+        p0: fcinfo.cast(),
+        p1: vals.as_ptr().cast_mut().cast(),
+        p2: nulls.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
+    pg_op(6, &mut a, err)?;
+    Ok(a.u0)
+}
+pub fn make_text_array(strs: &[Option<String>], err: *mut SiftErrBuf) -> TestResult<u64> {
+    let mut datums = Vec::with_capacity(strs.len());
+    let mut nulls = Vec::with_capacity(strs.len());
+    for s in strs {
+        match s {
+            Some(t) => {
+                datums.push(str_to_text_datum(t, err)?);
+                nulls.push(false);
+            }
+            None => {
+                datums.push(0);
+                nulls.push(true);
+            }
+        }
+    }
+    let mut a = SiftTestPgArgs {
+        p0: datums.as_mut_ptr().cast(),
+        p1: nulls.as_mut_ptr().cast(),
+        n0: datums.len() as i32,
+        n1: TEXTOID as i32,
+        ..Default::default()
+    };
+    pg_op(7, &mut a, err)?;
+    Ok(a.u0)
+}
+pub fn make_i64_array(vals: &[u64], err: *mut SiftErrBuf) -> TestResult<u64> {
+    let mut a = SiftTestPgArgs {
+        p0: vals.as_ptr().cast_mut().cast(),
+        n0: vals.len() as i32,
+        n1: INT8OID as i32,
+        ..Default::default()
+    };
+    pg_op(7, &mut a, err)?;
+    Ok(a.u0)
+}
+pub fn pg_raise(errcode: i32, msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
+    let cs = CString::new(msg).unwrap_or_else(|_| CString::new("error").unwrap_or_default());
+    unsafe { crate::test::leaves::sift_check_error(errcode, cs.as_ptr().cast_mut().cast(), err) }
+}
+pub fn pg_check_interrupts(err: *mut SiftErrBuf) -> TestResult<()> {
+    let mut a = SiftTestPgArgs {
+        n0: 0,
+        ..Default::default()
+    };
+    pg_op(9, &mut a, err)
+}
+pub fn pg_palloc_aligned(
+    bytes: usize,
+    align: usize,
+    zero: bool,
+    err: *mut SiftErrBuf,
+) -> TestResult<*mut c_void> {
+    let mut a = SiftTestPgArgs {
+        n0: 2,
+        u0: bytes as u64,
+        u1: align as u64,
+        b0: zero,
+        ..Default::default()
+    };
+    pg_op(9, &mut a, err)?;
+    Ok(a.p0)
+}
+pub fn pg_work_mem_kb(err: *mut SiftErrBuf) -> TestResult<i64> {
+    let mut a = SiftTestPgArgs {
+        n0: 6,
+        ..Default::default()
+    };
+    pg_op(9, &mut a, err)?;
+    Ok(a.i0)
+}
+pub fn pg_cur_mcxt(err: *mut SiftErrBuf) -> TestResult<*mut sift_abi::HostMemCtx> {
+    let mut a = SiftTestPgArgs {
+        n0: 8,
+        ..Default::default()
+    };
+    pg_op(9, &mut a, err)?;
+    Ok(a.p0.cast())
+}
+pub fn pg_datum_fmt(
+    sub: i32,
+    datum: u64,
+    f0: f64,
+    n1: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<String> {
+    let mut a = SiftTestPgArgs {
+        n0: sub,
+        n1,
+        u0: datum,
+        f0,
+        ..Default::default()
+    };
+    pg_op(8, &mut a, err)?;
+    if a.p0.is_null() {
+        return Ok(String::new());
+    }
+    Ok(unsafe { CStr::from_ptr(a.p0.cast::<c_char>()) }
+        .to_string_lossy()
+        .into_owned())
+}
+pub fn pg_jsonb_exists(datum: u64, key: &str, err: &mut SiftErrBuf) -> TestResult<bool> {
+    let cs = CString::new(key).unwrap_or_else(|_| CString::new("").unwrap_or_default());
+    let mut a = SiftTestPgArgs {
+        n0: 5,
+        u0: datum,
+        p1: cs.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
+    pg_op(8, &mut a, err)?;
+    Ok(a.b0)
+}
+pub fn pg_numeric_is_nan(datum: u64, err: &mut SiftErrBuf) -> TestResult<bool> {
+    let mut a = SiftTestPgArgs {
+        n0: 6,
+        u0: datum,
+        ..Default::default()
+    };
+    pg_op(8, &mut a, err)?;
+    Ok(a.b0)
+}
+pub fn pg_read_jsonb_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: &mut SiftErrBuf,
+) -> TestResult<(Vec<u64>, Vec<bool>)> {
+    read_raw_arr(fcinfo, idx, JSONBOID, err)
+}
+pub fn pg_read_numeric_arr(
+    fcinfo: *mut sift_abi::HostCallInfo,
+    idx: i32,
+    err: *mut SiftErrBuf,
+) -> TestResult<(Vec<u64>, Vec<bool>)> {
+    read_raw_arr(fcinfo, idx, NUMERICOID, err)
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_rs_test_sql_dispatch(
+    id: u32,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    res_out: *mut u64,
+    is_null_out: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let res: TestResult<(u64, bool)> = match id {
+        1 => run_ht_grow(),
+        2 => run_ht_ext(fcinfo, err),
+        3 => run_dist_set(fcinfo, err),
+        4 => run_ht_text_groups(fcinfo, err),
+        5 => run_salted_ht(fcinfo, err),
+        6 => run_agg_cost(fcinfo, err),
+        7 => run_stream_exec(fcinfo, err),
+        8 => run_apipe(fcinfo, err),
+        9 => run_apipe_filter(fcinfo, err),
+        10 => run_sip_adapt(fcinfo, err),
+        11 => run_sip(fcinfo, err),
+        12 => run_sip_filter(fcinfo, err),
+        13 => run_du_stats(fcinfo, err),
+        14 => run_du_bucket(fcinfo, err),
+        15 => run_sorts(fcinfo, err),
+        16 => run_dist_cells(fcinfo, err),
+        17 => run_aggkern_equiv(fcinfo, err),
+        18 => run_aggkern_level(fcinfo, err),
+        19 => run_agg_explain(fcinfo, err),
+        20 => run_window(fcinfo, err),
+        21 => run_window_stats(fcinfo, err),
+        22 => run_window_tail_tie(fcinfo, err),
+        23 => run_vexpr(fcinfo, err),
+        24 => run_vexpr_compiles(fcinfo, err),
+        25 => run_radix_par(fcinfo, err),
+        26 => run_store_rows(fcinfo, err),
+        27 => run_store_ops(fcinfo, err),
+        28 => run_topn(fcinfo, err),
+        29 => run_topn_stats(fcinfo, err),
+        30 => run_f64_order(fcinfo, err),
+        31 => run_agg_guards(fcinfo, err),
+        32 => run_agg_query_rls(fcinfo, err),
+        33 => run_agg_filter(fcinfo, err),
+        34 => run_agg_check(fcinfo, err),
+        35 => run_agg_card(fcinfo, err),
+        _ => Ok((0, true)),
+    };
+    match res {
+        Ok((v, is_null)) => {
+            unsafe {
+                *res_out = v;
+                *is_null_out = is_null;
+            }
+            SiftStatus::Ok
+        }
+        Err(st) => st,
+    }
+}

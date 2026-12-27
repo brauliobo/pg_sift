@@ -16,9 +16,9 @@ check() {
 	(( $# )) || return 0
 	awk '
 		/^[ \t]*(\/?\*|\/\/)/ { next }
-		FILENAME !~ /core\/page\.h$/ && /[\/%*] *\(?SIFT_PAGE_PAYLOAD/ { print FILENAME ":" FNR ": paging arithmetic on SIFT_PAGE_PAYLOAD: use SIFT_PAYLOAD_PAGE/_OFF/_PAGES/_BYTES (core/page.h)"; next }
+		FILENAME !~ /core\/(page|sift)\.h$/ && /[\/%*] *\(?SIFT_PAGE_PAYLOAD/ { print FILENAME ":" FNR ": paging arithmetic on SIFT_PAGE_PAYLOAD: use SIFT_PAYLOAD_PAGE/_OFF/_PAGES/_BYTES (core/page.h)"; next }
 		FILENAME !~ /core\/f1\/live\/live\.c$/ && /SiftPageGetData\([^)]*\)\[/ { print FILENAME ":" FNR ": a payload byte by index: only core/f1/live/live.c reads the bytes of a bitmap, through sift_live_byte"; next }
-		FILENAME !~ /core\/xlog\.h$/ && /GenericXLog(Start|RegisterBuffer|Finish|Abort)/ { print FILENAME ":" FNR ": generic WAL not through sift_xlog_* (core/xlog.h)" }
+		FILENAME !~ /core\/(xlog|span)\.h$/ && /GenericXLog(Start|RegisterBuffer|Finish|Abort)/ { print FILENAME ":" FNR ": generic WAL not through sift_xlog_* (core/xlog.h)" }
 	' "$@"
 }
 
@@ -42,7 +42,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 
 cd "$(dirname "$0")/../.."
-mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h')
+mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h' 'postgres/*.c' 'postgres/*.h')
 bad=$(check "${files[@]}")
 [[ -z $bad ]] || { echo "check-paging:"; echo "$bad"; exit 1; }
 echo "check-paging: ok, ${#files[@]} files"

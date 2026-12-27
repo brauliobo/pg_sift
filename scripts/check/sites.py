@@ -153,7 +153,10 @@ def reachability(sources):
             for header in includes[f]:
                 path = os.path.normpath(os.path.join(os.path.dirname(f), header))
                 if path not in funcs:
-                    path = 'src/' + header
+                    for pfx in ('include/', 'postgres/include/', 'src/'):
+                        if pfx + header in funcs:
+                            path = pfx + header
+                            break
                 if path in funcs:
                     pending.append(path)
         units[unit] = local
@@ -185,8 +188,8 @@ def main():
         assert reached == {('src/sql.c', 'entry'): True, ('src/api.h', 'dispatch'): True,
                            ('src/work.c', 'shared'): True, ('src/work.c', 'run'): True}
         return
-    names = subprocess.run(['git', '-C', root, 'ls-files', 'src'], capture_output=True, text=True, check=True).stdout.split()
-    names = [f for f in names if f.endswith(('.c', '.h')) and not f.endswith(('_test.c', '/test.c')) and '/test/' not in f]
+    names = subprocess.run(['git', '-C', root, 'ls-files', 'include', 'postgres'], capture_output=True, text=True, check=True).stdout.split()
+    names = [f for f in names if f.endswith(('.c', '.h')) and not f.endswith(('_test.c', '/test.c')) and '/test/' not in f and not f.startswith('postgres/test/')]
     funcs, reached = reachability((f, open(os.path.join(root, f), errors='replace').read()) for f in names)
     rows = []
     for f, functions_by_name in funcs.items():
@@ -245,7 +248,7 @@ def main():
     stale = [k for k in verified if k not in need]
     for k in bad:
         r = need[k][0]
-        print('%s:%d: %s: %s(%s) can be reached by SQL and its result is not tested: make it fail cleanly (sift_rel_must_exist, core/catname.h), or read it and add a row to scripts/check/sites.verified' % (r[0], r[1], k[1], r[3], r[4]))
+        print('%s:%d: %s: %s(%s) can be reached by SQL and its result is not tested: make it fail cleanly (sift_rel_must_exist, core/runtime.h), or read it and add a row to scripts/check/sites.verified' % (r[0], r[1], k[1], r[3], r[4]))
     for k in stale:
         print('scripts/check/sites.verified: %s %s has no such site any more: delete the row' % k)
     print('check-sites: %d unverified site function(s), %d stale row(s), %d verified' % (len(bad), len(stale), len(verified)))

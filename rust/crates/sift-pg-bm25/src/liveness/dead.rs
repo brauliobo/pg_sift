@@ -1,0 +1,659 @@
+use super::api::sift_rs_r3_seg_live_rank;
+use super::core::{
+    SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, grp_row, live2_rows_rs, live2_rs,
+    seg_page_live_rs,
+};
+use crate::SiftTermInfo;
+use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
+use crate::seg_abi::{
+    CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
+    CSiftLive2RegionData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, live2_dirty_start, seg_bump_dead_windows,
+    seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan, seg_doc_field_dl,
+    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead,
+    seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release, seg_sr_unlock,
+    sift_block_sb, sift_key_block,
+};
+use crate::segment::{
+    docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
+};
+use crate::status::status_ok;
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::bm25::simd::SiftGrp;
+/* ---- Dead-posting table scan (`count_dead` / `sift_seg_refresh_dead`) ---- */
+struct DeadGroup {
+    sb: u32,
+    rows: SiftGrp,
+    buf: Vec<u64>,
+}
+struct DeadScanCtx {
+    seg: *mut CSiftSegment,
+    termcx: *mut sift_abi::HostMemCtx,
+    groups: Vec<DeadGroup>,
+    prev_counts: Vec<u32>,
+    next_counts: Vec<u32>,
+    has_prev: bool,
+    is_last: bool,
+    slot: u32,
+    nslots: u32,
+    put: unsafe fn(*mut c_void, u32, u32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    put_arg: *mut c_void,
+    err: *mut SiftErrBuf,
+    status: SiftStatus,
+}
+unsafe extern "C" fn dead_term_cb(
+    arg: *mut c_void,
+    _term: *const u8,
+    _len: c_int,
+    info: *const SiftTermInfo,
+) -> bool {
+    unsafe {
+        let ds = &mut *arg.cast::<DeadScanCtx>();
+        if ds.status != SiftStatus::Ok {
+            return false;
+        }
+        let seg = &mut *ds.seg;
+        let info_ref = &*info;
+        if info_ref.slot < 0 {
+            return true;
+        }
+        if (info_ref.slot as u32) != ds.slot || ds.slot >= ds.nslots {
+            ds.status = seg_corrupt(seg, c"Unexpected term slot in dictionary.", ds.err);
+            return false;
+        }
+        let mut n = 0u32;
+        if !ds.groups.is_empty() {
+            let mut pc = ptr::null_mut();
+            let st = seg_post_open(seg, info, ds.termcx, false, &raw mut pc, ds.err);
+            if st != SiftStatus::Ok {
+                ds.status = st;
+                return false;
+            }
+            let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
+            let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+            let mut i = 0usize;
+            while i < ds.groups.len() {
+                let dsb = ds.groups[i].sb;
+                let mut pg = 0u32;
+                let st = seg_cur_peek_gid(cur, dsb, &raw mut pg, ds.err);
+                if st != SiftStatus::Ok {
+                    ds.status = st;
+                    return false;
+                }
+                if pg == u32::MAX {
+                    break;
+                }
+                if pg < sb_lo || pg > sb_hi {
+                    ds.status = seg_corrupt(
+                        seg,
+                        c"A posting lies outside the segment superblock range.",
+                        ds.err,
+                    );
+                    return false;
+                }
+                if pg == dsb {
+                    let mut g = ptr::null();
+                    let st = seg_cur_seek(cur, pg, &raw mut g, ds.err);
+                    if st != SiftStatus::Ok {
+                        ds.status = st;
+                        return false;
+                    }
+                    seg_sr_unlock(&raw mut seg.sr);
+                    n += crate::chunk::sift_grp_and_count(g, (&raw const ds.groups[i].rows)) as u32;
+                    i += 1;
+                } else {
+                    let tail = &ds.groups[i + 1..];
+                    i += 1 + tail.partition_point(|dg| dg.sb < pg);
+                }
+            }
+        }
+        seg_sr_release(&raw mut seg.sr);
+        if ds.has_prev {
+            n += ds.prev_counts[ds.slot as usize];
+        }
+        if !ds.is_last {
+            ds.next_counts.push(n);
+        } else if let Err(st) = (ds.put)(ds.put_arg, ds.slot, n, ds.err) {
+            ds.status = st;
+            return false;
+        }
+        ds.slot += 1;
+        pg_mcxt_reset(ds.termcx);
+        if let Err(st) = check_interrupts(ds.err) {
+            ds.status = st;
+            return false;
+        }
+        true
+    }
+}
+fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
+    ds.slot = 0;
+    ds.is_last = last;
+    ds.next_counts.clear();
+    unsafe {
+        let seg = &mut *ds.seg;
+        let st = seg_dict_scan(
+            seg.dict,
+            dead_term_cb,
+            core::ptr::from_mut(ds).cast(),
+            ds.err,
+        );
+        if ds.status != SiftStatus::Ok {
+            return Err(ds.status);
+        }
+        st.into_result()?;
+        if ds.slot != ds.nslots {
+            return Err(seg_corrupt(
+                seg,
+                c"Dictionary slot count does not match dead table.",
+                ds.err,
+            ));
+        }
+        if !last {
+            core::mem::swap(&mut ds.prev_counts, &mut ds.next_counts);
+            ds.has_prev = true;
+        } else {
+            ds.prev_counts.clear();
+            ds.has_prev = false;
+        }
+        if !ds.groups.is_empty() {
+            seg_bump_dead_windows();
+        }
+    }
+    Ok(())
+}
+unsafe fn scan_dead_rs(
+    seg: &mut CSiftSegment,
+    h: &CSiftLive2HeaderData,
+    put: unsafe fn(*mut c_void, u32, u32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
+    unsafe {
+        let l = seg_live_of(seg);
+        let dm = &mut *docmap_rs(seg, err)?;
+        let cx =
+            crate::host::host_mcxt_create(pg_mcxt_current(), c"sift dead postings", false, err)?;
+        let termcx = match crate::host::host_mcxt_create(cx, c"sift dead postings term", false, err)
+        {
+            Ok(t) => t,
+            Err(st) => {
+                pg_mcxt_delete(cx);
+                return Err(st);
+            }
+        };
+        let budget = seg_maint_budget() / 2;
+        let mut ds = DeadScanCtx {
+            seg,
+            termcx,
+            groups: Vec::new(),
+            prev_counts: Vec::new(),
+            next_counts: Vec::new(),
+            has_prev: false,
+            is_last: false,
+            slot: 0,
+            nslots: h.nslots,
+            put,
+            put_arg: arg,
+            err,
+            status: SiftStatus::Ok,
+        };
+        let res = (|| -> Result<(), SiftStatus> {
+            (*live2_rs(seg, err)?).rok = false;
+            let mut window_bytes = 0usize;
+            let mut dirty_page = u32::MAX;
+            let mut dirty = [0u8; BLCKSZ];
+            let sb_lo = (*seg.hdr).sb_lo;
+            for i in 0..i64::from(dm.nsb) {
+                let sb = docref_rs(seg, dm, i as u32, err)?.sb;
+                let byte = (sb - sb_lo) / 8;
+                let base = (byte / (BLCKSZ as u32)) * (BLCKSZ as u32);
+                if base != dirty_page {
+                    let nbytes = (BLCKSZ as u32).min(h.nsb.div_ceil(8) - base) as usize;
+                    status_ok(seg_live_copy(
+                        &raw const l,
+                        live2_dirty_start(h) + u64::from(base),
+                        nbytes,
+                        dirty.as_mut_ptr(),
+                        err,
+                    ))?;
+                    dirty_page = base;
+                }
+                if (dirty[(byte - base) as usize] & (1u8 << ((sb - sb_lo) % 8))) == 0 {
+                    continue;
+                }
+                if window_bytes >= budget && !ds.groups.is_empty() {
+                    dead_window_rs(&mut ds, false)?;
+                    ds.groups.clear();
+                    window_bytes = 0;
+                }
+                load_sb_rs(seg, dm, i, err)?;
+                let rows_ptr = live2_rows_rs(seg, sb, err)?;
+                if rows_ptr.is_null() || (&(*rows_ptr).pages)[..SIFT_PAGEMASK_WORDS] != dm.pagemask
+                {
+                    return Err(seg_corrupt(
+                        seg,
+                        c"The live rows of SB are not those of its pages.",
+                        err,
+                    ));
+                }
+                let rows = &*rows_ptr;
+                let nw = (rows.w / 8) as usize;
+                let np = dm.np as usize;
+                let mut buf = vec![0u64; np * nw];
+                let r_u64 = rows.off.cast::<u64>();
+                for k in 0..np {
+                    for wd in 0..SIFT_OFFMASK_WORDS {
+                        let om = *dm.om.add(k * SIFT_OFFMASK_WORDS + wd);
+                        if wd >= nw {
+                            if om != 0 {
+                                return Err(seg_corrupt(
+                                    seg,
+                                    c"The live rows of SB are narrower than its docs.",
+                                    err,
+                                ));
+                            }
+                            continue;
+                        }
+                        buf[k * nw + wd] = om & !*r_u64.add(k * nw + wd);
+                    }
+                }
+                let g = SiftGrp {
+                    gid: sb,
+                    w: rows.w,
+                    pages: rows.pages,
+                    off: buf.as_ptr().cast(),
+                    base: 0,
+                    n: 0,
+                };
+                window_bytes += np * (rows.w as usize) + size_of::<DeadGroup>();
+                ds.groups.push(DeadGroup { sb, rows: g, buf });
+                let _ = ds.groups.last().map(|dg| dg.buf.as_ptr());
+                seg_sr_release(&raw mut seg.sr);
+                check_interrupts(err)?;
+            }
+            dead_window_rs(&mut ds, true)?;
+            (*live2_rs(seg, err)?).rok = false;
+            seg_sr_release(&raw mut seg.sr);
+            Ok(())
+        })();
+        pg_mcxt_delete(cx);
+        res
+    }
+}
+pub unsafe fn sift_rs_r3_seg_delete_key(
+    seg: *mut CSiftSegment,
+    key: u64,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let s = &mut *seg;
+        if s.fmt >= SIFT_SEGFMT_LIVEROWS {
+            let blk = sift_key_block(key);
+            let page = (blk as usize) & (SIFT_SB_PAGES - 1);
+            let off = (key & 0xFFFF) as i32 - 1;
+            let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+            let ok =
+                sift_pg_base::try_status!(value, seg_docs_rs(s, sift_block_sb(blk), &mut dc, err));
+            if !ok || ((dc.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
+                *out = false;
+                return SiftStatus::Ok;
+            }
+            let rows_ptr = sift_pg_base::try_status!(value, live2_rows_rs(s, dc.sb, err));
+            let row = if rows_ptr.is_null() {
+                ptr::null()
+            } else {
+                grp_row(&*rows_ptr, page).cast::<u64>()
+            };
+            if row.is_null()
+                || off < 0
+                || (off as usize) / 64 >= ((*rows_ptr).w / 8) as usize
+                || ((*row.add((off as usize) / 64) >> ((off as usize) % 64)) & 1) == 0
+            {
+                *out = false;
+                return SiftStatus::Ok;
+            }
+            let mut present = [0u64; SIFT_OFFMASK_WORDS];
+            let mut dl = ptr::null();
+            if let Err(st) = seg_page_rs(s, &dc, page, present.as_mut_ptr(), &raw mut dl, err) {
+                return st;
+            }
+            let rstart = match live2_rs(s, err) {
+                Ok(l2) => (*l2).rstart,
+                Err(st) => return st,
+            };
+            let row_off = row.cast::<u8>().offset_from((*rows_ptr).off) as u64;
+            let bit =
+                (rstart + size_of::<CSiftLive2RegionData>() as u64 + row_off) * 8 + (off as u64);
+            let mut dead = CSiftLive2Dead {
+                dl: u64::from(*dl.add(off as usize)),
+                fdl: [0; 14],
+            };
+            let mut nfields = 0;
+            crate::try_status!(crate::segment::sift_rs_r3_seg_nfields(
+                s,
+                &raw mut nfields,
+                err
+            ));
+            for f in 0..(nfields as usize) {
+                let mut fdl_v = 0u16;
+                crate::try_status!(seg_doc_field_dl(
+                    s,
+                    &raw const dc,
+                    page as c_int,
+                    off,
+                    ptr::null(),
+                    0,
+                    f as c_int,
+                    &raw mut fdl_v,
+                    err,
+                ));
+                dead.fdl[f] = u64::from(fdl_v);
+            }
+            if let Err(st) = delete_bits2(s, dc.sb, &raw const bit, 1, &mut dead, err) {
+                return st;
+            }
+            *out = true;
+            return SiftStatus::Ok;
+        }
+        let mut rank = -1i64;
+        let st = sift_rs_r3_seg_live_rank(s, key, &raw mut rank, err);
+        crate::try_status!(st);
+        if rank < 0 {
+            *out = false;
+            return SiftStatus::Ok;
+        }
+        let r_u64 = rank as u64;
+        if let Err(st) = delete_ranks(
+            s,
+            sift_block_sb(sift_key_block(key)),
+            &raw const r_u64,
+            1,
+            err,
+        ) {
+            return st;
+        }
+        *out = true;
+    }
+    SiftStatus::Ok
+}
+unsafe fn save_dead_count(
+    arg: *mut c_void,
+    slot: u32,
+    count: u32,
+    _err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
+    unsafe { *arg.cast::<u32>().add(slot as usize) = count };
+    Ok(())
+}
+pub unsafe fn sift_rs_r3_count_dead(
+    seg: &mut CSiftSegment,
+    h: &CSiftLive2HeaderData,
+    dead: *mut u32,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        scan_dead_rs(seg, h, save_dead_count, dead.cast(), err)
+            .err()
+            .unwrap_or(SiftStatus::Ok)
+    }
+}
+struct DeadWrite {
+    live: CSiftLive,
+    header: CSiftLive2HeaderData,
+    counts: Vec<u32>,
+}
+unsafe fn write_dead_count(
+    arg: *mut c_void,
+    slot: u32,
+    count: u32,
+    err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
+    unsafe {
+        let w = &mut *arg.cast::<DeadWrite>();
+        let cap = w.counts.len() as u32;
+        let n = (slot % cap) + 1;
+        w.counts[(n - 1) as usize] = count;
+        if n == cap || slot + 1 == w.header.nslots {
+            status_ok(seg_live2_set_dead(
+                &raw const w.live,
+                &raw const w.header,
+                slot + 1 - n,
+                n,
+                w.counts.as_ptr(),
+                &mut *err,
+            ))?;
+        }
+    }
+    Ok(())
+}
+pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
+    seg: *mut CSiftSegment,
+    rf: *const CSiftScoreRef,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let s = &mut *seg;
+        if s.fmt < SIFT_SEGFMT_LIVEROWS {
+            return SiftStatus::Ok;
+        }
+        crate::try_status!(seg_refresh_bounds(s, rf, &mut *err));
+        let l = seg_live_of(s);
+        let mut h = CSiftLive2HeaderData::default();
+        let st = seg_live2_header(&raw const l, &raw mut h, err);
+        crate::try_status!(st);
+        if h.tbl_ndead == h.ndead {
+            return SiftStatus::Ok;
+        }
+        if u64::from(h.ndead - h.tbl_ndead) * 100 < (*s.hdr).ndocs * SIFT_DEAD_RECOUNT_PCT {
+            return SiftStatus::Ok;
+        }
+        let mut dw = DeadWrite {
+            live: l,
+            header: h,
+            counts: vec![0u32; BLCKSZ],
+        };
+        if let Err(st) = scan_dead_rs(s, &h, write_dead_count, (&raw mut dw).cast(), err) {
+            return st;
+        }
+        if h.nslots == 0 {
+            crate::try_status!(seg_live2_set_dead(
+                &raw const l,
+                &raw const h,
+                0,
+                0,
+                ptr::null(),
+                &mut *err
+            ));
+        }
+        seg_sr_release(&raw mut s.sr);
+    }
+    SiftStatus::Ok
+}
+pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
+    seg: *mut CSiftSegment,
+    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    cbstate: *mut c_void,
+    out_removed: *mut i64,
+    out_kept: *mut i64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let s = &mut *seg;
+        let rows_mode = s.fmt >= SIFT_SEGFMT_LIVEROWS;
+        let mut dead: Vec<u64> = Vec::new();
+        let (mut removed, mut kept) = (0i64, 0i64);
+        let (mut sb, sb_hi) = ((*s.hdr).sb_lo, (*s.hdr).sb_hi);
+        let mut dc = core::mem::zeroed::<CSiftDocChunk>();
+        let res = (|| -> Result<(), SiftStatus> {
+            while sb <= sb_hi && seg_docs_next_rs(s, sb, &mut dc, err)? {
+                let mut sums = CSiftLive2Dead::default();
+                dead.clear();
+                if rows_mode {
+                    let rows_ptr = live2_rows_rs(s, dc.sb, err)?;
+                    if rows_ptr.is_null()
+                        || (&(*rows_ptr).pages)[..SIFT_PAGEMASK_WORDS] != dc.pagemask
+                    {
+                        return Err(seg_corrupt(
+                            s,
+                            c"The live rows of SB are not those of its pages.",
+                            err,
+                        ));
+                    }
+                    let rows = &*rows_ptr;
+                    let first = ((*live2_rs(s, err)?).rstart
+                        + size_of::<CSiftLive2RegionData>() as u64)
+                        * 8;
+                    let mut nfields = 0;
+                    status_ok(crate::segment::sift_rs_r3_seg_nfields(
+                        s,
+                        &raw mut nfields,
+                        err,
+                    ))?;
+                    let mut k = 0usize;
+                    for p in 0..SIFT_SB_PAGES {
+                        if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+                            continue;
+                        }
+                        let mut present = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut dl = ptr::null();
+                        seg_page_rs(s, &dc, p, present.as_mut_ptr(), &raw mut dl, err)?;
+                        let live = rows.off.add(k * (rows.w as usize)).cast::<u64>();
+                        let nw = (rows.w / 8) as usize;
+                        for (wd, &pm) in present.iter().enumerate().take(SIFT_OFFMASK_WORDS) {
+                            let lw = if wd < nw { *live.add(wd) } else { 0 };
+                            let mut m = pm & lw;
+                            while m != 0 {
+                                let o = wd * 64 + m.trailing_zeros() as usize;
+                                let mut tid = CItemPointerData::new(
+                                    dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
+                                    (o + 1) as u16,
+                                );
+                                let mut is_dead = false;
+                                status_ok(seg_call_bulkdelete_cb(
+                                    cb,
+                                    &raw mut tid,
+                                    cbstate,
+                                    &raw mut is_dead,
+                                    &mut *err,
+                                ))?;
+                                if is_dead {
+                                    dead.push(
+                                        first + (k as u64) * u64::from(rows.w) * 8 + (o as u64),
+                                    );
+                                    sums.dl += u64::from(*dl.add(o));
+                                    for f in 0..(nfields as usize) {
+                                        let mut fv = 0u16;
+                                        status_ok(seg_doc_field_dl(
+                                            s,
+                                            &raw const dc,
+                                            p as c_int,
+                                            o as c_int,
+                                            ptr::null(),
+                                            0,
+                                            f as c_int,
+                                            &raw mut fv,
+                                            &mut *err,
+                                        ))?;
+                                        sums.fdl[f] += u64::from(fv);
+                                    }
+                                } else {
+                                    kept += 1;
+                                }
+                                m &= m - 1;
+                            }
+                        }
+                        k += 1;
+                    }
+                    if !dead.is_empty() {
+                        delete_bits2(
+                            s,
+                            dc.sb,
+                            dead.as_ptr(),
+                            dead.len() as c_int,
+                            &mut sums,
+                            &mut *err,
+                        )?;
+                    }
+                } else {
+                    let dm = docmap_rs(s, err)?;
+                    for p in 0..SIFT_SB_PAGES {
+                        if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {
+                            continue;
+                        }
+                        let mut present = [0u64; SIFT_OFFMASK_WORDS];
+                        let mut live = [0u64; SIFT_OFFMASK_WORDS];
+                        seg_page_rs(s, &dc, p, present.as_mut_ptr(), ptr::null_mut(), err)?;
+                        seg_page_live_rs(s, &dc, p, live.as_mut_ptr(), err)?;
+                        let mut r = dc.rank_base + u64::from((*(*dm).ix).before[p]);
+                        for wd in 0..SIFT_OFFMASK_WORDS {
+                            let mut m = present[wd];
+                            while m != 0 {
+                                let low = m & m.wrapping_neg();
+                                if (live[wd] & low) != 0 {
+                                    let mut tid = CItemPointerData::new(
+                                        dc.sb * (SIFT_SB_PAGES as u32) + (p as u32),
+                                        (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
+                                    );
+                                    let mut is_dead = false;
+                                    status_ok(seg_call_bulkdelete_cb(
+                                        cb,
+                                        &raw mut tid,
+                                        cbstate,
+                                        &raw mut is_dead,
+                                        &mut *err,
+                                    ))?;
+                                    if is_dead {
+                                        dead.push(r);
+                                    } else {
+                                        kept += 1;
+                                    }
+                                }
+                                r += 1;
+                                m &= m - 1;
+                            }
+                        }
+                    }
+                    if !dead.is_empty() {
+                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as c_int, &mut *err)?;
+                    }
+                }
+                removed += dead.len() as i64;
+                check_interrupts(err)?;
+                sb = dc.sb + 1;
+            }
+            Ok(())
+        })();
+        seg_sr_release(&raw mut s.sr);
+        if let Err(st) = res {
+            return st;
+        }
+        *out_removed = removed;
+        *out_kept = kept;
+    }
+    SiftStatus::Ok
+}
+pub unsafe extern "C" fn sift_rs_r3_seg_live_docs(
+    seg: *mut CSiftSegment,
+    out: *mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let s = &*seg;
+        if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
+            *out = (*s.hdr).ndocs;
+            return SiftStatus::Ok;
+        }
+        let l = seg_live_of(s);
+        let mut ndead = 0u64;
+        crate::try_status!(seg_live_ndead(&raw const l, &raw mut ndead, err));
+        *out = (*s.hdr).ndocs - ndead;
+    }
+    SiftStatus::Ok
+}

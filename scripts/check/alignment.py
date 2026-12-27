@@ -341,8 +341,17 @@ def over_files(fn, rels):
 
 def check(src):
     global SRC, TYPES, MENTIONS
-    SRC = src
-    rels = sorted(os.path.relpath(os.path.join(d, n), src) for d, _, names in os.walk(src) for n in names if n.endswith((".c", ".h")))
+    if isinstance(src, (list, tuple)):
+        SRC = ROOT
+        rels = sorted(
+            os.path.relpath(os.path.join(d, n), ROOT)
+            for base in src if os.path.isdir(base)
+            for d, _, names in os.walk(base)
+            for n in names if n.endswith((".c", ".h"))
+        )
+    else:
+        SRC = src
+        rels = sorted(os.path.relpath(os.path.join(d, n), src) for d, _, names in os.walk(src) for n in names if n.endswith((".c", ".h")))
     TYPES = types = Types()
     for defs, unresolved in over_files(parse_file, rels):
         types.merge(defs, unresolved)
@@ -390,7 +399,7 @@ if __name__ == "__main__":
         selftest()
         sys.exit(0)
     paths = [a for a in sys.argv[1:] if not a.startswith("--")]
-    bad = check(paths[0] if paths else os.path.join(ROOT, "src"))
+    bad = check(paths[0] if paths else [os.path.join(ROOT, "include"), os.path.join(ROOT, "postgres")])
     for b in bad:
         print(b)
     if bad:

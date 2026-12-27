@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The partition, slab flush and compaction locks of pg_sift are advisory lock tags (core/part_lock.h), no page locks: a shell test that waits for a page lock wait event or counts
+# The partition, slab flush and compaction locks of pg_sift are advisory lock tags (core/pg.h), no page locks: a shell test that waits for a page lock wait event or counts
 # "Lock on page" lines of log_lock_waits to see a writer wait for a partition sees nothing, and its check passes without testing anything. A test names the lock it waits for
 # as sift.locks does, with sift_lock_waits or sift_lock_log_re (test/t/lib/common.bash), which cover the advisory tags and the page locks pg_sift still takes.
 #   scripts/check/tap-part-locks.sh [--selftest]

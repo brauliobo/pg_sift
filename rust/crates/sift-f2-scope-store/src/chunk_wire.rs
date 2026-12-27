@@ -1,0 +1,143 @@
+//! Authoritative Format 2.0–2.5 `SCT2` v4..v6 wire structures, `ScopeCowDir`
+//! v2 codecs, and `chunk_em` entity-month span delta-varint codecs matching
+//! `src/col/f2/scope/{chunk_tree.h,chunk_cow.h,chunk_cow.c,chunk_em.c}`.
+
+use sift_f2_cube::ent_month::{EM_ENTRY_SIZE, SiftScopeEntityMonthEntry};
+use sift_f2_cube::wire::WireCur;
+use sift_f2_wire::meas_mask::unzigzag;
+use sift_host::SiftError;
+
+use crate::{corrupt, le};
+
+pub const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432; // "SCT2"
+pub(crate) const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
+pub const SIFT_SCOPE_CTREE_VER: u16 = 5;
+pub const SIFT_SCOPE_CTREE_VER_OPT_SPLIT: u16 = 6;
+pub const SIFT_SCOPE_CTREE_MAX_CHUNKS: usize = 1024;
+pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
+pub const SIFT_SCOPE_CHUNK_MAX_RAW: u64 = 2u64 << 30;
+pub const SIFT_SCOPE_COMPACT_BYTES: usize = 2 * SIFT_SCOPE_CHUNK_BYTES;
+pub const SIFT_SCOPE_PREBUILT_HDR_PAD: usize = 1024;
+pub const SIFT_SCOPE_PACK_LEVEL: i32 = 19;
+pub const SIFT_SCOPE_BULK_LEVEL: i32 = 3;
+pub const SIFT_SCOPE_OPT_DIR_BLK: usize = 8192;
+
+pub const SIFT_SCOPE_SUB_PLANES: u32 = 1u32 << 31;
+pub const SIFT_SCOPE_SUB_L1_DELTA: u32 = 1u32 << 30;
+pub const SIFT_SCOPE_SUB_FLAGS: u32 = SIFT_SCOPE_SUB_PLANES | SIFT_SCOPE_SUB_L1_DELTA;
+
+pub const SIFT_SCOPE_OPT_VAR_BIT: u32 = 0x8000_0000;
+pub const SIFT_SCOPE_OPT_RAW_BIT: u32 = 0x8000_0000;
+
+/// Returns the required extent slot count for `SCT2` version `ver` and `nchunks`:
+/// v4 = `2n + 3`, v5 = `2n + 5`, v6 (`OPT_SPLIT`) = `2n + 6`.
+#[inline]
+pub(crate) const fn extent_slots_for_version(ver: u16, nchunks: u16) -> u32 {
+    let n = nchunks as u32;
+    if ver >= SIFT_SCOPE_CTREE_VER_OPT_SPLIT {
+        2 * n + 6
+    } else if ver >= SIFT_SCOPE_CTREE_VER {
+        2 * n + 5
+    } else {
+        2 * n + 3
+    }
+}
+
+/// 40-byte `ScopeEmSpan` (`chunk_tree.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ScopeEmSpan {
+    pub raw_off: u64,
+    pub blob_off: u64,
+    pub cube_base: u64,
+    pub raw_len: u32,
+    pub blob_len: u32,
+    pub encoded_len: u32,
+    pub entries: u32,
+}
+
+impl ScopeEmSpan {
+    pub const WIRE_SIZE: usize = 40;
+
+    pub fn encode(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.raw_off.to_le_bytes());
+        out.extend_from_slice(&self.blob_off.to_le_bytes());
+        out.extend_from_slice(&self.cube_base.to_le_bytes());
+        out.extend_from_slice(&self.raw_len.to_le_bytes());
+        out.extend_from_slice(&self.blob_len.to_le_bytes());
+        out.extend_from_slice(&self.encoded_len.to_le_bytes());
+        out.extend_from_slice(&self.entries.to_le_bytes());
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
+        if bytes.len() < Self::WIRE_SIZE {
+            return Err(corrupt("truncated ScopeEmSpan"));
+        }
+        Ok(Self {
+            raw_off: le::u64_at(bytes, 0),
+            blob_off: le::u64_at(bytes, 8),
+            cube_base: le::u64_at(bytes, 16),
+            raw_len: le::u32_at(bytes, 24),
+            blob_len: le::u32_at(bytes, 28),
+            encoded_len: le::u32_at(bytes, 32),
+            entries: le::u32_at(bytes, 36),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Entity-Month Chunk Packing & Delta-Varint Entry Codec (`chunk_em.c`)
+// ---------------------------------------------------------------------------
+
+/// Decodes a delta-varint `ScopeEmSpan` back into `SiftScopeEntityMonthEntry`
+/// records (`sift_scope_em_decode`).
+pub fn decode_em_span(
+    span: &ScopeEmSpan,
+    encoded: &[u8],
+) -> Result<Vec<SiftScopeEntityMonthEntry>, SiftError> {
+    if !(span.raw_len as usize).is_multiple_of(EM_ENTRY_SIZE)
+        || encoded.len() != span.encoded_len as usize
+    {
+        return Err(corrupt("invalid ScopeEmSpan entry length"));
+    }
+    let n = (span.raw_len as usize) / EM_ENTRY_SIZE;
+    let mut cur = WireCur::new(encoded);
+    let mut out = Vec::with_capacity(n);
+    let mut member = 0u64;
+    let mut cube = span.cube_base;
+    let mut month = 0i64;
+
+    for _ in 0..n {
+        let dm = cur.get_var();
+        let dt = unzigzag(cur.get_var());
+        let size_and_excl = cur.get_var();
+        member = member.wrapping_add(dm);
+        if dm != 0 {
+            month = 0;
+        }
+        let next_month = month.checked_add(dt);
+        let clen = size_and_excl >> 1;
+        if cur.is_bad()
+            || next_month.is_none_or(|m| m < i64::from(i32::MIN) || m > i64::from(i32::MAX))
+            || clen > u64::from(u32::MAX)
+            || clen > u64::MAX - cube
+        {
+            return Err(corrupt("corrupt delta-varint entity-month span"));
+        }
+        month = next_month.unwrap_or(0);
+        out.push(SiftScopeEntityMonthEntry {
+            entity_id: member as i64,
+            month_id: month as i32,
+            cube_len: clen as u32,
+            cube_off: cube,
+            is_excl: (size_and_excl & 1) as u8,
+            day_mask_len: 0,
+            part_slot: 0,
+        });
+        cube += clen;
+    }
+    if cur.is_bad() || !cur.at_end() {
+        return Err(corrupt("trailing bytes in delta-varint entity-month span"));
+    }
+    Ok(out)
+}

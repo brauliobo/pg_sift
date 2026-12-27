@@ -1,0 +1,488 @@
+use super::*;
+#[inline]
+const fn id_hash(id: i32) -> u32 {
+    (id as u32).wrapping_mul(2_654_435_761)
+}
+pub unsafe fn sift_rs_f2a_idix_rebuild(
+    ht: *mut *mut u32,
+    cap: *mut u32,
+    base: *const c_void,
+    stride: usize,
+    n: u32,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut c = u64::from(SDIM_HT_MIN);
+        while c < u64::from(n) * 2 {
+            c *= 2;
+        }
+        if c > u64::from(u32::MAX) || c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                "scope summary time index exceeds size limit",
+                "Use fewer distinct days or months per scope key.",
+            );
+        }
+        pfree(*ht);
+        let new_ht = palloc((c as usize) * size_of::<u32>(), true).cast::<u32>();
+        *ht = new_ht;
+        *cap = c as u32;
+        for i in 0..n {
+            sift_idix_note(new_ht, c as u32, base, stride, i);
+        }
+        SiftStatus::Ok
+    }
+}
+pub unsafe fn sift_idix_note(
+    ht: *mut u32,
+    cap: u32,
+    base: *const c_void,
+    stride: usize,
+    slot: u32,
+) {
+    unsafe {
+        let id = *base.byte_add((slot as usize) * stride).cast::<i32>();
+        let mask = cap - 1;
+        let mut at = id_hash(id) & mask;
+        while *ht.add(at as usize) != 0 {
+            at = (at + 1) & mask;
+        }
+        *ht.add(at as usize) = slot + 1;
+    }
+}
+pub unsafe fn sift_idix_find(
+    ht: *const u32,
+    cap: u32,
+    base: *const c_void,
+    stride: usize,
+    id: i32,
+) -> i32 {
+    let mask = cap - 1;
+    let mut at = id_hash(id) & mask;
+    loop {
+        let slot = unsafe { *ht.add(at as usize) };
+        if slot == 0 {
+            return -1;
+        }
+        let cand = unsafe { *base.byte_add(((slot - 1) as usize) * stride).cast::<i32>() };
+        if cand == id {
+            return (slot - 1) as i32;
+        }
+        at = (at + 1) & mask;
+    }
+}
+pub unsafe fn sift_idix_search(
+    base: *const c_void,
+    stride: usize,
+    n: u32,
+    id: i32,
+    found: &mut bool,
+) -> u32 {
+    unsafe {
+        let mut lo = 0u32;
+        let mut hi = n;
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let cand = *base.byte_add((mid as usize) * stride).cast::<i32>();
+            if cand < id {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let hit = lo < n && { *base.byte_add((lo as usize) * stride).cast::<i32>() == id };
+        *found = hit;
+        lo
+    }
+}
+pub unsafe fn sift_scube_shape_dim_note(
+    sr: &SiftScopeShapeC,
+    rec: *mut c_char,
+    nk: u32,
+    rr: &SiftScopeRowsC,
+    row: u32,
+    valid: *const bool,
+    bin_cut: *const [f64; 2],
+) {
+    unsafe {
+        let gm = rec_m_mut(rec, nk);
+        let ge = if sr.minmax {
+            rec_ext_mut(sr, rec, nk)
+        } else {
+            ptr::null_mut()
+        };
+        let gb = if sr.dim_bins && mm_any(sr.bin_meas) && !bin_cut.is_null() {
+            rec_bins_mut(sr, rec, nk)
+        } else {
+            ptr::null_mut()
+        };
+        let cnt = rec_cnt_mut(rec, nk);
+        *cnt = (*cnt).wrapping_add(1);
+        for m in 0..u32::from(sr.nmeas) {
+            let mi = m as usize;
+            if !*valid.add(mi) {
+                continue;
+            }
+            let (v, g) = (*rr.meas[mi].add(row as usize), &mut *gm.add(mi));
+            let first = g.nn == 0;
+            g.nn += 1;
+            if mm_test(sr.float_meas, m) {
+                g.val.sum_f += f64::from_bits(v as u64);
+            } else {
+                {
+                    let sum = i128_from_a8(g.val.sum).wrapping_add(i128::from(v));
+                    g.val.sum = i128_to_a8(sum);
+                }
+            }
+            if !ge.is_null() {
+                let e = &mut *ge.add(mi);
+                ext_add_one2(
+                    sr,
+                    m,
+                    first,
+                    v,
+                    &mut e.min,
+                    &mut e.max,
+                    &mut e.min_cnt,
+                    &mut e.max_cnt,
+                    &mut e.min2_pack,
+                    &mut e.max2_pack,
+                );
+            }
+            if !gb.is_null() && mm_test(sr.bin_meas, m) {
+                let bi = shape_bin_ord(sr, m) as usize;
+                let bidx = bin_idx(sr, bin_cut, m, v);
+                (*gb.add(bi)).bin_n[bidx] += 1;
+            }
+        }
+    }
+}
+pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScopeDimC) {
+    let nd = usize::from(sr.ndims);
+    for d in 0..nd {
+        unsafe { (*dims.add(d)).nk = 1 };
+    }
+    for r in 0..usize::from(sr.nrollups) {
+        unsafe { (*dims.add(nd + r)).nk = sr.rollup[r].nd };
+    }
+}
+#[inline]
+fn dim_bytes_of(s: &SiftScopeShapeC, d: &SiftScopeDimC) -> usize {
+    (d.cap as usize) * rec_size(s, u32::from(d.nk)) + (d.ht_cap as usize) * size_of::<u16>()
+}
+pub unsafe fn sift_rs_f2a_scube_dim_add_row(
+    s: &SiftScopeShapeC,
+    dims: *mut SiftScopeDimC,
+    r: *const SiftScopeRowsC,
+    row: u32,
+    valid: *const bool,
+    map: *const SiftScopeDictMapC,
+    bin_cut: *const [f64; 2],
+    bytes_io: *mut usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let (sr, _rr) = unsafe { (&*s, &*r) };
+    let ndims = u32::from(sr.ndims);
+    let ndall = ndims + u32::from(sr.nrollups);
+    for i in 0..ndall {
+        let d_ptr = unsafe { dims.add(i as usize) };
+        let before = if !bytes_io.is_null() {
+            dim_bytes_of(sr, unsafe { &*d_ptr })
+        } else {
+            0
+        };
+        crate::try_status!(unsafe {
+            crate::f2::cube::cube::ops::dim_note_row_checked(
+                s, d_ptr, i, r, row, map, valid, bin_cut, err,
+            )
+        });
+        if !bytes_io.is_null() {
+            let after = dim_bytes_of(sr, unsafe { &*d_ptr });
+            let bio = unsafe { &mut *bytes_io };
+            if after >= before {
+                *bio += after - before;
+            } else {
+                *bio -= (*bio).min(before - after);
+            }
+        }
+    }
+    SiftStatus::Ok
+}
+pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
+    unsafe {
+        let ar = &mut *a;
+        let old_sh = ar.shape;
+        if !old_sh.dim_bins {
+            return;
+        }
+        let mut new_sh = old_sh;
+        new_sh.dim_bins = false;
+        let ndims = usize::from(old_sh.ndims);
+        let ndall = ndims + usize::from(old_sh.nrollups);
+        for i in 0..ndall {
+            let d = if i < ndims {
+                &mut ar.dim[i]
+            } else {
+                &mut ar.rollup[i - ndims]
+            };
+            let old_rsz = rec_size(&old_sh, u32::from(d.nk));
+            let new_rsz = rec_size(&new_sh, u32::from(d.nk));
+            if old_rsz != new_rsz && d.ngroups > 0 && !d.groups.is_null() {
+                let ng = palloc((d.ngroups as usize) * new_rsz, false).cast::<c_char>();
+                for g in 0..(d.ngroups as usize) {
+                    ptr::copy_nonoverlapping(
+                        d.groups.add(g * old_rsz).cast::<u8>(),
+                        ng.add(g * new_rsz).cast::<u8>(),
+                        new_rsz,
+                    );
+                }
+                pfree(d.groups);
+                d.groups = ng;
+                d.cap = d.ngroups;
+            }
+        }
+        ar.shape.dim_bins = false;
+    }
+}
+unsafe fn widen_record(
+    from: &SiftScopeShapeC,
+    to: &SiftScopeShapeC,
+    src: *const c_char,
+    dst: *mut c_char,
+    nk: u32,
+) {
+    unsafe {
+        let head = (nk as usize + 1) * size_of::<i64>();
+        let to_sz = rec_size(to, nk);
+        ptr::write_bytes(dst.cast::<u8>(), 0, to_sz);
+        ptr::copy_nonoverlapping(
+            src.cast::<u8>(),
+            dst.cast::<u8>(),
+            head + usize::from(from.nmeas) * size_of::<SiftScopeGroupMC>(),
+        );
+        if from.minmax {
+            ptr::copy_nonoverlapping(
+                rec_ext_mut(from, src.cast_mut(), nk).cast::<u8>(),
+                rec_ext_mut(to, dst, nk).cast::<u8>(),
+                usize::from(from.nmeas) * size_of::<SiftScopeGroupExtC>(),
+            );
+        }
+        let fbins = shape_nbins(from) as usize;
+        if fbins > 0 {
+            ptr::copy_nonoverlapping(
+                rec_bins_mut(from, src.cast_mut(), nk).cast::<u8>(),
+                rec_bins_mut(to, dst, nk).cast::<u8>(),
+                fbins * size_of::<SiftScopeGroupBinsC>(),
+            );
+        }
+    }
+}
+pub(crate) unsafe fn scube_widen_inner(
+    a: &mut SiftScopeCubeAccC,
+    to: &SiftScopeShapeC,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let from = a.shape;
+        if from.nmeas >= to.nmeas || u32::from(to.nmeas) > SIFT_SCOPE_MEAS_CAP {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope cube widen: invalid measure range",
+            );
+        }
+        let grown = mm_andnot(
+            mm_low_bits(u32::from(to.nmeas)),
+            mm_low_bits(u32::from(from.nmeas)),
+        );
+        let mut wide = from;
+        wide.nmeas = to.nmeas;
+        wide.float_meas = mm_or(wide.float_meas, mm_and(to.float_meas, grown));
+        wide.bin_meas = mm_or(wide.bin_meas, mm_and(to.bin_meas, grown));
+        let ndims = usize::from(from.ndims);
+        let ndall = ndims + usize::from(from.nrollups);
+        for i in 0..ndall {
+            let d = if i < ndims {
+                &mut a.dim[i]
+            } else {
+                &mut a.rollup[i - ndims]
+            };
+            if d.groups.is_null() || d.cap == 0 {
+                continue;
+            }
+            let old_rsz = rec_size(&from, u32::from(d.nk));
+            let new_rsz = rec_size(&wide, u32::from(d.nk));
+            let groups = palloc((d.cap as usize) * new_rsz, false).cast::<c_char>();
+            for g in 0..(d.ngroups as usize) {
+                widen_record(
+                    &from,
+                    &wide,
+                    d.groups.add(g * old_rsz),
+                    groups.add(g * new_rsz),
+                    u32::from(d.nk),
+                );
+            }
+            pfree(d.groups);
+            d.groups = groups;
+        }
+        if !a.leaf.is_null() && !mm_any(a.null_leaves) {
+            let new_bytes = usize::from(wide.nmeas) * size_of::<SiftScopeLeafAggC>();
+            a.leaf =
+                repalloc_or_alloc(a.leaf.cast::<c_void>(), new_bytes).cast::<SiftScopeLeafAggC>();
+            for m in u32::from(from.nmeas)..u32::from(wide.nmeas) {
+                *a.leaf.add(m as usize) = SiftScopeLeafAggC {
+                    zflags: leaf_flags(&wide, m),
+                    nnull: a.row_count,
+                    ..SiftScopeLeafAggC::default()
+                };
+            }
+        } else {
+            a.null_leaves = mm_or(a.null_leaves, grown);
+        }
+        a.shape = wide;
+        SiftStatus::Ok
+    }
+}
+pub unsafe fn sift_rs_f2a_scube_widen(
+    a: &mut SiftScopeCubeAccC,
+    to: &SiftScopeShapeC,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { scube_widen_inner(a, to, err) }
+}
+pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
+    s: &SiftScopeShapeC,
+    dst_dims: *mut SiftScopeDimC,
+    src: &SiftScopeCubeAccC,
+    map: *const SiftScopeDictMapC,
+    bytes_io: *mut usize,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    let (sr, srcr) = (&*s, src);
+    if sr.dim_bins && !srcr.shape.dim_bins {
+        return set_err(
+            err,
+            SiftStatus::ErrInvariant,
+            "scope dim merge: source lacks dim_bins",
+        );
+    }
+    let mut tmp = SiftScopeCubeAccC {
+        shape: *sr,
+        row_count: 0,
+        time_min: 0,
+        time_max: 0,
+        time_nn: 0,
+        time_min_cnt: 0,
+        time_max_cnt: 0,
+        has_time: false,
+        partial: false,
+        null_leaves: SiftMeasMaskC::default(),
+        leaf: ptr::null_mut(),
+        dim: [SiftScopeDimC {
+            ngroups: 0,
+            cap: 0,
+            overflow: false,
+            nk: 0,
+            unsorted: false,
+            ht: ptr::null_mut(),
+            ht_cap: 0,
+            groups: ptr::null_mut(),
+        }; 8],
+        rollup: [SiftScopeDimC {
+            ngroups: 0,
+            cap: 0,
+            overflow: false,
+            nk: 0,
+            unsorted: false,
+            ht: ptr::null_mut(),
+            ht_cap: 0,
+            groups: ptr::null_mut(),
+        }; 4],
+        dset: [ptr::null_mut(); 4],
+    };
+    let ndims = u32::from(sr.ndims);
+    let ndall = ndims + u32::from(sr.nrollups);
+    for i in 0..ndall {
+        let dd = unsafe { dst_dims.add(i as usize) };
+        let sd_ptr: *const SiftScopeDimC = if i < ndims {
+            &srcr.dim[i as usize]
+        } else {
+            &srcr.rollup[(i - ndims) as usize]
+        };
+        let (ddr, sdr) = unsafe { (&*dd, &*sd_ptr) };
+        let before = if !bytes_io.is_null() {
+            dim_bytes_of(sr, ddr)
+        } else {
+            0
+        };
+        let mut remapped = false;
+        if !map.is_null() {
+            let mref = unsafe { &*map };
+            for j in 0..u32::from(sdr.nk) {
+                let comp = if i < ndims {
+                    i
+                } else {
+                    u32::from(sr.rollup[(i - ndims) as usize].dim[j as usize])
+                };
+                if !mref.map[comp as usize].is_null() {
+                    remapped = true;
+                }
+            }
+        }
+        if sdr.overflow {
+            unsafe { sift_sdim_overflow(dd) };
+        } else if !remapped && sr.dim_bins == srcr.shape.dim_bins {
+            if !ddr.overflow {
+                unsafe {
+                    sift_sdim_merge(
+                        &tmp,
+                        dd,
+                        sd_ptr.cast_mut(),
+                        crate::f2::cube::cube::sift_scube_group_merge,
+                    );
+                }
+            }
+        } else {
+            let merge_bins = sr.dim_bins && srcr.shape.dim_bins;
+            let nk = u32::from(sdr.nk);
+            for g in 0..sdr.ngroups {
+                let srec = unsafe { dim_rec(&srcr.shape, sdr, g) };
+                let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
+                for j in 0..nk {
+                    let comp = if i < ndims {
+                        i
+                    } else {
+                        u32::from(sr.rollup[(i - ndims) as usize].dim[j as usize])
+                    };
+                    let raw = unsafe { *rec_key(srec).add(j as usize) };
+                    match dim_key_checked(map, comp, raw, err) {
+                        Ok(v) => key[j as usize] = v,
+                        Err(st) => return st,
+                    }
+                }
+                let drec = unsafe { sift_sdim_group_for(s, dd, key.as_ptr()) };
+                if drec.is_null() {
+                    break;
+                }
+                if merge_bins {
+                    unsafe { scube_group_merge_inner(&tmp, drec, srec, nk) };
+                } else {
+                    tmp.shape.dim_bins = false;
+                    unsafe { scube_group_merge_inner(&tmp, drec, srec, nk) };
+                    tmp.shape.dim_bins = sr.dim_bins;
+                }
+            }
+        }
+        if !bytes_io.is_null() {
+            let after = dim_bytes_of(sr, unsafe { &*dd });
+            let bio = unsafe { &mut *bytes_io };
+            if after >= before {
+                *bio += after - before;
+            } else {
+                *bio -= (*bio).min(before - after);
+            }
+        }
+    }
+    SiftStatus::Ok
+}

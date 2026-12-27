@@ -1,8 +1,6 @@
 /*
  * test/unit/core/shm_maint_scale.c - T3-5: scheduler active-slot heap/dlist + (db_oid, rel_oid) hash index (zero O(65,536) scans).
  */
-#define SIFT_SHM_STANDALONE 1
-
 #include "postgres.h"
 
 #undef printf
@@ -13,33 +11,10 @@
 #include <time.h>
 
 #include "test/common/bench.h"
-#include "core/maint/sched_pick.h"
+#include "core/maint/ffi.h"
 
-/* Count the runnable candidates sift_maint_pick examines to prove it does not linearly scan 65,536 slots. */
-static uint64 candidates;
 
-static bool
-count_candidate(const SiftMaintShmem *m, Oid db, Oid rel)
-{
-	candidates++;
-	return sift_maint_rel_held(m, db, rel);
-}
-
-#include "core/maint/sched.c"
-#include "core/maint/sched_dispatch.c"
-#include "core/maint/sched_index.c"
-#define sift_maint_rel_held(m, db, rel) count_candidate((m), (db), (rel))
-#include "core/maint/sched_pick.c"
-#undef sift_maint_rel_held
-#include "core/maint/jobs.c"
-#include "core/maint/db.c"
-#include "core/maint/sched_purge.c"
-#include "core/maint/sched_reap.c"
-#include "core/maint/snapshot.c"
-
-sem_t		sift_shm_sems[SIFT_SHM_MAX_PROCS];
-__thread int sift_shm_procno;
-__thread sigjmp_buf *sift_shm_jmp;
+extern uint64 sift_maint_test_candidates(void);
 
 static TimestampTz clock_now = 1000000;
 static SiftMaintShmem *m;
@@ -48,16 +23,6 @@ void
 sift_horizon_ring_init(SiftStandbyHorizon *r)
 {
 	memset(r, 0, sizeof(*r));
-}
-
-void
-sift_shm_wake(int procno)
-{
-}
-
-void
-sift_shm_before_exit(void (*fn) (int, Datum))
-{
 }
 
 static TimestampTz host_now(void) { return clock_now; }
@@ -121,19 +86,19 @@ test_pick_and_evict_no_full_scan(void)
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_SLOTS);
 
 	/* Claim P0 then the oldest request: must NOT scan 65,536 slots. */
-	seen = candidates;
+	seen = sift_maint_test_candidates();
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 900002 && c.tier == SIFT_TIER_P0);
-	SIFT_CHECKF(candidates - seen <= 64,
+	SIFT_CHECKF(sift_maint_test_candidates() > seen && sift_maint_test_candidates() - seen <= 64,
 				"P0 claim on 65536-slot queue examined %llu candidates (expected <= 64, no full scan)",
-				(unsigned long long) (candidates - seen));
+				(unsigned long long) (sift_maint_test_candidates() - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 	SIFT_CHECK(m->nevict == m->nqueued);
 
-	seen = candidates;
+	seen = sift_maint_test_candidates();
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.rel == 100);
-	SIFT_CHECKF(candidates - seen <= 64,
+	SIFT_CHECKF(sift_maint_test_candidates() > seen && sift_maint_test_candidates() - seen <= 64,
 				"oldest claim on 65536-slot queue examined %llu candidates (expected <= 64, no full scan)",
-				(unsigned long long) (candidates - seen));
+				(unsigned long long) (sift_maint_test_candidates() - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 
 	/* Refill to 65,536, then perform 256 evictions via higher-tier enqueues: must be O(log N), not 256 * 65536. */
@@ -168,11 +133,11 @@ test_pick_and_evict_no_full_scan(void)
 	SIFT_CHECK(m->nqueued == SIFT_MAINT_SLOTS - 256);
 
 	/* The fair turn serves the oldest request without a full scan. */
-	seen = candidates;
+	seen = sift_maint_test_candidates();
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
-	SIFT_CHECKF(candidates - seen <= 128,
+	SIFT_CHECKF(sift_maint_test_candidates() > seen && sift_maint_test_candidates() - seen <= 128,
 				"fair claim on 65k queue examined %llu candidates (expected <= 128)",
-				(unsigned long long) (candidates - seen));
+				(unsigned long long) (sift_maint_test_candidates() - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
@@ -196,11 +161,11 @@ test_small_db_isolated_from_noisy_db(void)
 		SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
 	}
 
-	seen = candidates;
+	seen = sift_maint_test_candidates();
 	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c) && c.db == 5 && c.rel == 77);
-	SIFT_CHECKF(candidates - seen <= 128,
+	SIFT_CHECKF(sift_maint_test_candidates() > seen && sift_maint_test_candidates() - seen <= 128,
 				"per-db claim for small db 5 behind 32k slots of db 6 examined %llu candidates (expected <= 128)",
-				(unsigned long long) (candidates - seen));
+				(unsigned long long) (sift_maint_test_candidates() - seen));
 	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
 }
 
@@ -214,5 +179,10 @@ main(void)
 }
 
 #ifdef SIFT_TESTING
-void sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id) { (void) w; (void) part_id; }
+void
+sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id)
+{
+	(void) w;
+	(void) part_id;
+}
 #endif

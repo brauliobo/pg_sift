@@ -8,6 +8,7 @@ class PgSift < Formula
 
   depends_on "postgresql@17" => [:build, :test]
   depends_on "postgresql@18" => [:build, :test]
+  depends_on "rust" => :build
   # the library that S3 and R2 tiering load when they run
   depends_on "curl"
   # utils/pg_locale.h, which src/core/compat.h includes, includes unicode/ucol.h; icu4c is keg-only, and Homebrew puts
@@ -21,6 +22,7 @@ class PgSift < Formula
   end
 
   def install
+    ENV["CARGO_TARGET_DIR"] ||= (buildpath/".sift-build/cargo-target").to_s
     postgresqls.each do |postgresql|
       args = ["USE_PGXS=1", "PG_CONFIG=#{postgresql.opt_bin}/pg_config"]
       build_dir = buildpath/".sift-build"/postgresql.name
@@ -32,6 +34,15 @@ class PgSift < Formula
       system "make", "install", *args, "pkglibdir=#{pkglibdir}",
                                       "datadir=#{datadir}",
                                       "pkgincludedir=#{pkgincludedir}"
+      shlib = pkglibdir/shared_library("pg_sift")
+      if shlib.exist?
+        if OS.mac?
+          system "strip", "-x", shlib
+          system "codesign", "--force", "--sign", "-", shlib if Hardware::CPU.arm?
+        else
+          system "strip", "--strip-unneeded", shlib
+        end
+      end
       system "make", "clean", *args unless build.head?
     end
     pkgshare.install "packaging/smoke.sql"

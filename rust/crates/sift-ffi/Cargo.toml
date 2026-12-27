@@ -1,0 +1,85 @@
+[package]
+name = "sift-ffi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sift_rs"
+crate-type = ["staticlib", "rlib"]
+test = false
+
+[features]
+default = ["host-pg"]
+host-pg = ["sift-pg-runtime/host-pg", "dep:sift-pg-f2-scope", "dep:sift-pg-f2-agg", "sift-pg-f2-agg?/host-pg"]
+host-embed = ["sift-pg-runtime/host-embed"]
+testing = ["sift-pg-runtime/testing", "sift-pg-f2-agg?/testing"]
+sb-shift-3 = ["sift-pg-runtime/sb-shift-3", "sift-pg-f2-agg?/sb-shift-3"]
+simd-none = ["sift-pg-runtime/simd-none", "sift-pg-f2-agg?/simd-none"]
+have-lz4 = ["sift-pg-runtime/have-lz4", "sift-pg-f2-agg?/have-lz4"]
+have-zstd = ["sift-pg-runtime/have-zstd", "sift-pg-f2-agg?/have-zstd"]
+
+[dependencies]
+sift-pg-agg-plan.workspace = true
+sift-pg-agg-abi.workspace = true
+sift-abi.workspace = true
+sift-simd.workspace = true
+sift-host.workspace = true
+sift-pg-base.workspace = true
+sift-pg-bm25.workspace = true
+sift-pg-f2-storage.workspace = true
+sift-pg-f2-scope = { workspace = true, optional = true }
+sift-pg-f2-agg = { workspace = true, optional = true }
+sift-pg-col.workspace = true
+sift-pg-table.workspace = true
+sift-pg-agg-exec.workspace = true
+sift-pg-f1.workspace = true
+sift-pg-runtime.workspace = true
+sift-codec.workspace = true
+sift-agg-vexpr.workspace = true
+sift-f1-store.workspace = true
+sift-f1-col.workspace = true
+sift-table-am.workspace = true
+
+[dev-dependencies]
+sift-table-f2.workspace = true
+sift-bm25.workspace = true
+sift-vec.workspace = true
+sift-agg-exec.workspace = true
+sift-plan-ir.workspace = true
+sift-cost.workspace = true
+sift-scope-plan.workspace = true
+sift-planner.workspace = true
+sift-shm.workspace = true
+sift-quarantine.workspace = true
+sift-maint.workspace = true
+sift-f2-agg.workspace = true
+sift-f2-wire.workspace = true
+sift-f2-fsm.workspace = true
+sift-f2-manifest.workspace = true
+sift-f2-derived.workspace = true
+sift-f2-part.workspace = true
+sift-f2-l0.workspace = true
+
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_numeric_casts = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+indexing_slicing = "allow"
+redundant_clone = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+match_same_arms = "warn"
+inefficient_to_string = "warn"
+trivially_copy_pass_by_ref = "warn"

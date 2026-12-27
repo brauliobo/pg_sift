@@ -1,0 +1,390 @@
+pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
+use crate::common::host_out;
+pub use crate::pg::externs::UnlockReleaseBuffer;
+pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
+pub(crate) use crate::pg::mcxt::mcxt_switch as MemoryContextSwitchTo;
+use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+pub(crate) use crate::store::abi::sift_dir_version;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::ffi::CItemPointerData;
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
+unsafe extern "C" {
+    static XactIsoLevel: c_int;
+    pub(crate) fn sift_f1_pg_off() -> *const usize;
+}
+#[inline]
+pub(crate) fn pg_off(idx: usize) -> usize {
+    unsafe { *sift_f1_pg_off().add(idx) }
+}
+#[inline]
+pub(crate) fn isolation_is_serializable() -> bool {
+    unsafe { XactIsoLevel == 3 }
+}
+#[inline]
+pub unsafe fn isolation_uses_xact_snapshot() -> bool {
+    unsafe { XactIsoLevel >= 2 }
+}
+#[inline]
+pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
+    unsafe {
+        let natts = rd_at::<c_int>(d, 0).max(0) as usize;
+        d.cast::<u8>()
+            .add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11))
+            .cast_mut()
+    }
+}
+#[inline]
+pub(crate) unsafe fn sift_col_bit_test(bits: *const u64, i: u32) -> bool {
+    unsafe { ((*bits.add((i >> 6) as usize) >> (i & 63)) & 1) != 0 }
+}
+#[inline]
+pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
+    let t = unsafe { *tid };
+    (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
+}
+#[inline]
+pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
+    unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
+}
+#[inline]
+pub(crate) fn mcxt_create_small(
+    parent: *mut HostMemCtx,
+    name: &core::ffi::CStr,
+) -> Result<*mut HostMemCtx, SiftError> {
+    let out: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_host_pg_mcxt_create_small(parent, name.as_ptr(), output, err)
+    })?;
+    Ok(out)
+}
+#[inline]
+pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())
+}
+#[inline]
+pub(crate) fn mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { host_mcxt_reset(cx) }
+}
+#[inline]
+pub fn mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+    unsafe { host_mcxt_delete(cx) }
+}
+#[inline]
+pub(crate) fn mcxt_reg_cb(
+    cx: *mut HostMemCtx,
+    func: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { host_result!(sift_host_mcxt_register_cb(cx, func, arg)) }
+}
+pub(crate) fn box_in_mcxt<T>(cx: *mut HostMemCtx, val: T) -> Result<*mut T, SiftError> {
+    unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
+        if !p.is_null() {
+            unsafe { drop(Box::from_raw(p.cast::<T>())) };
+        }
+    }
+    let raw = Box::into_raw(Box::new(val));
+    if let Err(e) = mcxt_reg_cb(cx, drop_boxed::<T>, raw.cast()) {
+        unsafe { drop(Box::from_raw(raw)) };
+        return Err(e);
+    }
+    Ok(raw)
+}
+#[inline]
+pub fn emit_pg_msg(
+    elevel: i64,
+    msg: &str,
+    detail: Option<&str>,
+    hint: Option<&str>,
+) -> Result<(), SiftError> {
+    let m = std::ffi::CString::new(msg).unwrap_or_default();
+    let d = detail.and_then(|s| std::ffi::CString::new(s).ok());
+    let h = hint.and_then(|s| std::ffi::CString::new(s).ok());
+    let dp = d
+        .as_ref()
+        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let hp = h
+        .as_ref()
+        .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    let _ = crate::table::f2::pg::report_message(
+        m.as_ptr().cast_mut().cast(),
+        dp.cast(),
+        hp.cast(),
+        elevel as i32,
+    )?;
+    Ok(())
+}
+/* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
+pub(crate) use sift_pg_table::types::{rd_at, wr_at};
+#[inline]
+pub unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
+    unsafe { base.byte_add(off) }
+}
+pub mod rel_off {
+    pub use sift_pg_table::types::CXT;
+    pub use sift_pg_table::types::RELID;
+    pub use sift_pg_table::types::RELNUMBER;
+    pub const INITIALIZED: usize = 16;
+    pub const INVALID: usize = 17;
+    pub const DIR: usize = 24;
+    pub const NWBUF: usize = 32;
+    pub const WBUF: usize = 40;
+    pub const WBUF_VER: usize = 48;
+    pub use sift_pg_table::types::TOMB;
+    pub const LAYOUT: usize = 464;
+    pub const FRESH: usize = 480;
+    pub const DEFRAG_TOMBS: usize = 488;
+    pub const DEFRAG_SCANS: usize = 496;
+    pub const DEFRAG_FREE: usize = 504;
+    pub const DEFRAG_AT: usize = 512;
+    pub const DEFRAG_VBLOCK: usize = 520;
+    pub const SETTLE_HORIZON: usize = 528;
+    pub use sift_pg_table::types::OPTS;
+}
+pub mod dir_off {
+    pub const META: usize = 0;
+    pub const META_NDOCS: usize = 32;
+    pub use sift_pg_table::types::META_NEXT_VB;
+    pub const META_HIGH_WATER: usize = 52;
+    pub const META_READS: usize = 624;
+    pub use sift_pg_table::types::NSEGS;
+    pub use sift_pg_table::types::VERSION;
+    pub const SEGS: usize = 736;
+}
+pub(crate) mod col_off {
+    pub const COLUMN_VECTOR_DICT_OFFSET: usize = 32;
+    pub const VEC_VOFF: usize = 40;
+    pub const VEC_VBYTES: usize = 48;
+    pub const VEC_NULLS: usize = 56;
+    pub const VEC_OVF: usize = 64;
+    pub const UNIT_NROWS: usize = 12;
+    pub const SCHEMA_NCOLS: usize = 0;
+    pub const SCHEMA_KINDS: usize = 10;
+    pub const SCHEMA_COLS: usize = 16;
+    pub const SCHEMA_HASH: usize = 40;
+    pub const DEF_SIZE: usize = 40;
+    pub const DEF_PARENT: usize = 2;
+    pub const DEF_KIND: usize = 4;
+    pub const DEF_STORE: usize = 5;
+    pub const DEF_LANE: usize = 26;
+    pub const DEF_ATTNO: usize = 8;
+    pub const DEF_TYPE: usize = 10;
+    pub const DEF_PATH: usize = 16;
+    pub const DEF_SCALE: usize = 24;
+    pub const SEG_SCHEMA: usize = 304;
+    pub const SEG_NSB: usize = 312;
+    pub const SEG_SBDIR: usize = 320;
+    pub const SBDIR_ELEM: usize = 32;
+    pub const BATCH_NROWS: usize = 20;
+    pub const BATCH_KEYS: usize = 32;
+    pub const BATCH_HASVER: usize = 42;
+    pub const BATCH_XMIN: usize = 48;
+    pub const BATCH_CMIN: usize = 56;
+    pub const ROW_SIZE: usize = 32;
+    pub const ROW_TID: usize = 0;
+    pub const ROW_VAL: usize = 16;
+    pub const ROW_ELEM: usize = 24;
+    pub const VAL_SIZE: usize = 48;
+    pub const VAL_V: usize = 0;
+    pub const VAL_ISNULL: usize = 24;
+    pub const VAL_OVERFLOW: usize = 25;
+    pub const VAL_TAG: usize = 44;
+    pub const LEAF_STATS_SIZE: usize = 264;
+}
+pub(crate) mod src_off {
+    pub const LAYOUT_SIZE: usize = 48;
+    pub const LAYOUT_HEAPOID: usize = 0;
+    pub const LAYOUT_IS_TABLE: usize = 4;
+    pub const LAYOUT_NATTS: usize = 8;
+    pub const LAYOUT_ATTEXPRS: usize = 16;
+    pub const LAYOUT_ATTALIAS: usize = 24;
+    pub const LAYOUT_NLEAVES: usize = 32;
+    pub const LAYOUT_LEAF: usize = 40;
+    pub const LEAF_SIZE: usize = 128;
+    pub const LEAF_ID: usize = 0;
+    pub const LEAF_ATTNO: usize = 4;
+    pub const LEAF_PARENT: usize = 8;
+    pub const LEAF_KIND: usize = 12;
+    pub const LEAF_VTYPE: usize = 16;
+    pub const LEAF_TYPID: usize = 20;
+    pub const LEAF_WTYPID: usize = 28;
+    pub const LEAF_WIDE: usize = 32;
+    pub const LEAF_SCALE: usize = 40;
+    pub const LEAF_LOSSY: usize = 44;
+    pub const LEAF_ASTEXT: usize = 45;
+    pub const LEAF_PATH: usize = 48;
+    pub const LEAF_NAME: usize = 56;
+    pub const LEAF_COLPATH: usize = 120;
+    pub const STATS_SIZE: usize = 13888;
+    pub const STATS_NROWS: usize = 0;
+    pub const STATS_NUNITS: usize = 8;
+    pub const STATS_ALLVIS: usize = 32;
+    pub const STATS_ROW_FRAC: usize = 40;
+    pub const STATS_EXACT_FRAC: usize = 48;
+    pub const STATS_NDISTINCT: usize = 64;
+    pub const UNIT_SB: usize = 0;
+    pub const UNIT_NROW: usize = 4;
+    pub const UNIT_NSU: usize = 8;
+    pub const UNIT_PRIV: usize = 16;
+    pub const DICT_SIZE: usize = 72;
+    pub const DICT_ID: usize = 0;
+    pub const DICT_N: usize = 8;
+    pub const DICT_OFF: usize = 16;
+    pub const DICT_BYTES: usize = 24;
+    pub const LBUF_SIZE: usize = 32;
+    pub const LBUF_DATA: usize = 8;
+    pub const LBUF_ISNULL: usize = 16;
+    pub const LBUF_OVF: usize = 24;
+    pub const SEL_SIZE: usize = 80;
+    pub const SEL_KEEP: usize = 0;
+    pub const SEL_COMPACT: usize = 8;
+    pub const SEL_SKIPPED: usize = 48;
+    pub const CONST_SIZE: usize = 16;
+    pub const CONST_UNKNOWN: usize = 0;
+    pub const CONST_ISNULL: usize = 1;
+    pub const CONST_V: usize = 8;
+    pub const ZONES_SIZE: usize = 2088;
+}
+pub mod scan_off {
+    pub const BASE_RS_RD: usize = 0;
+    pub const BASE_RS_SNAPSHOT: usize = 8;
+    pub const BASE_RS_NKEYS: usize = 16;
+    pub const BASE_RS_KEY: usize = 24;
+    pub const SCAN_OPS: usize = 64;
+    pub const SCAN_ST: usize = 72;
+    pub const SCAN_RS: usize = 80;
+    pub const SCAN_RS_BOX: usize = 88;
+    pub const SCAN_ROWCXT: usize = 96;
+    pub const SCAN_DESC: usize = 104;
+    pub const SCAN_SNAP_REG: usize = 112;
+    pub const SCAN_NSEG: usize = 116;
+    pub const SCAN_SEG: usize = 120;
+    pub const SCAN_CURSOR: usize = 128;
+    pub const SCAN_MAP: usize = 176;
+    pub const SCAN_NDPAGES: usize = 4304;
+    pub const SCAN_CUR: usize = 4312;
+    pub const SCAN_CURV: usize = 4320;
+    pub const SCAN_COPY: usize = 4328;
+    pub const SCAN_NROWS: usize = 4336;
+    pub const SCAN_REC: usize = 4344;
+    pub const SCAN_DIR: usize = 4352;
+    pub const SCAN_G: usize = 4360;
+    pub const SCAN_WANT: usize = 4368;
+    pub const SCAN_PAR: usize = 4376;
+    pub const SCAN_AN_P: usize = 4384;
+    pub const SCAN_AN_M: usize = 4392;
+    pub const SCAN_AN_V: usize = 4400;
+    pub const SCAN_AN_RANGES: usize = 4408;
+    pub const SCAN_AN_NRANGES: usize = 4416;
+    pub const SCAN_AN_KEEP: usize = 4420;
+    pub const SCAN_AN_MASK: usize = 4424;
+    pub const PAR_NEXT: usize = 24;
+    pub const PAR_NUNITS: usize = 32;
+    pub const PAR_NWBUF: usize = 40;
+    pub const PAR_NSEGS: usize = 48;
+    pub const PAR_DIR_LEN: usize = 56;
+    pub const PAR_DATA: usize = 64;
+    pub const SLOT_FLAGS: usize = 4;
+    pub const SLOT_NVALID: usize = 6;
+    pub const SLOT_OPS: usize = 8;
+    pub const SLOT_DESC: usize = 16;
+    pub const SLOT_VALUES: usize = 24;
+    pub const SLOT_ISNULL: usize = 32;
+    pub use sift_pg_table::types::HTUP_SELF;
+    pub use sift_pg_table::types::HTUP_TABLE_OID;
+    #[inline]
+    pub fn base_rs_flags() -> usize {
+        super::pg_off(0)
+    }
+    #[inline]
+    pub fn base_rs_parallel() -> usize {
+        super::pg_off(1)
+    }
+    #[inline]
+    pub fn scan(o: usize) -> usize {
+        o - 64 + super::pg_off(2)
+    }
+    #[inline]
+    pub fn scan_size() -> usize {
+        super::pg_off(3)
+    }
+    #[inline]
+    pub fn par(o: usize) -> usize {
+        o - 24 + super::pg_off(4)
+    }
+    #[inline]
+    pub fn slot_mcxt() -> usize {
+        super::pg_off(5)
+    }
+    #[inline]
+    pub fn slot_tid() -> usize {
+        super::pg_off(6)
+    }
+    #[inline]
+    pub fn slot_table_oid() -> usize {
+        super::pg_off(7)
+    }
+    #[inline]
+    pub fn slot_tail() -> usize {
+        super::pg_off(8)
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(crate) struct CSiftColVisibility {
+    pub sb: unsafe extern "C" fn(*mut c_void, u32, *mut u64),
+    pub page: unsafe extern "C" fn(*mut c_void, u32, *mut u64) -> c_int,
+    pub rows: *const c_void,
+    pub arg: *mut c_void,
+    pub stream: *const c_void,
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(crate) struct CSiftColUnitRaw {
+    pub _head: [u8; 8],
+    pub sb: u32,
+    pub nrows: u32,
+    pub _pad: u32,
+    pub nsu: u32,
+    pub _tail: [u8; 16],
+}
+impl Default for CSiftColUnitRaw {
+    fn default() -> Self {
+        Self {
+            _head: [0; 8],
+            sb: 0,
+            nrows: 0,
+            _pad: 0,
+            nsu: 0,
+            _tail: [0; 16],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(crate) struct CSiftColVecRaw {
+    pub _pad0: u32,
+    pub n: u32,
+    pub _rest: [u8; 80],
+}
+impl Default for CSiftColVecRaw {
+    fn default() -> Self {
+        Self {
+            _pad0: 0,
+            n: u32::MAX,
+            _rest: [0; 80],
+        }
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Default)]
+pub(crate) struct CSiftColSelRaw {
+    pub _pad0: u32,
+    pub nwords: u32,
+    pub count: u32,
+    pub _pad1: u32,
+    pub bits: *mut u64,
+}

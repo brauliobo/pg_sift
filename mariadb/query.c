@@ -17,12 +17,9 @@
 
 #include <unistd.h>
 
-#include "bm25/analyze/analyze.h"
-#include "bm25/bitmap/bitmap.h"
-#include "core/cmp.h"
-#include "bm25/eval/eval.h"
-#include "bm25/kernels/kernels.h"
+#include "bm25/query/query.h"
 #include "bm25/runs.h"
+#include "core/cachebudget.h"
 
 #define RETRIES			8
 

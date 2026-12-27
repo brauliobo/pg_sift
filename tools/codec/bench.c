@@ -7,10 +7,19 @@
 #include <math.h>
 #include <time.h>
 #include "data.h"
-#include "../../src/bm25/bitmap/bitmap.h"
-#include "../../src/core/cmp.h"
+#include "bm25/runs.h"
+
+#ifndef SIFT_GROUP_SHIFT
+#define SIFT_GROUP_SHIFT 8
+#endif
+#ifndef SIFT_BLK
+#define SIFT_BLK(t)        ((uint32_t)((t) >> 16))
+#define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
+#define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
+#endif
+#include "core/cachebudget.h"
 #include "baselines.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #ifdef HAVE_ROARING
 #include "roaring.h"
 #endif
@@ -213,7 +222,9 @@ static uint32_t pick(uint32_t lo, uint32_t hi)
 	}
 }
 
+#ifdef HAVE_ROARING
 static inline uint32_t ctid_key(sift_tid t) { return SIFT_BLK(t) * 512 + SIFT_OFF(t) - 1; }
+#endif
 
 static void make_queries(void)
 {

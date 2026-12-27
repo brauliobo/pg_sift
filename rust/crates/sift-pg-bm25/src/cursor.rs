@@ -1,0 +1,347 @@
+use super::{
+    PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes,
+    packed_w_of, sift_stn,
+};
+use crate::guard::opt_slice;
+use core::ffi::c_char;
+use core::ptr;
+use sift_bm25::bitmap;
+use sift_pg_core::bm25::simd::SiftGrp;
+#[inline]
+pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
+    unsafe { sift_pg_base::guard::write_opt(err_out, msg) };
+}
+pub fn sift_rs_gallop32(key: &[u32], i: u32, v: u64) -> u32 {
+    let keys = key;
+    bitmap::gallop32(keys, i as usize, v) as u32
+}
+pub(crate) unsafe fn gallop_tid(t: *const u64, n: u32, i: u32, gid: u32) -> u32 {
+    unsafe {
+        let tids = opt_slice(t, n as usize);
+        bitmap::gallop_tid(tids, i as usize, gid, |span, limit| {
+            (active_kernels().tids_below)(span.as_ptr(), span.len() as u32, limit) as usize
+        }) as u32
+    }
+}
+pub(crate) struct GroupBuilder {
+    pub(crate) pages: [u64; 4],
+    cur: u64,
+    r: u32,
+    last: u32,
+    pub(crate) w: u32,
+    off: *mut u8,
+}
+impl GroupBuilder {
+    pub(crate) fn new(w: u32, off: *mut u8) -> Self {
+        Self {
+            pages: [0; 4],
+            cur: 0,
+            r: 0,
+            last: u32::MAX,
+            w,
+            off,
+        }
+    }
+    #[inline]
+    pub(crate) unsafe fn flush(&mut self) {
+        if self.w <= 8 && self.last != u32::MAX {
+            unsafe {
+                sift_stn(
+                    self.off.add(((self.r - 1) * self.w) as usize),
+                    self.w,
+                    self.cur,
+                );
+            }
+        }
+    }
+    #[inline]
+    pub(crate) unsafe fn add(&mut self, pg: u32, o: u32) -> Result<(), *const c_char> {
+        unsafe {
+            if pg != self.last {
+                if self.last != u32::MAX && pg < self.last {
+                    return Err(c"postings of a group are not in page order".as_ptr());
+                }
+                self.flush();
+                self.cur = 0;
+                self.r += 1;
+                self.last = pg;
+                self.pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
+                if self.w > 8 {
+                    ptr::write_bytes(
+                        self.off.add(((self.r - 1) * self.w) as usize),
+                        0,
+                        self.w as usize,
+                    );
+                }
+            }
+            if self.w <= 8 {
+                self.cur |= 1u64 << o;
+            } else {
+                let dst = self.off.add(((self.r - 1) * self.w + (o >> 3)) as usize);
+                *dst |= 1u8 << (o & 7);
+            }
+            Ok(())
+        }
+    }
+}
+#[inline]
+pub(crate) unsafe fn cur_found(
+    c: *mut SiftCur,
+    gid: u32,
+    w: u32,
+    pages: [u64; 4],
+    off: *const u8,
+    base: u32,
+    n: u32,
+) -> *const SiftGrp {
+    unsafe {
+        (*c).g = SiftGrp {
+            gid,
+            w,
+            base,
+            n,
+            pages,
+            off,
+        };
+        (*c).state = 1;
+        &(*c).g
+    }
+}
+#[inline]
+pub(crate) fn cur_ended(c: &mut SiftCur) -> *const SiftGrp {
+    c.state = 2;
+    ptr::null()
+}
+#[inline]
+unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
+    while from < n {
+        let x = unsafe { ld64u(bits.add((from >> 3) as usize)) } >> (from & 7);
+        if x != 0 {
+            let pos = from + x.trailing_zeros();
+            return if pos < n { pos } else { n };
+        }
+        from += 64 - (from & 7);
+    }
+    n
+}
+#[inline]
+pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
+    unsafe {
+        if c.u.gr.poff_is_64 != 0 {
+            ld64u(c.u.gr.poff64.add((i as usize) * 8))
+        } else {
+            u64::from(*c.u.gr.poff.add(i as usize))
+        }
+    }
+}
+unsafe fn packed_decode(
+    c: *mut SiftCur,
+    gid: u32,
+    w: u32,
+    p: *const u8,
+    len: u32,
+    base: u32,
+    n: u32,
+    err_out: &mut *const c_char,
+) -> *const SiftGrp {
+    unsafe {
+        let ob = if len != 0 { u32::from(*p) } else { 0 };
+        if len < 33 || ob == 0 || ob > 8 * w || ob > 16 || (len as usize) != packed_bytes(n, ob) {
+            set_err(err_out, c"GROUPED packed group has the wrong size".as_ptr());
+            return ptr::null();
+        }
+        let olim = 8 * w;
+        let omask = (1u64 << ob) - 1;
+        let mut pages = [0u64; 4];
+        ptr::copy_nonoverlapping(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32);
+        let (offs, last) = {
+            let offs = p.add(33);
+            let last = offs.add((((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize);
+            (offs, last)
+        };
+        let mut row = (*c).buf;
+        let (mut k, mut bit, mut bad) = (0u32, 0u64, false);
+        for &pword in &pages {
+            let mut m = pword;
+            while m != 0 {
+                let e = next_set(last, k, n);
+                if k >= n {
+                    set_err(
+                        err_out,
+                        c"GROUPED packed group has more pages than postings".as_ptr(),
+                    );
+                    return ptr::null();
+                }
+                if w <= 8 {
+                    let mut cur = 0u64;
+                    while k <= e && k < n {
+                        let o =
+                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        bad |= o >= olim;
+                        cur |= 1u64 << (o & 63);
+                        k += 1;
+                        bit += u64::from(ob);
+                    }
+                    sift_stn(row, w, cur);
+                } else {
+                    ptr::write_bytes(row, 0, w as usize);
+                    while k <= e && k < n {
+                        let o =
+                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        bad |= o >= olim;
+                        if o < olim {
+                            let dst = row.add(((o & 511) >> 3) as usize);
+                            *dst |= 1u8 << (o & 7);
+                        }
+                        k += 1;
+                        bit += u64::from(ob);
+                    }
+                }
+                row = row.add(w as usize);
+                m &= m - 1;
+            }
+        }
+        if bad || k != n {
+            set_err(
+                err_out,
+                c"GROUPED packed group does not match its page mask".as_ptr(),
+            );
+            return ptr::null();
+        }
+        cur_found(c, gid, w, pages, (*c).buf, base, n)
+    }
+}
+pub unsafe fn sift_rs_gr_prep_read(
+    c: *const SiftCur,
+    lo_out: &mut u64,
+    len_out: &mut u32,
+    err_out: &mut *const c_char,
+) -> bool {
+    unsafe {
+        set_err(err_out, ptr::null());
+        let cr = &*c;
+        let (i, key, base, bnext, lo, hi, plen, total) = {
+            let i = cr.u.gr.i - cr.u.gr.first;
+            let key = *cr.u.gr.key.add(i as usize);
+            let base = *cr.u.gr.base.add(i as usize);
+            let bnext = *cr.u.gr.base.add((i + 1) as usize);
+            let lo = gr_poff(cr, i);
+            let hi = gr_poff(cr, i + 1);
+            (i, key, base, bnext, lo, hi, cr.u.gr.plen, cr.u.gr.total)
+        };
+        let _ = i;
+        let packed = (key & 0xff) >= PACKED_TYPE;
+        let w = if packed { packed_w_of(key) } else { key & 0x7f };
+        if !group_width_ok(w)
+            || lo >= hi
+            || hi > plen
+            || hi - lo > u64::from(u32::MAX)
+            || bnext <= base
+            || bnext > total
+        {
+            set_err(err_out, c"GROUPED group extents are out of order".as_ptr());
+            return false;
+        }
+        *lo_out = lo;
+        *len_out = (hi - lo) as u32;
+        true
+    }
+}
+pub unsafe fn sift_rs_gr_decode(
+    c: *mut SiftCur,
+    p: *const u8,
+    len: u32,
+    err_out: &mut *const c_char,
+) -> *const SiftGrp {
+    unsafe {
+        set_err(err_out, ptr::null());
+        let (key, base, n) = {
+            let i = (*c).u.gr.i - (*c).u.gr.first;
+            let key = *(*c).u.gr.key.add(i as usize);
+            let base = *(*c).u.gr.base.add(i as usize);
+            let n = *(*c).u.gr.base.add((i + 1) as usize) - base;
+            (key, base, n)
+        };
+        let packed = (key & 0xff) >= PACKED_TYPE;
+        let w = if packed { packed_w_of(key) } else { key & 0x7f };
+        if packed {
+            return packed_decode(c, key >> 8, w, p, len, base, n, err_out);
+        }
+        if (key & 0x80) == 0 {
+            if len < 32 {
+                set_err(
+                    err_out,
+                    c"GROUPED bitmap group is shorter than its page mask".as_ptr(),
+                );
+                return ptr::null();
+            }
+            let mut pages = [0u64; 4];
+            ptr::copy_nonoverlapping(p, pages.as_mut_ptr().cast::<u8>(), 32);
+            let np = (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32);
+            if u64::from(len - 32) != np * u64::from(w) {
+                set_err(
+                    err_out,
+                    c"GROUPED bitmap group does not match its page mask".as_ptr(),
+                );
+                return ptr::null();
+            }
+            return cur_found(c, key >> 8, w, pages, p.add(32), base, n);
+        }
+        let es = if w <= 32 { 2u64 } else { 4u64 };
+        if u64::from(len) != u64::from(n) * es {
+            set_err(err_out, c"GROUPED array group has the wrong size".as_ptr());
+            return ptr::null();
+        }
+        let mut b = GroupBuilder::new(w, (*c).buf);
+        let (mut bad, olim) = (false, 8 * w);
+        let omask = if w <= 8 { 63u32 } else { 511u32 };
+        for k in 0..n {
+            let (pg, o) = super::chunk::read_array_entry(p, w, k);
+            bad |= pg >= SIFT_GROUP_PAGES as u32 || o >= olim;
+            if let Err(msg) = b.add(pg & (SIFT_GROUP_PAGES as u32 - 1), o & omask) {
+                set_err(err_out, msg);
+                return ptr::null();
+            }
+        }
+        if bad {
+            set_err(
+                err_out,
+                c"GROUPED array entry lies outside its page bitmap".as_ptr(),
+            );
+            return ptr::null();
+        }
+        b.flush();
+        cur_found(c, key >> 8, w, b.pages, (*c).buf, base, n)
+    }
+}
+pub unsafe fn sift_rs_gr_seek_mem(
+    c: *mut SiftCur,
+    target: u32,
+    err_out: &mut *const c_char,
+) -> *const SiftGrp {
+    unsafe {
+        set_err(err_out, ptr::null());
+        if (*c).state == 2 {
+            return ptr::null();
+        }
+        if (*c).state == 1 && (*c).g.gid >= target {
+            return &(*c).g;
+        }
+        let start = if (*c).state != 0 { (*c).u.gr.i + 1 } else { 0 };
+        let idx = sift_rs_gallop32(
+            opt_slice((*c).u.gr.key, (*c).u.gr.ng as usize),
+            start,
+            u64::from(target) << 8,
+        );
+        (*c).u.gr.i = idx;
+        if idx == (*c).u.gr.ng {
+            return cur_ended(&mut *c);
+        }
+        let (mut lo, mut len) = (0u64, 0u32);
+        if !sift_rs_gr_prep_read(c, &mut lo, &mut len, err_out) {
+            return ptr::null();
+        }
+        let p = (*c).u.gr.payload.add(lo as usize);
+        sift_rs_gr_decode(c, p, len, err_out)
+    }
+}

@@ -1,0 +1,668 @@
+use super::cursor::{
+    cur_ended, sift_rs_gallop32, sift_rs_gr_decode, sift_rs_gr_prep_read, sift_rs_gr_seek_mem,
+};
+use super::cursor_list::{
+    sift_rs_gr_peek_off, sift_rs_ls_seek, sift_rs_or_heap_build, sift_rs_or_merge_at,
+    sift_rs_or_sift_down, sift_rs_sort_and_kids,
+};
+use super::{SIFT_GRP_BYTES, SiftCur, active_kernels};
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_bm25::bitmap::combinator::{
+    CurHost, CurKind, and_seek_lim, andnot_seek_lim, cur_count, cur_est, cur_tids, or_seek_lim,
+    peek_gid_lim, seek_eq,
+};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_core::bm25::simd::SiftGrp;
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct SiftCurHostOps {
+    pub gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    pub ls_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    pub and_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    pub or_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    pub andnot_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    pub seek_ext_try: Option<
+        unsafe extern "C" fn(*mut SiftCur, u32, *mut *const SiftGrp, *mut SiftErrBuf) -> SiftStatus,
+    >,
+    pub locate_try: Option<
+        unsafe extern "C" fn(*mut SiftCur, u32, u32, *mut u32, *mut SiftErrBuf) -> SiftStatus,
+    >,
+    pub group_read_try: Option<
+        unsafe extern "C" fn(*mut SiftCur, u64, u32, *mut *const u8, *mut SiftErrBuf) -> SiftStatus,
+    >,
+    pub group_peek_try:
+        Option<unsafe extern "C" fn(*const SiftCur, u64, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
+}
+#[derive(Debug)]
+enum HostErr {
+    Corrupt(&'static str),
+    Host(SiftError),
+}
+impl From<HostErr> for SiftError {
+    fn from(e: HostErr) -> Self {
+        match e {
+            HostErr::Corrupt(msg) => SiftError::corrupt_data(msg.to_owned()),
+            HostErr::Host(err) => err,
+        }
+    }
+}
+fn cstr_to_static(p: *const c_char) -> &'static str {
+    if p.is_null() {
+        return "corrupt posting data";
+    }
+    unsafe { CStr::from_ptr(p) }
+        .to_str()
+        .unwrap_or("corrupt posting data")
+}
+struct FfiCurHost {
+    ops: SiftCurHostOps,
+    tids_out: *mut u64,
+}
+impl FfiCurHost {
+    #[inline]
+    fn cur_ptr(id: usize) -> *mut SiftCur {
+        id as *mut SiftCur
+    }
+    #[inline]
+    fn fn_eq(
+        a: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+        b: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    ) -> bool {
+        match (a, b) {
+            (Some(fa), Some(fb)) => (fa as usize) == (fb as usize),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+    fn locate_gr(&self, c: *mut SiftCur, target: u32) -> Result<u32, HostErr> {
+        unsafe {
+            let (start, has_loc, key, ng) = {
+                let st = (*c).state;
+                let start = if st != 0 { (*c).u.gr.i + 1 } else { 0 };
+                (
+                    start,
+                    (*c).u.gr.locate.is_some(),
+                    (*c).u.gr.key,
+                    (*c).u.gr.ng,
+                )
+            };
+            if !has_loc {
+                return Ok(sift_rs_gallop32(
+                    opt_slice(key, ng as usize),
+                    start,
+                    u64::from(target) << 8,
+                ));
+            }
+            let mut idx = 0u32;
+            let mut eb = SiftErrBuf::default();
+            let cb = self
+                .ops
+                .locate_try
+                .ok_or(HostErr::Corrupt("missing locate_try"))?;
+            let st = cb(c, start, target, &mut idx, &mut eb);
+            if st != SiftStatus::Ok {
+                return Err(HostErr::Host(SiftError::from_err_buf(st, &eb)));
+            }
+            Ok(idx)
+        }
+    }
+}
+impl CurHost for FfiCurHost {
+    type Err = HostErr;
+    fn kind(&self, id: usize) -> CurKind {
+        let seek = unsafe { (*Self::cur_ptr(id)).seek };
+        if Self::fn_eq(seek, self.ops.gr_seek_fn) {
+            CurKind::Grouped
+        } else if Self::fn_eq(seek, self.ops.ls_seek_fn) {
+            CurKind::List
+        } else if Self::fn_eq(seek, self.ops.and_seek_fn) {
+            CurKind::And
+        } else if Self::fn_eq(seek, self.ops.or_seek_fn) {
+            CurKind::Or
+        } else if Self::fn_eq(seek, self.ops.andnot_seek_fn) {
+            CurKind::AndNot
+        } else {
+            CurKind::Other
+        }
+    }
+    fn state(&self, id: usize) -> i32 {
+        unsafe { (*Self::cur_ptr(id)).state }
+    }
+    fn set_state(&mut self, id: usize, st: i32) {
+        unsafe { (*Self::cur_ptr(id)).state = st };
+    }
+    fn cur_gid(&self, id: usize) -> u32 {
+        unsafe { (*Self::cur_ptr(id)).g.gid }
+    }
+    fn cur_pages(&self, id: usize) -> [u64; 4] {
+        unsafe { (*Self::cur_ptr(id)).g.pages }
+    }
+    fn kids_len(&self, id: usize) -> usize {
+        unsafe { (*Self::cur_ptr(id)).u.op.k.max(0) as usize }
+    }
+    fn kid(&self, id: usize, idx: usize) -> usize {
+        unsafe { (*(*Self::cur_ptr(id)).u.op.kid.add(idx)) as usize }
+    }
+    fn gr_locate_and_decode(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
+        unsafe {
+            let c = Self::cur_ptr(id);
+            let (has_loc, has_read) = ((*c).u.gr.locate.is_some(), (*c).group_read.is_some());
+            if !has_loc && !has_read {
+                let mut err = ptr::null();
+                let g = sift_rs_gr_seek_mem(c, target, &mut err);
+                if !err.is_null() {
+                    return Err(HostErr::Corrupt(cstr_to_static(err)));
+                }
+                return Ok(!g.is_null());
+            }
+            let st = (*c).state;
+            if st == 2 {
+                return Ok(false);
+            }
+            if st == 1 && (*c).g.gid >= target {
+                return Ok(true);
+            }
+            let idx = self.locate_gr(c, target)?;
+            (*c).u.gr.i = idx;
+            if idx == (*c).u.gr.ng {
+                cur_ended(&mut *c);
+                return Ok(false);
+            }
+            let mut lo = 0u64;
+            let mut len = 0u32;
+            let mut err = ptr::null();
+            if !sift_rs_gr_prep_read(c, &mut lo, &mut len, &mut err) {
+                return Err(HostErr::Corrupt(cstr_to_static(err)));
+            }
+            let p = if has_read {
+                let mut ptr_out = ptr::null();
+                let mut eb = SiftErrBuf::default();
+                let cb = self
+                    .ops
+                    .group_read_try
+                    .ok_or(HostErr::Corrupt("missing group_read_try"))?;
+                let rc = cb(c, lo, len, &mut ptr_out, &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+                }
+                ptr_out
+            } else {
+                (*c).u.gr.payload.add(lo as usize)
+            };
+            let g = sift_rs_gr_decode(c, p, len, &mut err);
+            if !err.is_null() {
+                return Err(HostErr::Corrupt(cstr_to_static(err)));
+            }
+            Ok(!g.is_null())
+        }
+    }
+    fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, HostErr> {
+        unsafe {
+            let c = Self::cur_ptr(id);
+            if (*c).state == 2 {
+                return Ok(u32::MAX);
+            }
+            if (*c).state == 1 && (*c).g.gid >= target {
+                (*c).u.gr.pi = (*c).u.gr.i;
+                return Ok((*c).g.gid);
+            }
+            let i = self.locate_gr(c, target)?;
+            if i == (*c).u.gr.ng {
+                cur_ended(&mut *c);
+                return Ok(u32::MAX);
+            }
+            (*c).u.gr.pi = i;
+            let rel = (i - (*c).u.gr.first) as usize;
+            Ok((*(*c).u.gr.key.add(rel)) >> 8)
+        }
+    }
+    fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, HostErr> {
+        unsafe {
+            let c = Self::cur_ptr(id);
+            if self.kind(id) != CurKind::Grouped {
+                return Ok(None);
+            }
+            let (has_read, has_peek) = ((*c).group_read.is_some(), (*c).group_peek.is_some());
+            if has_read && !has_peek {
+                return Ok(None);
+            }
+            let mut off = 0u64;
+            if sift_rs_gr_peek_off(&*c, &mut off) == 0 {
+                return Ok(None);
+            }
+            let mut pages = [0u64; 4];
+            if has_peek {
+                let mut eb = SiftErrBuf::default();
+                let cb = self
+                    .ops
+                    .group_peek_try
+                    .ok_or(HostErr::Corrupt("missing group_peek_try"))?;
+                let rc = cb(c, off, pages.as_mut_ptr().cast::<u8>(), &mut eb);
+                if rc != SiftStatus::Ok {
+                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+                }
+            } else {
+                ptr::copy_nonoverlapping(
+                    (*c).u.gr.payload.add(off as usize),
+                    pages.as_mut_ptr().cast::<u8>(),
+                    32,
+                );
+            }
+            Ok(Some(pages))
+        }
+    }
+    fn leaf_seek(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
+        let c = Self::cur_ptr(id);
+        if self.kind(id) == CurKind::List {
+            let mut err = ptr::null();
+            let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
+            if !err.is_null() {
+                return Err(HostErr::Corrupt(cstr_to_static(err)));
+            }
+            return Ok(!g.is_null());
+        }
+        let mut g = ptr::null();
+        let mut eb = SiftErrBuf::default();
+        let cb = self
+            .ops
+            .seek_ext_try
+            .ok_or(HostErr::Corrupt("missing seek_ext_try"))?;
+        let rc = unsafe { cb(c, target, &mut g, &mut eb) };
+        if rc != SiftStatus::Ok {
+            return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
+        }
+        Ok(!g.is_null())
+    }
+    fn or_has_heap(&self, id: usize) -> bool {
+        unsafe { !(*Self::cur_ptr(id)).u.op.hp.is_null() }
+    }
+    fn or_heapified(&self, id: usize) -> bool {
+        unsafe { (*Self::cur_ptr(id)).u.op.heapified != 0 }
+    }
+    fn set_or_heapified(&mut self, id: usize, v: bool) {
+        unsafe { (*Self::cur_ptr(id)).u.op.heapified = u8::from(v) };
+    }
+    fn or_hlen(&self, id: usize) -> usize {
+        unsafe { (*Self::cur_ptr(id)).u.op.hlen.max(0) as usize }
+    }
+    fn set_or_hlen(&mut self, id: usize, n: usize) {
+        unsafe { (*Self::cur_ptr(id)).u.op.hlen = n as c_int };
+    }
+    fn or_heap_build(&mut self, id: usize) -> usize {
+        let c = Self::cur_ptr(id);
+        unsafe { sift_rs_or_heap_build((*c).u.op.hp, (*c).u.op.kid, (*c).u.op.k).max(0) as usize }
+    }
+    fn or_heap_top(&self, id: usize) -> usize {
+        unsafe { (*(*Self::cur_ptr(id)).u.op.hp) as usize }
+    }
+    fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize) {
+        unsafe { sift_rs_or_sift_down((*Self::cur_ptr(id)).u.op.hp, hlen as c_int, i as c_int) };
+    }
+    fn or_heap_park_top(&mut self, id: usize, new_hlen: usize) {
+        unsafe {
+            let hp = (*Self::cur_ptr(id)).u.op.hp;
+            let top = *hp;
+            *hp = *hp.add(new_hlen);
+            *hp.add(new_hlen) = top;
+        }
+    }
+    fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
+        unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as c_int) };
+    }
+    fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
+        let dc = Self::cur_ptr(dst);
+        let ac = Self::cur_ptr(a);
+        let bc = Self::cur_ptr(b);
+        unsafe {
+            (active_kernels().and2)(&(*ac).g, &(*bc).g, mask.as_ptr(), &mut (*dc).g, (*dc).buf)
+        };
+    }
+    fn and2_self(&mut self, dst: usize, b: usize) {
+        let dc = Self::cur_ptr(dst);
+        let bc = Self::cur_ptr(b);
+        unsafe {
+            let m = (*dc).g.pages;
+            let g_copy = (*dc).g;
+            (active_kernels().and2)(&g_copy, &(*bc).g, m.as_ptr(), &mut (*dc).g, (*dc).buf);
+        }
+    }
+    fn or2_into(&mut self, dst: usize, acc_is_dst: bool, acc_id: usize, b: usize, buf_slot: usize) {
+        let dc = Self::cur_ptr(dst);
+        let bc = Self::cur_ptr(b);
+        unsafe {
+            let out_buf = (*dc).buf.add((buf_slot & 1) * SIFT_GRP_BYTES);
+            if acc_is_dst {
+                let g_copy = (*dc).g;
+                (active_kernels().or2)(&g_copy, &(*bc).g, &mut (*dc).g, out_buf);
+            } else {
+                let ac = Self::cur_ptr(acc_id);
+                (active_kernels().or2)(&(*ac).g, &(*bc).g, &mut (*dc).g, out_buf);
+            }
+        }
+    }
+    fn andnot_into(&mut self, dst: usize, a: usize, b: usize) {
+        let dc = Self::cur_ptr(dst);
+        let ac = Self::cur_ptr(a);
+        let bc = Self::cur_ptr(b);
+        unsafe { (active_kernels().andnot)(&(*ac).g, &(*bc).g, &mut (*dc).g, (*dc).buf) };
+    }
+    fn copy_grp(&mut self, dst: usize, src: usize) {
+        unsafe { (*Self::cur_ptr(dst)).g = (*Self::cur_ptr(src)).g };
+    }
+    fn and_count2(&self, a: usize, b: usize) -> u64 {
+        unsafe { (active_kernels().and_count)(&(*Self::cur_ptr(a)).g, &(*Self::cur_ptr(b)).g) }
+    }
+    fn grp_count(&self, id: usize) -> u64 {
+        let c = Self::cur_ptr(id);
+        unsafe {
+            let g = &(*c).g;
+            if g.n != 0 {
+                u64::from(g.n)
+            } else {
+                let np = (active_kernels().popcount)(g.pages.as_ptr().cast::<u8>(), 32);
+                (active_kernels().popcount)(g.off, (np as usize) * (g.w as usize))
+            }
+        }
+    }
+    fn cur_total(&self, id: usize) -> Option<u64> {
+        let c = Self::cur_ptr(id);
+        if unsafe { (*c).state } != 0 {
+            return None;
+        }
+        match self.kind(id) {
+            CurKind::Grouped => Some(self.gr_total(id)),
+            CurKind::List => Some(self.ls_total(id)),
+            _ => None,
+        }
+    }
+    fn grp_tids_append(&mut self, id: usize, out_pos: usize) -> usize {
+        unsafe {
+            (active_kernels().tids)(
+                &(*Self::cur_ptr(id)).g,
+                ptr::null(),
+                self.tids_out.add(out_pos),
+            ) as usize
+        }
+    }
+    fn gr_total(&self, id: usize) -> u64 {
+        unsafe { u64::from((*Self::cur_ptr(id)).u.gr.total) }
+    }
+    fn ls_total(&self, id: usize) -> u64 {
+        unsafe { u64::from((*Self::cur_ptr(id)).u.ls.n) }
+    }
+    fn op_est(&self, id: usize) -> u64 {
+        unsafe { (*Self::cur_ptr(id)).u.op.est }
+    }
+}
+fn init_op_common(
+    c: *mut SiftCur,
+    seek: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+    kid: *mut *mut SiftCur,
+    k: c_int,
+    buf: *mut u8,
+) {
+    unsafe {
+        ptr::write_bytes(c.cast::<u8>(), 0, core::mem::offset_of!(SiftCur, u));
+        (*c).seek = seek;
+        (*c).buf = buf;
+        (*c).ub1 = 255;
+        (*c).u.op.kid = kid;
+        (*c).u.op.k = k;
+        (*c).u.op.hp = ptr::null_mut();
+        (*c).u.op.hlen = 0;
+        (*c).u.op.heapified = 0;
+        (*c).u.op.est = 0;
+    }
+}
+pub unsafe fn sift_rs_cur_init_window(
+    c: *mut SiftCur,
+    ng: u32,
+    total: u32,
+    plen: u64,
+    buf: *mut u8,
+    locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
+    read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
+    gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
+) {
+    unsafe {
+        ptr::write_bytes(c.cast::<u8>(), 0, core::mem::offset_of!(SiftCur, u));
+        (*c).seek = gr_seek_fn;
+        (*c).buf = buf;
+        (*c).ub1 = 255;
+        (*c).group_read = read;
+        (*c).cur_kind = 1;
+        (*c).u.gr.ng = ng;
+        (*c).u.gr.total = total;
+        (*c).u.gr.plen = plen;
+        (*c).u.gr.locate = locate;
+        (*c).u.gr.i = 0;
+        (*c).u.gr.first = 0;
+    }
+}
+pub unsafe fn sift_rs_cur_init_and(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    kid: *mut *mut SiftCur,
+    k: c_int,
+    buf: *mut u8,
+) {
+    unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.and_seek_fn, kid, k, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        let ku = k.max(0) as usize;
+        let mut ests = vec![0u64; ku];
+        let mut min_est = u64::MAX;
+        for (i, slot) in ests.iter_mut().enumerate() {
+            let kp = (*kid.add(i)) as usize;
+            let e = cur_est(&host, kp);
+            *slot = e;
+            if e < min_est {
+                min_est = e;
+            }
+        }
+        (*c).u.op.est = min_est;
+        (*c).cur_kind = 2;
+        sift_rs_sort_and_kids(
+            opt_slice_mut(kid, k.max(0) as usize),
+            opt_slice_mut(ests.as_mut_ptr(), k.max(0) as usize),
+            k,
+        );
+    }
+}
+pub unsafe fn sift_rs_cur_init_or(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    kid: *mut *mut SiftCur,
+    k: c_int,
+    buf: *mut u8,
+) {
+    unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.or_seek_fn, kid, k, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        let mut sum = 0u64;
+        for i in 0..k.max(0) as usize {
+            let kp = (*kid.add(i)) as usize;
+            sum = sum.wrapping_add(cur_est(&host, kp));
+        }
+        (*c).u.op.est = sum;
+    }
+}
+pub unsafe fn sift_rs_cur_init_andnot(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    kid: *mut *mut SiftCur,
+    buf: *mut u8,
+) {
+    unsafe {
+        let ops_val = *ops;
+        init_op_common(c, ops_val.andnot_seek_fn, kid, 2, buf);
+        let host = FfiCurHost {
+            ops: ops_val,
+            tids_out: ptr::null_mut(),
+        };
+        (*c).u.op.est = cur_est(&host, (*kid) as usize);
+    }
+}
+unsafe fn run_cur_seek<E: Into<SiftError>>(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+    f: impl FnOnce(&mut FfiCurHost, usize) -> Result<bool, E>,
+) -> SiftStatus {
+    unsafe {
+        {
+            let _f = || {
+                let ops_v = *ops;
+                let mut host = FfiCurHost {
+                    ops: ops_v,
+                    tids_out: ptr::null_mut(),
+                };
+                let ok = f(&mut host, c as usize).map_err(Into::into)?;
+                *out_grp = if ok { &(*c).g } else { ptr::null() };
+                Ok(())
+            };
+            sift_pg_base::guard::run_ffi(err, _f)
+        }
+    }
+}
+pub unsafe fn sift_rs_cur_gr_seek(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    target: u32,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        run_cur_seek(ops, c, out_grp, err, |h, id| {
+            h.gr_locate_and_decode(id, target)
+        })
+    }
+}
+pub unsafe fn sift_rs_cur_and_seek(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    target: u32,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        run_cur_seek(ops, c, out_grp, err, |h, id| {
+            and_seek_lim(h, id, target, u32::MAX)
+        })
+    }
+}
+pub unsafe fn sift_rs_cur_or_seek(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    target: u32,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        run_cur_seek(ops, c, out_grp, err, |h, id| {
+            or_seek_lim(h, id, target, u32::MAX)
+        })
+    }
+}
+pub unsafe fn sift_rs_cur_andnot_seek(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    target: u32,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        run_cur_seek(ops, c, out_grp, err, |h, id| {
+            andnot_seek_lim(h, id, target, u32::MAX)
+        })
+    }
+}
+pub unsafe fn sift_rs_cur_seek_eq(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    gid: u32,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { run_cur_seek(ops, c, out_grp, err, |h, id| seek_eq(h, id, gid)) }
+}
+pub unsafe fn sift_rs_cur_peek_gid(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    target: u32,
+    out_gid: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
+    *out_gid = gid;
+    Ok(())
+}
+pub unsafe fn sift_rs_cur_peek_pages(
+    ops: &SiftCurHostOps,
+    c: *const SiftCur,
+    pages_out: *mut u64,
+    out_ok: &mut c_int,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let ops_v = *ops;
+        let mut host = FfiCurHost {
+            ops: ops_v,
+            tids_out: ptr::null_mut(),
+        };
+        let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
+        match res {
+            Some(pages) => {
+                ptr::copy_nonoverlapping(pages.as_ptr(), pages_out, 4);
+                *out_ok = 1;
+            }
+            None => *out_ok = 0,
+        }
+        Ok(())
+    }
+}
+pub unsafe fn sift_rs_cur_count(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    out_cnt: &mut u64,
+) -> Result<(), sift_host::SiftError> {
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
+    *out_cnt = total;
+    Ok(())
+}
+pub unsafe fn sift_rs_cur_tids(
+    ops: &SiftCurHostOps,
+    c: *mut SiftCur,
+    out_tids: *mut u64,
+    out_n: &mut usize,
+) -> Result<(), sift_host::SiftError> {
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: out_tids,
+    };
+    let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
+    *out_n = n;
+    Ok(())
+}

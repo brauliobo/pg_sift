@@ -17,8 +17,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 GATE = os.path.join(REPO, 'scripts', 'fast-gate.sh')
 ENV = {k: v for k, v in os.environ.items() if k != 'CI'}
 
-STAR, CLICK, COEXIST, JSONB = 'src/agg/sip_scan.c', 'src/agg/group/fast.c', 'src/agg/cost/model.c', 'src/col/shred/shred.c'
-COL, TABLE, BM25, GPU, SQL, SMOKE = 'src/col/codec/int.h', 'src/table/am.c', 'src/bm25/amscan.c', 'src/agg/gpu/cfg.h', 'sql/pg_sift--1.0.sql', 'src/new_thing.c'
+STAR, CLICK, COEXIST, JSONB = 'rust/crates/sift-pg-agg-plan/src/plan/star/probe_batch.rs', 'rust/crates/sift-pg-agg-exec/src/group/fast.rs', 'rust/crates/sift-cost/src/model.rs', 'rust/crates/sift-shred/src/lib.rs'
+COL, TABLE, BM25, GPU, SQL, SMOKE = 'include/col/hll.h', 'rust/crates/sift-pg-table/src/lib.rs', 'rust/crates/sift-pg-bm25/src/lib.rs', 'rust/crates/sift-gpu/src/lib.rs', 'sql/pg_sift--1.0.sql', 'src/new_thing.c'
 REGRESS = 'test/sql/agg/bucket.sql'
 AREAS = 'star clickbench coexist jsonb col table bm25 gpu sql smoke all'.split()
 
@@ -67,7 +67,7 @@ def table():
     yield one('gpu', files(GPU), lambda p: p['areas'] == ['gpu'] and has(p, 'plangate', 'corpus') and cmd(p, 'corpus', r'agg'))
     yield one('sql', files(SQL), lambda p: p['areas'] == ['sql'] and has(p, 'surface_sweep', 'corpus') and lacks(p, 'coldiff', 'txn_fuzz'))
 
-    yield one('union: the areas of many paths, each once', files(STAR, CLICK, 'src/agg/topn/topn.c'), lambda p: p['areas'] == ['star', 'clickbench'])
+    yield one('union: the areas of many paths, each once', files(STAR, CLICK, 'rust/crates/sift-pg-agg-exec/src/topn/node.rs'), lambda p: p['areas'] == ['star', 'clickbench'])
     yield one('union: a stage runs once', files(STAR, CLICK, BM25, TABLE), lambda p: len(p['steps']) == len(set(p['steps'])))
     yield one('union: the slices merge into one plangate', files(STAR, CLICK), lambda p: cmd(p, 'plangate', r'--slice star,clickbench\b'))
     yield one('union: one shapes_matrix for the facts of two areas', files(STAR, BM25), lambda p: p['steps'].count('shapes_matrix') == 1)
@@ -93,7 +93,7 @@ def table():
     yield one('the release library skips the regression lane', files(REGRESS, extra=('--format', 'release')), lambda p: 'regress' in p['skipped'])
 
     yield one('unmapped src runs smoke', files(SMOKE), lambda p: p['areas'] == ['smoke'] and has(p, 'corpus', 'plangate', 'surface_sweep', 'txn_fuzz'))
-    yield one('a core file runs smoke', files('src/core/cachebudget.c'), lambda p: p['areas'] == ['smoke'])
+    yield one('a core file runs smoke', files('include/core/cachebudget.h'), lambda p: p['areas'] == ['smoke'])
     yield one('the Makefile runs smoke', files('Makefile'), lambda p: p['areas'] == ['smoke'])
     yield one('smoke beside an area', files(STAR, SMOKE), lambda p: p['areas'] == ['star', 'smoke'])
     yield one('smoke is the smoke slice', files(SMOKE), lambda p: cmd(p, 'plangate', r'--slice smoke\b'))
@@ -115,14 +115,14 @@ def table():
     yield ('every area of the table plans a step', [area(a) for a in AREAS], lambda ps: all(p['rc'] == 0 and p['steps'] for p in ps))
     yield one('the format reaches the plan', files(STAR, extra=('--format', 'f1')), lambda p: 'format=f1' in p['out'] and has(p, 'plangate'))
 
-    yield one('--include-sql keeps the tests within 40 outside CI', files(STAR, CLICK, 'src/agg/topn/topn.c', 'src/agg/win/carry.c', extra=('--include-sql',)),
+    yield one('--include-sql keeps the tests within 40 outside CI', files(STAR, CLICK, 'rust/crates/sift-pg-agg-exec/src/topn/node.rs', 'postgres/exec/agg/window.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and len(p['sql']) <= 40 and ('regress' in p['steps']) == bool(p['sql']))
     yield one('without --include-sql a src file runs no test/sql', files(STAR), lambda p: p['sql'] == [] and lacks(p, 'regress'))
     yield one('--include-sql runs the test/sql edited', files(REGRESS, extra=('--include-sql',)), lambda p: 'agg/bucket' in p['sql'])
-    yield one('--include-sql resolves moved src/agg/plan/cte_read_body.c', files('src/agg/plan/cte_read_body.c', extra=('--include-sql',)),
+    yield one('--include-sql resolves moved postgres/plan/path/cte.c', files('postgres/plan/path/cte.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and 'regress' in p['steps'] and len(p['sql']) > 0)
     yield one('edited SQL precedes pinned and measured tests before the 40-case cap',
-              files(REGRESS, 'src/col/f1/amscan/cost.c', extra=('--include-sql',)),
+              files(REGRESS, 'postgres/exec/scan/index.c', extra=('--include-sql',)),
               lambda p: p['rc'] == 0 and len(p['sql']) == 40 and p['sql'][0] == 'agg/bucket')
     yield one('F2-only SQL runs on lane 5 with format=f2',
               files('test/sql/col/f2/index_format_compat.sql', extra=('--format', 'f2')),
@@ -155,9 +155,9 @@ def main():
             ps[0]['out'] = f'{type(e).__name__}: {e}\n{ps[0]["out"]}'
         if not good:
             fails.append(f'FAIL: {name} ({" ".join(argsets[0])})\n    ' + '\n    '.join((ps[0]['out'] + ps[0]['err']).splitlines()[:12]))
-    ci_moved = run(files('src/core/f2/col_delta/col_delta.c', extra=('--include-sql',)), extra_env={'CI': '1'})
-    if 'agg/hybrid/or' not in ci_moved['sql']:
-        fails.append('FAIL: CI=1 --include-sql for moved src/core/f2/col_delta/col_delta.c missed agg/hybrid/or')
+    ci_moved = run(files('postgres/plan/path/cte.c', extra=('--include-sql',)), extra_env={'CI': '1'})
+    if 'agg/hybrid/or_params_dual' not in ci_moved['sql']:
+        fails.append('FAIL: CI=1 --include-sql for moved postgres/plan/path/cte.c missed agg/hybrid/or_params_dual')
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     subprocess.run([GATE, '--dry-run', '--files', STAR, COL, REGRESS], capture_output=True, env=ENV, cwd=REPO)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)

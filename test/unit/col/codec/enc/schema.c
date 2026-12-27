@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "col/compress.h"
+#include "col/ffi.h"
 #include "int.h"
 
 static bool

@@ -1,0 +1,332 @@
+use crate::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
+pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use crate::common::check_host_st;
+use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
+use crate::core::batch_unit::sift_rs_cunit_decode;
+use crate::core::unit_find::sift_rs_cunit_find_addrs;
+use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_find_hits};
+use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
+pub(super) use crate::leaf::segment_callbacks::{
+    sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_found_cb,
+    sift_r3_call_freeze_cb, sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear,
+};
+use crate::seg::core::{
+    cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl,
+};
+use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
+use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
+pub use crate::seg::vers_live::SiftColVerSumC;
+use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
+use crate::seg::{SiftColSegmentC, seg_corrupt};
+use crate::table::col::dict::SiftCDictC;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::host_result;
+#[inline]
+pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
+    (seg.entry.flags & crate::abi::bm::SIFT_SEG_VERS) != 0
+}
+#[inline]
+pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
+    !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
+}
+pub(crate) unsafe fn decode_unit_impl(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    dst: *mut SiftColBatchC,
+    want: *const bool,
+    rows: *const u32,
+    m: u32,
+    freeze: *const c_void,
+    arg: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        let s = &*seg;
+        let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
+        let mut v = SiftCUnitViewC::default();
+        let dirty = unit_dirty_impl(seg, u)?;
+        let mut eb = SiftErrBuf::default();
+        if want.is_null() {
+            let mut len = 0u32;
+            let rec = cseg_unit_impl(seg, u, &mut len)?;
+            if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
+                return Err(seg_corrupt(format!(
+                    "Unit {u} (SB {}) does not parse.",
+                    r.id
+                )));
+            }
+        } else if !cseg_unit_view_impl(seg, u, &mut v)? {
+            return Err(seg_corrupt(format!(
+                "Unit {u} (SB {}) does not parse.",
+                r.id
+            )));
+        }
+        let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
+        for (c, slot) in dicts.iter_mut().enumerate() {
+            if !want.is_null() {
+                let wc = *want.add(c);
+                if wc {
+                    let clen = *v.chunk_len.add(c);
+                    if clen > 0 {
+                        let coff = *v.chunk_off.add(c);
+                        cseg_unit_fill_impl(seg, u, coff, clen)?;
+                    }
+                    *slot = cseg_dict_impl(seg, c as c_int)?;
+                }
+            } else {
+                let mut d = ptr::null_mut();
+                sift_rs_cseg_dict_stream(seg, c as c_int, &mut d)?;
+                *slot = d;
+            }
+        }
+        sift_cbatch_reset(dst, r.id);
+        (*dst).keyed = v.keyed;
+        let nw = crate::seg::net::col_nwords(r.nrows).max(8);
+        let mut live = vec![0u64; nw];
+        if !rows.is_null() {
+            host_result!(sift_rs_cunit_decode(
+                &v,
+                r.id,
+                dicts.as_ptr(),
+                ptr::null(),
+                rows,
+                m,
+                want,
+                dst
+            ))?;
+        } else {
+            cseg_live_impl(seg, u, live.as_mut_ptr())?;
+            check_host_st(
+                sift_rs_cunit_decode(
+                    &v,
+                    r.id,
+                    dicts.as_ptr(),
+                    if dirty { live.as_ptr() } else { ptr::null() },
+                    ptr::null(),
+                    0,
+                    want,
+                    dst,
+                    &mut eb,
+                ),
+                &eb,
+            )?;
+        }
+        if want.is_null() && u + 1 == s.nsb {
+            cseg_dict_release_impl(seg)?;
+        }
+        if want.is_null() && seg_has_vers(s) {
+            let mut sum = SiftColVerSumC::default();
+            sift_rs_cseg_ver_sum(seg, u, &mut sum as *mut SiftColVerSumC)?;
+            if sum.any {
+                let mut xm = vec![0u32; r.nrows as usize];
+                let mut cm = vec![0u32; r.nrows as usize];
+                sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+                let mut k = 0u32;
+                for i in 0..r.nrows {
+                    if dirty && ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
+                        continue;
+                    }
+                    let mut x = xm[i as usize];
+                    let c = cm[i as usize];
+                    if x != 0 && !freeze.is_null() {
+                        let frz = sift_r3_call_freeze_cb(freeze, arg, x, c)?;
+                        if frz {
+                            x = 0;
+                        }
+                    }
+                    sift_cbatch_set_ver(dst, k, x, c);
+                    k += 1;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
+    if ovf.is_null() {
+        return false;
+    }
+    for w in 0..(n as usize).div_ceil(64) {
+        if unsafe { *ovf.add(w) } != 0 {
+            return true;
+        }
+    }
+    false
+}
+pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
+    unsafe {
+        let ncols = (*b.schema).ncols as usize;
+        for c in 0..ncols {
+            let v = &*b.col.add(c);
+            if v.ovf.is_null() {
+                continue;
+            }
+            let parent = (*(*b.schema).cols.add(c)).parent;
+            let (lo, hi) = if parent < 0 {
+                (r, r + 1)
+            } else {
+                let pcol = &*b.col.add(parent as usize);
+                (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1))
+            };
+            for i in lo..hi {
+                if bit_test(v.ovf, i) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+pub(super) fn keys_from_block(keys: &[u64], blk: u64) -> usize {
+    let target = blk << 16;
+    keys.partition_point(|&k| k < target)
+}
+pub(super) unsafe fn unit_live_rows(
+    seg: *mut SiftColSegmentC,
+    u: u32,
+    keys: &[u64],
+    idx: *const c_void,
+    rows: *mut u32,
+    at: *mut u64,
+    live: *mut u64,
+    v: *mut SiftCUnitViewC,
+) -> Result<u32, SiftError> {
+    unsafe {
+        let s = &*seg;
+        let r = &*s.sbdir.add(u as usize);
+        if !cseg_unit_view_impl(seg, u, v)? {
+            return Err(seg_corrupt(format!(
+                "Unit {u} (SB {}) does not parse.",
+                r.id
+            )));
+        }
+        let vr = &*v;
+        let blk0 = if vr.keyed {
+            u64::from(vr.kblk0)
+        } else {
+            u64::from(r.id) * (SIFT_SB_PAGES as u64)
+        };
+        let blk1 = if vr.keyed {
+            u64::from(vr.kblk1) + 1
+        } else {
+            u64::from(r.id + 1) * (SIFT_SB_PAGES as u64)
+        };
+        let lo = keys_from_block(keys, blk0);
+        let hi = keys_from_block(keys, blk1);
+        if lo == hi {
+            return Ok(0);
+        }
+        let mut nr = 0u32;
+        if !idx.is_null() && vr.keyed {
+            sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr)?;
+        } else {
+            sift_rs_cunit_find_hits(
+                v,
+                r.id,
+                opt_slice(keys[lo..].as_ptr(), ((hi - lo) as u32) as usize),
+                (hi - lo) as u32,
+                opt_slice_mut(rows, ((hi - lo) as u32) as usize),
+                opt_slice_mut(at, ((hi - lo) as u32) as usize),
+                &mut nr,
+            )?;
+        }
+        cseg_live_impl(seg, u, live)?;
+        let mut nl = 0u32;
+        for i in 0..(nr as usize) {
+            let row = *rows.add(i);
+            if (*live.add((row / 64) as usize) >> (row % 64)) & 1 != 0 {
+                *rows.add(nl as usize) = row;
+                *at.add(nl as usize) = *at.add(i);
+                nl += 1;
+            }
+        }
+        Ok(nl)
+    }
+}
+pub use super::maint_exports::*;
+#[inline]
+fn xid_precedes(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) < 0
+}
+pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    unsafe {
+        let s = &*seg;
+        let pv = &*s.priv_ptr;
+        if pv.vers_len == 0 || !seg_has_vers(s) {
+            return Ok(());
+        }
+        let vu = vers_units_impl(seg)?;
+        let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
+        let (mut lo, mut hi, mut any) = (0u32, 0u32, false);
+        for u in 0..s.nsb {
+            let v = &*vu.add(u as usize);
+            if (v.flags & VU_VEC) == 0 {
+                if v.xmin_lo != 0 || v.xmin_hi != 0 || v.cmin_hi != 0 || (v.flags & VU_FROZEN) != 0
+                {
+                    return Err(seg_corrupt(format!(
+                        "Unit {u} has no versions but a summary of them."
+                    )));
+                }
+                continue;
+            }
+            let n = (*s.sbdir.add(u as usize)).nrows;
+            sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
+            let (mut ulo, mut uhi, mut cmax, mut flags) = (0u32, 0u32, 0u32, 0u32);
+            let mut first = true;
+            for i in 0..(n as usize) {
+                if xm[i] == 0 {
+                    flags |= VU_FROZEN;
+                    if cm[i] != 0 {
+                        return Err(seg_corrupt(format!(
+                            "Row {i} of unit {u} is frozen and has a command."
+                        )));
+                    }
+                    continue;
+                }
+                if first || xid_precedes(xm[i], ulo) {
+                    ulo = xm[i];
+                }
+                if first || xid_precedes(uhi, xm[i]) {
+                    uhi = xm[i];
+                }
+                cmax = cmax.max(cm[i]);
+                first = false;
+            }
+            if first
+                || ulo != v.xmin_lo
+                || uhi != v.xmin_hi
+                || cmax != v.cmin_hi
+                || flags != (v.flags & VU_FROZEN)
+            {
+                return Err(seg_corrupt(format!(
+                    "The summary of the versions of unit {u} (xmin {}..{}, cmin up to {}) is not what its vectors hold.",
+                    v.xmin_lo, v.xmin_hi, v.cmin_hi
+                )));
+            }
+            if !any || xid_precedes(ulo, lo) {
+                lo = ulo;
+            }
+            if !any || xid_precedes(hi, uhi) {
+                hi = uhi;
+            }
+            any = true;
+            crate::pg::error::check_interrupts()?;
+        }
+        if !any
+            || lo != pv.vmin
+            || hi != pv.vmax
+            || ((s.entry.flags & SIFT_SEG_VERS) != 0 && s.entry.reserved != lo)
+        {
+            return Err(seg_corrupt(format!(
+                "The smallest xmin of the entry ({}) and the range of the version section ({}..{}) are not what the vectors ({lo}..{hi}) say.",
+                s.entry.reserved, pv.vmin, pv.vmax
+            )));
+        }
+        Ok(())
+    }
+}

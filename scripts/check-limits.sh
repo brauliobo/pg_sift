@@ -187,7 +187,8 @@ LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
 def ev(expr, rel, defs, depth=0):
     if depth > 12:
         raise ValueError('macro nesting too deep')
-    e = re.sub(r'\bUINT64CONST\s*\(', '(', expr)
+    e = re.sub(r'\b\d[\d_]*\d\b', lambda m: m.group(0).replace('_', ''), expr)
+    e = re.sub(r'\bUINT64CONST\s*\(', '(', e)
     e = re.sub(r'\boffsetof\(\s*(\w+)\s*,\s*([\w.]+)\s*\)', lambda m: str(OFFSETOF[m[1], m[2]]), e)
     e = re.sub(r'\bsizeof\s*\(\s*(%s)\s*\)' % '|'.join(SIZEOF), lambda m: str(SIZEOF[m.group(1)]), e)
     e = re.sub(r'\bMAXALIGN\(([^()]*)\)', r'((\1 + 7) & ~7)', e)
@@ -258,30 +259,26 @@ def parse_limits_h(limits_h_path):
 
 def list_src_files(root):
     src = os.path.join(root, 'src')
-    if os.path.isdir(os.path.join(root, '.git')):
-        out = subprocess.check_output(['git', '-C', root, 'ls-files', 'src/*.c', 'src/*.h'], text=True)
-        files = [f[len('src/'):] for f in out.splitlines() if f]
-        # include untracked source files if any
-        for dp, _, fns in os.walk(src):
-            for fn in fns:
-                if fn.endswith(('.c', '.h')):
-                    rel = os.path.relpath(os.path.join(dp, fn), src)
-                    if rel not in files:
-                        files.append(rel)
-        return sorted(set(files))
+    inc = os.path.join(root, 'include')
+    pg_inc = os.path.join(root, 'postgres', 'include')
     res = []
-    for dp, _, fns in os.walk(src):
-        for fn in sorted(fns):
-            if fn.endswith(('.c', '.h')):
-                res.append(os.path.relpath(os.path.join(dp, fn), src))
-    return res
+    for base_d, rel_base in ((src, src), (inc, inc), (pg_inc, pg_inc), (os.path.join(root, 'postgres'), root)):
+        if not os.path.isdir(base_d):
+            continue
+        for dp, _, fns in os.walk(base_d):
+            if base_d == os.path.join(root, 'postgres') and (dp == pg_inc or dp.startswith(pg_inc + os.sep)):
+                continue
+            for fn in sorted(fns):
+                if fn.endswith(('.c', '.h')):
+                    res.append(os.path.relpath(os.path.join(dp, fn), rel_base))
+    return sorted(set(res))
 
 
 def list_test_files(root):
     test_dir = os.path.join(root, 'test')
     if not os.path.isdir(test_dir):
         return []
-    if os.path.isdir(os.path.join(root, '.git')):
+    if os.path.exists(os.path.join(root, '.git')):
         out = subprocess.check_output(['git', '-C', root, 'ls-files', 'test/'], text=True)
         files = {os.path.join(root, f) for f in out.splitlines() if f}
         for sub in ('sql', 'unit', 't'):
@@ -305,10 +302,12 @@ def list_test_files(root):
 
 def check_repo(root, check_tests=True):
     src = os.path.join(root, 'src')
+    inc = os.path.join(root, 'include')
+    pg_inc = os.path.join(root, 'postgres', 'include')
     errors = []
-    limits_h = os.path.join(src, 'core', 'limits.h')
+    limits_h = os.path.join(inc, 'core', 'limits.h') if os.path.exists(os.path.join(inc, 'core', 'limits.h')) else os.path.join(src, 'core', 'limits.h')
     if not os.path.exists(limits_h):
-        return ['missing src/core/limits.h']
+        return ['missing include/core/limits.h']
 
     rows, parse_errs = parse_limits_h(limits_h)
     errors.extend(parse_errs)
@@ -319,7 +318,14 @@ def check_repo(root, check_tests=True):
     all_src_words = {}  # file_rel -> set of words outside #define NAME lines and limits.{h,c}
     src_texts = {}
     for rel in src_files:
-        path = os.path.join(src, rel)
+        if rel.startswith('postgres/'):
+            path = os.path.join(root, rel)
+        elif os.path.exists(os.path.join(inc, rel)):
+            path = os.path.join(inc, rel)
+        elif os.path.exists(os.path.join(pg_inc, rel)):
+            path = os.path.join(pg_inc, rel)
+        else:
+            path = os.path.join(src, rel)
         raw = read(path)
         text = strip_comments(raw)
         src_texts[rel] = text
@@ -346,26 +352,52 @@ def check_repo(root, check_tests=True):
                 sites.append((rel, text.count('\n', 0, m.start()) + 1, m.group(1), m.group(2).strip(),
                               m.group(0).startswith('sift_limit_or')))
 
+    rust_dir = os.path.join(root, 'rust')
+    rust_defs = {}
+    if os.path.isdir(rust_dir):
+        for dp, _, fns in os.walk(rust_dir):
+            for fn in sorted(fns):
+                if not fn.endswith('.rs'):
+                    continue
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, root)
+                text = strip_comments(read(p))
+                for m in re.finditer(r'^[ \t]*(?:pub(?:\([^)]*\))?[ \t]+)?const[ \t]+([A-Z][A-Z0-9_]*)[ \t]*:[^=]+=[ \t]*([^;]+);', text, re.M):
+                    rust_defs.setdefault(m.group(1), []).append((rel, text.count('\n', 0, m.start()) + 1, m.group(2).strip(), False))
+                for tok in re.findall(r'\b[A-Za-z_]\w*\b', text):
+                    all_src_words.setdefault(tok, set()).add(rel)
+                for m in re.finditer(r'\b(?:host_limit|opt_limit|f1_limit|f1_limit_get|sift_host_limit_get|sift_r3_f1_limit_get|limit_get)\(\s*(?:c"(\w+)"|b"(\w+)\\0")', text):
+                    rid = m.group(1) or m.group(2)
+                    sites.append((rel, text.count('\n', 0, m.start()) + 1, rid, '', True))
+
     ids = [r['id'] for r in rows]
     for r in rows:
         if ids.count(r['id']) > 1:
             errors.append('limits.h: id %s is duplicated' % r['id'])
+        pool = rust_defs if r['file'].startswith('rust/') else defs
         try:
-            r['v'] = ev(r['value'], r['file'], defs)
+            r['v'] = ev(r['value'], r['file'], pool)
         except Exception as ex:
             errors.append('limits.h: %s: %s' % (r['id'], ex))
             r['v'] = 0
-        target_path = os.path.join(src, r['file'])
+        if r['file'].startswith(('rust/', 'postgres/', 'include/')):
+            target_path = os.path.join(root, r['file'])
+        elif os.path.exists(os.path.join(inc, r['file'])):
+            target_path = os.path.join(inc, r['file'])
+        elif os.path.exists(os.path.join(pg_inc, r['file'])):
+            target_path = os.path.join(pg_inc, r['file'])
+        else:
+            target_path = os.path.join(src, r['file'])
         if not os.path.exists(target_path):
-            errors.append('limits.h: %s: src/%s does not exist' % (r['id'], r['file']))
+            errors.append('limits.h: %s: %s does not exist' % (r['id'], r['file']))
         elif r['macro'] != '-':
-            d = [d for d in defs.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
+            d = [d for d in pool.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
             if not d:
-                errors.append('limits.h: %s: %s is not defined in src/%s' % (r['id'], r['macro'], r['file']))
+                errors.append('limits.h: %s: %s is not defined in %s' % (r['id'], r['macro'], r['file'] if r['file'].startswith(('rust/', 'postgres/')) else 'src/' + r['file']))
             else:
                 try:
-                    if ev(d[0][2], r['file'], defs) != r['v']:
-                        errors.append('limits.h: %s: value %s differs from #define %s %s in src/%s' % (
+                    if ev(d[0][2], r['file'], pool) != r['v']:
+                        errors.append('limits.h: %s: value %s differs from #define %s %s in %s' % (
                             r['id'], r['value'], r['macro'], d[0][2], r['file']))
                 except Exception as ex:
                     errors.append('limits.h: %s: %s' % (r['id'], ex))
@@ -383,12 +415,13 @@ def check_repo(root, check_tests=True):
                 errors.append('limits.allow:%d: %s has no reason' % (n, name))
             if name in registered:
                 errors.append('limits.allow:%d: %s is already registered in limits.h' % (n, name))
-            if not [d for d in defs.get(name, []) if not d[3]]:
+            if not [d for d in defs.get(name, []) if not d[3] and not d[0].startswith('rust/')]:
                 errors.append('limits.allow:%d: %s is not defined in src/' % (n, name))
             allow[name] = why
     for name, ds in sorted(defs.items()):
-        if LIMIT_NAME.search(name) and not name.endswith('_H') and name not in registered and name not in allow and any(not d[3] for d in ds):
-            d = [d for d in ds if not d[3]][0]
+        c_ds = [d for d in ds if not d[3] and not d[0].startswith('rust/')]
+        if LIMIT_NAME.search(name) and not name.endswith('_H') and name not in registered and name not in allow and c_ds:
+            d = c_ds[0]
             errors.append('src/%s:%d: %s is not in limits.h or scripts/gen/limits.allow' % (d[0], d[1], name))
 
     # Hook sites vs hooked=1 & live caller check

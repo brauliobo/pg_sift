@@ -1,4 +1,4 @@
 =scaling_c	^scaling-c$
-^(test/scaling/|src/(col/|table/|agg/|core/(cache|steps|retry))|scripts/check/scaling-ops\.sh$)	{scaling_c}
+^(test/scaling/|include/(col|agg)/|postgres/(am/|buf/|exec/|plan/|ast/)|rust/crates/sift-(col-|f1-|f2-|agg-|table-|pg-(col|f1|f2-|agg-|table|runtime))|scripts/check/scaling-ops\.sh$)	{scaling_c}
 ^scripts/build/source-snapshot\.sh$	^(hardened|assert|valgrind)$
 ^scripts/build/port-isa\.sh$	gh:sqlite|gh:mariadb

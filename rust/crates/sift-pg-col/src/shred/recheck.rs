@@ -1,0 +1,352 @@
+#[cfg(feature = "testing")]
+use crate::c::sift_host_alloc;
+use crate::c::sift_host_free;
+use crate::host::types::CSiftShredSpec;
+use crate::{common::SRC_JSONCAST, common::SRC_TEXTIO};
+use crate::{
+    shred::abi::CSiftShred, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,
+    shred::abi::SIFT_SHRED_FLOAT8, shred::abi::SIFT_SHRED_INT2, shred::abi::SIFT_SHRED_INT4,
+    shred::abi::SIFT_SHRED_INT8, shred::abi::SIFT_SHRED_T_ELEM, shred::abi::SIFT_SHRED_T_LEAF,
+    shred::abi::SIFT_SHRED_T_LIST, shred::abi::SIFT_SHRED_T_OBJECT, shred::abi::is_textual,
+};
+use crate::{
+    shred::core::shred_bool_impl, shred::core::shred_null_impl, shred::core::shred_string_impl,
+    shred::core::shred_value_f64_impl, shred::core::shred_value_i64_impl,
+};
+use crate::{
+    shred::exports::sift_shred_at_root, shred::exports::sift_shred_poison,
+    shred::exports::sift_shred_target,
+};
+use crate::{
+    shred::pg::CR3JsonbVal, shred::pg::JBV_BINARY, shred::pg::JBV_BOOL, shred::pg::JBV_NULL,
+    shred::pg::JBV_NUMERIC, shred::pg::JBV_STRING,
+};
+use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ptr;
+use sift_abi::HostMemCtx;
+use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
+#[cfg(feature = "testing")]
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+const SRG_RECORDSET: u8 = 1;
+const ERRCODE_INVALID_PARAM_TAG: c_int = 1;
+const ERRCODE_NUMERIC_OUT_OF_RANGE_TAG: c_int = 2;
+/// C-ABI mirror of `SiftShredRecheck` in `src/col/shred/ffi.h`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftShredRecheck {
+    pub spec: *const CSiftShredSpec,
+    pub col: *mut u8,
+    pub grp: *mut u8,
+    pub in_fns: *mut c_void,
+    pub err: *mut c_void,
+    pub poison_grp: c_int,
+    pub err_cx: *mut HostMemCtx,
+}
+const _: () = assert!(core::mem::size_of::<CSiftShredRecheck>() == 56);
+#[cfg(feature = "testing")]
+use crate::shred::host::sift_r3_recheck_init_fmgr;
+use crate::{
+    shred::host::sift_r3_jb_container_is_array, shred::host::sift_r3_memctx_reset,
+    shred::host::sift_r3_numeric_out, shred::host::sift_r3_recheck_format_type,
+    shred::host::sift_r3_recheck_input_call_safe,
+    shred::host::sift_r3_recheck_json_null_cast_raises, shred::host::sift_r3_recheck_numeric_int8,
+    shred::host::sift_r3_recheck_save_error, shred::host::sift_r3_recheck_value_text,
+};
+fn leaf_type(t: c_int) -> u32 {
+    match t {
+        SIFT_SHRED_INT2 => INT2OID,
+        SIFT_SHRED_INT4 => INT4OID,
+        SIFT_SHRED_INT8 => INT8OID,
+        SIFT_SHRED_FLOAT4 => FLOAT4OID,
+        _ => FLOAT8OID,
+    }
+}
+unsafe fn keep_error(rc: &mut CSiftShredRecheck, edata: *mut sift_abi::PgErrorData) {
+    if rc.err.is_null() {
+        rc.err = edata.cast();
+    }
+}
+fn save_error(rc: &mut CSiftShredRecheck, code_tag: c_int, msg: &str) -> Result<(), SiftError> {
+    unsafe {
+        let mut buf = Vec::with_capacity(msg.len() + 1);
+        buf.extend_from_slice(msg.as_bytes());
+        buf.push(0);
+        let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
+        })?;
+        keep_error(rc, edata);
+        Ok(())
+    }
+}
+unsafe fn convert(
+    sh: *mut CSiftShred,
+    rc: &mut CSiftShredRecheck,
+    col: c_int,
+    text: *mut c_char,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        let (mut ok, mut ival, mut fval) = (false, 0i64, 0.0f64);
+        let edata = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_input_call_safe(
+                rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
+            )
+        })?;
+        if !ok {
+            keep_error(rc, edata);
+            let grp = (*(*rc.spec).cols.add(col as usize)).group;
+            if grp >= 0 && *rc.grp.add(grp as usize) == SRG_RECORDSET {
+                rc.poison_grp = grp;
+            }
+            return Ok(false);
+        }
+        match ty {
+            SIFT_SHRED_BOOL | SIFT_SHRED_INT2 | SIFT_SHRED_INT4 | SIFT_SHRED_INT8 => {
+                shred_value_i64_impl(sh, ival)?;
+            }
+            _ => {
+                let f = if fval == 0.0 { 0.0 } else { fval };
+                shred_value_f64_impl(sh, f)?;
+            }
+        }
+        Ok(true)
+    }
+}
+fn format_type_string(to: u32) -> Result<String, SiftError> {
+    unsafe {
+        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_format_type(to, output, eb)
+        })?;
+        let s = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        sift_host_free(raw);
+        Ok(s)
+    }
+}
+fn cast_error(rc: &mut CSiftShredRecheck, v: &CR3JsonbVal, to: u32) -> Result<(), SiftError> {
+    unsafe {
+        let kind = match v.ty {
+            JBV_STRING => "string",
+            JBV_BOOL => "boolean",
+            JBV_NULL => "null",
+            _ => {
+                if sift_r3_jb_container_is_array(v.ptr) {
+                    "array"
+                } else {
+                    "object"
+                }
+            }
+        };
+        let tname = format_type_string(to)?;
+        let msg = format!("cannot cast jsonb {kind} to type {tname}");
+        save_error(rc, ERRCODE_INVALID_PARAM_TAG, &msg)
+    }
+}
+unsafe fn cast_number(
+    sh: *mut CSiftShred,
+    rc: &mut CSiftShredRecheck,
+    col: c_int,
+    num: *const c_void,
+    to: u32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        if to == FLOAT4OID || to == FLOAT8OID {
+            let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                sift_r3_numeric_out(num, output, eb)
+            })?;
+            return convert(sh, rc, col, text);
+        }
+        let mut err_flag = false;
+        let i = sift_r3_recheck_numeric_int8(num, &mut err_flag);
+        let out_of_range = err_flag
+            || (to == INT4OID && i != i64::from(i as i32))
+            || (to == INT2OID && i != i64::from(i as i16));
+        if out_of_range {
+            let tname = format_type_string(to)?;
+            let msg = format!("{tname} out of range");
+            save_error(rc, ERRCODE_NUMERIC_OUT_OF_RANGE_TAG, &msg)?;
+            return Ok(false);
+        }
+        let ty = (*(*rc.spec).cols.add(col as usize)).ty;
+        if ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8 {
+            shred_value_f64_impl(sh, i as f64)?;
+        } else {
+            shred_value_i64_impl(sh, i)?;
+        }
+        Ok(true)
+    }
+}
+unsafe fn recheck_leaf(
+    sh: *mut CSiftShred,
+    v: &CR3JsonbVal,
+    rc: &mut CSiftShredRecheck,
+    col: c_int,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let (mode, ty) = (
+            *rc.col.add(col as usize),
+            (*(*rc.spec).cols.add(col as usize)).ty,
+        );
+        if mode == SRC_JSONCAST {
+            let to = leaf_type(ty);
+            if v.ty == JBV_NUMERIC {
+                return cast_number(sh, rc, col, v.ptr, to);
+            }
+            let null_raises = sift_r3_recheck_json_null_cast_raises();
+            if v.ty != JBV_NULL || null_raises {
+                cast_error(rc, v, to)?;
+                if v.ty == JBV_NULL {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        if mode != SRC_TEXTIO || v.ty == JBV_NULL {
+            return Ok(false);
+        }
+        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_value_text(v, output, eb)
+        })?;
+        if !is_textual(ty) {
+            return convert(sh, rc, col, text);
+        }
+        let len = CStr::from_ptr(text).to_bytes().len() as c_int;
+        (*sh).any_length = true;
+        let res = shred_string_impl(sh, text, len);
+        sift_host_free(text);
+        (*sh).any_length = false;
+        res?;
+        Ok(true)
+    }
+}
+pub unsafe fn recheck_value_impl(
+    sh: *mut CSiftShred,
+    v: &CR3JsonbVal,
+    rc: &mut CSiftShredRecheck,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let arr = v.ty == JBV_BINARY && sift_r3_jb_container_is_array(v.ptr);
+        let obj = v.ty == JBV_BINARY && !arr;
+        let mut id = 0;
+        match sift_shred_target(sh, &mut id) {
+            SIFT_SHRED_T_LEAF => recheck_leaf(sh, v, rc, id),
+            SIFT_SHRED_T_OBJECT => {
+                if sift_shred_at_root(sh) && (arr || v.ty != JBV_BINARY) {
+                    return Ok(true);
+                }
+                if !arr {
+                    return Ok(false);
+                }
+                shred_null_impl(sh)?;
+                Ok(true)
+            }
+            SIFT_SHRED_T_ELEM => {
+                if obj {
+                    return Ok(false);
+                }
+                if *rc.grp.add(id as usize) == SRG_RECORDSET {
+                    save_error(
+                        rc,
+                        ERRCODE_INVALID_PARAM_TAG,
+                        "argument of jsonb_to_recordset must be an array of objects",
+                    )?;
+                    rc.poison_grp = id;
+                }
+                shred_null_impl(sh)?;
+                Ok(true)
+            }
+            SIFT_SHRED_T_LIST => {
+                if arr || *rc.grp.add(id as usize) != SRG_RECORDSET {
+                    return Ok(false);
+                }
+                save_error(
+                    rc,
+                    ERRCODE_INVALID_PARAM_TAG,
+                    "cannot call jsonb_to_recordset on a non-array",
+                )?;
+                if v.ty != JBV_NULL {
+                    return Ok(false);
+                }
+                shred_bool_impl(sh, false)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+}
+pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRecheck) {
+    unsafe {
+        if (*rc).poison_grp >= 0 {
+            sift_shred_poison(sh);
+            (*rc).poison_grp = -1;
+        }
+    }
+}
+#[cfg(feature = "testing")]
+pub unsafe fn sift_rs_shred_recheck_create(
+    mcxt: *mut HostMemCtx,
+    spec: *const CSiftShredSpec,
+    out: &mut *mut CSiftShredRecheck,
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        let rc_ptr = sift_host_alloc(
+            mcxt,
+            ptr::null_mut(),
+            core::mem::size_of::<CSiftShredRecheck>(),
+            8,
+            true,
+            &mut eb,
+        )
+        .cast::<CSiftShredRecheck>();
+        if rc_ptr.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let (ncols, ngroups) = (
+            (*spec).ncols.max(1) as usize,
+            (*spec).ngroups.max(1) as usize,
+        );
+        let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
+        if col.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let grp = sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb).cast::<u8>();
+        if grp.is_null() {
+            return Err(SiftError::from_err_buf(
+                SiftStatus::from_u32(eb.status),
+                &eb,
+            ));
+        }
+        let mut err_cx = ptr::null_mut();
+        let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
+        })?;
+        *rc_ptr = CSiftShredRecheck {
+            spec,
+            col,
+            grp,
+            in_fns,
+            err: ptr::null_mut(),
+            poison_grp: 0,
+            err_cx,
+        };
+        *out = rc_ptr;
+        Ok(())
+    }
+}
+pub unsafe fn sift_shred_recheck_begin(rc: *mut CSiftShredRecheck) {
+    if rc.is_null() {
+        return;
+    }
+    unsafe {
+        sift_r3_memctx_reset((*rc).err_cx);
+        (*rc).err = ptr::null_mut();
+        (*rc).poison_grp = -1;
+    }
+}

@@ -2,7 +2,7 @@
  * test/bench_on/host.c - the calls of the server the standalone harnesses make (allocation, sort, ereport), linked into each by test/bench_on/run.sh: an error raised fails the run.
  */
 #include "postgres.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 
 #include <stdio.h>
 #include <stdlib.h>

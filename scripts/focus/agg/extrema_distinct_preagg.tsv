@@ -1,1 +1,1 @@
-agg/extrema_distinct_preagg	src/agg/plan/kind.c:distinct_int_extrema src/agg/plan/kind.c:sift_agg_agg_kind src/agg/plan/plan.c:sift_agg_compile_agg_native
+agg/extrema_distinct_preagg	src/agg/plan/plan.c:sift_agg_compile_agg_native src/host_pg/plan_bridge_rules.c:distinct_int_extrema src/host_pg/plan_bridge_rules.c:sift_agg_agg_kind

@@ -16,6 +16,13 @@ GRANT MAINTAIN ON pr TO sift_t_maint;
 -- a role that can only read the table (and use the schema) is refused every one of them
 SET ROLE sift_t_reader;
 SELECT count(*) FROM pr WHERE body @@> 'alpha';
+DO $$
+BEGIN
+    PERFORM sift.promote('pr_idx');
+    RAISE EXCEPTION 'expected permission denied';
+EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+END $$;
 SELECT sift.promote('pr_idx');
 SELECT sift.merge('pr_idx');
 SELECT sift.merge('pr_idx', true);

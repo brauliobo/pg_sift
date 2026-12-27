@@ -5,12 +5,58 @@
  */
 #include "postgres.h"
 
-#include "agg/par/keytab.h"
-#include "core/par/pool.h"
+#include "agg/par/ffi.h"
+#include "core/sift.h"
+
+#include "core/scan_types.h"
 #include "dist.h"
 #include "host.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
+
+/* The number of a key (its word) of a direct table; SIFT_KEYTAB_NONE when it is out of the range */
+static inline uint32
+sift_keytab_direct_id(const SiftKeyTab *t, uint64 word)
+{
+	const uint64 at = word - t->direct_lo;
+
+	return at < t->direct_n ? (uint32) at : SIFT_KEYTAB_NONE;
+}
+
+static inline uint32
+sift_keytab_intern(SiftKeyTab *t, const SiftTabKey *k)
+{
+	return t->direct_n != 0 ? sift_keytab_direct_id(t, k->w[0]) : sift_keytab_intern_hashed(t, k);
+}
+
+static inline uint64 *
+sift_keytab_at(const SiftKeyTab *t, uint32 id)
+{
+	return t->ent + (size_t) id * t->ew;
+}
+
+static inline uint64 *
+sift_keytab_pay(const SiftKeyTab *t, uint64 *e)
+{
+	return e + t->payoff;
+}
+
+/* Brings in the slot of a hash, and (once that has arrived) the entry its slot holds: the keys of a batch are looked up a few at a time ahead */
+
+static inline SiftTabKey
+sift_keytab_key(const uint64 *e)
+{
+	return (SiftTabKey) {.h = e[0],.w = e + SIFT_KEY_HEAD,.p = (const uint8 *) (uintptr_t) e[1],.len = (uint32) e[2]};
+}
+
+/* The number, in t, of the key of entry e of a table of the shape of t (a table that borrows takes the bytes of e as they are) */
+static inline uint32
+sift_keytab_intern_of(SiftKeyTab *t, const uint64 *e)
+{
+	const SiftTabKey k = sift_keytab_key(e);
+
+	return sift_keytab_intern(t, &k);
+}
 
 #if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
 #define ROWS		4000

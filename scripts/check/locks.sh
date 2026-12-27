@@ -45,8 +45,7 @@ scan() {
 		ARG[n] = trim(cur)
 		return n
 	}
-	function statement(i,    t, j) {
-		t = L[i]
+	function statement(i, t,    j) {
 		for (j = i + 1; j <= nl && j < i + 8; j++) {
 			if (gsub(/\(/, "(", t) <= gsub(/\)/, ")", t)) break
 			t = t " " L[j]
@@ -56,11 +55,19 @@ scan() {
 	function flush(   i, k, line, text, call, m, mode, key, mi, name) {
 		for (i = 1; i <= nl; i++) {
 			line = L[i]
-			if (line ~ /^[ \t]*(\/\*|\*|\/\/)/) continue
+			if (line ~ /^[ \t]*(\/\*|\*([ \t]|\/|$)|\/\/)/) continue
 			sub(/\/\*.*\*\//, "", line)
 			if (line ~ /^#define[ \t]+[A-Za-z_]/) { name = line; sub(/^#define[ \t]+/, "", name); sub(/[^A-Za-z0-9_].*$/, "", name); FN[i] = "#" name }
 			else if (line ~ /^[A-Za-z_][^;]*\(/ && line !~ /;[ \t]*$/ && line !~ /^(typedef|extern|return|else|if|for|while|switch|goto|case)[ \t(]/) { name = line; sub(/\(.*$/, "", name); sub(/^.*[^A-Za-z0-9_]/, "", name); cur = name; FN[i] = cur }
 			else FN[i] = (line ~ /^#/ ? FN[i - 1] : cur)
+			if (line ~ /^(SIFT_PG_LEAF|AP_PG_CALL|BM25_TRY|BM25_LEAF|PG_LEAF|CRT_QUERY|CRT_BEGIN|CRT_ACTION)\(/) {
+				name = line
+				sub(/^[^(]+\([ \t]*/, "", name)
+				if (name == "") name = trim(L[i + 1])
+				sub(/^(SiftStatus|void|uint64|bool)[ \t]+/, "", name)
+				sub(/[^A-Za-z0-9_].*$/, "", name)
+				if (name != "") cur = FN[i] = name
+			}
 			text = ""
 			line_full = L[i]
 			while ((spin || line ~ /[Ll]ock|RangeVarGetRelidExtended|_open|open_index|sift_ext/) && match(line, /[A-Za-z_][A-Za-z0-9_]*\(/)) {
@@ -76,17 +83,20 @@ scan() {
 				}
 				mi = modeindex(call)
 				if (mi == 0 && call !~ /^(XactLockTableWait|ConditionalXactLockTableWait|LockAcquire)$/) continue
-				text = statement(i)
+				text = statement(i, call "(" line)
 				n = nargs(text, call)
 				if (call ~ /^(UnlockRelationOid|UnlockRelation|UnlockRelationForExtension|LockRelease|UnlockPage|UnlockTuple|UnlockDatabaseObject|UnlockSharedObject)$/) {
-					if (ARG[mi] ~ /\(/)
+					m = ARG[mi]
+					sub(/^\(LOCKMODE\)[ \t]*/, "", m)
+					if (m ~ /\(/)
 						printf "rule\t%s:%d\t%s releases a lock whose mode is the result of a call (%s): keep the mode the lock was taken with in a variable (a mode recomputed at the release can differ, PostgreSQL then reports \"you do not own a lock\" and keeps the lock to the end of the transaction)\n", file, i, call, ARG[mi]
 					continue
 				}
 				if (call ~ /^(XactLockTableWait|ConditionalXactLockTableWait)$/) mode = "wait"
 				else mode = ARG[mi]
 				if (call == "sift_part_lock_acquire") mode = ARG[3] " " mode (ARG[5] == "true" ? " conditional" : "")
-				if (mode ~ /LOCKMODE/) continue
+				sub(/^\(LOCKMODE\)[ \t]*/, "", mode)
+				if (mode ~ /(^| )LOCKMODE[ \t]+/) continue
 				if (call ~ /^(table_open|index_open|relation_open|try_table_open|try_index_open|try_relation_open|sift_keystore_open|sift_try_open_index|sift_col_open_index)$/ && mode ~ benign) continue
 				printf "row\t%s\t%s\t%s\t%s\n", file, FN[i], call, mode
 			}
@@ -140,7 +150,7 @@ cut(Relation rel)
 					ShareUpdateExclusiveLock);
 	UnlockRelation(rel, cut_lock(rel));
 	index = index_open(oid, RowExclusiveLock);
-	heap = table_open(oid, AccessExclusiveLock);
+	*heap = table_open(oid, AccessExclusiveLock);
 }
 EOF
 	cat >"$d/c.c" <<'EOF'
@@ -159,6 +169,8 @@ EOF
 	verify "$d/e0.tsv" "$d/x.c" 2>/dev/null | grep 'sift_extension_lock' >/dev/null || { echo "check-locks: selftest: the extension lock helper passed"; exit 1; }
 	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$d/a.c" take LockPage ExclusiveLock 1 page scope call pg same >"$d/t.tsv"
 	[[ -z $(verify "$d/t.tsv" "$d/a.c") ]] || { echo "check-locks: selftest: a listed lock was reported: $(verify "$d/t.tsv" "$d/a.c")"; exit 1; }
+	printf 'PG_LEAF(SiftStatus sift_index_open(Oid oid, int mode), *out = index_open(oid, mode);)\n' >"$d/leaf.c"
+	rows "$d/leaf.c" | grep -F $'\tsift_index_open\tindex_open\tmode\t1' >/dev/null || { echo "check-locks: leaf mode misidentified"; exit 1; }
 	: >"$d/e.tsv"
 	[[ $(verify "$d/e.tsv" "$d/a.c" | wc -l) -eq 1 ]] || { echo "check-locks: selftest: a new lock passed"; exit 1; }
 	[[ $(verify "$d/e.tsv" "$d/b.c" | grep -c .) -eq 3 ]] || { echo "check-locks: selftest: b.c: expected the multi-line lock, the table_open and the recomputed unlock, got: $(verify "$d/e.tsv" "$d/b.c")"; exit 1; }
@@ -174,7 +186,7 @@ EOF
 fi
 
 cd "$(dirname "$0")/../.."
-mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h')
+mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h' 'postgres/*.c' 'postgres/*.h')
 if [[ ${1:-} == --list ]]; then
 	rows "${files[@]}" | awk -F'\t' '{ printf "%s\t%s\t%s\t%s\t%s\t\t\t\t\t\n", $1, $2, $3, $4, $5 }'
 	exit 0

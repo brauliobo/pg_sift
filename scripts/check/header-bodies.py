@@ -114,7 +114,7 @@ def findings(texts, allow):
             p = resolve(f, name, texts)
             if p:
                 includers[p].add(f)
-                if f.startswith('src/') and p.endswith('.c'):
+                if f.startswith(('src/', 'include/', 'postgres/')) and p.endswith('.c'):
                     out.append('%s: includes %s: a .c file is a compilation unit of its own; %s' % (f, p, FIX))
 
     def units(h, seen):
@@ -126,7 +126,7 @@ def findings(texts, allow):
 
     broken = set()
     for f in sorted(texts):
-        if not (f.startswith('src/') and f.endswith('.h')):
+        if not (f.startswith(('src/', 'include/', 'postgres/')) and f.endswith('.h')):
             continue
         defs = list(definitions(texts[f], macros))
         bad = [d for d in defs if not d[2]]
@@ -200,7 +200,7 @@ def main():
         print(m)
     if out:
         return 1
-    print('header-bodies: ok, %d headers of src/' % sum(f.startswith('src/') and f.endswith('.h') for f in files))
+    print('header-bodies: ok, %d headers' % sum(f.startswith(('src/', 'include/', 'postgres/')) and f.endswith('.h') for f in files))
 
 
 sys.exit(main())

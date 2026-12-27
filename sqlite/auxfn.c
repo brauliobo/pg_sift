@@ -15,7 +15,7 @@
  * occurrence of a phrase of it.
  */
 #include "vtab.h"
-#include "core/cmp.h"
+#include "core/cachebudget.h"
 
 SQLITE_EXTENSION_INIT3
 

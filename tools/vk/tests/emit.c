@@ -8,9 +8,9 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/gpu/emit.h"
-#include "agg/vk/fast.h"
-#include "agg/vexpr/vexpr.h"
+#include "agg/ext.h"
+#include "agg/vk/vk.h"
+#include "agg/vec.h"
 #include "agg_case.h"
 
 bool		sift_agg_exact_float = false;

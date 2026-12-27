@@ -1,0 +1,13 @@
+use crate::shared::f1_abi_src::SiftAggInputC;
+/// C-ABI mirror of `SiftAggRelSource` (`src/agg/ffi.h`).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftAggRelSource {
+    pub reloid: u32,
+    pub heapoid: u32,
+    pub is_table: bool,
+    pub scan_relid: u32,
+    pub input: SiftAggInputC,
+    pub ix: *mut sift_abi::HostIndexOptInfo,
+    pub part_att: *const i16,
+}

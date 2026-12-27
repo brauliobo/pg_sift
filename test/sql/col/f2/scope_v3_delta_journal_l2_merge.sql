@@ -3,7 +3,7 @@
 -- subsequent L2 merge:
 --   1. A single-part key promoted to multi-part (SIFT_L2_PART_LOCAL) inside
 --      SEC_SCOPE_DELTA_JOURNAL must emit SEC_SCOPE_KEY_PART_ROUTE + SEC_SCOPE_PART_CUBES.
---   2. Compacting delta_overlay back into the base SCT2 v6 tree must preserve
+--   2. Compacting delta_overlay back into the base SCT2 ver 6 tree must preserve
 --      native v3 partition cubes for untouched overlay keys so a subsequent refresh
 --      touching that key never fails with "scope join L2 merge: damaged native v3
 --      partition cubes".

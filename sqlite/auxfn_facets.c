@@ -4,8 +4,7 @@
  * The virtual table of auxfn.c's facets half; sq_facets_init registers it (called by sq_aux_init).
  */
 #include "vtab.h"
-#include "core/cmp.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 
 SQLITE_EXTENSION_INIT3
 

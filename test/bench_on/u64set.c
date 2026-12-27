@@ -1,5 +1,5 @@
 /*
- * bench_on/u64set.c - SiftU64Set (core/u64set.h) against the scan it replaces: the answers are the same, and the cost of N lookups in a set of N keys grows with N, not with N squared.
+ * bench_on/u64set.c - SiftU64Set (core/runtime.h) against the scan it replaces: the answers are the same, and the cost of N lookups in a set of N keys grows with N, not with N squared.
  * Standalone: test/bench_on/run.sh builds it with the calls of the server in test/bench_on/host.c, with ASan and UBSan.
  */
 #include "postgres.h"
@@ -12,7 +12,7 @@
 #undef printf
 #undef fprintf
 
-#include "core/u64set.h"
+#include "core/runtime.h"
 
 static uint64
 mix(uint64 x)

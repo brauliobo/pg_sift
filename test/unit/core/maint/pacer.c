@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "core/maint/pacer.h"
+#include "core/runtime.h"
 #include "test/common/check.h"
 
 int

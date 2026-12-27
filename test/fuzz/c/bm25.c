@@ -23,12 +23,11 @@
 #include <unistd.h>
 
 #include "shim.h"
-#include "bm25/bitmap/bitmap.h"
-#include "bm25/dict/dict.h"
-#include "bm25/posting/posting.h"
-#include "core/cmp.h"
-#include "core/popcount.h"
-#include "core/varint.h"
+#include "bm25/query/query.h"
+#include "bm25/segment/segment.h"
+#include "core/cachebudget.h"
+#include "core/cpu.h"
+#include "core/sift.h"
 
 #define NMODES 4
 #define PAD SIFT_KERN_PAD

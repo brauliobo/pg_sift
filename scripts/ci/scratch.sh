@@ -1,9 +1,16 @@
 # shellcheck shell=bash
 # The scratch directory of a run: paths and ports, the watchdog on its size, the heartbeat, the cleanup on exit, and step().
 # scripts/test/ci-claim.sh runs watchdog from this file. Sourced by scripts/ci.sh; not a script of its own.
-# not /dev/shm by choice: the run needs about a gigabyte and fsync is off, so RAM buys nothing
+# Default local Linux CI runs to tmpfs (/dev/shm when writable with >= 4 GiB free) so PostgreSQL clusters never write WAL/PGDATA to disk even if TMPDIR points to disk.
 # a Unix-domain socket path holds 103 bytes on macOS, where $TMPDIR is a long per-user directory: the clusters' sockets would not fit under it
-TMPBASE=${TMPDIR:-/tmp}; [[ $(uname -s) != Darwin ]] || TMPBASE=/tmp
+if [[ $(uname -s) == Darwin ]]; then
+	TMPBASE=/tmp
+elif [[ -z ${CI:-} && -d /dev/shm && -w /dev/shm ]] \
+	&& (( $(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }') >= 4096 )); then
+	TMPBASE=/dev/shm
+else
+	TMPBASE=${TMPDIR:-/tmp}
+fi
 # macOS: initdb rejects LC_MESSAGES=C (below) next to an unset LANG, which a shell without a terminal (ssh, cron) has
 [[ $(uname -s) != Darwin ]] || export LANG=${LANG:-en_US.UTF-8}
 # scratch_dir DIR: DIR without its trailing slashes; the run removes it first, so a root or empty one is refused

@@ -31,7 +31,14 @@ python3 -I - "$mode" "$index" "$log" "$root" "$out" "$vars" "$pg_bin" <<'PY'
 import json, os, re, subprocess, sys
 
 mode, index_path, log_path, root, out_path, vars_path, pg_bin = sys.argv[1:8]
-src_root = os.path.join(root, "src")
+header_roots = (
+    os.path.join(root, "include"),
+    os.path.join(root, "postgres", "include"),
+)
+c_roots = (
+    os.path.join(root, "postgres"),
+    os.path.join(root, "test", "unit", "lib"),
+)
 
 ext_re = re.compile(r"^extern [^(\n]*\b([A-Za-z_][A-Za-z0-9_]*)\b *(?:\[[^]]*\])* *;", re.MULTILINE)
 tls_re = re.compile(r"\b(_Thread_local|__thread)\b")
@@ -122,25 +129,28 @@ def build_index():
     pg_data, pg_all = scan_pg_syms()
 
     var_decls = {}
-    for cur, dirs, files in os.walk(src_root):
-        dirs.sort()
-        for f in sorted(files):
-            if not f.endswith(".h"):
-                continue
-            p = os.path.join(cur, f)
-            txt = open(p, errors="replace").read()
-            if "extern " not in txt:
-                continue
-            rel_h = os.path.relpath(p, src_root)
-            for m in ext_re.finditer(txt):
-                s = m.group(1)
-                if s not in var_decls:
-                    tls_m = tls_re.search(m.group(0))
-                    var_decls[s] = [rel_h, tls_m.group(1) if tls_m else ""]
+    for hroot in header_roots:
+        if not os.path.isdir(hroot):
+            continue
+        for cur, dirs, files in os.walk(hroot):
+            dirs.sort()
+            for f in sorted(files):
+                if not f.endswith(".h"):
+                    continue
+                p = os.path.join(cur, f)
+                txt = open(p, errors="replace").read()
+                if "extern " not in txt:
+                    continue
+                rel_h = os.path.relpath(p, hroot)
+                for m in ext_re.finditer(txt):
+                    s = m.group(1)
+                    if s not in var_decls:
+                        tls_m = tls_re.search(m.group(0))
+                        var_decls[s] = [rel_h, tls_m.group(1) if tls_m else ""]
 
     in_tree = {}
-    # 1. src/ and test/unit/lib/ (always in-tree)
-    for base in (src_root, os.path.join(root, "test", "unit", "lib")):
+    # 1. postgres/ and test/unit/lib/ (always in-tree)
+    for base in c_roots:
         if not os.path.isdir(base):
             continue
         for cur, dirs, files in os.walk(base):
@@ -238,28 +248,31 @@ else:
     non_pg_data = [s for s in syms if s not in pg_data]
     if non_pg_data:
         sym_pat = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in non_pg_data) + r")\b")
-        for cur, dirs, files in os.walk(src_root):
-            dirs.sort()
-            for f in sorted(files):
-                if not f.endswith(".h"):
-                    continue
-                p = os.path.join(cur, f)
-                txt = open(p, errors="replace").read()
-                if not sym_pat.search(txt):
-                    continue
-                rel_h = os.path.relpath(p, src_root)
-                for m in ext_re.finditer(txt):
-                    s = m.group(1)
-                    if s in non_pg_data and s not in var_decls:
-                        tls_m = tls_re.search(m.group(0))
-                        var_decls[s] = (rel_h, tls_m.group(1) if tls_m else "")
+        for hroot in header_roots:
+            if not os.path.isdir(hroot):
+                continue
+            for cur, dirs, files in os.walk(hroot):
+                dirs.sort()
+                for f in sorted(files):
+                    if not f.endswith(".h"):
+                        continue
+                    p = os.path.join(cur, f)
+                    txt = open(p, errors="replace").read()
+                    if not sym_pat.search(txt):
+                        continue
+                    rel_h = os.path.relpath(p, hroot)
+                    for m in ext_re.finditer(txt):
+                        s = m.group(1)
+                        if s in non_pg_data and s not in var_decls:
+                            tls_m = tls_re.search(m.group(0))
+                            var_decls[s] = (rel_h, tls_m.group(1) if tls_m else "")
 
     in_tree = {}
     fn_syms = [s for s in syms if s not in pg_data and s not in var_decls]
     if fn_syms:
         need_set = set(fn_syms)
         need_re = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in fn_syms) + r")\b")
-        for base in (src_root, os.path.join(root, "test", "unit", "lib")):
+        for base in c_roots:
             if not os.path.isdir(base):
                 continue
             for cur, dirs, files in os.walk(base):

@@ -13,7 +13,7 @@ SET jit = off;
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
-   InitPlan 1
+   InitPlan
      ->  Seq Scan on lookup_cat l
            Filter: (cat_id = 1)
 (8 rows)
@@ -39,7 +39,7 @@ SET jit = off;
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
-   InitPlan 1
+   InitPlan
      ->  Seq Scan on lookup_cat
            Filter: (cat_id = 1)
 (8 rows)
@@ -51,7 +51,7 @@ SET jit = off;
    Strategy: Hashed
    Group Key: grp
    Aggregates: count(*)
-   InitPlan 1
+   InitPlan
      ->  Seq Scan on lookup_cat
            Filter: (cat_id = 1)
 (8 rows)

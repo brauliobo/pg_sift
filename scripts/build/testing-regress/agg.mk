@@ -492,6 +492,7 @@ TESTING_REGRESS += agg/scope/union_semi_probe
 TESTING_REGRESS += agg/scope/union_semi_probe_dual_in
 TESTING_REGRESS += agg/scope/union_semi_probe_dual_map
 TESTING_REGRESS += agg/scope/union_semi_probe_large_narrow
+TESTING_REGRESS += agg/scope/union_semi_probe_member_set
 TESTING_REGRESS += agg/scope/union_semi_probe_plan_hits
 TESTING_REGRESS += agg/scope/union_semi_probe_quals
 TESTING_REGRESS += agg/scope/union_semi_probe_reverse_idx

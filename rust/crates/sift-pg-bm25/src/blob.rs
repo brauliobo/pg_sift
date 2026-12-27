@@ -1,0 +1,101 @@
+use super::chunk::ctype_from_c;
+use super::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, get_varint_padded, ld32};
+use core::ffi::{c_char, c_int};
+use core::{ptr, slice};
+use sift_bm25::bitmap::{
+    BlobKind, EncodeOpts, check_blob_cstr, encode_blob, encode_blob_size, tf_quant, w_for,
+};
+#[inline]
+const fn encode_opts_from_c(opts: SiftEncOpts) -> EncodeOpts {
+    let kind = match opts.kind {
+        SIFT_LIST => Some(BlobKind::List),
+        SIFT_GROUPED => Some(BlobKind::Grouped),
+        _ => None,
+    };
+    EncodeOpts {
+        kind,
+        ctype: ctype_from_c(opts.ctype),
+        bias: opts.bias,
+        store_tf: opts.tf != 0,
+        poff64: opts.poff64 != 0,
+    }
+}
+pub fn sift_w_for(maxoff: u32) -> u32 {
+    w_for(maxoff) as u32
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
+    u32::from(tf_quant(tf.min(255) as u8))
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
+    c_int::from(unsafe { *blob } & 0x0f)
+}
+pub unsafe fn sift_rs_blob_n(blob: *const u8, err_out: &mut *const c_char) -> u32 {
+    unsafe {
+        *err_out = ptr::null();
+        if sift_blob_kind(blob) == SIFT_GROUPED {
+            return ld32(blob.add(4));
+        }
+        match get_varint_padded(blob.add(2)) {
+            Ok((n, _)) => n as u32,
+            Err(msg) => {
+                *err_out = msg;
+                0
+            }
+        }
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_encode_bound(n: u32) -> usize {
+    40 + (n as usize) * 112
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_blob_check(blob: *const u8, len: usize) -> *const c_char {
+    let data = unsafe { crate::guard::opt_slice(blob, len) };
+    check_blob_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_encode(
+    t: *const u64,
+    tf: *const u8,
+    ub: *const u8,
+    n: u32,
+    o: *const SiftEncOpts,
+    out: *mut u8,
+) -> usize {
+    unsafe {
+        let opts = if o.is_null() {
+            SiftEncOpts::default()
+        } else {
+            *o
+        };
+        let enc_opts = encode_opts_from_c(opts);
+        let nu = n as usize;
+        let tids = crate::guard::opt_slice(t, nu);
+        let tf_slice = if tf.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(tf, nu))
+        };
+        if out.is_null() {
+            return encode_blob_size(tids, tf_slice, &enc_opts);
+        }
+        let ub_slice = if ub.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(ub, nu))
+        };
+        let encoded = encode_blob(tids, tf_slice, ub_slice, &enc_opts);
+        slice::from_raw_parts_mut(out, encoded.len()).copy_from_slice(&encoded);
+        encoded.len()
+    }
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_keylist_encode(t: *const u64, n: u32, out: *mut u8) -> usize {
+    let o = SiftEncOpts {
+        kind: SIFT_LIST,
+        ..SiftEncOpts::default()
+    };
+    unsafe { sift_encode(t, ptr::null(), ptr::null(), n, &o, out) }
+}
