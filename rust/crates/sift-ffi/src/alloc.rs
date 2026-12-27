@@ -32,23 +32,29 @@ fn flush_host_delta(delta: i64) {
     }
 }
 
-#[inline]
+#[cold]
+#[inline(never)]
+fn flush_delta_cold(cell: &Cell<i64>, next: i64) {
+    let reentered = IN_FLUSH.try_with(|flag| flag.replace(true)).unwrap_or(true);
+    if !reentered {
+        cell.set(0);
+        RUST_LIVE_BYTES.fetch_add(next as isize, Ordering::Relaxed);
+        flush_host_delta(next);
+        let _ = IN_FLUSH.try_with(|flag| flag.set(false));
+    } else {
+        cell.set(next);
+    }
+}
+
+#[inline(always)]
 fn record_delta(delta: isize) {
     if delta == 0 {
         return;
     }
-    RUST_LIVE_BYTES.fetch_add(delta, Ordering::Relaxed);
     let _ = TLS_DELTA.try_with(|cell| {
-        let next = cell.get().saturating_add(delta as i64);
+        let next = cell.get().wrapping_add(delta as i64);
         if next.unsigned_abs() >= FLUSH_THRESHOLD as u64 {
-            let reentered = IN_FLUSH.try_with(|flag| flag.replace(true)).unwrap_or(true);
-            if !reentered {
-                cell.set(0);
-                flush_host_delta(next);
-                let _ = IN_FLUSH.try_with(|flag| flag.set(false));
-            } else {
-                cell.set(next);
-            }
+            flush_delta_cold(cell, next);
         } else {
             cell.set(next);
         }
@@ -62,7 +68,8 @@ pub struct SiftSystemAlloc;
 impl SiftSystemAlloc {
     #[inline]
     pub fn live_bytes() -> isize {
-        RUST_LIVE_BYTES.load(Ordering::Relaxed)
+        let local = TLS_DELTA.try_with(Cell::get).unwrap_or(0) as isize;
+        RUST_LIVE_BYTES.load(Ordering::Relaxed).wrapping_add(local)
     }
 }
 
