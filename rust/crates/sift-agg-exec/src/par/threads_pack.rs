@@ -29,7 +29,7 @@ const FSUM_PINF: u64 = 2;
 const FSUM_NINF: u64 = 4;
 const FSUM_POS_ZERO: u64 = 8;
 
-/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/fsum.h`).
+/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
 /// Returns `(n, v0, v1, aux)`.
 #[inline]
 #[must_use]

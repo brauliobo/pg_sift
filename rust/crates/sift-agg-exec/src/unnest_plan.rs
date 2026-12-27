@@ -29,14 +29,14 @@ use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::VARCHAROID;
-/// Month unit codes matching `SiftMonthUnit` (`src/agg/unnest/cells.h`).
+/// Month unit codes matching `SiftMonthUnit` (`src/agg/unnest/ffi.h`).
 pub const MUNIT_MONTH: u32 = 0;
 pub const MUNIT_QUARTER: u32 = 1;
 pub const MUNIT_YEAR: u32 = 2;
 pub const MUNIT_DAY: u32 = 3;
 pub const MUNIT_WEEK: u32 = 4;
 
-/// Stride constants matching `src/core/calendar.h`.
+/// Stride constants matching `src/core/runtime.h`.
 pub const DATEBIN_DAY: i64 = 86_400_000_000;
 pub const DATEBIN_MONTH: i64 = -1;
 pub const DATEBIN_WEEK: i64 = -2;

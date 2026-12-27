@@ -2,7 +2,7 @@
 
 use core::mem::{offset_of, size_of};
 
-/// C-ABI `SiftCdCoverage` matching `src/table/f2/col_delta/dir_cov.h` (24 bytes).
+/// C-ABI `SiftCdCoverage` matching `src/table/f2/col_delta/ffi.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftCdCoverage {

@@ -24,7 +24,7 @@ use crate::vec::{
 /// Maximum predicates per static clause (`SIFT_CLAUSE_MAX_PREDS`).
 pub const CLAUSE_MAX_PREDS: usize = 16;
 
-/// Predicate operator mirroring `SiftPredOp` in `src/agg/filter/eval.h`.
+/// Predicate operator mirroring `SiftPredOp` in `src/agg/filter/ffi.h`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum PredOp {

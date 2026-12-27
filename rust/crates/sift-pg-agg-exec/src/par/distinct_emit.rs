@@ -1,4 +1,4 @@
-//! Output and overflow-drain iterators for `SiftParDistinct` (`src/agg/par/distinct.h`).
+//! Output and overflow-drain iterators for `SiftParDistinct` (`src/agg/par/ffi.h`).
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

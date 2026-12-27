@@ -1,5 +1,5 @@
 //! Safe columnar bitpacking, prefix-sum, range-filter, ALP, ALP-RD, and BSS
-//! kernels mirroring `src/col/codec/kern.c` and `src/col/codec/int.h`.
+//! kernels mirroring `src/col/codec/kern.c` and `src/col/codec/codec.h`.
 //!
 //! All 32-lane loops operate on fixed-size `[u32; 32]` / `chunks_exact(32)`
 //! slices for bounds-check elimination and LLVM auto-vectorization with zero

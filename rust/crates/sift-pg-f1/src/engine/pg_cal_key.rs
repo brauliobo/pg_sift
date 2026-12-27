@@ -33,7 +33,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY,
 };
 
-/// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/source_fold.h`).
+/// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcFoldArgsC {

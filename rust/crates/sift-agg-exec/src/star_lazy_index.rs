@@ -1,5 +1,5 @@
 //! Safe Rust logic for lazy B-tree dimension index-key & const-prefix matching
-//! (`src/agg/star/lazy_int.h`), `#![forbid(unsafe_code)]`.
+//! (`src/agg/star/ffi.h`), `#![forbid(unsafe_code)]`.
 
 const TEXT_OID: u32 = 25;
 const BPCHAR_OID: u32 = 1042;

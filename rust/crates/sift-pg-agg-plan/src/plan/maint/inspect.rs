@@ -45,7 +45,7 @@ pub struct CMaintRelObs {
 
 const _: () = assert!(size_of::<CMaintRelObs>() == 128);
 
-/// C-ABI mirror of `SiftMaintHistoryEntry` (`src/core/maint/history.h`).
+/// C-ABI mirror of `SiftMaintHistoryEntry` (`src/core/maint/maint.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintHistoryEntry {

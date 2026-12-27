@@ -44,7 +44,7 @@ pub struct CCardShmKey {
 
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
 
-/// C-ABI mirror of `SiftSampleGranule` (`src/agg/cost/card_est.h`, 32 bytes).
+/// C-ABI mirror of `SiftSampleGranule` (`src/agg/cost/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSampleGranule {
@@ -60,7 +60,7 @@ pub struct CSiftSampleGranule {
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::{HostRel, SiftErrBuf};
 
-/// C-ABI mirror of `SiftPlanCardPart` (`src/col/f2/cache.h`, 16 bytes).
+/// C-ABI mirror of `SiftPlanCardPart` (`src/col/f2/meta.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPlanCardPart {

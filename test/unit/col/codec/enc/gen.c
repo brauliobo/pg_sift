@@ -21,7 +21,11 @@ rand_store(TCtx *t, bool top)
 uint8
 store_type(SiftColStore s)
 {
-	return s == SIFT_COLS_INT ? SIFT_COLT_INT8 : s == SIFT_COLS_F4 ? SIFT_COLT_FLOAT4 : s == SIFT_COLS_F8 ? SIFT_COLT_FLOAT8 : s == SIFT_COLS_VAR ? SIFT_COLT_BYTEA : SIFT_COLT_TEXT;
+	return s == SIFT_COLS_INT	? SIFT_COLT_INT8
+		   : s == SIFT_COLS_F4	? SIFT_COLT_FLOAT4
+		   : s == SIFT_COLS_F8	? SIFT_COLT_FLOAT8
+		   : s == SIFT_COLS_VAR ? SIFT_COLT_BYTEA
+								: SIFT_COLT_TEXT;
 }
 
 static void

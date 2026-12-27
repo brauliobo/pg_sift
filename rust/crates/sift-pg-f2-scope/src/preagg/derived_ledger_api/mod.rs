@@ -71,7 +71,7 @@ pub struct CDerivedOutput {
 
 const _: () = assert!(size_of::<CDerivedOutput>() == 48);
 
-/// C-ABI prefix of `SiftU64Set` (`src/core/u64set.h`).
+/// C-ABI prefix of `SiftU64Set` (`src/core/runtime.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CU64SetPrefix {

@@ -17,7 +17,7 @@ use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 
-/// C-ABI mirror of `SiftStrArena` in `src/col/f2/batch.h`.
+/// C-ABI mirror of `SiftStrArena` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftStrArena {

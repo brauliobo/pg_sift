@@ -383,7 +383,7 @@ sift_sql_pg_bin(SiftAggInput *input, const FuncExpr *f, int64 *kind, int64 *slot
 	int sl = -1;
 	*kind = 0;
 	if (IsA(f, FuncExpr) && get_func_namespace(f->funcid) == PG_CATALOG_NAMESPACE &&
-		(nm = get_func_name(f->funcid)))
+		(nm = get_func_name(f->funcid)) != NULL)
 	{
 		if (!strcmp(nm, "date_bin") && list_length(f->args) == 3 && IsA(lsecond(f->args), Var) &&
 			IsA(linitial(f->args), Const) && IsA(lthird(f->args), Const) &&

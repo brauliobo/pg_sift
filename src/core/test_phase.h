@@ -6,6 +6,7 @@
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_phase_gate;
 extern void sift_test_phase_wait(int phase);
+extern void sift_test_phase_wait_id(int phase);
 
 /*
  * The one registry of the phase gates: with sift.test_phase_gate = G, phase P waits on the advisory lock G + P in testing builds.
@@ -118,6 +119,8 @@ typedef enum SiftTestPhase
 	SIFT_PHASE_ALIASES(SIFT_PHASE_ENUM)
 } SiftTestPhase;
 #undef SIFT_PHASE_ENUM
+#else
+#define sift_test_phase_wait_id(phase) ((void) 0)
 #endif
 
 #endif

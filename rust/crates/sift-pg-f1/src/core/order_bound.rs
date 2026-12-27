@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 key-cut merge bounds and unit sizing
-//! (`src/col/f1/order/bound.h`, `src/col/f1/am.h`), replacing the pure logic of
+//! (`src/col/f1/order/bound.h`, `src/col/f1/ffi.h`), replacing the pure logic of
 //! `src/col/f1/order/{bound.c,units.c}`.
 
 use core::cmp::Ordering;

@@ -70,7 +70,7 @@ const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
 
 type RangeReadFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_void;
 
-/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/merge.h`, 56 bytes).
+/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 56 bytes).
 #[repr(C)]
 struct SiftPreaggMergePartC {
     rel: *mut sift_abi::HostRel,
@@ -111,7 +111,7 @@ struct SiftDerivedOutputPrefix {
     pending: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/preagg/am.h`).
+/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/preagg/storage.h`).
 #[repr(C)]
 struct SiftPreaggDvStateC {
     base_rel: *mut c_void,

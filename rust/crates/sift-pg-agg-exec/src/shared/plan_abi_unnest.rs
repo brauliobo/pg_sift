@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::ptr;
 
-/// C-ABI mirror of `SiftAggInCol` (`src/agg/batch_source.h`).
+/// C-ABI mirror of `SiftAggInCol` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggInCol {

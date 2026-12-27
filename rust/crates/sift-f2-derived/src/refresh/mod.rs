@@ -26,7 +26,7 @@ use crate::ledger::DerivedLedger;
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER, PartDesc, part_repack_payloads};
 
 // ---------------------------------------------------------------------------
-// Rebuild & Defer Reason Bitmasks (`src/core/progress.h`)
+// Rebuild & Defer Reason Bitmasks (`src/core/ffi.h`)
 // ---------------------------------------------------------------------------
 
 pub const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;

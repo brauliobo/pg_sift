@@ -20,7 +20,7 @@ use crate::ffi_guard;
 
 pub use sift_pg_col::host::types::CSiftDynConfig;
 
-/// C-ABI mirror of `SiftDynValue` in `src/col/shred/dyn.h`.
+/// C-ABI mirror of `SiftDynValue` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDynValue {

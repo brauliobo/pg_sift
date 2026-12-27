@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SiftLazyFilter` (`src/col/f2/lazy.h`),
+//! C-ABI FFI exports for `SiftLazyFilter` (`src/col/f2/portable.h`),
 //! replacing `src/col/f2/lazy.c`.
 
 #[cfg(feature = "host-pg")]
@@ -24,7 +24,7 @@ pub use crate::host::SiftConjunctState;
 
 pub use crate::host::SiftAdaptiveFilter;
 
-/// C-ABI mirror of `SiftLfOps` in `src/col/f2/lazy.h`.
+/// C-ABI mirror of `SiftLfOps` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLfOps {
@@ -36,7 +36,7 @@ pub struct SiftLfOps {
     pub runnable: Option<unsafe extern "C" fn(*mut c_void, u32, i32) -> bool>,
 }
 
-/// C-ABI mirror of `SiftLfResult` in `src/col/f2/lazy.h`.
+/// C-ABI mirror of `SiftLfResult` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftLfResult {
@@ -46,7 +46,7 @@ pub struct SiftLfResult {
     pub dense_read: bool,
 }
 
-/// C-ABI mirror of `SiftLfStats` in `src/col/f2/lazy.h`.
+/// C-ABI mirror of `SiftLfStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftLfStats {
@@ -62,7 +62,7 @@ pub struct SiftLfStats {
     pub conjunct_skips: u64,
 }
 
-/// C-ABI mirror of `SiftLazyFilter` in `src/col/f2/lazy.h`.
+/// C-ABI mirror of `SiftLazyFilter` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLazyFilter {

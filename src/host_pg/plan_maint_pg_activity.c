@@ -206,7 +206,14 @@ uint64 sift_pg_maint_read_pgstat_begin_read_activity(const void *p0, const void 
 uint64 sift_pg_maint_read_spin_lock_acquire(const void *p0, const void *p1) {
 	WalSnd	   *w = &WalSndCtl->walsnds[(int) (uintptr_t) p0];
 	SpinLockAcquire(&w->mutex);
-	*(CWalSenderSample *) p1 = (CWalSenderSample) {.pid = w->pid, .is_physical = w->kind == REPLICATION_KIND_PHYSICAL, .is_catchup_or_streaming = w->state == WALSNDSTATE_CATCHUP || w->state == WALSNDSTATE_STREAMING, .sync_priority = w->sync_standby_priority, .apply_lsn = w->apply, .write_lsn = w->write, .flush_lsn = w->flush};
+	*(CWalSenderSample *) p1 = (CWalSenderSample){.pid = w->pid,
+												  .is_physical = w->kind == REPLICATION_KIND_PHYSICAL,
+												  .is_catchup_or_streaming = w->state == WALSNDSTATE_CATCHUP ||
+																			 w->state == WALSNDSTATE_STREAMING,
+												  .sync_priority = w->sync_standby_priority,
+												  .apply_lsn = w->apply,
+												  .write_lsn = w->write,
+												  .flush_lsn = w->flush};
 	SpinLockRelease(&w->mutex);
 	return 1;
 }
@@ -256,7 +263,12 @@ uint64 sift_pg_maint_read_sqlerrcode(const void *p0, const void *p1) {
 uint64 sift_pg_maint_read_strstr(const void *p0, const void *p1) {
 #ifdef SIFT_TESTING
 	    uint64 *o = (uint64 *) p1;
-					memcpy(o, (uint64[6]) {(uint64) (int64) sift_test_room_segments, sift_test_cut_with_standby, (uintptr_t) sift_test_maint_crash, (uintptr_t) &sift_maint_wait_max_us, sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bm25_short_dead") != NULL, (uintptr_t) (p0 ? &((SiftMaintShmem *) p0)->test_watch : NULL)}, 48);
+		memcpy(o,
+			   (uint64[6]){(uint64) (int64) sift_test_room_segments, sift_test_cut_with_standby,
+						   (uintptr_t) sift_test_maint_crash, (uintptr_t) &sift_maint_wait_max_us,
+						   sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "bm25_short_dead") != NULL,
+						   (uintptr_t) (p0 ? &((SiftMaintShmem *) p0)->test_watch : NULL)},
+			   48);
 #endif
 	return 1;
 }

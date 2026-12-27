@@ -44,7 +44,7 @@ pub(crate) const PHASE_NEXT_CHUNK: c_int = 3;
 pub(crate) const PHASE_SCATTER_CHUNK: c_int = 4;
 pub(crate) const PHASE_READ_BATCH: c_int = 5;
 
-/// C-ABI mirror of `SiftTierCacheStats` (`src/col/f2/tier/tier.h`, 72 bytes).
+/// C-ABI mirror of `SiftTierCacheStats` (`src/col/f2/tier/ffi.h`, 72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CTierCacheStats {
@@ -61,7 +61,7 @@ pub struct CTierCacheStats {
 
 const _: () = assert!(size_of::<CTierCacheStats>() == 72);
 
-/// C-ABI mirror of `struct SiftTierCache` (`src/col/f2/tier/cache_int.h`, 608 bytes).
+/// C-ABI mirror of `struct SiftTierCache` (`src/col/f2/tier/ffi.h`, 608 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTierCache {

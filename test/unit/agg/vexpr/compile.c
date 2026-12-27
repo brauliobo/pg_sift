@@ -45,7 +45,11 @@ deep_compiles(int depth)
 int
 main(void)
 {
-	static const struct {const char *expr; bool want;} cases[] = {
+	static const struct
+	{
+		const char *expr;
+		bool want;
+	} cases[] = {
 		{"(add i j)", true},
 		{"(add i k)", true},
 		{"(add i)", false},

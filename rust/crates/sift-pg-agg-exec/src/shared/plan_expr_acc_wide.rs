@@ -3,7 +3,7 @@
 use sift_vec::acc_wide::AccWide;
 use sift_vec::fsum::RawAcc32;
 
-/// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
+/// C-ABI mirror of `AggAcc` (`src/agg/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftAggAcc {

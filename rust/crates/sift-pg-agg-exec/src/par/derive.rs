@@ -51,7 +51,7 @@ pub struct ParColView {
     pub dict: *const CSiftGranuleDict,
 }
 
-/// C-ABI mirror of `ParLoad` (`src/agg/par/run_int.h`, size 32).
+/// C-ABI mirror of `ParLoad` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParLoad {
@@ -73,7 +73,7 @@ unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
     }
 }
 
-/// C-ABI mirror of `SiftStrRef` (`src/agg/par/group.h`, size 16).
+/// C-ABI mirror of `SiftStrRef` (`src/agg/par/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStrRef {

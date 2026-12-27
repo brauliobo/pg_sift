@@ -21,7 +21,8 @@ sift_preagg_span_unref(SiftPreaggSpan *span)
 {
 	if (span != NULL && --span->refs == 0)
 	{
-		if (span->owned != NULL) pfree(span->owned);
+		if (span->owned != NULL)
+			pfree(span->owned);
 		pfree(span);
 	}
 }

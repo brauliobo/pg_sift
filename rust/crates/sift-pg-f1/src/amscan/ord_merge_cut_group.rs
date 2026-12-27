@@ -13,6 +13,8 @@ use crate::amscan::{
     cgord_str_order_try, gdead_stat_add, noskip_enabled,
 };
 use crate::c_host::sift_host_limit_get;
+
+const GORD_PEND_MAX: i64 = 1 << 20;
 use crate::scan::gorder::{
     sift_rs_col_gorder_before, sift_rs_col_gorder_exact, sift_rs_col_gorder_group_at,
     sift_rs_col_gorder_head, sift_rs_col_gorder_seek, sift_rs_col_gorder_str,
@@ -210,7 +212,7 @@ unsafe fn ordm_group_skip(
         if (*g).npend != 0 || (*(*(*g).cur)).ngrp == 0 {
             return Ok(0);
         }
-        let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), 1 << 20) as u32;
+        let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
         let mut tp = ptr::null_mut();
         check_status(palloc_try(ncur * size_of::<u32>(), &mut tp, err))?;
         let take = tp as *mut u32;
@@ -711,7 +713,7 @@ pub unsafe extern "C" fn sift_rs_ordm_skip(
             check_status(palloc0_try(ncur * size_of::<u32>(), &mut done_p, err))?;
             let clo = clo_p as *mut u32;
             let done = done_p as *mut u32;
-            let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), 1 << 20) as u32;
+            let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
             let body = (|| -> Result<u32, SiftStatus> {
                 let mut total = 0u32;
                 let mut stuck = false;

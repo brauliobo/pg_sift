@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shims for `src/agg/unnest/unnest.h`, backed by
+//! Thin C-ABI FFI shims for `src/agg/unnest/ffi.h`, backed by
 //! `#![forbid(unsafe_code)]` `sift_planner::unnest_exec`.
 
 use core::ffi::{c_int, c_void};

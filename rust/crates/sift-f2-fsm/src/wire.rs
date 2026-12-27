@@ -179,7 +179,7 @@ pub fn high_water_check(start: BlockNo, n: u32) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Shrink blocker enum mirroring `enum SiftShrinkBlock` in `src/core/ops.h`.
+/// Shrink blocker enum mirroring `enum SiftShrinkBlock` in `src/core/ffi.h`.
 #[repr(u16)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
 pub enum SiftShrinkBlock {

@@ -1,6 +1,6 @@
 //! Safe window variance/stddev accumulators (float64 Welford and exact 256-bit integer).
 //!
-//! Backs `agg_exec_f2_ffi::tseries_win` (`src/agg/win/x_var.h`) with zero `unsafe`.
+//! Backs `agg_exec_f2_ffi::tseries_win` (`src/agg/win/datebin.h`) with zero `unsafe`.
 
 use crate::WelfordAcc;
 

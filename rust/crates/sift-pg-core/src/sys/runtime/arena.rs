@@ -1,4 +1,4 @@
-//! Portable C-ABI FFI runtime for `src/core/par/arena.h` (replaces `src/core/par/arena.c`).
+//! Portable C-ABI FFI runtime for `src/core/par/portable.h` (replaces `src/core/par/arena.c`).
 //!
 //! All bump-arena allocation, scope chain walking, and `SiftErr` translation run in Rust.
 //! Irreducible C leaves (`_Thread_local sift_scope`, variadic `sift_throw`, `_longjmp`,
@@ -23,7 +23,7 @@ pub const SIFT_ERR_RANGE: u32 = 3;
 pub const SIFT_ERR_INVALID_PARAM: u32 = 4;
 pub const SIFT_ERR_LIMIT: u32 = 5;
 
-/// C-ABI mirror of `SiftScope` in `src/core/par/arena.h`.
+/// C-ABI mirror of `SiftScope` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScope {

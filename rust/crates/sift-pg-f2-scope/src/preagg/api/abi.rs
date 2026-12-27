@@ -15,7 +15,7 @@ use super::super::lookup_deps::SiftDerivedListPart;
 use super::super::plan::SiftPreaggPlan;
 use super::CPreaggDvPart;
 
-/// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/preagg/contrib_tree.h`, 80 bytes).
+/// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/preagg/storage.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggStreamCaps {
@@ -32,7 +32,7 @@ pub use sift_pg_f2_storage::host::CListLookupSource;
 
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
 
-/// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/preagg/am.h`, 19152 bytes).
+/// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/preagg/storage.h`, 19152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggIndexSpec {
@@ -69,7 +69,7 @@ pub use sift_pg_f2_storage::host::CDerivedPredicate;
 
 const _: () = assert!(size_of::<CDerivedPredicate>() == 40);
 
-/// C-ABI mirror of `SiftPreaggPartInput` (`src/col/f2/preagg/build_read.h`, 56 bytes).
+/// C-ABI mirror of `SiftPreaggPartInput` (`src/col/f2/preagg/storage.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPartInput {
@@ -111,7 +111,7 @@ pub struct CPreaggRangeSink {
 
 const _: () = assert!(size_of::<CPreaggRangeSink>() == 16);
 
-/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/preagg/am.h`, 24 bytes).
+/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/preagg/storage.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvState {
@@ -123,35 +123,35 @@ pub struct CPreaggDvState {
 
 const _: () = assert!(size_of::<CPreaggDvState>() == 24);
 
-/// C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec.h`, 40 bytes).
+/// C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec_delta.h`, 40 bytes).
 pub use crate::shared::CDvGran;
 
 const _: () = assert!(size_of::<CDvGran>() == 40);
 const _: () = assert!(offset_of!(CDvGran, rows) == 16);
 
-/// C-ABI mirror of `SiftDv` (`src/col/f2/del/delvec.h`, 48 bytes).
+/// C-ABI mirror of `SiftDv` (`src/col/f2/del/delvec_delta.h`, 48 bytes).
 pub use crate::shared::CDv;
 
 const _: () = assert!(size_of::<CDv>() == 48);
 const _: () = assert!(offset_of!(CDv, gran) == 40);
 
-/// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/del/delvec.h`, 72 bytes).
+/// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/del/delvec_delta.h`, 72 bytes).
 pub use crate::shared::CDvHeaderData;
 
 const _: () = assert!(size_of::<CDvHeaderData>() == 72);
 
-/// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/del/delvec.h`, 24 bytes).
+/// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/del/delvec_delta.h`, 24 bytes).
 pub use crate::shared::CDvGranuleEntry;
 
 const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
 
-/// C-ABI mirror of `SiftGranuleState` (`src/col/f2/preagg/cd_stamp.h`, 56 bytes).
+/// C-ABI mirror of `SiftGranuleState` (`src/col/f2/preagg/storage.h`, 56 bytes).
 pub use crate::shared::CGranuleState;
 
 const _: () = assert!(size_of::<CGranuleState>() == 56);
 const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
 
-/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/preagg/cd_stamp.h`, 16-byte header + flexible array).
+/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/preagg/storage.h`, 16-byte header + flexible array).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CGranuleStateSec {
@@ -277,19 +277,19 @@ const _: () = assert!(offset_of!(CRowBuf, parent) == 128);
 const _: () = assert!(offset_of!(CRowBuf, estart) == 168);
 const _: () = assert!(offset_of!(CRowBuf, cx) == 216);
 
-/// C-ABI mirror of `SiftChunkRef` (`src/col/granule/int.h`, 16 bytes).
+/// C-ABI mirror of `SiftChunkRef` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 
 const _: () = assert!(size_of::<CChunkRef>() == 16);
 const _: () = assert!(offset_of!(CChunkRef, enc) == 8);
 const _: () = assert!(offset_of!(CChunkRef, flags) == 10);
 
-/// C-ABI mirror of `SiftGranuleHeader` (`src/col/granule/int.h`, 16-byte header + flexible chunks).
+/// C-ABI mirror of `SiftGranuleHeader` (`src/col/granule/filter.h`, 16-byte header + flexible chunks).
 pub use crate::shared::CGranuleHeader;
 
 const _: () = assert!(size_of::<CGranuleHeader>() == 16);
 
-/// C-ABI mirror of `SiftGranuleView` (`src/col/granule/int.h`, 64 bytes).
+/// C-ABI mirror of `SiftGranuleView` (`src/col/granule/filter.h`, 64 bytes).
 pub use crate::shared::CGranuleView;
 
 const _: () = assert!(size_of::<CGranuleView>() == 64);
@@ -301,13 +301,13 @@ pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CGranuleDict;
 const _: () = assert!(size_of::<CGranuleDict>() == 40);
 const _: () = assert!(offset_of!(CGranuleDict, part) == 24);
 
-/// C-ABI mirror of `SiftArrayLayout` (`src/col/granule/int.h`, 32 bytes).
+/// C-ABI mirror of `SiftArrayLayout` (`src/col/granule/filter.h`, 32 bytes).
 pub use crate::shared::CArrayLayout;
 
 const _: () = assert!(size_of::<CArrayLayout>() == 32);
 const _: () = assert!(offset_of!(CArrayLayout, offsets) == 24);
 
-/// C-ABI mirror of `SiftStrCell` (`src/col/granule/int.h`, 16 bytes).
+/// C-ABI mirror of `SiftStrCell` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 const _: () = assert!(size_of::<CStrCell>() == 16);

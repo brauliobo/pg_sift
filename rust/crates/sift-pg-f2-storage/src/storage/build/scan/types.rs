@@ -241,7 +241,7 @@ pub struct CPartPreds {
     pub _tail: [u8; 40],
 }
 
-/// C-ABI mirror of `SiftPointCands` (`src/col/f2/point_dir.h`, 48 bytes).
+/// C-ABI mirror of `SiftPointCands` (`src/col/f2/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPointCands {
@@ -252,7 +252,7 @@ pub struct CSiftPointCands {
     pub _tail: [u8; 8],
 }
 
-/// C-ABI mirror of `PartCx` (`src/col/f2/scan/par_int.h`, 216 bytes).
+/// C-ABI mirror of `PartCx` (`src/col/f2/scan/int.h`, 216 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartCx {
@@ -263,7 +263,7 @@ pub struct CPartCx {
 
 pub use crate::f2::storage::part::pull_prune::abi::CSiftCfiltPred;
 
-/// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/lazy.h`, 104 bytes).
+/// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/portable.h`, 104 bytes).
 pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
 
 /// C-ABI mirror of `SiftGranuleView` (64 bytes opaque).
@@ -291,7 +291,7 @@ pub struct CGranuleWindow {
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
 pub use crate::abi::sift_types::CSiftF2Spans;
 
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
+/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/ext.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanBatchView {
@@ -320,7 +320,7 @@ pub struct CConjunctInit {
     pub io_bytes_row: f64,
 }
 
-/// C-ABI mirror of `F2Unit` (`src/col/f2/scan/par_int.h`, 40 bytes).
+/// C-ABI mirror of `F2Unit` (`src/col/f2/scan/int.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Unit {

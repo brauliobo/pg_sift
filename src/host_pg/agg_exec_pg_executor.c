@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "agg/pg/rescan.h"
 #include "host_pg/agg_exec_pg_ile.h"
 typedef struct SiftRsScanState
 {
@@ -441,7 +442,7 @@ sift_ile_visibility(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 a
 									ile_stmt(0, P(RelationData, arg2)))
 					 : arg1 == 5 ? IsolationIsSerializable()
 					 : arg1 == 6 ? (PredicateLockRelation(P(RelationData, arg2), P(SnapshotData, arg3)), 0)
-					 : arg1 == 7 ? (UpdateChangedParamSet(P(PlanState, arg2), P(Bitmapset, arg3)), 0)
+					 : arg1 == 7 ? (sift_pg_propagate_params(P(PlanState, arg2), P(Bitmapset, arg3)), 0)
 								 : (ExecReScan(P(PlanState, arg2)), 0));
 				goto done;
 			}

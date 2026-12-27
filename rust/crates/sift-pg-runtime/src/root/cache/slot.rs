@@ -14,7 +14,7 @@ use crate::root::cache::lru::{
 };
 use crate::root::host_alloc_in;
 
-/// Testing counter tracking victim inspections (`src/core/cache_slot.h`).
+/// Testing counter tracking victim inspections (`src/core/ffi.h`).
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_victim_visits: AtomicU64 = AtomicU64::new(0);

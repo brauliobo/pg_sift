@@ -576,7 +576,15 @@ BlockNumber sift_fsm_alloc_meta_page(Relation rel) { pgshim_unreached("sift_fsm_
 void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid) { pgshim_unreached("sift_fsm_release"); }
 SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs) { pgshim_unreached("sift_granule_assemble_buf"); }
 void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c) { pgshim_unreached("sift_granule_chunk_put_buf"); }
-void sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols, const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end, SiftZone *zones_out, Size zone_stride, const Oid *range_types, int time_col, uint32 *tstride_off, const TransactionId *xmin, const CommandId *cmin, const SiftDictEnc *const *dicts, SiftGranuleSummaryState *st) { pgshim_unreached("sift_granule_summarize"); }
+void
+sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols, const char *rec,
+					   SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end, SiftZone *zones_out,
+					   Size zone_stride, const Oid *range_types, int time_col, uint32 *tstride_off,
+					   const TransactionId *xmin, const CommandId *cmin, const SiftDictEnc *const *dicts,
+					   SiftGranuleSummaryState *st)
+{
+	pgshim_unreached("sift_granule_summarize");
+}
 void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi) { pgshim_unreached("sift_granule_xid_bounds"); }
 void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last) { pgshim_unreached("sift_key_marks_add"); }
 void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last, int64 time_min, int64 time_max) { pgshim_unreached("sift_key_marks_add_sub"); }
@@ -597,13 +605,27 @@ void sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uin
 SiftAggTotalsBuilder *sift_part_agg_totals_begin(int nc, const SiftColIn *cols, uint32 ng_hint) { pgshim_unreached("sift_part_agg_totals_begin"); }
 void *sift_part_agg_totals_finish(SiftAggTotalsBuilder *b, uint32 ngranules, uint64 *len_out) { pgshim_unreached("sift_part_agg_totals_finish"); }
 SiftPartDesc sift_part_build_desc(const SiftPartIn *in, BlockNumber header_blk, uint64 nbytes, uint16 hdr_version, uint32 fmt21_flags, const uint64 *tid_bounds, const void *exc_data, uint64 exc_len, bool has_exc) { pgshim_unreached("sift_part_build_desc"); }
-void sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *cols, const SiftCellKind *kinds, const uint16 *sort_cols, const uint8 *sort_flags, int nsort, const SiftColPromo *promos, int npromo, const SiftPartColIdentity *col_ids, int ncol_ids, bool has_defaults, uint32 defaults_stamp) { pgshim_unreached("sift_part_encode_schema"); }
+void
+sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *cols, const SiftCellKind *kinds,
+						const uint16 *sort_cols, const uint8 *sort_flags, int nsort, const SiftColPromo *promos,
+						int npromo, const SiftPartColIdentity *col_ids, int ncol_ids, bool has_defaults,
+						uint32 defaults_stamp)
+{
+	pgshim_unreached("sift_part_encode_schema");
+}
 void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes) { pgshim_unreached("sift_part_inline_sections"); }
 MemoryContext sift_part_prepare_sections(SiftSecInput *secs, int nsec, uint16 hdr_ver, uint32 *fmt21_flags, uint64 *req_compat_out) { pgshim_unreached("sift_part_prepare_sections"); }
 void sift_part_publish_caps(Relation rel, uint16 hdr_ver, uint32 fmt21_flags, uint64 req_compat) { pgshim_unreached("sift_part_publish_caps"); }
 void sift_part_secdir_init(SiftSecDirEntry *dir, const SiftSecInput *sec) { pgshim_unreached("sift_part_secdir_init"); }
 SiftPartDesc sift_part_write(Relation rel, const SiftPartIn *in) { pgshim_unreached("sift_part_write"); }
-void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, uint16 hdr_ver, const SiftPartIn *in, const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext, uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes, bool inline_stream) { pgshim_unreached("sift_part_write_header_page"); }
+void
+sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, uint16 hdr_ver, const SiftPartIn *in,
+							const SiftSecInput *secs, SiftSecDirEntry *dir, int nsec, uint64 stream_bytes,
+							const SiftExtent *ext, uint32 ninline, uint32 total_extents, BlockNumber extlist,
+							uint32 inline_bytes, bool inline_stream)
+{
+	pgshim_unreached("sift_part_write_header_page");
+}
 uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags) { pgshim_unreached("sift_part_write_version"); }
 void sift_point_col_bytes(void) { pgshim_unreached("sift_point_col_bytes"); }
 void sift_point_col_put(void) { pgshim_unreached("sift_point_col_put"); }

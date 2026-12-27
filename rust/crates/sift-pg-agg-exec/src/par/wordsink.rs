@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/wordsink.h`, replacing `src/agg/par/wordsink.c` (226 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/wordsink.c` (226 LOC).
 
 use crate::par::group::SIFT_PAR_GROUP_MAX_KEYS;
 use crate::par::winpart::SIFT_ERR_SERIAL;
@@ -30,7 +30,7 @@ pub use crate::consts::SIFT_PAR_GROUP_MAX_SUM;
 pub use sift_pg_base::abi::consts::SAGG_SRC_ATTR;
 pub use sift_pg_base::abi::consts::SIFT_ERR_ARENA_FULL;
 
-/// C-ABI mirror of `SiftParWordSlot` (`src/agg/par/wordsink.h`, size 8).
+/// C-ABI mirror of `SiftParWordSlot` (`src/agg/par/ffi.h`, size 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftParWordSlot {
@@ -39,7 +39,7 @@ pub struct CSiftParWordSlot {
     pub _pad0: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftParWordShape` (`src/agg/par/wordsink.h`, size 632).
+/// C-ABI mirror of `SiftParWordShape` (`src/agg/par/ffi.h`, size 632).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftParWordShape {

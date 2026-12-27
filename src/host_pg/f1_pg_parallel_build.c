@@ -133,7 +133,10 @@ extern int	sift_rs_f1_cops_conn(Relation h, Relation idx, AttrNumber fk, Oid p, 
 extern const char *sift_rs_f1_cops_proof(Relation idx, int c, SiftConnStamp *old, bool *cln);
 extern bool sift_rs_f1_ord_sorted_by(Oid relid, bool is_t, const int *atts, int n);
 extern int	sift_rs_f1_ord_lead_att(Oid relid, bool is_t);
-extern void sift_rs_f1_ord_scan_rows(const SiftAggSpec *sp, SiftAggRows *rows, SiftAggGroup *tot, struct SiftAggStarRun *st, Relation h, Relation idx, ScanKey ks, int nk, const struct SiftStoreQuals *q, Snapshot sn, const struct SiftScopeRouter *rt, SiftAggScanStats *stats, SiftAggChunkFn nc, void *ca, SiftRowsKeep *kp);
+extern void sift_rs_f1_ord_scan_rows(const SiftAggSpec *sp, SiftAggRows *rows, SiftAggGroup *tot,
+									 struct SiftAggStarRun *st, Relation h, Relation idx, ScanKey ks, int nk,
+									 const struct SiftStoreQuals *q, Snapshot sn, const struct SiftScopeRouter *rt,
+									 SiftAggScanStats *stats, SiftAggChunkFn nc, void *ca, SiftRowsKeep *kp);
 extern void sift_rs_f1_ord_rows_end(SiftRowsKeep *kp);
 extern double sift_rs_f1_ord_walk_rows(const SiftAggSpec *sp, double sel);
 extern bool sift_rs_f1_ord_topn_open(EState *es, const SiftAggTopNSpec *sp, const SiftAggInput *in, const SiftAggVexpr *q, List *cl, SiftAggTopNSource *dst);
@@ -159,11 +162,17 @@ f1_scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 }
 
 extern bool sift_rs_f1_scp_key_codes(Oid kt, Oid t);
-extern void sift_rs_f1_scp_key_members_entry(Relation h, Relation rel, int ord, Snapshot sn, Oid kt, const Datum *ks, int nk, Oid mt, const ScanKeyData *q, int nq, MemoryContext cx, bool bk, SiftScopeMembers *out, const struct SiftScopeRouter **rt);
+extern void sift_rs_f1_scp_key_members_entry(Relation h, Relation rel, int ord, Snapshot sn, Oid kt,
+											 const Datum *ks, int nk, Oid mt, const ScanKeyData *q, int nq,
+											 MemoryContext cx, bool bk, SiftScopeMembers *out,
+											 const struct SiftScopeRouter **rt);
 extern bool sift_rs_f1_pa_keeps_cubes(Oid relid, bool is_t);
 extern double sift_rs_f1_pa_answered(Oid relid, bool is_t, const SiftAggSpec *sp, List *q);
 extern double sift_rs_f1_pa_stored_share(const SiftAggSpec *sp);
-extern struct SiftAggScan *sift_rs_f1_unpar_begin(const SiftAggSpec *sp, Relation h, Relation idx, ScanKey ks, int nk, const struct SiftStoreQuals *q, Snapshot sn, SiftAggScanStats *st, struct SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn em, void *ea);
+extern struct SiftAggScan *sift_rs_f1_unpar_begin(const SiftAggSpec *sp, Relation h, Relation idx, ScanKey ks,
+												  int nk, const struct SiftStoreQuals *q, Snapshot sn,
+												  SiftAggScanStats *st, struct SiftAggStarRun *star,
+												  struct SiftAggRows *rows, SiftAggBatchFn em, void *ea);
 extern void sift_rs_f1_unpar_plan(struct SiftAggScan *sc, const struct SiftScopeRouter *rt, SiftParPlan *out);
 extern void sift_rs_f1_unpar_morsel_begin(struct SiftAggScan *sc, const uint64 *v, uint32 nv);
 extern void sift_rs_f1_unpar_morsel(struct SiftAggScan *sc, SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
@@ -240,7 +249,14 @@ f1a2_un_reads_virtual(Node *n, void *host)
 		return true;
 	return expression_tree_walker(n, f1a2_un_reads_virtual, host);
 }
-SIFT_PG_LEAF(sift_parallel_pg_worker, (int32 arg_i320, int32 arg_i321, void **arg_p0, bool *arg_b0, void **arg_p2, void **arg_p1, int32 *arg_i322, uint64 *arg_u640, uint64 *arg_u641, bool arg_b1, void **arg_p3, void **arg_p4, void **arg_p5, int32 *arg_i323, void **arg_p6, void **arg_p7, double *arg_f640, double *arg_f641, uint32 *arg_u320, uint64 *arg_u642, uint64 *arg_u643, uint64 *arg_u644, uint64 *arg_u645, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, int32 *arg_i324, bool arg_b2, bool *arg_b3, int32 *arg_i325, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_parallel_pg_worker,
+			 (int32 arg_i320, int32 arg_i321, void **arg_p0, bool *arg_b0, void **arg_p2, void **arg_p1,
+			  int32 *arg_i322, uint64 *arg_u640, uint64 *arg_u641, bool arg_b1, void **arg_p3, void **arg_p4,
+			  void **arg_p5, int32 *arg_i323, void **arg_p6, void **arg_p7, double *arg_f640, double *arg_f641,
+			  uint32 *arg_u320, uint64 *arg_u642, uint64 *arg_u643, uint64 *arg_u644, uint64 *arg_u645,
+			  uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, int32 *arg_i324, bool arg_b2, bool *arg_b3,
+			  int32 *arg_i325, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	int32 m = arg_i321;
 	if (k == 0)
@@ -322,7 +338,10 @@ SIFT_PG_LEAF(sift_parallel_pg_worker, (int32 arg_i320, int32 arg_i321, void **ar
 			if ((*arg_i322) == 3)
 				SpinLockInit((slock_t *) (*arg_p0));
 			else
-				((*arg_i322) == 0 ? pg_atomic_init_u32((*arg_p0), (*arg_u320)) : (*arg_i322) == 1 ? pg_atomic_write_u32((*arg_p0), (*arg_u320)) : (*arg_i322) == 2 ? (void) ((*arg_u320) = pg_atomic_fetch_add_u32((*arg_p0), 1)) : (void) ((*arg_i323) = RelationGetParallelWorkers((Relation) (*arg_p0), -1)));
+				((*arg_i322) == 0	? pg_atomic_init_u32((*arg_p0), (*arg_u320))
+				 : (*arg_i322) == 1 ? pg_atomic_write_u32((*arg_p0), (*arg_u320))
+				 : (*arg_i322) == 2 ? (void) ((*arg_u320) = pg_atomic_fetch_add_u32((*arg_p0), 1))
+									: (void) ((*arg_i323) = RelationGetParallelWorkers((Relation) (*arg_p0), -1)));
 		}
 		else if (m == 7)
 		{
@@ -400,7 +419,14 @@ SIFT_PG_LEAF(sift_parallel_pg_worker, (int32 arg_i320, int32 arg_i321, void **ar
 	else
 	{
 		if (m == 0)
-			(*arg_p1) = (void *) ((*arg_i322) == 0 ? sift_rel_name((*arg_u320)) : (*arg_i322) == 1 ? quote_identifier((*arg_p0)) : (*arg_i322) == 2 ? quote_literal_cstr((*arg_p0)) : (*arg_i322) == 3 ? sift_col_options_paths_raw((*arg_p0)) : (*arg_i322) == 4 ? sift_col_options_paths((*arg_p0)) : (*arg_i322) == 5 ? replace_percent_placeholders((*arg_p0), "off", "s", (*arg_p2)) : sift_col_options_connect((*arg_p0)));
+			(*arg_p1) =
+				(void *) ((*arg_i322) == 0	 ? sift_rel_name((*arg_u320))
+						  : (*arg_i322) == 1 ? quote_identifier((*arg_p0))
+						  : (*arg_i322) == 2 ? quote_literal_cstr((*arg_p0))
+						  : (*arg_i322) == 3 ? sift_col_options_paths_raw((*arg_p0))
+						  : (*arg_i322) == 4 ? sift_col_options_paths((*arg_p0))
+						  : (*arg_i322) == 5 ? replace_percent_placeholders((*arg_p0), "off", "s", (*arg_p2))
+											 : sift_col_options_connect((*arg_p0)));
 		else if (m == 1)
 		{
 			(*arg_p1) = (void *) sift_msg_rows;
@@ -476,8 +502,14 @@ SIFT_PG_LEAF(sift_parallel_pg_worker, (int32 arg_i320, int32 arg_i321, void **ar
 			(*arg_p1) = fk;
 		}
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_parallel_pg_build, (int32 arg_i320, int32 arg_i321, void *arg_p0, bool *arg_b0, uint64 *arg_u640, int32 arg_i322, bool *arg_b1, uint64 *arg_u641, int32 *arg_i323, int32 *arg_i324, void **arg_p1, bool *arg_b2, int32 *arg_i325, uint32 *arg_u320, uint32 *arg_u321, void **arg_p2, int64 arg_i640, int64 arg_i641, void *arg_p3, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_parallel_pg_build,
+			 (int32 arg_i320, int32 arg_i321, void *arg_p0, bool *arg_b0, uint64 *arg_u640, int32 arg_i322,
+			  bool *arg_b1, uint64 *arg_u641, int32 *arg_i323, int32 *arg_i324, void **arg_p1, bool *arg_b2,
+			  int32 *arg_i325, uint32 *arg_u320, uint32 *arg_u321, void **arg_p2, int64 arg_i640, int64 arg_i641,
+			  void *arg_p3, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	int32 m = arg_i321;
 	if (k == 0)
@@ -501,7 +533,18 @@ SIFT_PG_LEAF(sift_parallel_pg_build, (int32 arg_i320, int32 arg_i321, void *arg_
 			(*arg_i325) = sift_col_connect_refresh_pct;
 		}
 		else if (m == 1)
-			(arg_i322 == 0 ? (void) ((*arg_u640) = (uint64) heap_getattr(arg_p0, (AttrNumber) (*arg_i323), RelationGetDescr((Relation) (*arg_p1)), &(*arg_b0))) : arg_i322 == 1 ? (void) ((*arg_b0) = pg_strong_random(&(*arg_u640), sizeof((*arg_u640)))) : arg_i322 == 2 ? (void) sift_tomb_rewrite(arg_p0, (*arg_p1), f1a2_keep_all, NULL) : arg_i322 == 3 ? CacheInvalidateRelcache(arg_p0) : arg_i322 == 4 ? (void) ((*arg_u320) = sift_col_format_major(arg_p0)) : arg_i322 == 5 ? (void) ((*arg_i323) = sift_agg_attno_found((*arg_i323))) : sift_tomb_set_keys(arg_p0, (*arg_p1), &(SiftTombKeys) {.lineage = (*arg_u640), .trim = (*arg_u320), .flags = (*arg_u321)}));
+			(arg_i322 == 0
+				 ? (void) ((*arg_u640) = (uint64) heap_getattr(arg_p0, (AttrNumber) (*arg_i323),
+															   RelationGetDescr((Relation) (*arg_p1)), &(*arg_b0)))
+			 : arg_i322 == 1 ? (void) ((*arg_b0) = pg_strong_random(&(*arg_u640), sizeof((*arg_u640))))
+			 : arg_i322 == 2 ? (void) sift_tomb_rewrite(arg_p0, (*arg_p1), f1a2_keep_all, NULL)
+			 : arg_i322 == 3 ? CacheInvalidateRelcache(arg_p0)
+			 : arg_i322 == 4 ? (void) ((*arg_u320) = sift_col_format_major(arg_p0))
+			 : arg_i322 == 5
+				 ? (void) ((*arg_i323) = sift_agg_attno_found((*arg_i323)))
+				 : sift_tomb_set_keys(
+					   arg_p0, (*arg_p1),
+					   &(SiftTombKeys){.lineage = (*arg_u640), .trim = (*arg_u320), .flags = (*arg_u321)}));
 		else if (m == 2)
 		{
 			if (arg_i322 == 3)
@@ -512,7 +555,11 @@ SIFT_PG_LEAF(sift_parallel_pg_build, (int32 arg_i320, int32 arg_i321, void *arg_
 				sift_depend(&ch, &pr, DEPENDENCY_NORMAL);
 			}
 			else
-				(arg_i322 == 0 ? sift_depend_scan_begin(arg_p0, RelationRelationId, (*arg_u320), (*arg_b0)) : arg_i322 == 1 ? (void) ((*arg_b0) = sift_depend_scan_next(arg_p0, (*arg_p1))) : arg_i322 == 2 ? sift_depend_scan_end(arg_p0) : sift_undepend(RelationRelationId, (*arg_u320), DEPENDENCY_NORMAL, RelationRelationId, (*arg_u321)));
+				(arg_i322 == 0	 ? sift_depend_scan_begin(arg_p0, RelationRelationId, (*arg_u320), (*arg_b0))
+				 : arg_i322 == 1 ? (void) ((*arg_b0) = sift_depend_scan_next(arg_p0, (*arg_p1)))
+				 : arg_i322 == 2 ? sift_depend_scan_end(arg_p0)
+								 : sift_undepend(RelationRelationId, (*arg_u320), DEPENDENCY_NORMAL,
+												 RelationRelationId, (*arg_u321)));
 		}
 		else
 		{
@@ -589,8 +636,15 @@ SIFT_PG_LEAF(sift_parallel_pg_build, (int32 arg_i320, int32 arg_i321, void *arg_
 			}
 		}
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_parallel_pg_planner, (int32 arg_i320, int32 arg_i321, uint32 *arg_u320, bool *arg_b0, int32 *arg_i322, void *arg_p0, void **arg_p1, uint32 *arg_u321, uint32 arg_u322, void **arg_p2, uint64 *arg_u640, void **arg_p3, uint64 *arg_u641, double *arg_f640, double *arg_f641, int32 *arg_i323, double *arg_f642, double *arg_f643, bool *arg_b1, bool *arg_b4, bool *arg_b2, bool *arg_b3, void *arg_p4, int32 arg_i324, void **arg_p5, int64 arg_i640, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_parallel_pg_planner,
+			 (int32 arg_i320, int32 arg_i321, uint32 *arg_u320, bool *arg_b0, int32 *arg_i322, void *arg_p0,
+			  void **arg_p1, uint32 *arg_u321, uint32 arg_u322, void **arg_p2, uint64 *arg_u640, void **arg_p3,
+			  uint64 *arg_u641, double *arg_f640, double *arg_f641, int32 *arg_i323, double *arg_f642,
+			  double *arg_f643, bool *arg_b1, bool *arg_b4, bool *arg_b2, bool *arg_b3, void *arg_p4,
+			  int32 arg_i324, void **arg_p5, int64 arg_i640, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	int32 m = arg_i321;
 	if (k == 0)
@@ -695,20 +749,59 @@ SIFT_PG_LEAF(sift_parallel_pg_planner, (int32 arg_i320, int32 arg_i321, uint32 *
 			(*arg_p1) = (void *) rd;
 			(*arg_p2) = (void *) &sift_f1_idx_reader;
 			if ((*arg_i322) >= 1)
-				((*arg_i322) == 1 ? (void) ((*arg_p3) = (void *) rd->layout(arg_p0)) : (*arg_i322) == 2 ? rd->stats(arg_p0, (*arg_p3)) : (*arg_i322) == 3 ? rd->preagg(arg_p0, (*arg_p3)) : (*arg_i322) == 4 ? (void) ((*arg_i323) = rd->key_leaf(arg_p0)) : (*arg_i322) == 5 ? (void) ((*arg_p3) = sift_f1_idx_reader.open(arg_p0, p2, (*arg_p3), arg_p4, NULL)) : (*arg_i322) == 6 ? sift_f1_idx_reader.close(arg_p0) : (*arg_i322) == 7 ? (void) ((*arg_p3) = sift_f1_idx_colsource(arg_p0)) : (void) ((*arg_b1) = sift_col_rescan(arg_p0)));
+				((*arg_i322) == 1	? (void) ((*arg_p3) = (void *) rd->layout(arg_p0))
+				 : (*arg_i322) == 2 ? rd->stats(arg_p0, (*arg_p3))
+				 : (*arg_i322) == 3 ? rd->preagg(arg_p0, (*arg_p3))
+				 : (*arg_i322) == 4 ? (void) ((*arg_i323) = rd->key_leaf(arg_p0))
+				 : (*arg_i322) == 5
+					 ? (void) ((*arg_p3) = sift_f1_idx_reader.open(arg_p0, p2, (*arg_p3), arg_p4, NULL))
+				 : (*arg_i322) == 6 ? sift_f1_idx_reader.close(arg_p0)
+				 : (*arg_i322) == 7 ? (void) ((*arg_p3) = sift_f1_idx_colsource(arg_p0))
+									: (void) ((*arg_b1) = sift_col_rescan(arg_p0)));
 		}
 		else if (m == 1)
 		{
 			const SiftF1ReaderOps *rd = arg_p0;
 			int32		w = (*arg_i322);
 			if (w <= 4)
-				(*arg_b0) = w == 0 ? ((*arg_i323) = rd->unit_rows((*arg_p1), (*arg_p2)), true) : w == 1 ? rd->unit_agg((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)) : w == 2 ? rd->unit_hist((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4) : w == 3 ? rd->unit_rollup((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4) : (rd->unit_presence != NULL && rd->unit_presence((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)));
+				(*arg_b0) = w == 0	 ? ((*arg_i323) = rd->unit_rows((*arg_p1), (*arg_p2)), true)
+							: w == 1 ? rd->unit_agg((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3))
+							: w == 2 ? rd->unit_hist((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4)
+							: w == 3 ? rd->unit_rollup((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4)
+									 : (rd->unit_presence != NULL &&
+										rd->unit_presence((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)));
 			else if (w <= 9)
-				(*arg_b0) = w == 5 ? (rd->unit_hll != NULL && rd->unit_hll((*arg_p1), (*arg_p2), (*arg_i323), (const uint8 **) &(*arg_p3))) : w == 6 ? (rd->unit_except != NULL && rd->unit_except((*arg_p1), (*arg_p2), (*arg_i323))) : w == 7 ? (rd->unit_keeps_except != NULL && rd->unit_keeps_except((*arg_p1), (*arg_p2), (*arg_i323))) : w == 8 ? ((*arg_p3) = (void *) rd->unit_seg((*arg_p1), (*arg_p2)), true) : (rd->seg_hist != NULL && rd->seg_hist((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)));
+				(*arg_b0) =
+					w == 5	 ? (rd->unit_hll != NULL &&
+								rd->unit_hll((*arg_p1), (*arg_p2), (*arg_i323), (const uint8 **) &(*arg_p3)))
+					: w == 6 ? (rd->unit_except != NULL && rd->unit_except((*arg_p1), (*arg_p2), (*arg_i323)))
+					: w == 7 ? (rd->unit_keeps_except != NULL &&
+								rd->unit_keeps_except((*arg_p1), (*arg_p2), (*arg_i323)))
+					: w == 8 ? ((*arg_p3) = (void *) rd->unit_seg((*arg_p1), (*arg_p2)), true)
+							 : (rd->seg_hist != NULL && rd->seg_hist((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)));
 			else if (w <= 13)
-				(*arg_b0) = w == 10 ? (rd->seg_count != NULL && rd->seg_count((*arg_p1), (*arg_p2), (*arg_i323), (SiftColOp) arg_i324, &(SiftColValue) {.v.s = (*arg_p3), .len = (*arg_u320)}, &(*arg_u640))) : w == 11 ? (rd->seg_range_count != NULL && rd->seg_range_count((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4, &(*arg_u640), (Bitmapset **) &(*arg_p5))) : w == 12 ? (rd->seg_elem_count != NULL && rd->seg_elem_count((*arg_p1), (*arg_p2), (*arg_p3), &(*arg_u640))) : rd->unit_head((*arg_p1), (*arg_p2), (*arg_i323), (*arg_b1), (*arg_u320), (*arg_p3));
+				(*arg_b0) =
+					w == 10	  ? (rd->seg_count != NULL &&
+								 rd->seg_count((*arg_p1), (*arg_p2), (*arg_i323), (SiftColOp) arg_i324,
+											   &(SiftColValue){.v.s = (*arg_p3), .len = (*arg_u320)}, &(*arg_u640)))
+					: w == 11 ? (rd->seg_range_count != NULL &&
+								 rd->seg_range_count((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3), arg_p4,
+													 &(*arg_u640), (Bitmapset **) &(*arg_p5)))
+					: w == 12 ? (rd->seg_elem_count != NULL &&
+								 rd->seg_elem_count((*arg_p1), (*arg_p2), (*arg_p3), &(*arg_u640)))
+							  : rd->unit_head((*arg_p1), (*arg_p2), (*arg_i323), (*arg_b1), (*arg_u320), (*arg_p3));
 			else if (w <= 18)
-				(*arg_b0) = w == 14 ? ((*arg_b1) = rd->seg_hist != NULL, (*arg_b2) = rd->seg_count != NULL, (*arg_b3) = rd->seg_range_count != NULL, (*arg_b4) = rd->unit_hll != NULL, rd->unit_rollup != NULL) : w == 15 ? (rd->tids((*arg_p1), (*arg_p2), (*arg_p3), (*arg_i323), arg_p4), true) : w == 16 ? rd->filter_types((*arg_p1), (*arg_p2), (*arg_i323), (*arg_u320), (*arg_p3), &(*arg_b1)) : w == 17 ? (rd->read((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)), true) : (rd->filter_text != NULL && rd->filter_text((*arg_p1), (*arg_p2), (*arg_i323), (SiftColOp) arg_i324, &(SiftColValue) {.v.s = (*arg_p3), .len = (*arg_u320)}, (*arg_b1), arg_p4, &(*arg_b2)));
+				(*arg_b0) = w == 14	  ? ((*arg_b1) = rd->seg_hist != NULL, (*arg_b2) = rd->seg_count != NULL,
+										 (*arg_b3) = rd->seg_range_count != NULL, (*arg_b4) = rd->unit_hll != NULL,
+										 rd->unit_rollup != NULL)
+							: w == 15 ? (rd->tids((*arg_p1), (*arg_p2), (*arg_p3), (*arg_i323), arg_p4), true)
+							: w == 16 ? rd->filter_types((*arg_p1), (*arg_p2), (*arg_i323), (*arg_u320), (*arg_p3),
+														 &(*arg_b1))
+							: w == 17 ? (rd->read((*arg_p1), (*arg_p2), (*arg_i323), (*arg_p3)), true)
+									  : (rd->filter_text != NULL &&
+										 rd->filter_text((*arg_p1), (*arg_p2), (*arg_i323), (SiftColOp) arg_i324,
+														 &(SiftColValue){.v.s = (*arg_p3), .len = (*arg_u320)},
+														 (*arg_b1), arg_p4, &(*arg_b2)));
 			else if (w == 19)
 				(*arg_b0) = rd->dict_match((*arg_p1), (*arg_p2), (*arg_i323), (SiftColOp) arg_i324, &(SiftColValue) {.v.s = (*arg_p3), .len = (*arg_u320)}, arg_p4);
 			else if (w == 20)
@@ -748,224 +841,5 @@ SIFT_PG_LEAF(sift_parallel_pg_planner, (int32 arg_i320, int32 arg_i321, uint32 *
 		else
 			(*arg_u640) = (uint64) sift_col_w128_numeric((((sift_w128) arg_i640 << 64) | (sift_w128) (*arg_u640)), (*arg_i322));
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_parallel_pg_json, (int32 arg_i320, int32 arg_i321, uint64 *arg_u640, void *arg_p0, int32 *arg_i322, bool *arg_b0, uint64 *arg_u641, void **arg_p1, void **arg_p2, uint32 *arg_u320, void **arg_p3, void **arg_p4, bool *arg_b1, bool *arg_b2, bool *arg_b3, int32 *arg_i323, uint32 *arg_u321, int64 arg_i640, void **arg_p5, bool arg_b4, void *arg_p6, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	int32 m = arg_i321;
-	if (k == 0)
-	{
-		if (m == 0)
-		{
-			JsonbContainer *c = &DatumGetJsonbP((Datum) (*arg_u640))->root;
-			JsonbValue	v = {0};
-			uint8		tag = 5;
-			foreach_node(String, key, (const List *) arg_p0)
-			{
-				if (c == NULL || !JsonContainerIsObject(c) || getKeyJsonValueFromContainer(c, strVal(key), strlen(strVal(key)), &v) == NULL)
-				{
-					tag = 5;
-					c = NULL;
-					break;
-				}
-				tag = 6;
-				c = v.type == jbvBinary ? v.val.binary.data : NULL;
-			}
-			if (tag != 5)
-				tag = v.type == jbvString ? 0 : v.type == jbvNumeric ? 1 : v.type == jbvBool ? 2 : v.type == jbvBinary ? (JsonContainerIsObject(c) ? 3 : 4) : 6;
-			(*arg_i322) = tag;
-		}
-		else if (m == 1)
-		{
-			if ((*arg_i322) == 0)
-				(*arg_b0) = DatumGetBool(DirectFunctionCall2(jsonb_exists, (Datum) (*arg_u640), (Datum) (*arg_u641)));
-			else if ((*arg_i322) == 1)
-				(*arg_u641) = (uint64) PointerGetDatum(PG_DETOAST_DATUM_COPY((Datum) (*arg_u640)));
-			else if ((*arg_i322) == 2)
-				(*arg_p1) = (void *) sift_f1_json_member((Datum) (*arg_u640), strVal(linitial((const List *) arg_p0)));
-			else if ((*arg_i322) == 3)
-			{
-				Jsonb	   *jb = DatumGetJsonbP((Datum) (*arg_u640));
-				(*arg_b0) = sift_agg_json_payload_member((const char *) jb, VARSIZE(jb), arg_p0, (*arg_p1), (const char **) &(*arg_p2), &(*arg_u320));
-			}
-			else if ((*arg_i322) == 4)
-				(*arg_p2) = (void *) sift_f1_source_open(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_p4));
-			else if ((*arg_i322) == 5)
-			{
-				SiftAggSource *src = arg_p0;
-				if ((*arg_b0))
-					(*arg_b1) = src->next(src, (*arg_p1));
-				else if ((*arg_b1))
-					src->close(src);
-				else if ((*arg_b2))
-					src->granules(src, (*arg_p1));
-				else
-					(*arg_b3) = src->fetch(src, (*arg_u640), (*arg_p1), (*arg_i323), (*arg_p2), (*arg_p3));
-			}
-			else if ((*arg_i322) == 6)
-				(*arg_p2) = (void *) sift_f1_source_elems(arg_p0);
-			else
-			{
-				ItemPointerData tid;
-				ItemPointerSet(&tid, (*arg_u320), (OffsetNumber) (*arg_u321));
-				(*arg_b0) = table_tuple_fetch_row_version(arg_p0, &tid, (*arg_p1), (*arg_p2));
-			}
-		}
-		else if (m == 2)
-		{
-			TIDBitmap  *tbm = tbm_create(work_mem * (Size) 1024, NULL);
-			uint64		np = (*arg_u640) <= (*arg_u641) ? (*arg_u641) - (*arg_u640) + 1 : 0;
-			for (uint64 i = 0; i < np; i++)
-				tbm_add_page(tbm, (BlockNumber) ((*arg_u640) + i));
-			(*arg_p1) = (void *) sift_filter_build(tbm, work_mem * (Size) 1024, arg_p0);
-			tbm_free(tbm);
-		}
-		else if (m == 3)
-			((*arg_i322) == 0 ? (void) ((*arg_p2) = sift_srcfold_new(arg_p0, (*arg_p1))) : (*arg_i322) == 1 ? sift_srcfold_run(arg_p0, (SiftSrcOpen) (*arg_p2), (*arg_p1)) : (*arg_i322) == 2 ? ((*arg_b0) ? sift_srcfold_finish(arg_p0) : sift_srcfold_batch(arg_p0, (*arg_p1))) : (*arg_i322) == 3 ? (void) ((*arg_p2) = (*arg_b0) ? (void *) sift_srcfold_scankey_quals(arg_p0, (*arg_p1), (*arg_i323)) : (*arg_b1) ? (void *) sift_srcfold_heap_quals(arg_p0, (*arg_p1)) : (void *) sift_srcfold_input(arg_p0)) : (*arg_i322) == 4 ? (void) ((*arg_p1) = (void *) sift_srcfold_tags(arg_p0)) : (*arg_i322) == 5 ? sift_srcfold_count_chunk(arg_p0, (*arg_p1)) : (*arg_i322) == 6 ? ((void (*)(void *, const SiftHybridBatch *)) arg_p0)((*arg_p1), (*arg_p2)) : (void) ((*arg_b0) = ((SiftAggChunkFn) arg_p0)((*arg_p1), (const struct SiftTidBridge **) &(*arg_p2))));
-		else
-		{
-			if ((*arg_i322) == 0)
-				(*arg_p2) = (void *) sift_store_ops_for_oid((*arg_u320), (*arg_b0));
-			else if ((*arg_i322) == 1)
-				(*arg_p1) = (*arg_b0) ? (void *) sift_agg_rows_new(arg_p0, (*arg_p1)) : (void *) sift_agg_group_new(arg_p0, (*arg_p1), (*arg_p2));
-			else if ((*arg_i322) == 2)
-				((*arg_b0) ? sift_agg_rows_finish(arg_p0) : (*arg_b1) ? sift_agg_group_finish(arg_p0) : (void) ((*arg_b2) = (*arg_b3) ? sift_agg_rows_next(arg_p0, &(*arg_u320), &(*arg_u640)) : sift_agg_group_next(arg_p0, (*arg_p1), (*arg_p2))));
-			else if ((*arg_i322) == 3)
-				((*arg_b0) ? sift_agg_rows_put(arg_p0, (*arg_p1), (*arg_p2), (*arg_u640)) : (*arg_b1) ? sift_agg_rows_put_raw(arg_p0, (*arg_p1), NULL, NULL, (*arg_p2), (*arg_u640)) : (*arg_b2) ? sift_agg_rows_update(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)) : sift_agg_group_update(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)));
-			else if ((*arg_i322) == 4)
-				((*arg_b0) ? sift_tourn_push(arg_p0, STOK_GRANULE, 0, 0, 0, &(SiftTournBound) {0}, NULL) : sift_tourn_offer(arg_p0, (*arg_p1)));
-			else if ((*arg_i322) == 5)
-			{
-				Oid			tp = (*arg_u320);
-				Oid			opid = OpernameGetOprid(list_make1(makeString(arg_p0)), tp, tp);
-				(*arg_u321) = opid;
-				if ((*arg_b0))
-				{
-					Var		   *v = makeVar(INDEX_VAR, (AttrNumber) (*arg_i323), tp, -1, InvalidOid, 0);
-					Const	   *c = makeConst(tp, -1, InvalidOid, tp == INT4OID ? 4 : 8, tp == INT4OID ? Int32GetDatum((int32) arg_i640) : Int64GetDatum(arg_i640), false, true);
-					OpExpr	   *oe = (OpExpr *) make_opclause(opid, BOOLOID, false, (Expr *) v, (Expr *) c, InvalidOid, InvalidOid);
-					set_opfuncid(oe);
-					(*arg_p1) = list_make1(oe);
-				}
-				else if ((*arg_b1))
-					ScanKeyEntryInitialize((*arg_p1), 0, (AttrNumber) (*arg_i323), BTGreaterStrategyNumber, tp, InvalidOid, get_opcode(opid), tp == INT4OID ? Int32GetDatum((int32) arg_i640) : Int64GetDatum(arg_i640));
-			}
-			else if ((*arg_i322) == 6)
-			{
-				TupleDesc	td = CreateTemplateTupleDesc((*arg_i323));
-				const Oid  *tps = arg_p0;
-				for (int i = 0; i < (*arg_i323); i++)
-					TupleDescInitEntry(td, i + 1, NULL, tps[i], -1, 0);
-				sift_tupdesc_finalize(td);
-				BlessTupleDesc(td);
-				(*arg_p1) = td;
-			}
-			else if ((*arg_i322) == 7)
-			{
-				PlanState  *node = (PlanState *) makeNode(CustomScanState);
-				node->state = CreateExecutorState();
-				sift_agg_exec_begin(arg_p0, node);
-				(*arg_p1) = node->state;
-			}
-			else
-			{
-				LockRelationOid((*arg_u320), AccessShareLock);
-				(*arg_p1) = (void *) sift_store_ops_for_oid((*arg_u320), (*arg_b0));
-			}
-		}
-	}
-	else
-	{
-		if (m == 0)
-		{
-			if ((*arg_i322) == 0)
-				(*arg_b0) = sift_agg_group_takes_cells(arg_p0);
-			else if ((*arg_i322) == 1)
-				sift_agg_group_merge_cells(arg_p0, (*arg_p1), (*arg_p2), (uint16) (*arg_u320));
-			else if ((*arg_i322) == 2)
-			{
-				SiftVec	   *v = (*arg_p1);
-				SiftVec	   *ks[1] = {v};
-				v->len = (uint16) (*arg_u320);
-				sift_agg_group_merge_dist(arg_p0, (*arg_i323), ks, v, (uint16) (*arg_u320));
-			}
-			else if ((*arg_i322) == 3)
-				sift_agg_sketch_acc(arg_p0, (*arg_p1), (*arg_p2));
-			else if ((*arg_i322) == 4)
-				(*arg_b0) = sift_agg_vexpr_quals(arg_p0, (*arg_p1), 1, (*arg_p2) ? ((EState *) (*arg_p2))->es_param_list_info : NULL, (*arg_p3), (*arg_p4));
-			else if ((*arg_i322) == 5)
-				((*arg_b0) ? sift_agg_input_init_table(arg_p0, (*arg_p1)) : (*arg_b1) ? sift_agg_input_init_rel(arg_p0, (*arg_p1)) : sift_agg_input_bind(arg_p0, (*arg_p1)));
-			else if ((*arg_i322) == 6)
-				(*arg_u640) = (uint64) sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) arg_i640, .hi = arg_i640 < 0 ? -1 : 0}, (*arg_i323));
-			else
-			{
-				(*arg_p1) = (*arg_b0) ? (void *) sift_filter_create(arg_p0) : (sift_filter_add_page(arg_p0, (*arg_u320), (*arg_p1)), NULL);
-				if ((*arg_b1))
-					(*arg_p2) = list_make1(makeString((*arg_p3)));
-				else if ((*arg_b2))
-					(*arg_p2) = list_make2(makeString((*arg_p3)), makeString((*arg_p4)));
-			}
-		}
-		else if (m == 1)
-		{
-			if ((*arg_i322) == 0)
-				sift_agg_pgexpr_item(arg_p0, (*arg_p1), (*arg_p2));
-			else if ((*arg_i322) == 1)
-				(*arg_i323) = sift_agg_calendar_grains(arg_p0, SIFT_AGG_PGX_RELID);
-			else if ((*arg_i322) == 2)
-				(*arg_p4) = sift_agg_pgexpr_of(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), &(SiftAggPgIn) {.typid = (*arg_u320), .scale = (*arg_i323)});
-			else if ((*arg_i322) == 3)
-				(*arg_p3) = sift_agg_pgexpr_open(arg_p0, NULL, (*arg_p1), 1, &(SiftAggPgIn) {.typid = (*arg_u320)});
-			else if ((*arg_i322) == 4)
-				(*arg_p2) = sift_agg_pgexpr_renumber(arg_p0, 1, 0, (*arg_p1));
-			else if ((*arg_i322) == 5)
-				(*arg_b0) = sift_agg_pgexpr_vars(arg_p0, 1, 0, (List **) &(*arg_p1));
-			else if ((*arg_i322) == 6)
-				((*arg_b0) ? sift_agg_pgexpr_derive(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)) : sift_agg_pgexpr_eval(arg_p0, (*arg_p1), (*arg_p2)));
-			else if ((*arg_i322) == 7)
-			{
-				uint32		erow = 0;
-				if ((*arg_b0))
-					*(SiftDateBin *) (*arg_p1) = sift_agg_datebin(arg_p0);
-				else if ((*arg_b1))
-					sift_datebin_raise(sift_datebin_batch(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), &erow));
-				else
-					sift_vx_out_init(arg_p0, (*arg_p1));
-			}
-			else
-			{
-				SiftAggPgExpr *x = arg_p0;
-				(*arg_b0) = !x->isnull[0] && DatumGetBool(x->vals[0]);
-			}
-		}
-		else
-		{
-			int32		w = (*arg_i322);
-			if (w == 0)
-				(*arg_p1) = pull_var_clause(arg_p0, 0);
-			else if (w == 1)
-			{
-				(*arg_p2) = (*arg_b0) ? (void *) sift_agg_recfn_new(arg_p0, (*arg_p1), (*arg_p2)) : (*arg_b1) ? (void *) sift_agg_late_probe_open(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)) : (*arg_b2) ? (void *) sift_agg_elem_eval_open(arg_p0, (*arg_p1)) : (void *) sift_agg_bq_open(arg_p0, (*arg_p1), (*arg_p2), (SiftAggBqCol) (*arg_p5), (*arg_p3), (*arg_p4), (*arg_b3));
-				if ((*arg_b0) && (*arg_p2) != NULL && arg_b4)
-					((SiftAggRecFn *) (*arg_p2))->need_val = true;
-			}
-			else if (w == 2)
-				(*arg_u320) = sift_agg_recfn_call(arg_p0, (Datum) (*arg_u640), (*arg_p1), (*arg_p2), (*arg_p3));
-			else if (w == 3)
-				sift_agg_recfn_values(arg_p0, NULL, (*arg_p1), (*arg_p2), (*arg_u320), (*arg_p3));
-			else if (w == 4)
-				(*arg_p5) = (void *) sift_agg_late_keep(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_p4), (*arg_p5), (*arg_u320), arg_p6);
-			else if (w == 5)
-				((*arg_b0) ? sift_un_emit_late_row(arg_p0, (*arg_p1), (*arg_p2), (*arg_u320), NULL, (*arg_p3), (SiftUnFnAt) (*arg_i323)) : (*arg_b1) ? sift_un_emit_pairs(arg_p0, (*arg_p1), (*arg_p2), (*arg_u320)) : (*arg_b2) ? (void) sift_un_emit_chunk(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_u320), (*arg_u321), (*arg_p4)) : sift_un_emit_cells(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_u320)));
-			else if (w == 6)
-				((*arg_b0) ? sift_un_setup(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)) : (*arg_b1) ? sift_agg_elem_eval(arg_p0, (*arg_p1), 0, (*arg_u320), (*arg_p2), (*arg_p3)) : (*arg_b2) ? sift_agg_bq_filter(arg_p0, (*arg_p1)) : sift_clause_eval(arg_p0, (*arg_p1), (*arg_i323), NULL, (*arg_p2)));
-			else if (w == 7)
-				((*arg_b0) ? sift_agg_row_tests_eval(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_p4), (*arg_p5), arg_p6) : (*arg_b1) ? sift_agg_row_tests_bind_dims(arg_p0, (*arg_p1), (SiftAggTestColumnSlot) (*arg_p3), (*arg_p2)) : (void) ((*arg_b2) = sift_agg_row_test_one(arg_p0, (*arg_i323), (*arg_p1), (*arg_u320), (*arg_p2), (*arg_p3), (*arg_u321), (*arg_p4), (*arg_p5))));
-			else if (w == 8)
-				(*arg_p1) = (*arg_b0) ? (void *) sift_agg_row_tests_open_exec(arg_p0, (*arg_p1)) : (*arg_b1) ? (void *) sift_agg_exec_context(arg_p0) : (void *) sift_agg_unnest_path_bounds(arg_p0);
-			else if (w == 9)
-				((*arg_b0) ? sift_agg_star_scan_end(arg_p0, (*arg_p1)) : (*arg_b1) ? sift_agg_pipe_finish(arg_p0) : (*arg_b2) ? sift_agg_pipe_semi_reset(arg_p0) : sift_f1_par_plan(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3), (*arg_p4)));
-			else
-				(*arg_b0) = (*arg_b1) ? sift_agg_clause_bind(arg_p0, (*arg_p1), (*arg_p2), (*arg_p3)) : sift_agg_elem_cells_ok(arg_p0, (*arg_p1), &(*arg_u640));
-		}
-	}
-} SIFT_PG_END
+}
+SIFT_PG_END

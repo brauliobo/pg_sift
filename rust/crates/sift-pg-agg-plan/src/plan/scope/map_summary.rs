@@ -263,7 +263,7 @@ fn eval_map_bin_filter_rec(
     })
 }
 
-/// Direct C-ABI export of `sift_agg_scope_map_bin_filter` (`src/agg/scope/ext.h`).
+/// Direct C-ABI export of `sift_agg_scope_map_bin_filter` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `p`, `n`, and `mask` must be valid pointers.

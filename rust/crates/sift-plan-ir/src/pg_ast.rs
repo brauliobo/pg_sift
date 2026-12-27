@@ -82,7 +82,7 @@ pub const EC_LEVEL0_ONLY: u8 = 2;
 pub const EC_ALLOW_IS_NULL: u8 = 4;
 pub const EC_ALLOW_NON_HASH_OP: u8 = 8;
 
-/// Copy caps and `src/agg/plan/cte_scan.h`.
+/// Copy caps and `src/agg/plan/ffi.h`.
 pub const CTE_MAX_COPIES: i32 = 32;
 pub const CTE_MAX_NESTED_COPIES: i32 = 8;
 

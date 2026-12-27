@@ -33,7 +33,7 @@ const WIDE_DICT_KEYS: usize = 4;
 const WIDE_DICT_CAP: usize = 1024;
 const WIDE_DICT_PROBE: usize = 4;
 
-/// C-ABI mirror of `SiftInlineKey16` (`src/agg/ht/ht.h`, size 16).
+/// C-ABI mirror of `SiftInlineKey16` (`src/agg/ht/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftInlineKey16 {

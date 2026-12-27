@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex};
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
 use sift_bm25::wbuf_codec::wbuf_bloom_has;
 
-/// C-ABI mirror of `SiftEstimate` in `src/bm25/eval/eval.h`.
+/// C-ABI mirror of `SiftEstimate` in `src/bm25/eval/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftEstimateC {

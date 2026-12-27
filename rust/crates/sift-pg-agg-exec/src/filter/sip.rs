@@ -1,4 +1,4 @@
-//! Thin C-ABI shim for Sideways Information Passing (`src/agg/sip.h`),
+//! Thin C-ABI shim for Sideways Information Passing (`src/agg/planning.h`),
 //! backed by safe `sift_ht::sip` and `sift_ht::hash`.
 
 #[cfg(feature = "host-pg")]
@@ -29,7 +29,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 
 use sift_pg_base::abi::consts::UUID_LEN;
 
-/// C-ABI mirror of `SiftSipFilter` in `src/agg/sip.h`.
+/// C-ABI mirror of `SiftSipFilter` in `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSipFilter {
@@ -53,7 +53,7 @@ const _: () = {
     assert!(SIP_HDR_BYTES == 576);
 };
 
-/// C-ABI mirror of `SiftSipStats` in `src/agg/sip.h`.
+/// C-ABI mirror of `SiftSipStats` in `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSipStats {
@@ -63,7 +63,7 @@ pub struct CSiftSipStats {
     pub rows_out: u64,
 }
 
-/// C-ABI mirror of `SiftAdaptOp` in `src/core/adapt_pipe.h`.
+/// C-ABI mirror of `SiftAdaptOp` in `src/core/runtime.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAdaptOp {
@@ -86,7 +86,7 @@ const _: () = {
     assert!(core::mem::offset_of!(CSiftAdaptOp, disabled) == 9);
 };
 
-/// C-ABI mirror of `SiftSipProbeState` in `src/agg/sip.h`.
+/// C-ABI mirror of `SiftSipProbeState` in `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSipProbeState {

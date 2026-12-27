@@ -109,7 +109,7 @@ impl TblPageHdr {
     }
 }
 
-/// Cached per-write-buffer metadata (`SiftTblSeg` in `src/table/f1/table.h`).
+/// Cached per-write-buffer metadata (`SiftTblSeg` in `src/table/f1/ffi.h`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WbufSeg {
     pub generation: u64,

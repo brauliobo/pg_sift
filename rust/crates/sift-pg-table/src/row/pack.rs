@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for `SEC_ROW_PACK` (`RPK2` ver 1/2) row-pack codec
-//! (`src/table/f2/row/pack.h`), replacing `src/table/f2/row/pack.c`.
+//! (`src/table/f2/ffi.h`), replacing `src/table/f2/row/pack.c`.
 //! Backed by `sift-table-f2::row` constants and `sift-shred::hash::crc32c`.
 
 use core::ffi::{c_int, c_void};
@@ -30,7 +30,7 @@ pub static ROWS_READ: AtomicU64 = AtomicU64::new(0);
 pub static EXTERNAL_CELLS: AtomicU64 = AtomicU64::new(0);
 static SHARE_PERCENT: AtomicI32 = AtomicI32::new(SIFT_ROW_PACK_SHARE_PERCENT as i32);
 
-/// C-ABI mirror of `SiftRowPackHdr` in `src/table/f2/row/pack.h` (32 bytes).
+/// C-ABI mirror of `SiftRowPackHdr` in `src/table/f2/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRowPackHdrC {
@@ -45,7 +45,7 @@ pub struct SiftRowPackHdrC {
     pub data_off: u64,
 }
 
-/// C-ABI mirror of `SiftRowPackBlockEntry` in `src/table/f2/row/pack.h` (16 bytes).
+/// C-ABI mirror of `SiftRowPackBlockEntry` in `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRowPackBlockEntryC {
@@ -56,7 +56,7 @@ pub struct SiftRowPackBlockEntryC {
     pub codec_flags: u16,
 }
 
-/// C-ABI mirror of `SiftRowPackBlockEntryV2` in `src/table/f2/row/pack.h` (20 bytes).
+/// C-ABI mirror of `SiftRowPackBlockEntryV2` in `src/table/f2/ffi.h` (20 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRowPackBlockEntryV2C {
@@ -64,7 +64,7 @@ pub struct SiftRowPackBlockEntryV2C {
     pub crc32c: u32,
 }
 
-/// C-ABI mirror of `SiftRowPackCol` in `src/table/f2/row/pack.h` (16 bytes).
+/// C-ABI mirror of `SiftRowPackCol` in `src/table/f2/ffi.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRowPackColC {
@@ -75,7 +75,7 @@ pub struct SiftRowPackColC {
     pub base: i64,
 }
 
-/// C-ABI mirror of `SiftRowPackBlk` in `src/table/f2/row/pack.h`.
+/// C-ABI mirror of `SiftRowPackBlk` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowPackBlkC {
@@ -113,7 +113,7 @@ pub struct SiftF2CellC {
 
 pub use sift_pg_col::host::types::{SiftColInC, SiftDictEncC, SiftRowsHeadC};
 
-/// C-ABI mirror of `SiftRowPackCell` enum in `src/table/f2/row/pack.h`.
+/// C-ABI mirror of `SiftRowPackCell` enum in `src/table/f2/ffi.h`.
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum SiftRowPackCellC {

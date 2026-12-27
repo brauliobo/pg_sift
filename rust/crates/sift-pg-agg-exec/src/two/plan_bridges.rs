@@ -32,7 +32,7 @@ pub struct CTwoGenKeyMeta {
     pub avg_width: i32,
 }
 
-/// C-ABI mirror of `TwoSummaryMemo` (`src/agg/two/plan_int.h`).
+/// C-ABI mirror of `TwoSummaryMemo` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoSummaryMemo {
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_two_arm_summary_oid(ispec: *const CSiftAggSpec) -> u32 {
     }
 }
 
-/// Direct C-ABI export of `sift_two_xdim_keys_match` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_xdim_keys_match` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `xd` and `yd` must point to valid `SiftAggXDim` structs.

@@ -251,7 +251,7 @@ pub struct CSiftAggSortUse {
     pub in_key_idx: c_int,
 }
 
-/// C-ABI mirror of `SiftKeyCol` (`src/col/f2/key/enc.h`).
+/// C-ABI mirror of `SiftKeyCol` (`src/col/f2/key/marks.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftKeyCol {
@@ -259,7 +259,7 @@ pub struct CSiftKeyCol {
     pub flags: u8,
 }
 
-/// C-ABI mirror of `SiftKeySpec` (`src/col/f2/key/enc.h`).
+/// C-ABI mirror of `SiftKeySpec` (`src/col/f2/key/marks.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftKeySpec {
@@ -268,7 +268,7 @@ pub struct CSiftKeySpec {
     pub cols: [CSiftKeyCol; SIFT_KEY_COLS_MAX],
 }
 
-/// C-ABI mirror of `SiftKeyVal` (`src/col/f2/key/enc.h`).
+/// C-ABI mirror of `SiftKeyVal` (`src/col/f2/key/marks.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyVal {

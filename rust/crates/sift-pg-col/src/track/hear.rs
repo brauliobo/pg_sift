@@ -25,7 +25,7 @@ const PARENT_LOCK_NAP_US: i64 = 10_000;
 pub const SHARE_ROW_EXCLUSIVE_LOCK: c_int = 6;
 pub use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
 
-/// C-ABI mirror of `HearTrig` in `src/col/track_hear.h`.
+/// C-ABI mirror of `HearTrig` in `src/col/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHearTrig {
@@ -40,7 +40,7 @@ pub struct CHearTrig {
     pub frozen: bool,
 }
 
-/// C-ABI mirror of `Hear` in `src/col/track_hear.h`.
+/// C-ABI mirror of `Hear` in `src/col/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CHear {
@@ -52,7 +52,7 @@ pub struct CHear {
     pub frozen: bool,
 }
 
-/// C-ABI mirror of `HearWant` in `src/col/track_hear.h`.
+/// C-ABI mirror of `HearWant` in `src/col/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHearWant {
@@ -60,7 +60,7 @@ pub struct CHearWant {
     pub events: c_int,
 }
 
-/// C-ABI mirror of `HearPlan` in `src/col/track_hear.h`.
+/// C-ABI mirror of `HearPlan` in `src/col/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CHearPlan {
@@ -70,7 +70,7 @@ pub struct CHearPlan {
     pub bad: bool,
 }
 
-/// C-ABI mirror of `SiftSwapOrigin` in `src/col/track_hear.h`.
+/// C-ABI mirror of `SiftSwapOrigin` in `src/col/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSwapOrigin {

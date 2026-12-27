@@ -240,27 +240,69 @@ ccg_fill(CcgRng *r, int g, uint32 n, int64 *v, SiftCcKind *kind)
 	s.kind = SIFT_CC_INT;
 	switch (g)
 	{
-		case CCG_CONST:			ccg_const(r, &s, n, v); break;
-		case CCG_RAMP:			ccg_ramp(r, &s, n, v); break;
-		case CCG_ARITH:			ccg_arith(r, &s, n, v); break;
-		case CCG_BITS:			ccg_wide(r, &s, n, v); break;
-		case CCG_FULL64:		ccg_full64(r, &s, n, v); break;
-		case CCG_EXTREME:		ccg_extreme(r, &s, n, v); break;
-		case CCG_RUNS:			ccg_runs(r, &s, n, v); break;
-		case CCG_LOWCARD:		ccg_lowcard(r, &s, n, v); break;
-		case CCG_SORTED:		ccg_sorted(r, &s, n, v); break;
-		case CCG_OUTLIER:		ccg_outlier(r, &s, n, v); break;
-		case CCG_DECIMAL:		ccg_decimal(r, &s, n, v, false); break;
-		case CCG_DECIMAL_EXC:	ccg_decimal(r, &s, n, v, true); break;
-		case CCG_FLOAT4:		ccg_float4(r, &s, n, v); break;
-		case CCG_RANDOM_F8:		ccg_random_f8(r, &s, n, v); break;
-		case CCG_NEGATIVE:		ccg_negative(r, &s, n, v); break;
-		case CCG_EDGE32:		ccg_edge32(r, &s, n, v); break;
-		case CCG_MICROS:		ccg_micros(r, &s, n, v); break;
-		case CCG_MICROS_SORTED:	ccg_micros_sorted(r, &s, n, v); break;
-		case CCG_STEP40:		ccg_step40(r, &s, n, v); break;
-		case CCG_JITTER:		ccg_jitter(r, &s, n, v); break;
-		case CCG_ALT:			ccg_alt(r, &s, n, v); break;
+		case CCG_CONST:
+			ccg_const(r, &s, n, v);
+			break;
+		case CCG_RAMP:
+			ccg_ramp(r, &s, n, v);
+			break;
+		case CCG_ARITH:
+			ccg_arith(r, &s, n, v);
+			break;
+		case CCG_BITS:
+			ccg_wide(r, &s, n, v);
+			break;
+		case CCG_FULL64:
+			ccg_full64(r, &s, n, v);
+			break;
+		case CCG_EXTREME:
+			ccg_extreme(r, &s, n, v);
+			break;
+		case CCG_RUNS:
+			ccg_runs(r, &s, n, v);
+			break;
+		case CCG_LOWCARD:
+			ccg_lowcard(r, &s, n, v);
+			break;
+		case CCG_SORTED:
+			ccg_sorted(r, &s, n, v);
+			break;
+		case CCG_OUTLIER:
+			ccg_outlier(r, &s, n, v);
+			break;
+		case CCG_DECIMAL:
+			ccg_decimal(r, &s, n, v, false);
+			break;
+		case CCG_DECIMAL_EXC:
+			ccg_decimal(r, &s, n, v, true);
+			break;
+		case CCG_FLOAT4:
+			ccg_float4(r, &s, n, v);
+			break;
+		case CCG_RANDOM_F8:
+			ccg_random_f8(r, &s, n, v);
+			break;
+		case CCG_NEGATIVE:
+			ccg_negative(r, &s, n, v);
+			break;
+		case CCG_EDGE32:
+			ccg_edge32(r, &s, n, v);
+			break;
+		case CCG_MICROS:
+			ccg_micros(r, &s, n, v);
+			break;
+		case CCG_MICROS_SORTED:
+			ccg_micros_sorted(r, &s, n, v);
+			break;
+		case CCG_STEP40:
+			ccg_step40(r, &s, n, v);
+			break;
+		case CCG_JITTER:
+			ccg_jitter(r, &s, n, v);
+			break;
+		case CCG_ALT:
+			ccg_alt(r, &s, n, v);
+			break;
 	}
 	*kind = s.kind;
 }

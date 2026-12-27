@@ -8,7 +8,7 @@ use crate::plan_helpers::two_const_bitwise_ok;
 pub const STWO_KEY_ELEM: u8 = 1;
 pub const STWO_KEY_CONST: u8 = 9;
 
-/// `SiftTwoAggSrc` discriminants (`src/agg/unnest/cells.h`).
+/// `SiftTwoAggSrc` discriminants (`src/agg/unnest/ffi.h`).
 pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_BIN_COUNT: u32 = 10;
 

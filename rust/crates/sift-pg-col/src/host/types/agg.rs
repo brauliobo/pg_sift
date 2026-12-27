@@ -5,7 +5,7 @@ use sift_scope_plan::decl::{ScopeDecl, ScopeRelDecl};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
 use std::ffi::CString;
 
-/// C-ABI mirror of `SiftBatchSel` (`src/agg/batch.h`, `src/agg/vec.h`).
+/// C-ABI mirror of `SiftBatchSel` (`src/agg/planning.h`, `src/agg/vec.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchSel {
@@ -140,7 +140,7 @@ pub struct SiftRsScopeParsed {
     pub specs: Vec<OwnedScopeSpec>,
 }
 
-/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/scope/scope.h`).
+/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/scope/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsScopeRelView {
@@ -163,7 +163,7 @@ impl Default for SiftRsScopeRelView {
     }
 }
 
-/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/scope/scope.h`).
+/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/scope/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsScopeSpecView {

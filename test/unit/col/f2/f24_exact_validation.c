@@ -392,15 +392,24 @@ build_valid_lineage(char *buf, size_t cap)
 	};
 	size_t		off = 0;
 
-	memcpy(buf + off, &hdr, sizeof(hdr)); off += sizeof(hdr);
-	memcpy(buf + off, &ev0, sizeof(ev0)); off += sizeof(ev0);
-	memcpy(buf + off, &p0_old, sizeof(p0_old)); off += sizeof(p0_old);
-	memcpy(buf + off, &p0_new, sizeof(p0_new)); off += sizeof(p0_new);
-	memcpy(buf + off, &gm0, sizeof(gm0)); off += sizeof(gm0);
-	memcpy(buf + off, &ev1, sizeof(ev1)); off += sizeof(ev1);
-	memcpy(buf + off, &p1_old, sizeof(p1_old)); off += sizeof(p1_old);
-	memcpy(buf + off, &p1_new, sizeof(p1_new)); off += sizeof(p1_new);
-	memcpy(buf + off, fr, sizeof(fr)); off += sizeof(fr);
+	memcpy(buf + off, &hdr, sizeof(hdr));
+	off += sizeof(hdr);
+	memcpy(buf + off, &ev0, sizeof(ev0));
+	off += sizeof(ev0);
+	memcpy(buf + off, &p0_old, sizeof(p0_old));
+	off += sizeof(p0_old);
+	memcpy(buf + off, &p0_new, sizeof(p0_new));
+	off += sizeof(p0_new);
+	memcpy(buf + off, &gm0, sizeof(gm0));
+	off += sizeof(gm0);
+	memcpy(buf + off, &ev1, sizeof(ev1));
+	off += sizeof(ev1);
+	memcpy(buf + off, &p1_old, sizeof(p1_old));
+	off += sizeof(p1_old);
+	memcpy(buf + off, &p1_new, sizeof(p1_new));
+	off += sizeof(p1_new);
+	memcpy(buf + off, fr, sizeof(fr));
+	off += sizeof(fr);
 	SIFT_CHECK(off <= cap);
 	return off;
 }

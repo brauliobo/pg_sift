@@ -1,7 +1,7 @@
 //! Derived ledger V0..V4 root headers, strongly-typed `EpochKey` / `SortedEpochs<'a>`,
 //! V4 leaf/slice/compact-part wire codecs, `EpochTree` (`PGE1`..`PGE3`), and
 //! re-exported `TRME` ver 1/2 `TransformLog` wire types matching
-//! `src/col/f2/derived/ledger_dir_int.h`, `ledger_epochs.c`, `ledger_dir_v4.c`,
+//! `src/col/f2/derived/ffi.h`, `ledger_epochs.c`, `ledger_dir_v4.c`,
 //! and `src/col/f2/compact/transform_log.h`.
 
 use core::cmp::Ordering;
@@ -14,7 +14,7 @@ use crate::page::{Crc32cHasher, SIFT_PAGE_PAYLOAD};
 pub use crate::transform_log::*;
 
 // ---------------------------------------------------------------------------
-// Magics, Flags & Capacities (`src/col/f2/derived/ledger_dir_int.h`, `ledger_epochs.c`)
+// Magics, Flags & Capacities (`src/col/f2/derived/ffi.h`, `ledger_epochs.c`)
 // ---------------------------------------------------------------------------
 
 pub const GRANULE_DIR_MAGIC: u32 = 0x5047_4431; // "PGD1" (V0/V1)

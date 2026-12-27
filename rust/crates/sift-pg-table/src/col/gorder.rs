@@ -32,7 +32,7 @@ use sift_pg_base::c_host::{sift_host_buffile_create_temp, sift_host_buffile_writ
 
 pub const SIFT_ESET_BLOCK: usize = 512;
 
-/// C-ABI mirror of `SiftEnt` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEnt` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftEntC {
@@ -44,7 +44,7 @@ pub struct SiftEntC {
 pub type SiftEntSrcReadFn =
     unsafe extern "C" fn(src: *mut c_void, out: *mut SiftEntC, m: u32) -> u32;
 
-/// C-ABI mirror of `SiftBlob` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftBlob` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftBlobC {

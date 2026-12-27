@@ -22,7 +22,7 @@ use crate::plan::s1::host::{
     s1_exec_q,
 };
 
-// `SiftPredOp` & `SiftPredKind` discriminants (`src/agg/filter/eval.h`).
+// `SiftPredOp` & `SiftPredKind` discriminants (`src/agg/filter/ffi.h`).
 use crate::abi::consts::SPO_IN;
 use crate::abi::consts::SPO_IS_NULL;
 use crate::abi::consts::SPO_NE;

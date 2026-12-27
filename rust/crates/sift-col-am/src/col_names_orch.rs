@@ -1,5 +1,4 @@
-//! Pure-Rust structured reference option rewriting (`connect`, `scope`, `pairs`, `list_lookup`)
-//! for `src/col/col_names_hooks.c`.
+//! Pure-Rust structured reference option rewriting (`connect`, `scope`, `pairs`, `list_lookup`).
 
 use core::fmt::Write;
 

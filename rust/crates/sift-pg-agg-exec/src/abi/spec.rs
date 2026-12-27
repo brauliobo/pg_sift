@@ -43,7 +43,7 @@ pub struct CSiftScanCacheStats {
     pub misses: [u64; SIFT_CACHE_CLS_COUNT],
 }
 
-/// C-ABI mirror of `SiftDeltaStats` (`src/core/store/delta.h`).
+/// C-ABI mirror of `SiftDeltaStats` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDeltaStats {
@@ -487,7 +487,7 @@ pub struct CSiftAggExt {
     pub test_inits: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggPipeGate` (`src/agg/pipe.h`).
+/// C-ABI mirror of `SiftAggPipeGate` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPipeGate {
@@ -522,7 +522,7 @@ pub struct CSiftAggPipeBatch {
     pub bs: *mut CSiftBatchSel,
 }
 
-/// C-ABI mirror of `SiftAggPipe` (`src/agg/pipe.h`).
+/// C-ABI mirror of `SiftAggPipe` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPipe {

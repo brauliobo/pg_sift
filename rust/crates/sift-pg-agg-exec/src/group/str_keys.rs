@@ -1,4 +1,4 @@
-//! Live C-ABI export for `src/agg/group/cmp.h` (`sstr_batch`), replacing
+//! Live C-ABI export for `src/agg/group/ffi.h` (`sstr_batch`), replacing
 //! `src/agg/group/str.c` (86 LOC).
 //!
 //! Thin FFI boundary delegating hashing/probing to `#![forbid(unsafe_code)]`

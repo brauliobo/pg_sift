@@ -1,6 +1,6 @@
 //! Sorted-stream group aggregation (`SiftStreamEngine`) in O(1) group memory.
 //!
-//! Mirrors `src/agg/stream.h` and `src/agg/stream_exec.h`:
+//! Mirrors `src/agg/ffi.h` and `src/agg/stream_exec.h`:
 //! - Input arrives ordered by the group keys (or monotonically binned timestamps via `DateBin`).
 //! - Accumulates strictly the current group in place and emits immediately on key change.
 //! - Zero hash table, zero spill, preserves key order.

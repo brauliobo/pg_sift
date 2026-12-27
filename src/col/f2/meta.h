@@ -352,7 +352,9 @@ extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStat
 /* Decoded map_meas + dim layout cached per (scope_ord, meta_gen) in the plan snapshot */
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
-extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
+extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash,
+									struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out,
+									bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

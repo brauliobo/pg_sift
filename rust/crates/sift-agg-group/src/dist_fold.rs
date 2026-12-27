@@ -16,7 +16,7 @@ use sift_vec::{ColVec, STRVIEW_INLINE_MAX, VecTag};
 
 use crate::spec::{AggCallSpec, AggKind};
 
-/// Lifecycle phase of distinct aggregate state (`AggDistPhase` in `src/agg/group/int.h`).
+/// Lifecycle phase of distinct aggregate state (`AggDistPhase` in `src/agg/group/ffi.h`).
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum DistPhase {

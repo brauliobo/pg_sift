@@ -1,5 +1,5 @@
 //! Which holders at the end of a file pin its high-water mark and where their
-//! rewrite may go (`src/col/f2/tail_plan.h`), from the extents alone.
+//! rewrite may go (`src/col/f2/portable.h`), from the extents alone.
 
 /// The share of the file that must trail a holder before it is relocated.
 pub const RELOCATE_PCT: u32 = 10;

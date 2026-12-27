@@ -1,4 +1,4 @@
-//! Proleptic Gregorian calendar over the PostgreSQL epoch (`src/core/calendar.h`).
+//! Proleptic Gregorian calendar over the PostgreSQL epoch (`src/core/runtime.h`).
 //!
 //! A month id counts months from January 2000.
 

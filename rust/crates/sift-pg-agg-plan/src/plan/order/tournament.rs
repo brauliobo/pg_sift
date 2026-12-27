@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI wrapper for zone-pruned Top-N tournament (`src/agg/topn/tourn.h`),
+//! Thin C-ABI FFI wrapper for zone-pruned Top-N tournament (`src/agg/topn/ffi.h`),
 //! backed by `#![forbid(unsafe_code)]` `sift_planner::tourn_sched::TournamentCore`.
 
 pub use sift_pg_agg_exec::shared::plan_order_tournament::SiftRsTournament;

@@ -19,7 +19,7 @@ use crate::consts::{SIFT_SRCZONE_MAX, SSN_ISNULL};
 
 pub use sift_pg_col::host::types::SiftColPruneC;
 
-/// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/src_exec.h`.
+/// C-ABI mirror of `SiftSrcPrune` in `src/col/f1/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcPruneC {

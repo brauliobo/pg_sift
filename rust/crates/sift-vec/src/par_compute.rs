@@ -16,7 +16,7 @@ const WORK_BYTES: u64 = 4 << 20;
 const STATE_MIN_PIN: u64 = 8 << 20;
 const SINK_MIN_BYTES: u64 = 1 << 20;
 
-/// Arena sizing result for parallel compute threads (`ParSizes` in `src/agg/par/run_int.h`).
+/// Arena sizing result for parallel compute threads (`ParSizes` in `src/agg/par/ffi.h`).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParArenaSizes {
     pub scratch: usize,

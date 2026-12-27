@@ -274,7 +274,7 @@ impl DenseI32Lut {
     }
 }
 
-/// Typed `IN` / `NOT IN` set for `FilterClause` (`SiftInSet` in `src/agg/filter/eval.h`).
+/// Typed `IN` / `NOT IN` set for `FilterClause` (`SiftInSet` in `src/agg/filter/ffi.h`).
 #[derive(Clone, Debug)]
 pub enum InSet {
     I64 {

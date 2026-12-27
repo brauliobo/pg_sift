@@ -35,7 +35,7 @@ pub struct SiftChunkRef {
     pub nnonnull: u32,
 }
 
-/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
+/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPlanPartList {
@@ -130,7 +130,7 @@ pub struct CSiftColDeltaPatch {
     pub val_bits: u64,
 }
 
-/// C-ABI mirror of `SiftCatalog` (`src/core/catalog.h`, 48 bytes).
+/// C-ABI mirror of `SiftCatalog` (`src/core/runtime.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCatalog {
@@ -197,7 +197,7 @@ impl Default for CSiftAggKey {
     }
 }
 
-/// C-ABI mirror of `SiftColVerSum` (`src/col/f1/ver.h`, 16 bytes).
+/// C-ABI mirror of `SiftColVerSum` (`src/col/f1/portable.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColVerSum {
@@ -209,7 +209,7 @@ pub struct CSiftColVerSum {
     pub cmin_hi: u32,
 }
 
-/// C-ABI mirror of `SiftTblScanState` (`src/table/f1/table.h`, 40 bytes).
+/// C-ABI mirror of `SiftTblScanState` (`src/table/f1/ffi.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblScanState {

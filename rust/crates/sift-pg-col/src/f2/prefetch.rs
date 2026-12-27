@@ -4,7 +4,7 @@
 //! All granule selection, header range planning, page-span merging, gap
 //! coalescing, and threshold gating live in Rust; PG `PrefetchBuffer`,
 //! `sift_wide_prefetch_pages`, and `sift_part_read_ranges` go through tiny
-//! `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/prefetch/prefetch_pg.c`.
+//! `SIFT_HOST_TRY`-guarded hooks.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

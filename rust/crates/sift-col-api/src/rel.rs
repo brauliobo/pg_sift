@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Format-neutral relation metadata, sampling, tracking entries, and strategy codes
-//! (`src/col/api/rel.h`).
+//! (`src/col/ffi.h`).
 
 use crate::format::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
 use crate::schema::ColSchema;
@@ -115,7 +115,7 @@ pub const SIFT_CHOICE_CAP: u32 = 4;
 pub const SIFT_CHOICE_ACTION: u32 = 8;
 pub const SIFT_CHOICE_ALL: u32 = 15;
 
-/// Extended index scan strategy numbers (`COL_STRAT_*` in `src/col/api/rel.h`).
+/// Extended index scan strategy numbers (`COL_STRAT_*` in `src/col/ffi.h`).
 pub const COL_STRAT_JSONB_EXISTS: u16 = 30;
 pub const COL_STRAT_ARRAY_OVERLAP: u16 = 31;
 pub const COL_STRAT_JSONB_TYPE: u16 = 32;

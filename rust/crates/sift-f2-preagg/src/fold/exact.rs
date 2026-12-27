@@ -104,7 +104,7 @@ pub struct FoldCubeOpts {
     pub nan_next: [u8; 4],
 }
 
-/// Bit-exact PostgreSQL NaN fold matching `sift_nan_fold` in `src/core/nan_fold.h`.
+/// Bit-exact PostgreSQL NaN fold matching `sift_nan_fold` in `src/core/ffi.h`.
 #[inline]
 pub fn nan_fold(nan_next: [u8; 4], avg: bool, float4: bool, prev: f64, next: f64) -> f64 {
     let op = (usize::from(avg) << 1) | usize::from(float4);

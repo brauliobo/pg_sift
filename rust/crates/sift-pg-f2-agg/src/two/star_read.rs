@@ -16,7 +16,7 @@ use sift_abi::col::SIFT_COLOP_IN;
 use sift_pg_base::c_host::sift_host_hash_bytes_ext;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 
-/// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/preagg/v2_soa.h`).
+/// C-ABI mirror of `SiftPreaggDimBound` (`src/col/f2/preagg/storage.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggDimBound {
@@ -31,7 +31,7 @@ pub struct CSiftPreaggDimBound {
     pub span_hi: *const i64,
 }
 
-/// C-ABI mirror of `SiftPreaggReadSpec` (`src/col/f2/preagg/v2_soa.h`).
+/// C-ABI mirror of `SiftPreaggReadSpec` (`src/col/f2/preagg/storage.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggReadSpec {

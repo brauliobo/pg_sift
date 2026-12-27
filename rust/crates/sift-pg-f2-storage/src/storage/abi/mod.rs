@@ -129,7 +129,7 @@ pub struct SiftPartitionEntry {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<SiftPartitionEntry>() == 192);
 
-/// C-ABI mirror of `SiftColDeltaAnchor` in `src/core/f2/col_delta_anchor.h` (32 bytes).
+/// C-ABI mirror of `SiftColDeltaAnchor` in `src/core/f2/meta.h` (32 bytes).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -11,7 +11,7 @@ use sift_abi::agg::{CELL_DAY, CELL_MONTH, CELL_YEAR};
 
 pub const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
 
-/// `date_trunc` stride encodings matching `src/core/calendar.h`.
+/// `date_trunc` stride encodings matching `src/core/runtime.h`.
 const DATEBIN_MINUTE: i64 = 60_000_000;
 const DATEBIN_HOUR: i64 = 3_600_000_000;
 const DATEBIN_DAY: i64 = 86_400_000_000;

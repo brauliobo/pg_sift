@@ -48,7 +48,7 @@ pub struct SiftScopeLayoutRollup {
     pub dim: [u8; 3],
 }
 
-/// 496-byte header mirroring `SiftScopePlanSynopsisHdr` in `src/col/f2/scope/plan_synopsis.h`.
+/// 496-byte header mirroring `SiftScopePlanSynopsisHdr` in `src/col/f2/scope/chunk_tree.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct SiftScopePlanSynopsisHdr {

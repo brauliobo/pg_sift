@@ -374,8 +374,6 @@ pub use crate::f2::storage::l0::ops::pg_l0::{
 unsafe extern "C" {
     pub fn sift_l0_shard_of(procno: c_int, nshards: u32) -> u32;
 
-    // Host-safe C hooks in src/col/f2/l0/l0_pg.c
-
     // Stage part hooks
 
     // Slab flush & bounds hooks

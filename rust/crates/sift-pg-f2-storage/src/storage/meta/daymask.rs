@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SEC_TIME_DAYMASK` (`src/col/f2/daymask.h`),
+//! C-ABI FFI exports for `SEC_TIME_DAYMASK` (`src/col/f2/ffi.h`),
 //! backed by `sift_f2_wire::daymask` and replacing `src/col/f2/daymask.c`.
 
 use core::ffi::{c_char, c_void};
@@ -29,7 +29,7 @@ pub struct SiftDayColIn {
     pub tag: *const u8,
 }
 
-/// C-ABI mirror of `SiftDaymask` in `src/col/f2/daymask.h`.
+/// C-ABI mirror of `SiftDaymask` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDaymaskC {

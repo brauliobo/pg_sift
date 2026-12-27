@@ -14,7 +14,7 @@ use super::{PartPlan, SourcePart};
 
 pub const SIFT_DERIVED_PRE_BLOAT_PCT: u64 = 25;
 
-/// Base index change flags (`SiftBaseChange` in `src/core/derived.h`).
+/// Base index change flags (`SiftBaseChange` in `src/core/scan_types.h`).
 pub const SIFT_BASE_L0_ROWS: u32 = 1;
 pub const SIFT_BASE_L0_PUBLISHED: u32 = 2;
 pub const SIFT_BASE_COMPRESSED: u32 = 4;

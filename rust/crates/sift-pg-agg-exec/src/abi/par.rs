@@ -204,7 +204,7 @@ pub struct CSiftParPartialRing {
     _tail: [u8; 104],
 }
 
-/// C-ABI mirror of `SiftParMemBudget` (`src/core/par/budget.h`, size 128, align 128).
+/// C-ABI mirror of `SiftParMemBudget` (`src/core/par/ffi.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftParMemBudget {
     pub total_budget: u64,
@@ -335,7 +335,7 @@ pub struct CSiftAggParShape {
     pub _pad1: u32,
 }
 
-/// C-ABI mirror of `SiftRadixPart` (`src/agg/par/radix.h`, size 128, align 128).
+/// C-ABI mirror of `SiftRadixPart` (`src/agg/par/par.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftRadixPart {
     pub head: AtomicU64,
@@ -346,7 +346,7 @@ pub struct CSiftRadixPart {
     _pad1: [u8; 100],
 }
 
-/// C-ABI mirror of `SiftRadixChunk` (`src/agg/par/radix.h`, size 128, align 128).
+/// C-ABI mirror of `SiftRadixChunk` (`src/agg/par/par.h`, size 128, align 128).
 #[repr(C, align(128))]
 pub struct CSiftRadixChunk {
     pub next_chunk: u32,
@@ -354,7 +354,7 @@ pub struct CSiftRadixChunk {
     _pad: [u8; 120],
 }
 
-/// C-ABI mirror of `SiftRadixSpillDir` (`src/agg/par/radix.h`, size 16).
+/// C-ABI mirror of `SiftRadixSpillDir` (`src/agg/par/par.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftRadixSpillDir {
@@ -363,7 +363,7 @@ pub struct CSiftRadixSpillDir {
     pub off: i64,
 }
 
-/// C-ABI mirror of `SiftParCoord` (`src/agg/par/radix.h`, size 37760, align 128).
+/// C-ABI mirror of `SiftParCoord` (`src/agg/par/par.h`, size 37760, align 128).
 #[repr(C, align(128))]
 pub struct CSiftParCoord {
     pub n_parts: u32,
@@ -394,7 +394,7 @@ pub struct CSiftParCoord {
     pub spill_dir: [CSiftRadixSpillDir; SIFT_RADIX_MAX_WORKERS],
 }
 
-/// C-ABI mirror of `SiftMorsel` (`src/core/par/morsel.h`, size 16).
+/// C-ABI mirror of `SiftMorsel` (`src/core/par/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMorsel {
@@ -405,7 +405,7 @@ pub struct CSiftMorsel {
     _pad: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftMorselQueue` prefix (`src/core/par/morsel.h`, align 256).
+/// C-ABI mirror of `SiftMorselQueue` prefix (`src/core/par/ffi.h`, align 256).
 #[repr(C, align(256))]
 pub struct CSiftMorselQueue {
     pub total: u32,
@@ -421,7 +421,7 @@ pub struct CSiftMorselQueue {
     pub part_start: [u32; 0],
 }
 
-/// C-ABI mirror of `SiftMorselLanePlan` (`src/core/par/morsel.h`, size 168).
+/// C-ABI mirror of `SiftMorselLanePlan` (`src/core/par/ffi.h`, size 168).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMorselLanePlan {
@@ -593,7 +593,7 @@ pub struct CSiftAggParNode {
     _pad2: [u8; 2],
 }
 
-/// C-ABI mirror of `ParEnv` (`src/agg/par/fold.h`, size 54752).
+/// C-ABI mirror of `ParEnv` (`src/agg/par/ffi.h`, size 54752).
 #[repr(C)]
 pub struct CParEnv {
     pub spec: *const CSiftAggSpec,
@@ -627,7 +627,7 @@ pub struct CParEnv {
     _pad1: [u8; 6],
 }
 
-/// C-ABI mirror of `ParLocal` (`src/agg/par/fold.h`, size 144).
+/// C-ABI mirror of `ParLocal` (`src/agg/par/ffi.h`, size 144).
 #[repr(C)]
 pub struct CParLocal {
     pub env: *mut CParEnv,

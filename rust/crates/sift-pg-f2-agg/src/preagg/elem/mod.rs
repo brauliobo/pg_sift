@@ -91,7 +91,7 @@ pub struct CSiftPreaggGranPrefix {
     pub cells: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftPreaggPredBind` (`src/col/f2/agg/preagg.h`).
+/// C-ABI mirror of `SiftPreaggPredBind` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPredBind {

@@ -138,7 +138,7 @@ pub struct CSiftVkCaps {
     pub pci_dev: u32,
 }
 
-/// C-ABI mirror of `SiftGpuWireChunk` (`src/agg/gpu/shm.h`).
+/// C-ABI mirror of `SiftGpuWireChunk` (`src/agg/gpu/scan.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuWireChunk {
@@ -155,7 +155,7 @@ pub struct CSiftGpuWireChunk {
     pub data_off: u64,
 }
 
-/// C-ABI mirror of `SiftGpuWireGran` (`src/agg/gpu/shm.h`).
+/// C-ABI mirror of `SiftGpuWireGran` (`src/agg/gpu/scan.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuWireGran {
@@ -165,7 +165,7 @@ pub struct CSiftGpuWireGran {
     pub col: [u32; SIFT_VK_MAXCOLS],
 }
 
-/// C-ABI mirror of `SiftGpuWireJob` (`src/agg/gpu/shm.h`).
+/// C-ABI mirror of `SiftGpuWireJob` (`src/agg/gpu/scan.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuWireJob {
@@ -202,7 +202,7 @@ pub struct CSiftGpuWireJob {
     pub wire_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftGpuSlot` (`src/agg/gpu/shm.h`).
+/// C-ABI mirror of `SiftGpuSlot` (`src/agg/gpu/scan.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuSlot {
@@ -225,7 +225,7 @@ pub struct CSiftGpuSlot {
     pub error: [c_char; 160],
 }
 
-/// C-ABI mirror of `SiftGpuShm` (`src/agg/gpu/shm.h`).
+/// C-ABI mirror of `SiftGpuShm` (`src/agg/gpu/scan.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuShm {

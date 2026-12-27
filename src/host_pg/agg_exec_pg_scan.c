@@ -208,7 +208,7 @@ sift_scan_pg_plan(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tl
 {
 	CustomScan *scan =
 		sift_agg_sip_plan_init(rel, best, tlist, clauses, &sift_agg_col_scan_plan_methods, 1, 2);
-	if (best->custom_private && linitial(best->custom_private))
+	if (best->custom_private != NIL && linitial(best->custom_private) != NIL)
 		root->glob->relationOids =
 			lappend_oid(root->glob->relationOids, (Oid)linitial_int(linitial(best->custom_private)));
 	return &scan->scan.plan;

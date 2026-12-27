@@ -679,7 +679,7 @@ impl ArrQuery {
     }
 }
 
-/// List-lookup declaration (`SiftListLookupDecl` in `src/col/api/lookup_decl.h`).
+/// List-lookup declaration (`SiftListLookupDecl` in `src/col/api/predicate.h`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ListLookupDecl {
     pub list_path: String,

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 quantized global-order keys (`src/col/f1/gquant.h`),
+//! C-ABI FFI exports for Format 1 quantized global-order keys (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/gquant.c`.
 
 use core::ffi::{c_int, c_void};
@@ -14,7 +14,7 @@ const GQ_MAXW: usize = 32;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 const GQ_WSIMD: usize = 14;
 
-/// C-ABI function pointer matching `SiftGqDecode` in `src/col/f1/gquant.h`.
+/// C-ABI function pointer matching `SiftGqDecode` in `src/col/f1/portable.h`.
 pub type SiftGqDecode = unsafe extern "C" fn(
     b: *const u8,
     len: u32,

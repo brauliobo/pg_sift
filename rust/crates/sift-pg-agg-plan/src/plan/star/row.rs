@@ -29,7 +29,7 @@ pub fn sift_rs_star_cls_from_flags(native: bool, typbyval: bool, agg_cls: u32) -
     if !native {
         return if typbyval { SSC_INT } else { SSC_STR };
     }
-    // SAGG_C_F64 = 3, SAGG_C_TEXT = 5 (from src/agg/vclass.h)
+    // SAGG_C_F64 = 3, SAGG_C_TEXT = 5 (from src/agg/planning.h)
     match agg_cls {
         3 => SSC_F64,
         5 => SSC_STR,

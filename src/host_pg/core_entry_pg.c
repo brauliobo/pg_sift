@@ -4,6 +4,8 @@
  * for core handler, restrict, flip7, visibility, quarantine/qset, and DSM registry.
  */
 #include "postgres.h"
+#include "core/pg/memory.h"
+#include "core/pg/segments.h"
 #include "optimizer/pathnode.h"
 #include "storage/lock.h"
 #ifdef __GLIBC__
@@ -525,7 +527,11 @@ SIFT_PG_LEAF(sift_entry_pg_report, (int32 arg_i320, int32 arg_i321, void *arg_p0
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_catalog, (int32 arg_i320, uint32 *arg_u320, void *arg_p0, uint32 *arg_u321, int32 arg_i321, void *arg_p1, SiftErrBuf *err)) {
 	if (arg_i320 <= 3)
-		(*arg_u320) = arg_i320 == 0 ? get_index_am_oid(arg_p0, true) : arg_i320 == 1 ? get_table_am_oid(arg_p0, true) : arg_i320 == 2 ? get_namespace_oid(arg_p0, true) : OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("@@>")), TEXTOID, TEXTOID);
+		(*arg_u320) = arg_i320 == 0	  ? get_index_am_oid(arg_p0, true)
+					  : arg_i320 == 1 ? get_table_am_oid(arg_p0, true)
+					  : arg_i320 == 2 ? get_namespace_oid(arg_p0, true)
+									  : OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("@@>")),
+														 TEXTOID, TEXTOID);
 	else
 	{
 		CatCList   *cl = SearchSysCacheList1(PROCNAMEARGSNSP, CStringGetDatum(arg_p0));
@@ -553,7 +559,14 @@ SIFT_PG_LEAF(sift_entry_pg_result_set, (int32 arg_i320, void *arg_p0, void **arg
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_stats, (uint64 arg_u640, int32 arg_i320, uint64 arg_u641, uint32 arg_u320, uint32 arg_u321, uint64 *arg_u642, SiftErrBuf *err)) {
 	Datum		st3[3] = {Float8GetDatum(1.0), (Datum) arg_u640, Float8GetDatum(0.0)};
-	double		sum = arg_i320 == SIFT_NAN_PL8 ? DatumGetFloat8(nan_call2(float8pl, (Datum) arg_u640, (Datum) arg_u641)) : arg_i320 == SIFT_NAN_PL4 ? (double) DatumGetFloat4(nan_call2(float4pl, (Datum) arg_u320, (Datum) arg_u321)) : ((const float8 *) ARR_DATA_PTR(DatumGetArrayTypeP(nan_call2(arg_i320 == SIFT_NAN_ACC8 ? float8_accum : float4_accum, PointerGetDatum(construct_array(st3, 3, FLOAT8OID, sizeof(float8), FLOAT8PASSBYVAL, TYPALIGN_DOUBLE)), arg_i320 == SIFT_NAN_ACC8 ? (Datum) arg_u641 : (Datum) arg_u321))))[1];
+	double sum = arg_i320 == SIFT_NAN_PL8 ? DatumGetFloat8(nan_call2(float8pl, (Datum) arg_u640, (Datum) arg_u641))
+				 : arg_i320 == SIFT_NAN_PL4
+					 ? (double) DatumGetFloat4(nan_call2(float4pl, (Datum) arg_u320, (Datum) arg_u321))
+					 : ((const float8 *) ARR_DATA_PTR(DatumGetArrayTypeP(
+						   nan_call2(arg_i320 == SIFT_NAN_ACC8 ? float8_accum : float4_accum,
+									 PointerGetDatum(construct_array(st3, 3, FLOAT8OID, sizeof(float8),
+																	 FLOAT8PASSBYVAL, TYPALIGN_DOUBLE)),
+									 arg_i320 == SIFT_NAN_ACC8 ? (Datum) arg_u641 : (Datum) arg_u321))))[1];
 	memcpy(&(*arg_u642), &sum, 8);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_snapshot, (void *arg_p0, bool *arg_b0, bool *arg_b1, bool *arg_b2, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, int32 *arg_i320, void **arg_p1, void **arg_p2, SiftErrBuf *err)) {
@@ -569,7 +582,11 @@ SIFT_PG_LEAF(sift_entry_pg_snapshot, (void *arg_p0, bool *arg_b0, bool *arg_b1, 
 	(*arg_p1) = mv ? sn->xip : NULL;
 	(*arg_p2) = mv ? sn->subxip : NULL;
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_hash, (int32 arg_i320, void **arg_p2, void *arg_p0, uint64 arg_u640, uint64 arg_u641, uint64 arg_u642, void **arg_p1, int32 *arg_i321, void *arg_p3, bool arg_b0, int64 *arg_i640, int64 *arg_i641, int64 *arg_i642, int64 *arg_i643, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_entry_pg_hash,
+			 (int32 arg_i320, void **arg_p2, void *arg_p0, uint64 arg_u640, uint64 arg_u641, uint64 arg_u642,
+			  void **arg_p1, int32 *arg_i321, void *arg_p3, bool arg_b0, int64 *arg_i640, int64 *arg_i641,
+			  int64 *arg_i642, int64 *arg_i643, SiftErrBuf *err))
+{
 	if (arg_i320 == 0)
 		(*arg_p2) = hash_create(arg_p0, (long) arg_u640, &(HASHCTL) {.keysize = (Size) arg_u641, .entrysize = (Size) arg_u642, .hcxt = (*arg_p1)}, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	else if (arg_i320 == 1)
@@ -597,48 +614,8 @@ SIFT_PG_LEAF(sift_entry_pg_hash, (int32 arg_i320, void **arg_p2, void *arg_p0, u
 		(*arg_i642) = sift_limit(quarantine_entries, QUAR_ENTRIES);
 		(*arg_i643) = sift_limit_or(shared_tables, 1024);
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_catalog_update, (void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
-	CatalogTupleUpdate(arg_p0, &((HeapTuple) arg_p1)->t_self, arg_p1);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_catalog_insert, (void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
-	CatalogTupleInsert(arg_p0, arg_p1);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_catalog_delete, (void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
-	CatalogTupleDelete(arg_p0, arg_p1);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_record_dependency, (void *arg_p0, void *arg_p1, int32 arg_i320, SiftErrBuf *err)) {
-	recordDependencyOn(arg_p0, arg_p1, (DependencyType) arg_i320);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_expression_dependency, (void *arg_p0, void *arg_p1, void *arg_p2, int32 arg_i320, SiftErrBuf *err)) {
-	recordDependencyOnExpr(arg_p0, arg_p1, arg_p2, (DependencyType) arg_i320);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_delete_dependency, (uint32 arg_u320, uint32 arg_u321, int32 arg_i320, uint32 arg_u322, uint32 arg_u323, SiftErrBuf *err)) {
-	deleteDependencyRecordsForSpecific(arg_u320, arg_u321, (DependencyType) arg_i320, arg_u322, arg_u323);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_create_trigger, (void **arg_p1, void *arg_p0, uint32 arg_u320, uint32 arg_u321, SiftErrBuf *err)) {
-	*(ObjectAddress *) (*arg_p1) = CreateTriggerFiringOn(arg_p0, "", arg_u320, InvalidOid, InvalidOid, InvalidOid, arg_u321, InvalidOid, NULL, true, false, TRIGGER_FIRES_ALWAYS);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_delete_object, (void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
-	performDeletion(arg_p0, DROP_RESTRICT, PERFORM_DELETION_INTERNAL);
-	if (arg_b0)
-	{
-		CommandCounterIncrement();
-		sift_scope_journal_drop_unused();
-	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_define_index, (void **arg_p1, uint32 arg_u320, void *arg_p0, SiftErrBuf *err)) {
-	*(ObjectAddress *) (*arg_p1) = sift_define_index(arg_u320, arg_p0);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_index_state, (uint32 arg_u320, int32 arg_i320, SiftErrBuf *err)) {
-	index_set_state_flags(arg_u320, (IndexStateFlagsAction) arg_i320);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_create_heap, (uint32 *arg_u320, void *arg_p0, uint32 arg_u321, uint32 arg_u322, void *arg_p1, int32 arg_i320, SiftErrBuf *err)) {
-	(*arg_u320) = heap_create_with_catalog(arg_p0, (*arg_u320), InvalidOid, InvalidOid, InvalidOid, InvalidOid, arg_u321, arg_u322, arg_p1, NIL, RELKIND_MATVIEW, (char) arg_i320, false, false, ONCOMMIT_NOOP, (Datum) 0, false, false, true, InvalidOid, NULL);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_owner, (uint32 arg_u320, uint32 arg_u321, SiftErrBuf *err)) {
-	ATExecChangeOwner(arg_u320, arg_u321, false, AccessExclusiveLock);
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_vacuum_error, (void *arg_p0, SiftErrBuf *err)) {
 	SIFT_INVARIANT(false, "%s writes a catalog row in a VACUUM or a parallel operation", (const char *) arg_p0);
 } SIFT_PG_END
@@ -664,7 +641,11 @@ SIFT_PG_LEAF(sift_entry_pg_quarantine_area, (void *arg_p0, void **arg_p1, bool a
 	(*arg_u321) = (uint32) dsa_get_handle(a);
 	MemoryContextSwitchTo(old);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_entry_pg_locator, (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2, void **arg_p1, void **arg_p2, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_entry_pg_locator,
+			 (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
+			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i320, bool *arg_b0, bool *arg_b1, bool *arg_b2,
+			  void **arg_p1, void **arg_p2, SiftErrBuf *err))
+{
 	Relation	idx = arg_p0;
 	(*arg_u320) = idx->rd_locator.dbOid;
 	(*arg_u321) = idx->rd_locator.spcOid;
@@ -678,7 +659,8 @@ SIFT_PG_LEAF(sift_entry_pg_locator, (void *arg_p0, uint32 *arg_u320, uint32 *arg
 	(*arg_b2) = idx->rd_index != NULL && idx->rd_index->indisunique;
 	(*arg_p1) = (void *) RelationGetRelationName(idx);
 	(*arg_p2) = idx->rd_indexcxt;
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_relation_info, (uint32 arg_u320, bool *arg_b0, uint32 *arg_u321, uint32 *arg_u322, SiftErrBuf *err)) {
 	HeapTuple	t = SearchSysCache1(RELOID, ObjectIdGetDatum(arg_u320));
 	if (((*arg_b0) = HeapTupleIsValid(t)))
@@ -773,7 +755,7 @@ SIFT_PG_LEAF(sift_entry_pg_shared_struct, (void **arg_p2, void *arg_p0, uint64 a
 	(*arg_p2) = ShmemInitStruct(arg_p0, (Size) arg_u640, &(*arg_b2));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_named_segment, (void **arg_p2, void *arg_p0, uint64 arg_u640, void *arg_p1, bool *arg_b0, SiftErrBuf *err)) {
-	(*arg_p2) = sift_get_named_dsm_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));
+	(*arg_p2) = sift_pg_named_segment(arg_p0, (Size) arg_u640, arg_p1 ? (SiftDsmInit) arg_p1 : dir_init_cb, &(*arg_b0));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_owner_state, (int32 arg_i320, void **arg_p2, void **arg_p3, bool arg_b0, SiftErrBuf *err)) {
 	if (arg_i320 == 0)
@@ -792,7 +774,7 @@ SIFT_PG_LEAF(sift_entry_pg_owner_state, (int32 arg_i320, void **arg_p2, void **a
 		CurrentResourceOwner = (*arg_p2);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_segment_open, (bool arg_b0, int32 arg_i320, uint32 arg_u320, void *arg_p0, uint64 arg_u640, void **arg_p4, SiftErrBuf *err)) {
-	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(TopMemoryContext) : CurrentMemoryContext;
+	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;
 	ResourceOwner saved = CurrentResourceOwner;
 	dsm_segment *seg;
 	if (arg_i320 == 0)
@@ -812,7 +794,7 @@ SIFT_PG_LEAF(sift_entry_pg_segment_open, (bool arg_b0, int32 arg_i320, uint32 ar
 		MemoryContextSwitchTo(old);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_segment_pin, (bool arg_b0, void *arg_p4, void *arg_p1, void *arg_p2, bool arg_b1, SiftErrBuf *err)) {
-	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(TopMemoryContext) : CurrentMemoryContext;
+	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;
 	dsm_segment *seg = arg_p4;
 	if (arg_p1 != NULL)
 		SIFT_DSM_INIT_CALL((SiftDsmInit) arg_p1, dsm_segment_address(seg));

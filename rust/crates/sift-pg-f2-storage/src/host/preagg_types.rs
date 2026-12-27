@@ -2,7 +2,7 @@ use super::*;
 pub use sift_pg_agg_exec::shared::f2_preagg_api::CPart;
 pub use sift_pg_col::host::types::SiftPreaggDecl;
 
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/schema.h`, 48 bytes).
+/// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColSchema {
@@ -87,7 +87,7 @@ pub struct CF2Store {
     pub host_data: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/lookup/decl.h`, 32 bytes).
+/// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/lookup/deps.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupSource {
@@ -107,7 +107,7 @@ pub struct DerivedPayloadRange {
 }
 
 #[cfg(feature = "testing")]
-/// C-ABI mirror of `SiftPreaggReadStats` in `src/core/reads.h`.
+/// C-ABI mirror of `SiftPreaggReadStats` in `src/core/runtime.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggReadStats {
@@ -138,7 +138,7 @@ pub struct SiftPreaggReadStats {
 }
 
 #[cfg(feature = "testing")]
-/// C-ABI mirror of `SiftPreaggRefreshStats` in `src/col/f2/preagg/stats_test.h`.
+/// C-ABI mirror of `SiftPreaggRefreshStats` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggRefreshStats {
@@ -336,7 +336,7 @@ pub struct SiftDerivedSourcePart {
     pub unchanged: bool,
 }
 
-/// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/vm/vm.h`.
+/// C-ABI mirror of `SiftVmClearRange` in `src/table/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftVmClearRange {
@@ -750,7 +750,7 @@ pub struct SiftPreaggSecHdr {
     pub dist_off: u64,
 }
 
-/// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/preagg/v2_soa.h` (432 bytes).
+/// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/preagg/storage.h` (432 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSoaGran {

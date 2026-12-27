@@ -272,11 +272,9 @@ sift_jrnl_cache_key(Relation index, uint64 lineage, AttrNumber att, SiftErrBuf *
 
 	SIFT_HOST_TRY(err, st)
 	{
-		SiftColRel *r = sift_col_rel(index);
-
-		r->journal_lineage = lineage;
-		r->journal_key_att = att;
-		r->journal_known = true;
+		sift_col_rel(index)->journal_lineage = lineage;
+		sift_col_rel(index)->journal_key_att = att;
+		sift_col_rel(index)->journal_known = true;
 	}
 	SIFT_HOST_CATCH();
 	return st;
@@ -302,10 +300,8 @@ sift_jrnl_reset_hint(Relation index, uint64 lineage, SiftErrBuf *err)
 
 	SIFT_HOST_TRY(err, st)
 	{
-		SiftColRel *r = sift_col_rel(index);
-
-		r->journal_hint_lineage = lineage;
-		r->journal_full_mask = 0;
+		sift_col_rel(index)->journal_hint_lineage = lineage;
+		sift_col_rel(index)->journal_full_mask = 0;
 	}
 	SIFT_HOST_CATCH();
 	return st;

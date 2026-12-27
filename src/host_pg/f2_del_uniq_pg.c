@@ -258,11 +258,23 @@ du_filter_drop(void *entry) {
 
 static SiftCacheLru du_slab_filters;
 static const SiftCacheKind du_slab_kind = SIFT_CACHE_LRU_KIND("col_f2_uniq_slab", &du_slab_filters);
-static SiftCacheLru du_slab_filters = {.name = "sift cache unique slab filters", .keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator), .entrysize = sizeof(FilterEntry), .node_off = offsetof(FilterEntry, node), .drop = du_filter_drop, .hold_in_xact = true, .kind = &du_slab_kind};
+static SiftCacheLru du_slab_filters = {.name = "sift cache unique slab filters",
+									   .keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),
+									   .entrysize = sizeof(FilterEntry),
+									   .node_off = offsetof(FilterEntry, node),
+									   .drop = du_filter_drop,
+									   .hold_in_xact = true,
+									   .kind = &du_slab_kind};
 
 static SiftCacheLru du_parts_filters;
 static const SiftCacheKind du_parts_kind = SIFT_CACHE_LRU_KIND("col_f2_uniq_parts", &du_parts_filters);
-static SiftCacheLru du_parts_filters = {.name = "sift cache unique parts filters", .keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator), .entrysize = sizeof(FilterEntry), .node_off = offsetof(FilterEntry, node), .drop = du_filter_drop, .hold_in_xact = true, .kind = &du_parts_kind};
+static SiftCacheLru du_parts_filters = {.name = "sift cache unique parts filters",
+										.keysize = offsetof(FilterKey, locator) + sizeof(RelFileLocator),
+										.entrysize = sizeof(FilterEntry),
+										.node_off = offsetof(FilterEntry, node),
+										.drop = du_filter_drop,
+										.hold_in_xact = true,
+										.kind = &du_parts_kind};
 
 static void
 du_uniq_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) {
@@ -400,7 +412,12 @@ void
 sift_pg_f2_du_fast_pg(uint32 op, SiftF2DuReq *r) {
 	int32		k = r->i32s[0];
 	if (op == 1)
-		r->i32s[1] = k == 0 ? (DU_M(RelationData, r->p[0])->rd_rel->relkind == RELKIND_INDEX && !DU_M(RelationData, r->p[0])->rd_index->indisvalid) : k == 1 ? TransactionIdIsInProgress(r->u32s[0]) : k == 2 ? GlobalVisCheckRemovableFullXid(NULL, (FullTransactionId) {r->u64s[0]}) : k == 3 ? GlobalVisCheckRemovableXid(NULL, r->u32s[0]) : DU_M(RelationData, r->p[0])->rd_rel->relkind == RELKIND_INDEX;
+		r->i32s[1] = k == 0	  ? (DU_M(RelationData, r->p[0])->rd_rel->relkind == RELKIND_INDEX &&
+								 !DU_M(RelationData, r->p[0])->rd_index->indisvalid)
+					 : k == 1 ? TransactionIdIsInProgress(r->u32s[0])
+					 : k == 2 ? GlobalVisCheckRemovableFullXid(NULL, (FullTransactionId){r->u64s[0]})
+					 : k == 3 ? GlobalVisCheckRemovableXid(NULL, r->u32s[0])
+							  : DU_M(RelationData, r->p[0])->rd_rel->relkind == RELKIND_INDEX;
 	else if (op == 3) {
 #ifdef SIFT_TESTING
 		if (k == 0)
@@ -429,11 +446,20 @@ sift_pg_f2_du_fast_pg(uint32 op, SiftF2DuReq *r) {
 		Relation	idx = (Relation) r->p[0];
 		int32		n = IndexRelationGetNumberOfKeyAttributes(idx);
 		Form_pg_attribute att = k >= 0 && k < n ? TupleDescAttr(RelationGetDescr(idx), k) : NULL;
-		*r = (SiftF2DuReq) {.p = {idx, att ? (void *) NameStr(att->attname) : NULL}, .u32s = {att ? att->atttypid : 0, att ? idx->rd_indcollation[k] : 0}, .i32s = {k, n, idx->rd_index->indnullsnotdistinct, idx->rd_index->indisunique, att ? att->attlen : 0, att ? att->attbyval : 0, att ? att->atttypmod : 0, att ? idx->rd_index->indkey.values[k] : 0}};
+		*r = (SiftF2DuReq){.p = {idx, att ? (void *) NameStr(att->attname) : NULL},
+						   .u32s = {att ? att->atttypid : 0, att ? idx->rd_indcollation[k] : 0},
+						   .i32s = {k, n, idx->rd_index->indnullsnotdistinct, idx->rd_index->indisunique,
+									att ? att->attlen : 0, att ? att->attbyval : 0, att ? att->atttypmod : 0,
+									att ? idx->rd_index->indkey.values[k] : 0}};
 	}
 	else if (op == 6) {
 		IndexScanDesc s = (IndexScanDesc) r->p[0];
-		*r = k < 0 ? (SiftF2DuReq) {.p = {s, s->indexRelation, s->heapRelation, s->xs_snapshot}, .i32s = {k, s->xs_snapshot ? (int32) s->xs_snapshot->snapshot_type : -1, s->xs_want_itup, s->numberOfKeys}} : (SiftF2DuReq) {.u64s = {(uint64) s->keyData[k].sk_argument}, .i32s = {k, s->keyData[k].sk_attno, s->keyData[k].sk_strategy, s->keyData[k].sk_flags}};
+		*r = k < 0 ? (SiftF2DuReq){.p = {s, s->indexRelation, s->heapRelation, s->xs_snapshot},
+								   .i32s = {k, s->xs_snapshot ? (int32) s->xs_snapshot->snapshot_type : -1,
+											s->xs_want_itup, s->numberOfKeys}}
+				   : (SiftF2DuReq){
+						 .u64s = {(uint64) s->keyData[k].sk_argument},
+						 .i32s = {k, s->keyData[k].sk_attno, s->keyData[k].sk_strategy, s->keyData[k].sk_flags}};
 	}
 	else if (op == 7) {
 		TupleTableSlot *sl = DU_M(TupleTableSlot, r->p[0]);
@@ -461,7 +487,11 @@ sift_pg_f2_du_fast_sift(uint32 op, SiftF2DuReq *r) {
 	if (op == 1)
 		r->i32s[1] = k == 4 ? sift_maint_step_can_write_est(r->u64s[0], r->u64s[1], r->i32s[1] != 0) : sift_vm_rmgr_active();
 	else if (op == 2)
-		sift_phase_visit(k == 0 ? sift_resource_id(table_delta_coverage, dv_read_cov_pages_visits, count) : k == 1 ? sift_resource_id(table_delta_coverage, dv_read_coverage_visits, count) : k == 2 ? sift_resource_id(table_delta_coverage, dv_v2_dirty_granules_visits, count) : k == 3 ? sift_resource_id(table_delta_coverage, dv_prepare_delta_visits, count) : sift_resource_id(col_slab_grace, slab_grace_visits, count));
+		sift_phase_visit(k == 0	  ? sift_resource_id(table_delta_coverage, dv_read_cov_pages_visits, count)
+						 : k == 1 ? sift_resource_id(table_delta_coverage, dv_read_coverage_visits, count)
+						 : k == 2 ? sift_resource_id(table_delta_coverage, dv_v2_dirty_granules_visits, count)
+						 : k == 3 ? sift_resource_id(table_delta_coverage, dv_prepare_delta_visits, count)
+								  : sift_resource_id(col_slab_grace, slab_grace_visits, count));
 	else if (op == 4) {
 		if (k == 3) {
 			sift_part_gen_idx_free(DU_M(SiftPartGenIndex, r->p[0]));
@@ -675,7 +705,11 @@ du_op_uniq(uint32 op, SiftF2DuReq *r) {
 	}
 	else if (op == 12) {
 		if (k == 0)
-			r->p[1] = r->i32s[1] == 0 ? (void *) CreateExecutorState() : r->i32s[1] == 2 ? (void *) BuildIndexInfo(rel) : r->i32s[1] == 4 ? (void *) sift_mem_allocset_create((MemoryContext) r->p[0], DU_C(char, r->p[1])) : MemoryContextAllocZero((MemoryContext) r->p[0], (Size) r->u64s[0]);
+			r->p[1] = r->i32s[1] == 0	? (void *) CreateExecutorState()
+					  : r->i32s[1] == 2 ? (void *) BuildIndexInfo(rel)
+					  : r->i32s[1] == 4
+						  ? (void *) sift_mem_allocset_create((MemoryContext) r->p[0], DU_C(char, r->p[1]))
+						  : MemoryContextAllocZero((MemoryContext) r->p[0], (Size) r->u64s[0]);
 		else if (k == 1)
 			FreeExecutorState(DU_M(EState, r->p[0]));
 		else if (k == 2)
@@ -729,7 +763,11 @@ du_op_uniq(uint32 op, SiftF2DuReq *r) {
 		else if (k == 7)
 			index_endscan((IndexScanDesc) r->p[0]);
 		else if (k == 8 || k == 10 || k == 11)
-			r->p[2] = k == 8 ? (void *) sift_f2_pin_hold(sift_f2_scan_pin(rel, DU_C(SiftPartDesc, r->p[1]), r->u32s[0])) : k == 10 ? (void *) sift_part_read_tids(rel, DU_M(SiftPart, r->p[1]), DU_C(SiftGranuleDesc, r->p[2]), r->u32s[0]) : sift_part_read_section(rel, DU_M(SiftPart, r->p[1]), SEC_UNIQUE_FILTER, &r->u64s[0]);
+			r->p[2] =
+				k == 8 ? (void *) sift_f2_pin_hold(sift_f2_scan_pin(rel, DU_C(SiftPartDesc, r->p[1]), r->u32s[0]))
+				: k == 10 ? (void *) sift_part_read_tids(rel, DU_M(SiftPart, r->p[1]),
+														 DU_C(SiftGranuleDesc, r->p[2]), r->u32s[0])
+						  : sift_part_read_section(rel, DU_M(SiftPart, r->p[1]), SEC_UNIQUE_FILTER, &r->u64s[0]);
 		else if (k == 9)
 			sift_f2_pin_unhold(DU_M(SiftF2PartPin, r->p[0]));
 	}

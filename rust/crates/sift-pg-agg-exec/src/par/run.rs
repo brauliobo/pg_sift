@@ -46,7 +46,7 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::abi::par::SIFT_AGG_IXPR_VATT;
 use crate::consts::SVD_CASE_STR;
 
-/// C-ABI mirror of `ParShape` (`src/agg/par/run_int.h`).
+/// C-ABI mirror of `ParShape` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParShape {
@@ -106,7 +106,7 @@ fn agg_folds_overflow(a: &CSiftAggCall) -> bool {
 
 /* ---- 1. Direct exports for threads_pg.c shared helpers (0 C lines!) ---- */
 
-/// Direct C-ABI export of `par_plain_col` (`src/agg/par/run_int.h`).
+/// Direct C-ABI export of `par_plain_col` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `c` must point to a valid `SiftAggCol`.
@@ -127,7 +127,7 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
     )
 }
 
-/// Direct C-ABI export of `par_src_of` (`src/agg/par/run_int.h`).
+/// Direct C-ABI export of `par_src_of` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `sh`, `sp`, `c`, `s` must be valid; `first` may be null.
@@ -186,7 +186,7 @@ pub unsafe fn par_src_of(
     }
 }
 
-/// Direct C-ABI export of `par_keys_of` (`src/agg/par/run_int.h`).
+/// Direct C-ABI export of `par_keys_of` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `sp` and `sh` must be valid; `first` may be null.
@@ -221,7 +221,7 @@ pub unsafe fn par_keys_of(
     }
 }
 
-/// Direct C-ABI export of `par_nonnull_flags` (`src/agg/par/run_int.h`).
+/// Direct C-ABI export of `par_nonnull_flags` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `ld`, `cv`, `sc`, `err` must be valid.
@@ -246,7 +246,7 @@ pub unsafe fn par_nonnull_flags(
     }
 }
 
-/// Direct C-ABI export of `par_load` (`src/agg/par/run_int.h`).
+/// Direct C-ABI export of `par_load` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `sh`, `sl`, `sc`, `err`, `ld` must be valid.

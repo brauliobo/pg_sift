@@ -43,7 +43,12 @@
 #define SIFT_LIST_BLOCK  256
 
 /* an Elias-Fano block of a LIST blob: keys x0 + [0, u), cnt postings with l low bits each */
-typedef struct { uint64_t x0, u; uint32_t cnt, l; const uint8_t *lows, *highs, *end; } ef_blk;
+typedef struct
+{
+	uint64_t x0, u;
+	uint32_t cnt, l;
+	const uint8_t *lows, *highs, *end;
+} ef_blk;
 #define SIFT_GRP_BYTES   (SIFT_GROUP_PAGES * SIFT_MAX_W)
 #define SIFT_CUR_BUF     (2 * SIFT_GRP_BYTES)
 #define SIFT_GRP_MAXTIDS (SIFT_GROUP_PAGES * SIFT_MAX_OFF)

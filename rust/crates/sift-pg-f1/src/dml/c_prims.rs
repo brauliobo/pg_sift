@@ -157,7 +157,7 @@ pub unsafe fn ptr_at(base: *mut c_void, off: usize) -> *mut c_void {
     unsafe { base.byte_add(off).cast() }
 }
 
-/// Verified offsets of `SiftTblRel` (`src/table/f1/table.h`, size 544).
+/// Verified offsets of `SiftTblRel` (`src/table/f1/ffi.h`, size 544).
 pub mod rel_off {
     pub use sift_pg_table::types::CXT;
     pub use sift_pg_table::types::RELID;

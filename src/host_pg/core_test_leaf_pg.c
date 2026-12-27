@@ -287,7 +287,11 @@ SIFT_PG_LEAF(sift_test_pg_relation, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 		((SiftStreamReader *) (*arg_p0))->cold = true;
 } SIFT_PG_END
 
-SIFT_PG_LEAF(sift_test_pg_maintenance, (uint32 arg_n0, int64 *arg_i0, int64 *arg_i1, bool *arg_b0, uint64 *arg_u0, uint64 *arg_u1, void **arg_p0, uint32 *arg_n1, uint32 *arg_n2, uint32 *arg_n3, void **arg_p1, bool *arg_b1, int64 *arg_i2, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_test_pg_maintenance,
+			 (uint32 arg_n0, int64 *arg_i0, int64 *arg_i1, bool *arg_b0, uint64 *arg_u0, uint64 *arg_u1,
+			  void **arg_p0, uint32 *arg_n1, uint32 *arg_n2, uint32 *arg_n3, void **arg_p1, bool *arg_b1,
+			  int64 *arg_i2, SiftErrBuf *err))
+{
 	if (arg_n0 == 0)
 		sift_pacer_note_starved((int) (*arg_i0), MyDatabaseId, (*arg_i1));
 	else if (arg_n0 == 1)
@@ -313,7 +317,7 @@ SIFT_PG_LEAF(sift_test_pg_maintenance, (uint32 arg_n0, int64 *arg_i0, int64 *arg
 		if ((*arg_n1) == 0)
 			InvalidateCatalogSnapshot();
 		else if ((*arg_n1) == 1)
-			sift_test_phase_wait((int) (*arg_i0));
+			sift_test_phase_wait_id((int) (*arg_i0));
 		else if ((*arg_n1) == 2)
 			(*arg_b0) = ActiveSnapshotSet();
 	}
@@ -460,7 +464,8 @@ SIFT_PG_LEAF(sift_test_pg_maintenance, (uint32 arg_n0, int64 *arg_i0, int64 *arg
 			(*arg_i2) = sift_maint_active_workers();
 		}
 	}
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_test_pg_parallel, (uint32 arg_n0, void **arg_p0, int64 *arg_i0, uint64 *arg_u0, void **arg_p1, void **arg_p2, bool *arg_b0, uint32 arg_n1, uint32 *arg_n2, uint32 *arg_n3, bool *arg_b1, SiftErrBuf *err)) {
 	/* Parallel, Morsel, Barrier, DSM, and Lease leaves. */
 	if (arg_n0 == 0)

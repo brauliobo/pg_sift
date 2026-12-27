@@ -37,7 +37,7 @@ use crate::f2::storage::compact::exec_core::f2cv_op;
 // 1. drop/plan.c (`sift_drop_*`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftDropResult` in `src/col/f2/drop/parts.h` (32 bytes).
+/// C-ABI mirror of `SiftDropResult` in `src/col/f2/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDropResult {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_drop_plan(
 // 2. compact/hybrid_class.c (`sift_hyb_class_close`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/compact/hybrid.h` (120 bytes).
+/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/compact/transform_log.h` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHybClassItem {
@@ -403,7 +403,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
 // 4. compact/plan_due.c & compact/tiered.c (`sift_compact_*`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/compact/epoch.h` (40 bytes).
+/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/compact/compact.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCompactCut {

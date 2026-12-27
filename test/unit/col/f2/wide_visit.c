@@ -13,7 +13,7 @@
 
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/granule/granule.h"
-#include "table/ffi.h"
+#include "col/f2/store/store.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 #include "test/unit/col/granule/fixture.h"

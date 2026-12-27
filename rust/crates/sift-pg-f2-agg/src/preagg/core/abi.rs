@@ -157,7 +157,7 @@ pub use sift_pg_f2_scope::shared::CSiftDerivedBase;
 
 pub use sift_pg_f2_scope::shared::CSiftPreaggStored;
 
-/// C-ABI mirror of `PartBind` (`src/col/f2/agg/preagg_internal.h`, 5288 bytes).
+/// C-ABI mirror of `PartBind` (`src/col/f2/agg/ffi.h`, 5288 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartBind {
@@ -205,7 +205,7 @@ pub struct CPartBind {
     pub cd: *const c_void,
 }
 
-/// C-ABI mirror of `SiftAggPreagg` (`src/col/f2/agg/preagg_internal.h`, 27152 bytes).
+/// C-ABI mirror of `SiftAggPreagg` (`src/col/f2/agg/ffi.h`, 27152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPreagg {

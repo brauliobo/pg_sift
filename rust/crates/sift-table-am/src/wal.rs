@@ -42,7 +42,7 @@ pub const fn is_supported_rmgr_id(rmgr_id: u8) -> bool {
     rmgr_id == SIFT_TBL_RMGR_ID || rmgr_id == SIFT_TBL_LEGACY_RMGR_ID
 }
 
-/// Logical replication DML operation (`SiftTblOp` in `src/table/wal.h`).
+/// Logical replication DML operation (`SiftTblOp` in `src/table/ffi.h`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TblWalOp {

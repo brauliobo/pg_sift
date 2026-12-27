@@ -1,6 +1,6 @@
 //! Row-major error tracking and PostgreSQL SQLSTATE mapping for `sift-agg-vexpr`.
 //!
-//! Mirrors `Fail` / `ErrKind` in `src/agg/vexpr/kern.h` and `raise_fail` in
+//! Mirrors `Fail` / `ErrKind` in `src/agg/vexpr/vexpr.h` and `raise_fail` in
 //! `src/agg/vexpr/vexpr.c`. Errors are recorded in a row-index lattice so the
 //! lowest failing active row always wins, preserving PostgreSQL's row-by-row,
 //! left-to-right raising order across vectorized batches.
@@ -148,7 +148,7 @@ impl fmt::Display for VexprBatchError {
 
 impl std::error::Error for VexprBatchError {}
 
-/// Row-major error precedence lattice (`Fail` in `src/agg/vexpr/kern.h`).
+/// Row-major error precedence lattice (`Fail` in `src/agg/vexpr/vexpr.h`).
 ///
 /// Tracks the minimum failing row index across all operations in a program.
 /// Subsequent operations only replace the tracked failure if they fail on a
@@ -192,7 +192,7 @@ impl FailTracker {
     }
 
     /// Bitmask of rows in 64-bit word `word_idx` strictly preceding `first_row`
-    /// (`fail_live` in `src/agg/vexpr/kern.h`).
+    /// (`fail_live` in `src/agg/vexpr/vexpr.h`).
     #[inline]
     pub const fn live_word(&self, word_idx: usize) -> u64 {
         let base = (word_idx as u64) * 64;

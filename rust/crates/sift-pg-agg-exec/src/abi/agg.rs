@@ -1,4 +1,4 @@
-//! Verified `#[repr(C)]` ABI struct mirrors for `src/agg/**` and `src/core/par/morsel.h`.
+//! Verified `#[repr(C)]` ABI struct mirrors for `src/agg/**` and `src/core/par/ffi.h`.
 //!
 //! Every struct size and field offset is verified at compile time against the C headers.
 
@@ -57,7 +57,7 @@ pub use crate::group::abi::CAggDistState;
 
 pub use crate::group::abi::CAggSet;
 
-/// C-ABI mirror of `SiftTextArena` (`src/agg/group/ext.h`, size 24).
+/// C-ABI mirror of `SiftTextArena` (`src/agg/group/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTextArena {
@@ -118,7 +118,7 @@ pub struct CSiftAggVexpr {
 
 pub use crate::win::stream_abi::CSiftWinFuncSpec;
 
-/// C-ABI mirror of `SiftParThreadArenas` (`src/core/par/morsel.h`, size 128, align 128).
+/// C-ABI mirror of `SiftParThreadArenas` (`src/core/par/ffi.h`, size 128, align 128).
 #[repr(C, align(128))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParThreadArenas {
@@ -127,7 +127,7 @@ pub struct CSiftParThreadArenas {
     pub work: CSiftArena,
 }
 
-/// C-ABI mirror of `SiftParArenas` (`src/core/par/morsel.h`, size 32896, align 128).
+/// C-ABI mirror of `SiftParArenas` (`src/core/par/ffi.h`, size 32896, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CSiftParArenas {
@@ -336,7 +336,7 @@ pub struct CSiftKeyDict {
     pub gen_id: u64,
 }
 
-/// C-ABI mirror of `SiftHugeBytes` (`src/agg/bytes.h`, size 32).
+/// C-ABI mirror of `SiftHugeBytes` (`src/agg/planning.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHugeBytes {

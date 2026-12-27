@@ -75,7 +75,7 @@ struct ResidQual {
     used: u64,
 }
 
-/// Rust-owned `SiftAggResid` (`src/agg/join/lookup.h`, opaque to C callers).
+/// Rust-owned `SiftAggResid` (`src/agg/join/ffi.h`, opaque to C callers).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggResid {

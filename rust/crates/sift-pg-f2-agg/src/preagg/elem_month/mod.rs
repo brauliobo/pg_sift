@@ -60,7 +60,7 @@ pub use sift_pg_f2_storage::host::CSiftPartDescHead;
 
 pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
 
-/// C-ABI mirror of `SiftPreaggDateSpan` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggDateSpan` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggDateSpan {
@@ -68,7 +68,7 @@ pub struct CSiftPreaggDateSpan {
     pub hi: i32,
 }
 
-/// C-ABI mirror of `SiftPreaggMonthDaySplit` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggMonthDaySplit` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftPreaggMonthDaySplit {
@@ -81,7 +81,7 @@ pub struct CSiftPreaggMonthDaySplit {
     pub boundary: [CSiftPreaggDateSpan; 2],
 }
 
-/// C-ABI mirror of `SiftPreaggMonthPlan` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggMonthPlan` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggMonthPlan {

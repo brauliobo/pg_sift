@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for guided 32-lane work-stealing `SiftMorselQueue`
-//! (`src/core/par/morsel.h` -> `sift-shm::morsel`).
+//! (`src/core/par/ffi.h` -> `sift-shm::morsel`).
 
 use core::slice;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -22,7 +22,7 @@ pub struct CMorselLane {
     pub end: u32,
 }
 
-/// Exact C-ABI layout matching `SiftMorselQueue` in `src/core/par/morsel.h`
+/// Exact C-ABI layout matching `SiftMorselQueue` in `src/core/par/ffi.h`
 /// (`PG_CACHE_LINE_SIZE == 128`):
 /// - `lanes` at offset 128 (32 * 128 = 4096 bytes -> ends at 4224)
 /// - `topn_theta` at offset 4352 (256-byte aligned, 8 bytes -> ends at 4360)

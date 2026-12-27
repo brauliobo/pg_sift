@@ -163,7 +163,7 @@ pub struct CPlanSpecMeta {
     pub att_bloom: u64,
 }
 
-/// C-ABI mirror of `SiftRefreshTelemetry` (`src/core/f2/progress.h`).
+/// C-ABI mirror of `SiftRefreshTelemetry` (`src/core/f2/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CRefreshTelemetry {

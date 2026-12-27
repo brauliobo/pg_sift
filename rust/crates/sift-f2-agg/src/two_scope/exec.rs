@@ -550,7 +550,7 @@ impl TwoScopeDimCollector {
     }
 }
 
-/// C-ABI 32-byte `AggAcc` (`src/agg/acc_type.h`).
+/// C-ABI 32-byte `AggAcc` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct AggAccC {
@@ -567,7 +567,7 @@ const FSUM_PINF: u64 = 2;
 const FSUM_NINF: u64 = 4;
 const FSUM_POS_ZERO: u64 = 8;
 
-/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/fsum.h`).
+/// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
 pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
     let mut a = AggAccC {
         n: count,
@@ -602,7 +602,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> AggAccC {
     a
 }
 
-/// `SiftTwoAggSrc` constants matching `src/agg/unnest/cells.h`.
+/// `SiftTwoAggSrc` constants matching `src/agg/unnest/ffi.h`.
 pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_FACT_NONNULL: u32 = 3;
 pub const STWO_AGG_FACT_AVG: u32 = 4;
@@ -682,7 +682,7 @@ pub fn build_one_group_acc(
     acc
 }
 
-/// `SiftTwoBinOp` constants matching `src/agg/unnest/cells.h`.
+/// `SiftTwoBinOp` constants matching `src/agg/unnest/ffi.h`.
 pub use sift_abi::agg::STWO_BOP_IS_NULL;
 pub use sift_abi::agg::STWO_BOP_NOT_NULL;
 pub const STWO_BOP_LT: u8 = 2;

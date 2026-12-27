@@ -349,5 +349,10 @@ main(void)
 }
 
 #ifdef SIFT_TESTING
-void sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id) { (void) w; (void) part_id; }
+void
+sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id)
+{
+	(void) w;
+	(void) part_id;
+}
 #endif

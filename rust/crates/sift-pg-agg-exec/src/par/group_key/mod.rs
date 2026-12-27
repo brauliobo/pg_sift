@@ -30,7 +30,7 @@ use crate::consts::CMP_NO_ID;
 use crate::consts::SIFT_RADIX_BITS;
 use crate::consts::SIFT_RADIX_LINE;
 
-// `fsum` packed `AggAcc` constants (`src/agg/fsum.h`).
+// `fsum` packed `AggAcc` constants (`src/agg/accumulator.h`).
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
 #[allow(unused_imports)]
@@ -42,7 +42,7 @@ const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
 
 pub use crate::par::derive::CSiftStrRef;
 
-/// C-ABI mirror of `SiftParGroupSpec` (`src/agg/par/group.h`, size 80).
+/// C-ABI mirror of `SiftParGroupSpec` (`src/agg/par/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParGroupSpec {
@@ -64,7 +64,7 @@ pub struct CSiftParGroupSpec {
     pub desc: bool,
 }
 
-/// C-ABI mirror of `SiftParGroupRow` (`src/agg/par/group.h`, size 1296).
+/// C-ABI mirror of `SiftParGroupRow` (`src/agg/par/ffi.h`, size 1296).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParGroupRow {

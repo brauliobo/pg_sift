@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/spill.h`, replacing `src/agg/spill.c` (331 LOC).
+//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/spill.c` (331 LOC).
 //!
 //! Pure Rust partitioned spill file engine (`RsSpillSet`) using `sift_host_buffile_*`
 //! and a safe `SIFT_HOST_TRY`-wrapped `BufFileReadMaybeEOF` helper so zero `siglongjmp`

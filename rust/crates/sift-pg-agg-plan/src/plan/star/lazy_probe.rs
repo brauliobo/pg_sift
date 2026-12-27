@@ -29,7 +29,7 @@ pub const LAZY_MEMO_INIT: u32 = 64;
 
 pub use sift_abi::ffi::CItemPointerData;
 
-/// C-ABI mirror of `LazyMemoKey` (`src/agg/star/lazy_int.h`).
+/// C-ABI mirror of `LazyMemoKey` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CLazyMemoKey {
@@ -38,7 +38,7 @@ pub struct CLazyMemoKey {
     pub slen: [u32; SIFT_STAR_MAX_KEYS],
 }
 
-/// C-ABI mirror of `LazyMemoEntry` (`src/agg/star/lazy_int.h`).
+/// C-ABI mirror of `LazyMemoEntry` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CLazyMemoEntry {
@@ -51,7 +51,7 @@ pub struct CLazyMemoEntry {
 
 const _: () = assert!(size_of::<CLazyMemoEntry>() == 144);
 
-/// C-ABI mirror of `LazySharedEnt` (`src/agg/star/lazy_int.h`).
+/// C-ABI mirror of `LazySharedEnt` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CLazySharedEnt {

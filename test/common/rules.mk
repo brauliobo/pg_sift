@@ -94,26 +94,32 @@ $(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/co
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef
 
-# $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive all src/host_pg/*.c (excluding ffi_pg.c and core_util_pg.c) into DIR/libhost_pg.a,
+# $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive the PostgreSQL host sources (excluding ffi_pg.c and core_util_pg.c) into DIR/libhost_pg.a,
 # weakening defined globals so explicit LIB_* objects, test doubles, and rs_shim_pg weak shims keep priority while undefined PG symbols stay strong.
 define sift_host_pg_archive
-HOST_PG_SRCS := $$(filter-out $$(SRC)/host_pg/ffi_pg.c $$(SRC)/host_pg/core_util_pg.c,$$(wildcard $$(SRC)/host_pg/*.c))
+HOST_PG_DIRS := $$(addprefix $$(SRC)/,host_pg agg/pg core/pg col/f1/test)
+HOST_PG_SRCS := $$(filter-out $$(SRC)/host_pg/ffi_pg.c $$(SRC)/host_pg/core_util_pg.c,\
+                  $$(sort $$(shell find $$(HOST_PG_DIRS) -name '*.c')))
 HOST_PG_OBJS := $$(patsubst $$(SRC)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a
+
+$$(filter-out $(2)/host_pg/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
 
 $$(HOST_PG_LIB): $$(HOST_PG_OBJS)
 	@mkdir -p $$(@D)/weak_host_pg
 	@if command -v objcopy >/dev/null 2>&1; then \
+		set --; \
 		for o in $$(HOST_PG_OBJS); do \
-			b=$$$$(basename "$$$$o"); \
+			b=$$$$(printf %s "$$$${o#$(2)/}" | tr / @); \
 			nm --defined-only -g --format=posix "$$$$o" | awk '{print $$$$1}' > "$$(@D)/weak_host_pg/$$$$b.syms"; \
 			if [ -s "$$(@D)/weak_host_pg/$$$$b.syms" ]; then \
 				objcopy --weaken-symbols="$$(@D)/weak_host_pg/$$$$b.syms" "$$$$o" "$$(@D)/weak_host_pg/$$$$b"; \
 			else \
 				cp "$$$$o" "$$(@D)/weak_host_pg/$$$$b"; \
 			fi; \
+			set -- "$$$$@" "$$(@D)/weak_host_pg/$$$$b"; \
 		done; \
-		rm -f $$@ && $$(AR) rcs $$@ $$(@D)/weak_host_pg/*.o; \
+		rm -f $$@ && $$(AR) rcs $$@ "$$$$@"; \
 	else \
 		rm -f $$@ && $$(AR) rcs $$@ $$(HOST_PG_OBJS); \
 	fi

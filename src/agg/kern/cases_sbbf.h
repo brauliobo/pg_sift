@@ -32,7 +32,6 @@ akc_equiv_sbbf(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, in
 		sift_sbbf_insert_scalar(blocks, nblocks, ph[i % AKC_SB_POOL] ^ (i >= AKC_SB_POOL ? sift_aggk_hash1(i) : 0));
 	for (uint32 i = 0; i < Min(ninsert, AKC_SB_POOL); i++)
 		sift_sbbf_insert_scalar(blocks, nblocks, ph[i]);
-
 	{
 		const uint32 nh = akc_rnd(r) % 101;
 		uint64	   *hs = AKC_ALLOC(nh * 8 + 1);
@@ -69,7 +68,8 @@ akc_equiv_sbbf(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, in
 			kv[i] = known ? pool[p] : akc_i64(r);
 			hv[i] = known ? ph[p] : akc_rnd(r);
 		}
-		AKC_BOTH(memcpy(o[t_], in, nw * 8); pc[t_] = k[t_]->sbbf_probe_vec_hash(blocks, nblocks, hv, o[t_], n));
+		AKC_BOTH(memcpy(o[t_], in, nw * 8);
+			pc[t_] = k[t_]->sbbf_probe_vec_hash(blocks, nblocks, hv, o[t_], n));
 		ok = pc[0] == pc[1];
 		AKC_DIFF(ok, o[0], o[1], nw * 8);
 		bad += !ok;
@@ -88,7 +88,8 @@ akc_equiv_sbbf(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, in
 				lo = hi;
 				hi = t;
 			}
-			AKC_BOTH(memcpy(o[t_], in, nw * 8); pc[t_] = k[t_]->sbbf_probe_vec_i64(blocks, nblocks, lo, hi, kv, o[t_], n));
+			AKC_BOTH(memcpy(o[t_], in, nw * 8);
+					 pc[t_] = k[t_]->sbbf_probe_vec_i64(blocks, nblocks, lo, hi, kv, o[t_], n));
 			ok = ok && pc[0] == pc[1];
 			AKC_DIFF(ok, o[0], o[1], nw * 8);
 		}
@@ -108,10 +109,12 @@ akc_equiv_sbbf(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, in
 		uint16		pc[2];
 		bool		ok;
 
-		AKC_BOTH(memset(d[t_], 0xA5, nw * 8); pc[t_] = k[t_]->mask_and_gran(d[t_], x, y, ng));
+		AKC_BOTH(memset(d[t_], 0xA5, nw * 8);
+			pc[t_] = k[t_]->mask_and_gran(d[t_], x, y, ng));
 		ok = pc[0] == pc[1];
 		AKC_DIFF(ok, d[0], d[1], nw * 8);
-		AKC_BOTH(memcpy(d[t_], x, nw * 8); pc[t_] = k[t_]->mask_and_gran(d[t_], d[t_], y, ng));
+		AKC_BOTH(memcpy(d[t_], x, nw * 8);
+			pc[t_] = k[t_]->mask_and_gran(d[t_], d[t_], y, ng));
 		ok = ok && pc[0] == pc[1];
 		AKC_DIFF(ok, d[0], d[1], nw * 8);
 		bad += !ok;
@@ -141,7 +144,8 @@ akc_equiv_sbbf(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, in
 		}
 		for (int pass = 0; pass < 2; pass++)
 		{
-			AKC_BOTH(memset(g[t_], 0xA5, n * 4); k[t_]->dict_pair_gid(g[t_], c0, v0, null0, c1, v1, null1, dom1, pass ? sel : NULL, pass ? nsel : n));
+			AKC_BOTH(memset(g[t_], 0xA5, n * 4); k[t_]->dict_pair_gid(g[t_], c0, v0, null0, c1, v1, null1, dom1,
+																	  pass ? sel : NULL, pass ? nsel : n));
 			AKC_DIFF(ok, g[0], g[1], n * 4);
 		}
 		bad += !ok;

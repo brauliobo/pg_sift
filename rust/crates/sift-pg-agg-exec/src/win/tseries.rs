@@ -1,5 +1,5 @@
 //! Thin C-ABI shim for time-series `date_bin` kernels (`src/agg/tseries_fast.h`)
-//! and window variance/stddev states (`src/agg/win/x_var.h`), backed by safe
+//! and window variance/stddev states (`src/agg/win/datebin.h`), backed by safe
 //! `sift_agg_vexpr::datebin` and `sift_vec::winvar`.
 
 use sift_agg_exec::{DateBinStatus, datebin_row};
@@ -138,10 +138,10 @@ pub unsafe extern "C" fn sift_datebin_batch_run(
 }
 
 // ============================================================================
-// Window Variance / Stddev (`src/agg/win/x_var.h`)
+// Window Variance / Stddev (`src/agg/win/datebin.h`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftU256` (`src/agg/win/x_var.h`).
+/// C-ABI mirror of `SiftU256` (`src/agg/win/datebin.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftU256 {
@@ -176,7 +176,7 @@ impl CAlign8U128 {
     }
 }
 
-/// C-ABI mirror of `SiftWinVarF64` (`src/agg/win/x_var.h`, size 24, align 8).
+/// C-ABI mirror of `SiftWinVarF64` (`src/agg/win/datebin.h`, size 24, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinVarF64 {
@@ -185,7 +185,7 @@ pub struct CSiftWinVarF64 {
     pub sxx: f64,
 }
 
-/// C-ABI mirror of `SiftWinVarInt` (`src/agg/win/x_var.h`).
+/// C-ABI mirror of `SiftWinVarInt` (`src/agg/win/datebin.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinVarInt {
@@ -194,7 +194,7 @@ pub struct CSiftWinVarInt {
     pub sxx: CSiftU256,
 }
 
-/// C-ABI mirror of `SiftWinVarExact` (`src/agg/win/x_var.h`).
+/// C-ABI mirror of `SiftWinVarExact` (`src/agg/win/datebin.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinVarExact {

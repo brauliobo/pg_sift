@@ -89,7 +89,12 @@ pg_cmp(double a, double b)
 static bool
 pred(int op, int cmp)
 {
-	return op == 0 ? cmp < 0 : op == 1 ? cmp <= 0 : op == 2 ? cmp == 0 : op == 3 ? cmp != 0 : op == 4 ? cmp > 0 : cmp >= 0;
+	return op == 0	 ? cmp < 0
+		   : op == 1 ? cmp <= 0
+		   : op == 2 ? cmp == 0
+		   : op == 3 ? cmp != 0
+		   : op == 4 ? cmp > 0
+					 : cmp >= 0;
 }
 
 /* Every comparison with a cut takes v as the value of its bin */

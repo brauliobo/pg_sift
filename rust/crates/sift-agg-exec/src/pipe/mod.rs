@@ -1,6 +1,6 @@
 //! Vectorized star-join fact-to-dimension pipeline (`AggPipe`).
 //!
-//! Mirrors `src/agg/pipe.h`, `src/agg/pipe.c`, `src/agg/pipe_gate.c`, and
+//! Mirrors `src/agg/accumulator.h`, `src/agg/pipe.c`, `src/agg/pipe_gate.c`, and
 //! `src/agg/pipe_payload.c`. Supports multi-dimension `INNER`, `LEFT`, `SEMI`,
 //! `ANTI`, `RIGHT`, and `FULL` joins, 1:N expansion chunked at `VEC_LEN`,
 //! residual `FilterClause` predicates, lazy `raise_jexpr` 3VL gating, and

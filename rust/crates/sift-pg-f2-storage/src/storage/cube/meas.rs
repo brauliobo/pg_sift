@@ -70,7 +70,7 @@ pub struct CBaseBins {
     pub bin_cut: [[f64; 2]; MEAS_CAP],
 }
 
-/// C-ABI mirror of `SiftScopeListEnum` in `src/col/f2/cube/list_meas.h`.
+/// C-ABI mirror of `SiftScopeListEnum` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListEnum {
@@ -79,7 +79,7 @@ pub struct CListEnum {
     pub val: [c_char; LIST_VAL_BYTES],
 }
 
-/// C-ABI mirror of `SiftScopeListMeasure` in `src/col/f2/cube/list_meas.h`.
+/// C-ABI mirror of `SiftScopeListMeasure` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListMeasure {
@@ -95,7 +95,7 @@ pub struct CListMeasure {
     pub enums: [CListEnum; LIST_ENUM_MAX],
 }
 
-/// C-ABI mirror of `SiftScopeListMeasures` in `src/col/f2/cube/list_meas.h`.
+/// C-ABI mirror of `SiftScopeListMeasures` in `src/col/f2/cube/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListMeasures {

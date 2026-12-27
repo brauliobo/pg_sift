@@ -19,7 +19,7 @@ use super::decl::{
 };
 use super::soa_pack::SiftPreaggSketchSpec;
 
-/// C-ABI mirror of `SiftListLookupDecl` in `src/col/api/lookup_decl.h`.
+/// C-ABI mirror of `SiftListLookupDecl` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftListLookupDecl {

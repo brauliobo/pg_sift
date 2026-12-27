@@ -33,7 +33,7 @@ const BT_LE_STRATEGY: u64 = 2;
 use crate::plan::consts::FORWARD_SCAN_INT as FORWARD_SCAN;
 use crate::plan::consts::SKEY_BYTES;
 
-/// C-ABI mirror of `LazySpec` (`src/agg/star/lazy_int.h`).
+/// C-ABI mirror of `LazySpec` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRsLazySpecPrefix {
@@ -75,7 +75,7 @@ impl From<SiftRsLazySpecPrefix> for LazySpecIr {
     }
 }
 
-/// C-ABI mirror of `LazyShared` (`src/agg/star/lazy_int.h`).
+/// C-ABI mirror of `LazyShared` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CLazyShared {

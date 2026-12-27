@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Canonical identifier, leaf-label, leaf-list, and `key_order` option parsing
-//! (`src/col/api/ident.{c,h}`, `src/col/api/rel.h`).
+//! (`src/col/api/ident.{c,h}`, `src/col/ffi.h`).
 
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};

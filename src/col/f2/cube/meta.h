@@ -240,7 +240,10 @@ typedef struct SiftScopeRows
 	const struct SiftScopeSpan *span;	/* in, granule_rows: when set, only the rows whose time is in it are decoded */
 	uint8		dset_filter_meas_p1;	/* 0: none, else measure slot + 1 filtering dset[1] */
 	uint8		dset_ovf_mask;	/* bit d: dset[d] overflowed (L1 row buffer materialization) */
-	uint32		first_owned_row; bool has_first_owners; const void *first_owners_pm; uint64 first_owners_pos, first_owners_end;
+	uint32 first_owned_row;
+	bool has_first_owners;
+	const void *first_owners_pm;
+	uint64 first_owners_pos, first_owners_end;
 } SiftScopeRows;
 
 extern int64 sift_scope_month_start(int32 month_id);
@@ -567,9 +570,20 @@ extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root 
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
-typedef struct SiftScopeNewest { int64 time; uint32 gidx; uint32 row_ord; } SiftScopeNewest;
+typedef struct SiftScopeNewest
+{
+	int64 time;
+	uint32 gidx;
+	uint32 row_ord;
+} SiftScopeNewest;
 typedef enum SiftScopeGone { SIFT_GONE_NONE, SIFT_GONE_ROWS, SIFT_GONE_MANY, SIFT_GONE_ABORT } SiftScopeGone;
-typedef struct SiftScopeSpan { bool all; bool hi_open; int64 lo; int64 hi; } SiftScopeSpan;
+typedef struct SiftScopeSpan
+{
+	bool all;
+	bool hi_open;
+	int64 lo;
+	int64 hi;
+} SiftScopeSpan;
 #define SIFT_SPAN_ALL	((SiftScopeSpan) {.all = true})
 
 /* The smallest span that holds a and b */

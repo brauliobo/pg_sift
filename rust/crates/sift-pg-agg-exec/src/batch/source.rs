@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/batch_source.h`, replacing `src/agg/batch_source.c` (45 LOC).
+//! Live C-ABI exports for `src/agg/planning.h`, replacing `src/agg/batch_source.c` (45 LOC).
 
 use crate::abi::agg::CSiftAggVexpr;
 use crate::consts::{TIMESTAMPOID, TIMESTAMPTZOID};

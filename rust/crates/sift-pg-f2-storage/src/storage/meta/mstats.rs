@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/mstats.h`) reader,
+//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/portable.h`) reader,
 //! hash/HLL primitives, and histogram merger, part 1 of 2 (with `mstats_build.rs`).
 
 use core::ffi::{c_char, c_void};
@@ -66,7 +66,7 @@ pub struct SiftMStatsJoint {
     pub pad: u32,
 }
 
-/// C-ABI mirror of `SiftMStats` in `src/col/f2/mstats.h`.
+/// C-ABI mirror of `SiftMStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftMStatsC {
@@ -89,7 +89,7 @@ impl SiftMStatsC {
     }
 }
 
-/// C-ABI mirror of `SiftMStatsHistSrc` in `src/col/f2/mstats.h`.
+/// C-ABI mirror of `SiftMStatsHistSrc` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftMStatsHistSrc {

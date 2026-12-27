@@ -30,7 +30,7 @@ fn find_output<H: ResolveHost>(
     find_output_entry(out_idx, generation)
 }
 
-/// Legacy SLNG constants matching `src/col/f2/scope/lineage.h`.
+/// Legacy SLNG constants matching `src/col/f2/scope/chunk_tree.h`.
 pub const SIFT_LINEAGE_MAGIC: u32 = 0x534C_4E47;
 pub const SIFT_LINEAGE_VERSION: u16 = 1;
 pub const SIFT_LINEAGE_F_PURE: u32 = 1 << 0;

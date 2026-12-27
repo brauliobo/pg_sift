@@ -1,5 +1,5 @@
 //! Thin C-ABI exports for lazy B-tree dimension index matching
-//! (`src/agg/star/lazy_int.h`), backed by `sift_agg_exec::star_lazy_index`.
+//! (`src/agg/star/ffi.h`), backed by `sift_agg_exec::star_lazy_index`.
 
 use core::ffi::{c_int, c_void};
 

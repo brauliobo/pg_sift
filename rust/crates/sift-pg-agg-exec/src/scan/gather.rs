@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/gather.h`, replacing `src/agg/gather.c`.
+//! Live C-ABI exports for `src/agg/ffi.h`, replacing `src/agg/gather.c`.
 
 use core::ffi::c_void;
 use core::ptr;

@@ -49,7 +49,7 @@ pub const STR_OP_EXEC_END_RESCAN_EXPLAIN: u32 = 61;
 pub const STR_OP_FEED_NEXT_FILTER: u32 = 62;
 pub const STR_OP_EMIT_AND_DATUM: u32 = 63;
 
-/// C-ABI mirror of `SiftAggStreamSpec` (`src/agg/stream.h`).
+/// C-ABI mirror of `SiftAggStreamSpec` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggStreamSpec {

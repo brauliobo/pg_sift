@@ -25,7 +25,7 @@ const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, keys) == SIFT_PGRP_KEYS_OFF);
 const _: () = assert!(size_of::<SiftPreaggGroupHdr>() == SIFT_PGRP_HDR_BYTES);
 
-/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/lookup/sec.h`, 168 bytes).
+/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedListHdr {

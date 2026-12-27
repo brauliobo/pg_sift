@@ -626,7 +626,7 @@ pub struct CSiftPreaggVisibleParts {
     pub nparts: c_int,
 }
 
-/// C-ABI mirror of `SiftPreaggVqual` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggVqual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggVqual {

@@ -64,7 +64,11 @@ extern SiftStatus sift_pg_f2agg_table_close(void *p_0, int32 s_0, SiftErrBuf *er
 extern SiftStatus sift_pg_f2agg_index_close(void *p_0, int32 s_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_relation_close(void *p_0, int32 s_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_try_index_open_nowait_20_9(void **p_0, uint32 w_1, int32 s_0, bool *b_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2agg_relation_get_descr(void **p_0, void **p_1, void **p_2, void **p_3, uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, double *f_0, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2agg_relation_get_descr(void **p_0, void **p_1, void **p_2, void **p_3, uint64 *u_0,
+												   uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4,
+												   uint32 *w_5, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0,
+												   bool *b_1, bool *b_2, bool *b_3, bool *b_4, double *f_0,
+												   SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_catalog(void **p_0, void **p_1, void **p_2, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_relation_get_descr_21_2(void *p_0, int32 s_0, int32 *s_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_rd_index(void *p_0, int32 s_0, int32 *s_1, SiftErrBuf *err);
@@ -79,7 +83,10 @@ extern SiftStatus sift_pg_f2agg_f2_store_open(void **p_0, void **p_1, void **p_2
 extern SiftStatus sift_pg_f2agg_f2_rel_has_embedded_preagg(void *p_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_f2_store_attr_leaves(void *p_0, int32 *s_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_f2_store_open_22_3(void **p_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2agg_catalog_23_0(uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, bool *b_5, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2agg_catalog_23_0(uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4,
+											 uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4,
+											 uint32 *w_5, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3,
+											 bool *b_4, bool *b_5, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_catalog_23_1(uint32 *w_0, bool *b_0, bool *b_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_leaf_a_phase_visit(int32 s_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2agg_sift_el_add(uint64 u_0, int32 s_0, SiftErrBuf *err);
@@ -207,12 +214,19 @@ extern SiftStatus sift_pg_f2store_cache_register(void *p_0, void *p_1, SiftErrBu
 extern SiftStatus sift_pg_f2store_cache_commit(bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_agg_acc_combine(void *p_0, void *p_1, void *p_2, int32 s_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_live(void **p_0, void **p_1, void **p_2, uint64 *u_0, int32 *s_0, bool *b_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_col_meta_read_tail_inline(void *p_0, void **p_1, void *p_2, uint64 u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint64 *u_5, uint64 *u_6, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_1, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_col_meta_read_tail_inline(void *p_0, void **p_1, void *p_2, uint64 u_0,
+															uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4,
+															uint64 *u_5, uint64 *u_6, uint32 *w_0, uint32 *w_1,
+															uint32 *w_2, int32 *s_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_col_meta_read_tail(void *p_0, void *p_2, uint64 u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint64 *u_5, uint64 *u_6, uint32 *w_0, uint32 *w_1, uint32 *w_2, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_col_meta_read_inline(void *p_0, void **p_1, uint64 *u_2, uint64 *u_3, uint64 *u_4, uint64 *u_5, uint64 *u_6, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_partitions(void **p_0, void **p_1, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, int32 *s_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_f2_card_view_alloc(void **p_0, void *p_1, uint32 w_1, uint32 w_2, uint32 w_3, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_view(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_view(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5,
+									   void **p_6, void **p_7, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint64 *u_3,
+									   uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5,
+									   int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2,
+									   bool *b_3, bool *b_4, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_f24_ext_write_allowed(void *p_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_struct_read_begin(void **p_0, void *p_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_f2_card_build_full(void **p_0, void *p_1, void *p_2, uint32 *w_0, bool b_0, SiftErrBuf *err);
@@ -298,7 +312,10 @@ extern SiftStatus sift_pg_f2store_preagg_stored_candidates(void **p_0, void *p_1
 extern SiftStatus sift_pg_f2store_preagg_veto_reason(void **p_0, uint32 w_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_preagg_plan_is_month_only(void *p_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_preagg_inputs_att_bloom(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_agg_preagg_reads_for_aggs(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void *p_5, void *p_6, void *p_7, void *p_8, uint64 u_0, int32 s_1, int32 s_2, bool *b_0, bool b_1, bool b_2, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_agg_preagg_reads_for_aggs(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4,
+															void *p_5, void *p_6, void *p_7, void *p_8, uint64 u_0,
+															int32 s_1, int32 s_2, bool *b_0, bool b_1, bool b_2,
+															SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_derived_bound(void **p_0, void *p_1, void *p_2, uint32 *w_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_derived_plan_base_oid(void *p_0, uint32 *w_0, uint32 w_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_derived_list_gran_ok(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err);
@@ -348,7 +365,10 @@ extern SiftStatus sift_pg_f2store_f2_pull_begin(void *p_0, void *p_1, void *p_2,
 extern SiftStatus sift_pg_f2store_agg_preagg_meas_acc(void *p_0, void *p_1, void *p_2, void *p_3, int32 s_1, int32 s_2, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_agg_member_path(void **p_0, int32 s_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_value(void *p_0, bool *b_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_opaque(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_opaque(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5,
+										 void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1,
+										 int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1,
+										 SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_opaque_105_0(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_opaque_105_0_2(void *p_0, void *p_1, bool b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_f2_grans(void *p_0, bool b_0, SiftErrBuf *err);
@@ -368,10 +388,19 @@ extern SiftStatus sift_pg_f2store_pred_class(void **p_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_always_true(void **p_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_f2_rel(void *p_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_sift_preagg_cube_desc(void *p_0, void *p_1, void *p_2, bool *b_0, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_key_dim(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_spec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5,
+									   void **p_6, void **p_7, void **p_8, void **p_9, int32 *s_0, int32 *s_1,
+									   int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_key_dim(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5,
+										  void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1,
+										  uint64 *u_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0,
+										  int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, bool *b_1, bool *b_2,
+										  SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_vec(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint64 *u_0, uint64 *u_1, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2store_agg_class(void **p_0, void **p_1, void **p_2, uint64 *u_0, uint64 *u_1, uint64 *u_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2store_agg_class(void **p_0, void **p_1, void **p_2, uint64 *u_0, uint64 *u_1,
+											uint64 *u_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3,
+											uint32 *w_4, int32 *s_0, int32 *s_1, int32 *s_2, int32 *s_3, bool *b_0,
+											SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_fold_cells(void *p_0, void *p_2, void *p_3, uint32 w_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_builtin_ctzll(void *p_1, uint64 u_0, uint32 w_1, int32 s_1, bool b_0, bool b_1, bool b_2, bool b_3, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_map_dim(void *p_1, int32 s_1, SiftErrBuf *err);
@@ -520,7 +549,11 @@ extern SiftStatus sift_pg_f2store_tourn_page_frontier(void *p_0, uint32 w_1, Sif
 extern SiftStatus sift_pg_f2store_tourn_push(void *p_0, void *p_1, void *p_2, uint32 w_1, uint32 w_2, uint32 w_3, int32 s_1, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_tourn_offer(void *p_0, void *p_1, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2store_agg_input_bind(void *p_0, void *p_1, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2exec_limit_or(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4, double *f_0, double *f_1, double *f_2, double *f_3, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2exec_limit_or(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5,
+										  uint64 *u_0, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3,
+										  uint32 *w_4, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, bool *b_3,
+										  bool *b_4, double *f_0, double *f_1, double *f_2, double *f_3,
+										  SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_pathkey_sortop(void **p_0, void **p_1, void **p_2, uint32 *w_0, uint32 *w_1, uint32 *w_2, int32 *s_0, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_make_node(void *p_0, void *p_1, void *p_2, double f_0, double f_1, double f_2, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_scan_key_entry_initialize(void *p_0, uint64 u_0, uint32 w_1, uint32 w_2, uint32 w_3, int32 s_0, int32 s_1, int32 s_2, SiftErrBuf *err);
@@ -673,7 +706,10 @@ extern SiftStatus sift_pg_f2exec_derived_list_mvcc_bypass(void *p_0, void *p_1, 
 extern SiftStatus sift_pg_f2exec_agg_star_open_raw(void *p_0, void *p_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_star_next_raw(void *p_0, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_agg_star_attach(void *p_0, void *p_1, SiftErrBuf *err);
-extern SiftStatus sift_pg_f2exec_outer_plan_state(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, void **p_7, void **p_8, void **p_9, uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, int32 *s_0, int32 *s_1, SiftErrBuf *err);
+extern SiftStatus sift_pg_f2exec_outer_plan_state(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4,
+												  void **p_5, void **p_6, void **p_7, void **p_8, void **p_9,
+												  uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, int32 *s_0,
+												  int32 *s_1, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_exec_rt_fetch(void **p_0, uint32 *w_0, uint32 *w_1, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_paramno(void **p_0, int32 *s_0, int32 *s_1, int32 *s_2, bool *b_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2exec_int_key(void **p_0, int64 *i_0, uint64 *u_0, uint32 *w_0, int32 *s_1, bool *b_0, SiftErrBuf *err);

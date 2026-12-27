@@ -42,7 +42,7 @@ typedef struct PruneLevel
 } PruneLevel;
 typedef struct PruneKeepCx
 {
-	MemoryContext prune_cxt, scratch, old;
+	MemoryContext prune_cxt, scratch;
 	Const *slot;
 	Datum *values;
 	bool *nulls;
@@ -230,7 +230,6 @@ sift_prune_begin(PartitionPruneInfo *pr, Expr *array, PlanState *ps, int *groups
 	PruneKeepCx *kc = palloc0(sizeof(PruneKeepCx));
 	kc->prune_cxt = pcxt;
 	kc->scratch = sc;
-	kc->old = old;
 	if (array != NULL)
 	{
 		bool isnull;
@@ -250,6 +249,7 @@ sift_prune_begin(PartitionPruneInfo *pr, Expr *array, PlanState *ps, int *groups
 	kc->keep = bms_copy(pr->other_subplans);
 	*groups = list_length(pr->prune_infos);
 	*length = kc->n;
+	MemoryContextSwitchTo(old);
 	return kc;
 }
 
@@ -260,6 +260,7 @@ sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels, PlanState
 				  int *count, int *kept)
 {
 
+	MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
 	List *levels = list_nth(pr->prune_infos, (int)group);
 
 	const int nlv = list_length(levels);
@@ -282,6 +283,7 @@ sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels, PlanState
 	*offset = ri;
 	*count = nlv;
 	*kept = bms_num_members(kc->keep);
+	MemoryContextSwitchTo(old);
 	return lv;
 }
 
@@ -293,6 +295,7 @@ sift_prune_init(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps, int idx, boo
 	PruneLevel *lv = &levels[idx];
 	if (lv->desc)
 	{
+		MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
 		const int nn = list_length(lv->pi->initial_pruning_steps) * lv->key->partnatts;
 		lv->steps = kc->slot == NULL ? lv->pi->initial_pruning_steps
 									 : (List *)elem_as_const((Node *)lv->pi->initial_pruning_steps, kc->slot);
@@ -317,6 +320,7 @@ sift_prune_init(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps, int idx, boo
 		}
 		if (!array)
 			lv->reinit_exprs = false;
+		MemoryContextSwitchTo(old);
 	}
 }
 
@@ -332,14 +336,14 @@ sift_prune_prepare(PruneKeepCx *kc, PruneLevel *lv, PlanState *ps, int idx, int 
 		if (lv[j].desc && lv[j].reinit_exprs)
 		{
 			SIFT_LINEAR_WALK(re_w, list_length(lv[j].steps));
-			MemoryContextSwitchTo(kc->scratch);
+			MemoryContext old = MemoryContextSwitchTo(kc->scratch);
 			foreach_ptr(PartitionPruneStep, step, lv[j].steps)
 			{
 				SIFT_WALK_STEP(re_w);
 				if (IsA(step, PartitionPruneStepOp))
 					(void)init_step_exprs(&lv[j].cx, (PartitionPruneStepOp *)step, ps);
 			}
-			MemoryContextSwitchTo(kc->prune_cxt);
+			MemoryContextSwitchTo(old);
 		}
 	return true;
 }
@@ -348,7 +352,9 @@ extern int sift_prune_match(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps);
 int
 sift_prune_match(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps)
 {
+	MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
 	match_level(levels, 0, &kc->keep, kc->scratch);
+	MemoryContextSwitchTo(old);
 	MemoryContextReset(kc->scratch);
 	if (ps)
 		ResetExprContext(ps->ps_ExprContext);
@@ -360,7 +366,6 @@ Bitmapset *
 sift_prune_end(PruneKeepCx *kc, bool success)
 {
 	Bitmapset *result;
-	MemoryContextSwitchTo(kc->old);
 	result = success ? bms_copy(kc->keep) : NULL;
 	MemoryContextDelete(kc->prune_cxt);
 	return result;
@@ -398,8 +403,11 @@ sift_prune_share(PlannerInfo *root, PartitionPruneInfo *pr, Node *array, bool *e
 			SIFT_WALK_STEP(pi_w);
 			has_s |= (pi->initial_pruning_steps != NIL);
 			{
+				RelOptInfo *part = root->simple_rel_array[pi->rtindex];
+				if (part == NULL)
+					return false;
 				const StrategyNumber eqs =
-					root->simple_rel_array[pi->rtindex]->part_scheme->strategy == PARTITION_STRATEGY_HASH
+					part->part_scheme->strategy == PARTITION_STRATEGY_HASH
 						? HTEqualStrategyNumber
 						: BTEqualStrategyNumber;
 				SIFT_LINEAR_WALK(st_w, list_length(pi->initial_pruning_steps));

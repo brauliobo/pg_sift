@@ -714,7 +714,7 @@ pub unsafe fn two_partition_cohorts_inner(
     })
 }
 
-/// Direct C-ABI export of `sift_two_partition_cohorts` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_partition_cohorts` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// All pointers satisfy C-ABI contracts.

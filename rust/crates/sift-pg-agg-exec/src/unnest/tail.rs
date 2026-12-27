@@ -59,7 +59,7 @@ struct CSiftAggPgExprHead {
     pub nin: c_int,
 }
 
-/// Mirror of `SiftUnArith` (`src/agg/unnest/pairs.h`, `SIFT_AGG_MAX_CASE + 1 == 5`).
+/// Mirror of `SiftUnArith` (`src/agg/unnest/cells_two.h`, `SIFT_AGG_MAX_CASE + 1 == 5`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct CSiftUnArithHdr {
@@ -104,7 +104,7 @@ unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
 
 /* ---- 1. Direct C-ABI exports for month_shift.c & pairs_host.c (0 C lines!) ---- */
 
-/// Direct C-ABI export of `sift_agg_ldim_keys_unique` (`src/agg/unnest/cells_int.h`).
+/// Direct C-ABI export of `sift_agg_ldim_keys_unique` (`src/agg/unnest/ffi.h`).
 ///
 /// # Safety
 /// `dim` must point to a valid `SiftStarDim`.
@@ -149,7 +149,7 @@ pub unsafe fn sift_agg_ldim_keys_unique(dim: *const CSiftStarDim) -> bool {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_rdim_shift_interval` (`src/agg/unnest/cells_int.h`).
+/// Direct C-ABI export of `sift_agg_rdim_shift_interval` (`src/agg/unnest/ffi.h`).
 ///
 /// # Safety
 /// `dim` and `out` must be valid pointers with `pay`/`row` in bounds.
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
     }
 }
 
-/// Direct C-ABI export of `sift_un_emit_derive_ins` (`src/agg/unnest/pairs.h`).
+/// Direct C-ABI export of `sift_un_emit_derive_ins` (`src/agg/unnest/cells_two.h`).
 ///
 /// # Safety
 /// `em` must point to a valid `SiftUnEmit`.

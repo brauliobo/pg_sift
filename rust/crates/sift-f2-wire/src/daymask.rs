@@ -45,7 +45,7 @@ impl SiftDaymaskMode {
     }
 }
 
-/// 24-byte header mirroring `SiftDaymaskHdr` in `src/col/f2/daymask.h`.
+/// 24-byte header mirroring `SiftDaymaskHdr` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDaymaskHdr {
@@ -74,7 +74,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-/// 16-byte per-granule descriptor mirroring `SiftDaymaskGran` in `src/col/f2/daymask.h`.
+/// 16-byte per-granule descriptor mirroring `SiftDaymaskGran` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDaymaskGran {

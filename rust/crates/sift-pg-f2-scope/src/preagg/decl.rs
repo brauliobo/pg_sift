@@ -44,7 +44,7 @@ const C_COLT_UUID: u8 = 13;
 /// C-ABI mirror of `SiftColDef` in `src/col/api/leaf.h`.
 pub use crate::abi::sift_types::SiftColDef;
 
-/// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
+/// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
 pub use crate::shared::SiftColSchema;
 
 /// Allocates a NUL-terminated copy of `s` in the active host memory context.

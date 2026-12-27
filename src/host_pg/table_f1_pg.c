@@ -4,6 +4,7 @@
  * common table AM/opts/row/utility orchestration in Rust (`r3_tbl2_ffi`).
  */
 #include "postgres.h"
+#include "core/pg/relcache.h"
 #include "access/amapi.h"
 #include "access/detoast.h"
 #include "access/genam.h"
@@ -115,7 +116,7 @@ static ProcessUtility_hook_type prev_utility;
 static MemoryContext val_builds_cx;
 static TableAmRoutine validation_am;
 
-const SiftTableFormatOps *sift_tbl_ops(Relation rel) { return rel->rd_amcache != NULL ? ((SiftTblRelHeader *) rel->rd_amcache)->ops : sift_tbl_ops_of_major(sift_meta_resolve_major(rel)); }
+const SiftTableFormatOps *sift_tbl_ops(Relation rel) { return sift_pg_relation_cache(rel) != NULL ? ((SiftTblRelHeader *) sift_pg_relation_cache(rel))->ops : sift_tbl_ops_of_major(sift_meta_resolve_major(rel)); }
 const TableAmRoutine *sift_tbl_routine(void) { return &sift_tbl_methods; }
 bool sift_tbl_is_table(Relation rel) { return rel->rd_tableam == &sift_tbl_methods; }
 const char *sift_pg_tbl_rel_name(Relation rel) { return RelationGetRelationName(rel); }
@@ -158,21 +159,41 @@ static void t_comp_spec(Relation r, TupleTableSlot *sl, uint32 st, bool ok) { R_
 static void t_multi_ins(Relation r, TupleTableSlot **sl, int n, CommandId c, SiftTamOptions o, BulkInsertState b) { R_TAM(r)->multi_insert(r, sl, n, c, o, b); }
 #if PG_VERSION_NUM >= 190000
 static TM_Result t_del(Relation r, ItemPointer t, CommandId c, uint32 o, Snapshot s, Snapshot cc, bool w, TM_FailureData *f) { return R_TAM(r)->tuple_delete(r, t, c, o, s, cc, w, f); }
-static TM_Result t_upd(Relation r, ItemPointer t, TupleTableSlot *sl, CommandId c, uint32 o, Snapshot s, Snapshot cc, bool w, TM_FailureData *f, LockTupleMode *lm, TU_UpdateIndexes *ui) { return R_TAM(r)->tuple_update(r, t, sl, c, o, s, cc, w, f, lm, ui); }
+static TM_Result
+t_upd(Relation r, ItemPointer t, TupleTableSlot *sl, CommandId c, uint32 o, Snapshot s, Snapshot cc, bool w,
+	  TM_FailureData *f, LockTupleMode *lm, TU_UpdateIndexes *ui)
+{
+	return R_TAM(r)->tuple_update(r, t, sl, c, o, s, cc, w, f, lm, ui);
+}
 #else
 static TM_Result t_del(Relation r, ItemPointer t, CommandId c, Snapshot s, Snapshot cc, bool w, TM_FailureData *f, bool cp) { return R_TAM(r)->tuple_delete(r, t, c, s, cc, w, f, cp); }
-static TM_Result t_upd(Relation r, ItemPointer t, TupleTableSlot *sl, CommandId c, Snapshot s, Snapshot cc, bool w, TM_FailureData *f, LockTupleMode *lm, TU_UpdateIndexes *ui) { return R_TAM(r)->tuple_update(r, t, sl, c, s, cc, w, f, lm, ui); }
+static TM_Result
+t_upd(Relation r, ItemPointer t, TupleTableSlot *sl, CommandId c, Snapshot s, Snapshot cc, bool w,
+	  TM_FailureData *f, LockTupleMode *lm, TU_UpdateIndexes *ui)
+{
+	return R_TAM(r)->tuple_update(r, t, sl, c, s, cc, w, f, lm, ui);
+}
 #endif
 static TM_Result t_lock(Relation r, ItemPointer t, Snapshot s, TupleTableSlot *sl, CommandId c, LockTupleMode m, LockWaitPolicy wp, uint8 fl, TM_FailureData *f) { return R_TAM(r)->tuple_lock(r, t, s, sl, c, m, wp, fl, f); }
 static void t_fin_bulk(Relation r, SiftTamOptions o) { R_TAM(r)->finish_bulk_insert(r, o); }
 static void t_set_new_fl(Relation r, const RelFileLocator *n, char p, TransactionId *fx, MultiXactId *mm) { sift_tbl_new_file_ops(r)->tam->relation_set_new_filelocator(r, n, p, fx, mm); }
 static void t_trunc(Relation r) { R_TAM(r)->relation_nontransactional_truncate(r); }
 static void t_copy(Relation r, const RelFileLocator *n) { R_TAM(r)->relation_copy_data(r, n); }
-static void t_cluster(Relation o, Relation n, Relation oi, bool us, TransactionId ox, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd) { R_TAM(n)->relation_copy_for_cluster(o, n, oi, us, ox, SIFT_TAM_CLUSTER_SNAPSHOT_ARG xc, mc, nt, tv, trd); }
+static void
+t_cluster(Relation o, Relation n, Relation oi, bool us, TransactionId ox,
+		  SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)
+{
+	R_TAM(n)->relation_copy_for_cluster(o, n, oi, us, ox, SIFT_TAM_CLUSTER_SNAPSHOT_ARG xc, mc, nt, tv, trd);
+}
 static void t_vac(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs) { R_TAM(r)->relation_vacuum(r, params, bs); }
 static bool t_ana_blk(TableScanDesc s, ReadStream *rs) { return S_TAM(s)->scan_analyze_next_block(s, rs); }
 static bool t_ana_tup(TableScanDesc s, SIFT_TAM_ANALYZE_XMIN double *lr, double *dr, TupleTableSlot *sl) { return S_TAM(s)->scan_analyze_next_tuple(s, SIFT_TAM_ANALYZE_XMIN_ARG lr, dr, sl); }
-static double t_idx_build(Relation t, Relation i, struct IndexInfo *ii, bool as, bool av, bool pr, BlockNumber sb, BlockNumber nb, IndexBuildCallback cb, void *cs, TableScanDesc s) { return R_TAM(t)->index_build_range_scan(t, i, ii, as, av, pr, sb, nb, cb, cs, s); }
+static double
+t_idx_build(Relation t, Relation i, struct IndexInfo *ii, bool as, bool av, bool pr, BlockNumber sb, BlockNumber nb,
+			IndexBuildCallback cb, void *cs, TableScanDesc s)
+{
+	return R_TAM(t)->index_build_range_scan(t, i, ii, as, av, pr, sb, nb, cb, cs, s);
+}
 static void t_idx_val(Relation t, Relation i, struct IndexInfo *ii, Snapshot s, struct ValidateIndexState *st) { R_TAM(t)->index_validate_scan(t, i, ii, s, st); }
 static uint64 t_rel_sz(Relation r, ForkNumber f) { return table_block_relation_size(r, f); }
 static bool t_needs_toast(Relation r pg_attribute_unused()) { return false; }
@@ -413,7 +434,10 @@ uint64 sift_tbl_leaf_q(uint32 op, const void *p0, const void *p1, int64 i0) {
 		}
 	} else if (op == 200) {
 		uint32 sub = (uint32) (i0 & 15), arg = (uint32) ((uint64) i0 >> 4);
-		return sub == 0 ? (uint64) (int64) sift_xid_dirty_status(arg) : sub == 1 ? (uint64) (int64) sift_xid_mvcc_status(arg, (Snapshot) p0, p1 != NULL) : sub == 2 ? (uint64) sift_xid_mvcc_visible((SiftXidStatus) (uintptr_t) p1, arg, (Snapshot) p0) : (uint64) sift_xid_self_visible(arg);
+		return sub == 0	  ? (uint64) (int64) sift_xid_dirty_status(arg)
+			   : sub == 1 ? (uint64) (int64) sift_xid_mvcc_status(arg, (Snapshot) p0, p1 != NULL)
+			   : sub == 2 ? (uint64) sift_xid_mvcc_visible((SiftXidStatus) (uintptr_t) p1, arg, (Snapshot) p0)
+						  : (uint64) sift_xid_self_visible(arg);
 	} else if (op == 216)
 		SIFT_INVARIANT(false, "%s", (const char *) p0);
 	return 0;

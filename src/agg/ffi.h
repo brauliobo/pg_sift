@@ -462,7 +462,9 @@ typedef struct SiftAggExplainStats
 	uint64		parts_scanned, parts_pruned_key, parts_pruned_time, l0_slabs_read;
 	SiftDeltaStats coverage;
 	uint64		global_rollups_used, unmerged_delta_parts;
-	uint64		grans_scanned, grans_pruned_zone, grans_pruned_bloom, grans_pruned_skip, grans_pruned_search, grans_pruned_dict, grans_pruned_tid, grans_pruned_router, grans_preagg, grans_preagg_delta, grans_preagg_super, grans_preagg_net, grans_except_read, grans_reread, src_filters, point_rows;
+	uint64 grans_scanned, grans_pruned_zone, grans_pruned_bloom, grans_pruned_skip, grans_pruned_search,
+		grans_pruned_dict, grans_pruned_tid, grans_pruned_router, grans_preagg, grans_preagg_delta,
+		grans_preagg_super, grans_preagg_net, grans_except_read, grans_reread, src_filters, point_rows;
 	uint64		bytes_compressed, bytes_decoded;
 	SiftScanCacheStats cache;
 	Oid			planned_preagg_oid, actual_preagg_oid;

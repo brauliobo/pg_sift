@@ -1,5 +1,5 @@
 //! C-ABI FFI export for Format 1 planner pre-aggregate spec projection
-//! (`src/col/f1/reader.h`), replacing `src/col/f1/reader_preagg.c`.
+//! (`src/col/f1/ffi.h`), replacing `src/col/f1/reader_preagg.c`.
 
 use core::ffi::c_int;
 
@@ -10,7 +10,7 @@ use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 const SIFT_SRC_MAX_ROLLUPS: usize = 8;
 use crate::consts::SIFT_SRC_CAL;
 
-/// C-ABI mirror of anonymous dim struct in `SiftSrcPreagg` (`src/col/f1/src_exec.h`).
+/// C-ABI mirror of anonymous dim struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcPreaggDimC {
@@ -22,7 +22,7 @@ pub struct SiftSrcPreaggDimC {
     pub cal: bool,
 }
 
-/// C-ABI mirror of anonymous rollup struct in `SiftSrcPreagg` (`src/col/f1/src_exec.h`).
+/// C-ABI mirror of anonymous rollup struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcPreaggRollupC {
@@ -33,7 +33,7 @@ pub struct SiftSrcPreaggRollupC {
     pub meas: [c_int; SIFT_SRC_MAX_MEAS],
 }
 
-/// C-ABI mirror of `SiftSrcPreagg` (`src/col/f1/src_exec.h`).
+/// C-ABI mirror of `SiftSrcPreagg` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSrcPreaggC {

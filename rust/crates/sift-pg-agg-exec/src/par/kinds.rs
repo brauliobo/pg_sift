@@ -45,7 +45,7 @@ struct ParWorkerRowCounter {
     pad: [u8; 56],
 }
 
-/// C-ABI mirror of `SiftAggParScan` (`src/agg/par/run_int.h`).
+/// C-ABI mirror of `SiftAggParScan` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggParScan {
@@ -79,7 +79,7 @@ impl CSiftAggParScan {
     }
 }
 
-/// C-ABI mirror of `ParKind` (`src/agg/par/run_int.h`).
+/// C-ABI mirror of `ParKind` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParKind {

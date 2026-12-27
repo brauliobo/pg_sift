@@ -6,7 +6,7 @@
 //! Reuses `sift-codec` (`0xC5` cascade chunks, `0xC6` string lists) and
 //! `sift-simd` (`popcount_slice`, `bits`) while preserving 100% bit-exact
 //! Format 1 wire parity (`src/col/api/format.h`, `src/col/f1/{chunk.c,unit.c,enc/enc.h}`,
-//! `src/table/f1/table.h`).
+//! `src/table/f1/ffi.h`).
 
 use sift_abi::align::align8;
 use sift_abi::col::{

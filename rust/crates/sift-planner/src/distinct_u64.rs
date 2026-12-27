@@ -1,5 +1,5 @@
 //! Pure-Rust open-addressed distinct-`u64` engine and shared pair/stats ABI types
-//! (`src/agg/distinct/u64.h`).
+//! (`src/agg/distinct/ffi.h`).
 
 use core::mem::size_of;
 
@@ -24,7 +24,7 @@ pub const fn du64_pair_hash(val: u64, gid: u32) -> u64 {
     du64_mix(val ^ ((gid as u64).wrapping_add(1).wrapping_mul(FIB64)))
 }
 
-/// C-ABI mirror of `SiftDuPair` (`src/agg/distinct/u64.h`, 16 bytes).
+/// C-ABI mirror of `SiftDuPair` (`src/agg/distinct/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftDuPair {
@@ -35,7 +35,7 @@ pub struct SiftDuPair {
 
 const _: () = assert!(size_of::<SiftDuPair>() == 16);
 
-/// C-ABI mirror of `SiftDuStats` (`src/agg/distinct/u64.h`).
+/// C-ABI mirror of `SiftDuStats` (`src/agg/distinct/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftDuStats {

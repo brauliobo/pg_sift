@@ -9,7 +9,7 @@ use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_a
 
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
-/// C-ABI mirror of `SiftPageMatch` (`src/bm25/planner/int.h`).
+/// C-ABI mirror of `SiftPageMatch` (`src/bm25/ffi.h`).
 #[allow(unused_imports)]
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 

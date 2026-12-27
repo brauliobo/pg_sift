@@ -81,7 +81,7 @@ pub struct RewriteViewC {
     pub lo: *mut SiftBound,
 }
 
-/// C-ABI mirror of `SiftColWindow` (`src/col/f1/am.h`).
+/// C-ABI mirror of `SiftColWindow` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColWindowFullC {

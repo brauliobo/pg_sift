@@ -11,7 +11,7 @@ const F2C_PV_PATCH_NEXT: i32 = 54;
 const F2C_PV_PATCH_CHANGES: i32 = 55;
 const F2C_PV_PATCH_CLOSE: i32 = 56;
 
-/// C-ABI mirror of `SiftDeltaReader` (`src/core/store/delta.h`, 24 bytes).
+/// C-ABI mirror of `SiftDeltaReader` (`src/core/store/ops.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDeltaReader {
@@ -52,7 +52,7 @@ struct ColDeltaPartMapPrefix {
     grans: *mut CSiftColDeltaGranMap,
 }
 
-/// C-ABI mirror of `SiftDeltaOps` (`src/core/store/delta.h`, 40 bytes).
+/// C-ABI mirror of `SiftDeltaOps` (`src/core/store/ops.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDeltaOps {

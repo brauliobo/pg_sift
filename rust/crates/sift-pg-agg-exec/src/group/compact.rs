@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/compact.h`, replacing `src/agg/group/compact.c` (708 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/compact.c` (708 LOC).
 //!
 //! Covers compact table planning, lifecycle, key extraction, batched upsert, slot iteration,
 //! accumulator decoding, and upsert back into `SiftSaltedHT`.

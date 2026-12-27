@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/ht/ht.h`, replacing `src/agg/ht/ht.c`.
+//! Live C-ABI exports for `src/agg/ht/ffi.h`, replacing `src/agg/ht/ht.c`.
 use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH,
@@ -18,11 +18,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_host::SiftError;
 use sift_ht::hash::{hash_bytes, hash_salt};
 
-/// Runtime SIMD toggle exported for inline helpers in `src/agg/ht/ht.h`.
+/// Runtime SIMD toggle exported for inline helpers in `src/agg/ht/ffi.h`.
 #[unsafe(no_mangle)]
 pub static sift_ht_use_simd: AtomicBool = AtomicBool::new(true);
 
-/// Runtime AVX2 toggle exported for inline helpers in `src/agg/ht/ht.h`.
+/// Runtime AVX2 toggle exported for inline helpers in `src/agg/ht/ffi.h`.
 #[cfg(target_arch = "x86_64")]
 #[unsafe(no_mangle)]
 pub static sift_ht_use_avx2: AtomicBool = AtomicBool::new(false);

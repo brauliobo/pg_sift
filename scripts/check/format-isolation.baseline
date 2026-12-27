@@ -7,8 +7,8 @@ FORMAT_TOKEN	src/core/f1/live/live.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/f1/page.h	format_major	W1-A
 FORMAT_TOKEN	src/core/f1/store/store.h	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/core/sift.h	SIFT_FORMAT2_MAJOR	W1-A
-FORMAT_TOKEN	src/host_pg/bm25_pg_build.c	SiftDirSnapshot	W3
-FORMAT_TOKEN	src/host_pg/bm25_pg_maint.c	SiftDirSnapshot	W3
+FORMAT_TOKEN	src/host_pg/bm25_pg_build/facets.c	SiftDirSnapshot	W3
+FORMAT_TOKEN	src/host_pg/bm25_pg_maint/planner.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/host_pg/bm25_pg_runtime.c	SiftDirSnapshot	W3
 FORMAT_TOKEN	src/host_pg/col_misc_gran_pg.c	SiftColSegment	W1-A
 FORMAT_TOKEN	src/host_pg/col_misc_gran_pg.c	SiftDirSnapshot	W3

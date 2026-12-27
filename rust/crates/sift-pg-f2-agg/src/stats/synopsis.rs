@@ -27,7 +27,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 
 use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
 
-/// C-ABI mirror of `SiftColPlanSynopsisHdr` (`src/col/f2/agg/synopsis.h`, 64 bytes).
+/// C-ABI mirror of `SiftColPlanSynopsisHdr` (`src/col/f2/agg/ffi.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColPlanSynopsisHdr {
@@ -46,7 +46,7 @@ pub struct CSiftColPlanSynopsisHdr {
     pub reserved: u64,
 }
 
-/// C-ABI mirror of `SiftColPlanSynopsisCol` (`src/col/f2/agg/synopsis.h`, 64 bytes).
+/// C-ABI mirror of `SiftColPlanSynopsisCol` (`src/col/f2/agg/ffi.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColPlanSynopsisCol {
@@ -67,7 +67,7 @@ pub struct CSiftColPlanSynopsisCol {
     pub max_i64: i64,
 }
 
-/// C-ABI mirror of `SiftColPlanSynopsis` (`src/col/f2/agg/synopsis.h`).
+/// C-ABI mirror of `SiftColPlanSynopsis` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColPlanSynopsis {
@@ -86,7 +86,7 @@ impl Default for CSiftColPlanSynopsis {
     }
 }
 
-/// C-ABI mirror of `SiftCardPartition` (`src/agg/cost/card_est.h`, 24 bytes).
+/// C-ABI mirror of `SiftCardPartition` (`src/agg/cost/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCardPartition {

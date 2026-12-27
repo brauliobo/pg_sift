@@ -2,7 +2,7 @@
 
 use sift_cost::SIFT_GSEL_SPARSE_MAX;
 
-/// Layout-compatible `SiftGranuleSel` matching `src/agg/hybrid/sel.h`.
+/// Layout-compatible `SiftGranuleSel` matching `src/agg/hybrid/hybrid.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftGranuleSelC {

@@ -1,5 +1,4 @@
-//! Thin C-ABI FFI shim for structured reference option rewriting in
-//! `src/col/col_names_hooks.c`, backed by `#![forbid(unsafe_code)]`
+//! Thin C-ABI FFI shim for structured reference option rewriting, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::col_names_orch`.
 
 use core::ffi::{c_char, c_int};

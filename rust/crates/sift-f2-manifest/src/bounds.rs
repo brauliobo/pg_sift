@@ -286,7 +286,7 @@ pub fn bound_inf(hi: &BoundBytes) -> bool {
     *hi == ZERO_BOUND
 }
 
-/// Raw lexicographical comparison matching `bound_cmp` in `src/core/f2/manifest/int.h`.
+/// Raw lexicographical comparison matching `bound_cmp` in `src/core/f2/manifest/ffi.h`.
 #[inline]
 pub fn bound_cmp(a: &BoundBytes, b: &BoundBytes) -> Ordering {
     a.cmp(b)

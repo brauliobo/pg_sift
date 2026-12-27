@@ -79,6 +79,72 @@ extern SiftStatus sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag
 							   void **arg1, void **arg2, void **arg3, void **arg4, void **arg5, void **arg6,
 							   int32 *index0, int32 *index1, uint32 *oid0, uint32 *oid1, uint32 *oid2,
 							   uint32 *oid3, uint32 *oid4, SiftErrBuf *err);
+static uint32
+plan_kind(const Plan *plan)
+{
+	switch (nodeTag(plan))
+	{
+		case T_Result:
+			return 1;
+		case T_HashJoin:
+			return 2;
+		case T_MergeJoin:
+			return 3;
+		case T_NestLoop:
+			return 4;
+		case T_IndexScan:
+		case T_IndexOnlyScan:
+		case T_BitmapIndexScan:
+		case T_BitmapHeapScan:
+		case T_TidScan:
+		case T_TidRangeScan:
+		case T_SeqScan:
+		case T_FunctionScan:
+		case T_ValuesScan:
+			return 5;
+		case T_BitmapAnd:
+		case T_BitmapOr:
+			return 6;
+		case T_Limit:
+			return 7;
+		case T_WindowAgg:
+		case T_Sort:
+		case T_IncrementalSort:
+		case T_Unique:
+		case T_GatherMerge:
+		case T_Hash:
+		case T_Memoize:
+			return 8;
+		case T_Agg:
+			return 9;
+		case T_Group:
+		case T_SetOp:
+		case T_RecursiveUnion:
+			return 10;
+		case T_SubqueryScan:
+			return 11;
+		case T_CteScan:
+			return 12;
+		case T_Append:
+			return 13;
+		case T_MergeAppend:
+			return 14;
+		case T_CustomScan:
+			return 15;
+		case T_Material:
+			return 16;
+		case T_Gather:
+		case T_NamedTuplestoreScan:
+		case T_WorkTableScan:
+			return 17;
+		case T_TableFuncScan:
+		case T_SampleScan:
+			return 18;
+		default:
+			return 0;
+	}
+}
+
 SiftStatus
 sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool *flag4, void **arg0, void **arg1,
 			 void **arg2, void **arg3, void **arg4, void **arg5, void **arg6, int32 *index0, int32 *index1,
@@ -147,30 +213,7 @@ sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool *flag4, vo
 					IsA(p, CustomScan))
 					   ? ((const Scan *)p)->scanrelid
 					   : 0,
-		 (*oid3) = IsA(p, Result)	   ? 1U
-				   : IsA(p, HashJoin)  ? 2U
-				   : IsA(p, MergeJoin) ? 3U
-				   : IsA(p, NestLoop)  ? 4U
-				   : (IsA(p, IndexScan) || IsA(p, IndexOnlyScan) || IsA(p, BitmapIndexScan) ||
-					  IsA(p, BitmapHeapScan) || IsA(p, TidScan) || IsA(p, TidRangeScan) || IsA(p, SeqScan) ||
-					  IsA(p, FunctionScan) || IsA(p, ValuesScan))
-					   ? 5U
-				   : (IsA(p, BitmapAnd) || IsA(p, BitmapOr)) ? 6U
-				   : IsA(p, Limit)							 ? 7U
-				   : (IsA(p, WindowAgg) || IsA(p, Sort) || IsA(p, IncrementalSort) || IsA(p, Unique) ||
-					  IsA(p, GatherMerge) || IsA(p, Hash) || IsA(p, Memoize))
-					   ? 8U
-				   : IsA(p, Agg)															  ? 9U
-				   : (IsA(p, Group) || IsA(p, SetOp) || IsA(p, RecursiveUnion))				  ? 10U
-				   : IsA(p, SubqueryScan)													  ? 11U
-				   : IsA(p, CteScan)														  ? 12U
-				   : IsA(p, Append)															  ? 13U
-				   : IsA(p, MergeAppend)													  ? 14U
-				   : IsA(p, CustomScan)														  ? 15U
-				   : IsA(p, Material)														  ? 16U
-				   : (IsA(p, Gather) || IsA(p, NamedTuplestoreScan) || IsA(p, WorkTableScan)) ? 17U
-				   : (IsA(p, TableFuncScan) || IsA(p, SampleScan))							  ? 18U
-																							  : 0U,
+		 (*oid3) = plan_kind(p),
 		 (*oid4) = IsA(p, Hash)		   ? 1U
 				   : IsA(p, WindowAgg) ? 2U
 				   : IsA(p, Sort)	   ? 3U

@@ -1,3 +1,2 @@
 # scripts/check/pg-struct.py: the pfree_before_alloc and regrow_cap_before_alloc sites that predate the check (FILE<TAB>FUNCTION<TAB>EXPRESSION); fix one and remove its row, never add one
-src/agg/bytes.h	sift_bytes_room	b->cap
 src/core/f1/store/store.h	sift_extlist_add	l->cap

@@ -164,7 +164,7 @@ unsafe fn sb_append_try(
         let st = unsafe { sift_host_stringinfo_append(out, src, len, eb) };
         return if st.is_ok() { Ok(()) } else { Err(st) };
     }
-    // SAFETY: arena-scoped `StringInfo` growth matching `src/core/par/sbuf.h`.
+    // SAFETY: arena-scoped `StringInfo` growth matching `src/core/par/portable.h`.
     unsafe {
         let s = &mut *out.cast::<CStringInfoData>();
         let cur_len = s.len as usize;

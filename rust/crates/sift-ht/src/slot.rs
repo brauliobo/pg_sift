@@ -1,6 +1,6 @@
 //! Cache-line aligned 64-byte slot (`AggSlot64`), inline key, config, and wide-key arena.
 //!
-//! Mirrors `SiftAggSlot64`, `SiftInlineKey16`, and `SiftWideKey` in `src/agg/ht/ht.h`.
+//! Mirrors `SiftAggSlot64`, `SiftInlineKey16`, and `SiftWideKey` in `src/agg/ht/ffi.h`.
 
 use core::mem::size_of;
 use sift_abi::bytes::u64_at;
@@ -134,7 +134,7 @@ impl SlotAgg {
     }
 }
 
-/// 64-byte cache-line aligned hash table slot matching `SiftAggSlot64` in `src/agg/ht/ht.h`.
+/// 64-byte cache-line aligned hash table slot matching `SiftAggSlot64` in `src/agg/ht/ffi.h`.
 ///
 /// Layout: `[0..8] hash64`, `[8..24] key`, `[24..28] flags`, `[28..32] ext_idx`, `[32..64] agg`.
 /// For wide-key tables: `key.words[0]` packs `(arena_off: u32) | ((len: u32) << 32)` and

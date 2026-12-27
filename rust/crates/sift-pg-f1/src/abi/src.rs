@@ -76,7 +76,7 @@ impl SiftDirSnapshotC {
     }
 }
 
-/// C-ABI mirror of `SiftAggSource` (`src/agg/batch_source.h`).
+/// C-ABI mirror of `SiftAggSource` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggSourceC {
@@ -88,7 +88,7 @@ pub struct SiftAggSourceC {
     pub granules: *const c_void,
 }
 
-/// C-ABI mirror of `SiftDeltaReader` (`src/core/store/delta.h`).
+/// C-ABI mirror of `SiftDeltaReader` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDeltaReaderC {
@@ -97,7 +97,7 @@ pub struct SiftDeltaReaderC {
     pub position: u32,
 }
 
-/// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/store_src.h`).
+/// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/store_ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1TextTestC {
@@ -126,7 +126,7 @@ pub struct SiftVecC {
     pub typbyval: bool,
 }
 
-/// C-ABI mirror of `SiftF1Src` (`src/col/f1/store_src.h`).
+/// C-ABI mirror of `SiftF1Src` (`src/col/f1/store_ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1SrcC {

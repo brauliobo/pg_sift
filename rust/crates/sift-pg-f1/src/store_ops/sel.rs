@@ -28,7 +28,7 @@ use crate::table::col::dict::SiftColDictC;
 
 const SEL_SPARSE: u64 = 8;
 
-/// Direct C-ABI export of `sift_src_vtype_size[]` (`src/col/f1/src_exec.h`).
+/// Direct C-ABI export of `sift_src_vtype_size[]` (`src/col/f1/ffi.h`).
 #[unsafe(no_mangle)]
 pub static sift_src_vtype_size: [usize; 4] = [
     size_of::<i32>(),

@@ -22,7 +22,7 @@ use crate::ffi_guard;
 #[cfg(feature = "host-pg")]
 use crate::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI `SiftTblVerPage` matching `src/table/f1/table.h` (88 bytes).
+/// C-ABI `SiftTblVerPage` matching `src/table/f1/ffi.h` (88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblVerPage {

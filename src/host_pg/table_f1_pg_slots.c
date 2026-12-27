@@ -166,7 +166,12 @@ void sift_tbl_slot_init(void) {
 static const TupleTableSlotOps *f1_slot_cbs(Relation rel pg_attribute_unused()) { return &sift_slot_ops; }
 static IndexFetchTableData *f1_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) { return sift_rs_f1_index_fetch_begin(r); }
 static bool f1_ana_tup(TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *lr, double *dr, TupleTableSlot *sl) { return sift_tbl_scan_analyze_next_tuple_rs(scan, lr, dr, sl); }
-static void f1_cluster_wrap(Relation o, Relation n, Relation oi, bool us pg_attribute_unused(), TransactionId ox, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd) { sift_tbl_relation_copy_for_cluster_rs(o, n, oi, ox, xc, mc, nt, tv, trd); }
+static void
+f1_cluster_wrap(Relation o, Relation n, Relation oi, bool us pg_attribute_unused(), TransactionId ox,
+				SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)
+{
+	sift_tbl_relation_copy_for_cluster_rs(o, n, oi, ox, xc, mc, nt, tv, trd);
+}
 void sift_tbl_f1_init(void) {
 #ifdef SIFT_TESTING
 	DefineCustomIntVariable("sift.table_max_segments", "Test only: the directory entries a sift_table may use.", NULL, &sift_tbl_max_segments, SIFT_DIR_POLICY_MAX, 8, SIFT_DIR_POLICY_MAX, PGC_USERSET, 0, NULL, NULL, NULL);

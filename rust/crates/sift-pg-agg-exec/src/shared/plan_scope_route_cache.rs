@@ -4,7 +4,7 @@ use core::ffi::c_char;
 use core::ffi::c_int;
 use core::ffi::c_void;
 
-/// C-ABI mirror of `SiftAggScopeRoute` (`src/agg/scope/route.h`).
+/// C-ABI mirror of `SiftAggScopeRoute` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggScopeRoute {

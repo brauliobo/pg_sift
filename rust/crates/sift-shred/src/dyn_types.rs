@@ -1,5 +1,5 @@
 //! `SEC_DYN_JSONB` constants, zone map, bloom skip helpers, and shared types
-//! matching `src/col/shred/dyn.h` and `src/col/shred/dyn_int.h`.
+//! matching `src/col/shred/ffi.h` and `src/col/shred/dyn_int.h`.
 
 use sift_abi::hash::fmix64;
 pub const SIFT_DYN_MAGIC: u32 = 0x5346_444A; // "SFDJ"

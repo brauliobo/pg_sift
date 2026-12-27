@@ -86,7 +86,7 @@ struct StatEnt {
     tot: ColTotals,
 }
 
-/// Opaque C struct `AggColStat` (`src/col/f2/agg/colstat.h`).
+/// Opaque C struct `AggColStat` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct AggColStat {

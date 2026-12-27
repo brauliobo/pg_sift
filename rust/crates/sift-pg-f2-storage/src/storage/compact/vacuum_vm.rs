@@ -12,7 +12,7 @@ use crate::ffi_guard;
 
 use crate::f2::storage::common::pg_alloc_cur;
 
-/// C-ABI mirror of `SiftVmDirtySet` in `src/col/f2/vacuum/vm.h` (32 bytes).
+/// C-ABI mirror of `SiftVmDirtySet` in `src/col/f2/vacuum/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVmDirtySet {

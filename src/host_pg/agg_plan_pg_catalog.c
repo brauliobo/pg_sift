@@ -184,16 +184,27 @@ ap_datum_i64(Oid rty, Datum v)
 static int32
 ap_jpi_code(JsonPathItemType jt)
 {
-	return jt == jpiRoot ? 1 : jt == jpiKey ? 2 : jt == jpiAnyArray ? 3 : jt == jpiFilter ? 4 : jt == jpiNot ? 5 : jt == jpiAnd ? 6 : jt == jpiOr ? 7 : jt == jpiCurrent ? 8 : jt == jpiEqual ? 9 : jt == jpiNotEqual ? 10 : 0;
+	return jt == jpiRoot	   ? 1
+		   : jt == jpiKey	   ? 2
+		   : jt == jpiAnyArray ? 3
+		   : jt == jpiFilter   ? 4
+		   : jt == jpiNot	   ? 5
+		   : jt == jpiAnd	   ? 6
+		   : jt == jpiOr	   ? 7
+		   : jt == jpiCurrent  ? 8
+		   : jt == jpiEqual	   ? 9
+		   : jt == jpiNotEqual ? 10
+							   : 0;
 }
 
 AP_PG_CALL(sift_ap_expression_info, (const Node *node, ApExpressionInfo *out, SiftErrBuf *err),
 	*out = (ApExpressionInfo) {exprType(node), exprCollation(node), exprInputCollation(node), exprTypmod(node)})
 
-AP_PG_CALL(sift_ap_type_layout, (Oid oid, ApTypeLayout *out, SiftErrBuf *err),
-	int16 len; bool byval; char align;
- get_typlenbyvalalign(oid, &len, &byval, &align);
- *out = (ApTypeLayout) {byval, (uint8) align, get_typcollation(oid), len, get_typavgwidth(oid, -1)})
+AP_PG_CALL(sift_ap_type_layout, (Oid oid, ApTypeLayout *out, SiftErrBuf *err), int16 len;
+bool byval;
+char align;
+		   get_typlenbyvalalign(oid, &len, &byval, &align);
+		   *out = (ApTypeLayout){byval, (uint8) align, get_typcollation(oid), len, get_typavgwidth(oid, -1)})
 AP_PG_CALL(sift_ap_type_base, (Oid oid, uint64 *out, SiftErrBuf *err),
 	*out = getBaseType(oid))
 AP_PG_CALL(sift_ap_type_element, (Oid oid, uint64 *out, SiftErrBuf *err),
@@ -225,24 +236,30 @@ AP_PG_CALL(sift_ap_btree_family, (Oid oid, uint64 *out, SiftErrBuf *err),
 AP_PG_CALL(sift_ap_opclass_family, (Oid oid, uint64 *out, SiftErrBuf *err),
 	*out = get_opclass_family(oid))
 
-AP_PG_CALL(sift_ap_sort_operators, (uint64 ty, uint64 ordering, uint64 equality, ApSortOperators *out, SiftErrBuf *err),
-	Oid sort = InvalidOid, eq = InvalidOid; bool hashable;
- get_sort_group_operators(ty, ordering != 0, equality != 0, false, &sort, &eq, NULL, &hashable);
- *out = (ApSortOperators) {sort, eq, hashable})
-AP_PG_CALL(sift_ap_equality_operator, (uint64 ordering, ApEqualityOperator *out, SiftErrBuf *err),
-	bool reverse; Oid eq = get_equality_op_for_ordering_op(ordering, &reverse); *out = (ApEqualityOperator) {eq, reverse})
-AP_PG_CALL(sift_ap_join_support, (uint64 op, uint64 ty, ApJoinSupport *out, SiftErrBuf *err),
-	Oid lhs = InvalidOid, rhs = InvalidOid; bool ok = get_op_hash_functions(op, &lhs, &rhs);
- *out = (ApJoinSupport) {(uint64) op_hashjoinable(op, ty) | ((uint64) op_mergejoinable(op, ty) << 1) | ((uint64) ok << 2), lhs, rhs})
-AP_PG_CALL(sift_ap_hash_operators, (uint64 op, ApHashOperators *out, SiftErrBuf *err),
-	Oid lhs = InvalidOid, rhs = InvalidOid; bool ok = get_compatible_hash_operators(op, &lhs, &rhs); *out = (ApHashOperators) {ok, lhs, rhs})
+AP_PG_CALL(sift_ap_sort_operators,
+		   (uint64 ty, uint64 ordering, uint64 equality, ApSortOperators *out, SiftErrBuf *err),
+		   Oid sort = InvalidOid, eq = InvalidOid;
+		   bool hashable;
+		   get_sort_group_operators(ty, ordering != 0, equality != 0, false, &sort, &eq, NULL, &hashable);
+		   *out = (ApSortOperators){sort, eq, hashable})
+AP_PG_CALL(sift_ap_equality_operator, (uint64 ordering, ApEqualityOperator *out, SiftErrBuf *err), bool reverse;
+		   Oid eq = get_equality_op_for_ordering_op(ordering, &reverse); *out = (ApEqualityOperator){eq, reverse})
+AP_PG_CALL(sift_ap_join_support, (uint64 op, uint64 ty, ApJoinSupport *out, SiftErrBuf *err), Oid lhs = InvalidOid,
+		   rhs = InvalidOid;
+		   bool ok = get_op_hash_functions(op, &lhs, &rhs);
+		   *out = (ApJoinSupport){(uint64) op_hashjoinable(op, ty) | ((uint64) op_mergejoinable(op, ty) << 1) |
+									  ((uint64) ok << 2),
+								  lhs, rhs})
+AP_PG_CALL(sift_ap_hash_operators, (uint64 op, ApHashOperators *out, SiftErrBuf *err), Oid lhs = InvalidOid,
+		   rhs = InvalidOid;
+		   bool ok = get_compatible_hash_operators(op, &lhs, &rhs); *out = (ApHashOperators){ok, lhs, rhs})
 static HeapTuple
 ap_proc_tuple(Oid oid)
 {
 	HeapTuple	t = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
 
 	if (!HeapTupleIsValid(t))
-		elog(ERROR, "cache lookup failed for function %u", oid);
+		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("cache lookup failed for function %u", oid)));
 	return t;
 }
 
@@ -254,7 +271,7 @@ AP_PG_CALL(sift_ap_operator_info, (uint64 oid, ApOperatorInfo *out, SiftErrBuf *
 		HeapTuple proc;
 		Form_pg_proc fn;
 		if (!HeapTupleIsValid(t))
-			elog(ERROR, "cache lookup failed for operator %u", (Oid) oid);
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("cache lookup failed for operator %u", (Oid) oid)));
 		o = (Form_pg_operator) GETSTRUCT(t);
 		proc = ap_proc_tuple(o->oprcode);
 		fn = (Form_pg_proc) GETSTRUCT(proc);
@@ -287,13 +304,19 @@ AP_PG_CALL(sift_ap_family_member, (uint64 family, uint64 lhs, uint64 rhs, int64 
 AP_PG_CALL(sift_ap_family_proc, (uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err),
 	*out = get_opfamily_proc(family, lhs, rhs, (int16) number))
 
-AP_PG_CALL(sift_ap_attribute_layout, (uint64 oid, int64 attno, ApAttrType *out, SiftErrBuf *err),
-	Oid type, coll; int32 mod; get_atttypetypmodcoll(oid,attno,&type,&mod,&coll); *out = (ApAttrType) {type,coll,mod})
+AP_PG_CALL(sift_ap_attribute_layout, (uint64 oid, int64 attno, ApAttrType *out, SiftErrBuf *err), Oid type, coll;
+		   int32 mod;
+		   get_atttypetypmodcoll(oid, attno, &type, &mod, &coll);
+		   *out = (ApAttrType){type, coll, mod})
 AP_PG_CALL(sift_ap_type_cache, (uint64 oid, int64 flags, ApTypeCache *out, SiftErrBuf *err),
 	TypeCacheEntry *tc = lookup_type_cache(oid, flags);
 	*out = (ApTypeCache) {tc, tc->rngelemtype, tc->eq_opr, tc->lt_opr, tc->gt_opr, tc->btree_opf, tc->hash_proc, tc->rng_collation, tc->rngelemtype ? tc->rngelemtype->type_id : InvalidOid, tc->btree_opintype})
-AP_PG_CALL(sift_ap_constraint_info, (int64 foreign_key, uint64 oid, int64 attno, uint64 ref_oid, int64 ref_attno, uint64 op, uint64 family, uint64 collation, ApConstraint *out, SiftErrBuf *err),
-	Oid opf=family, coll=collation; bool ok=ap_scan_constraint(foreign_key,oid,attno,ref_oid,ref_attno,op,&opf,&coll); *out=(ApConstraint){ok,opf,coll})
+AP_PG_CALL(sift_ap_constraint_info,
+		   (int64 foreign_key, uint64 oid, int64 attno, uint64 ref_oid, int64 ref_attno, uint64 op, uint64 family,
+			uint64 collation, ApConstraint *out, SiftErrBuf *err),
+		   Oid opf = family, coll = collation;
+		   bool ok = ap_scan_constraint(foreign_key, oid, attno, ref_oid, ref_attno, op, &opf, &coll);
+		   *out = (ApConstraint){ok, opf, coll})
 AP_PG_CALL(sift_ap_attribute_statistics, (void *entry, void *data, int64 attno, SiftErrBuf *err),
 	const RangeTblEntry *rte = (const RangeTblEntry *) entry;
 		VariableStatData *vd = (VariableStatData *) data;
@@ -341,11 +364,20 @@ AP_PG_CALL(sift_ap_attribute_number, (uint64 oid, void *name, uint64 *out, SiftE
 	*out=(int64)get_attnum(oid,name))
 
 AP_PG_CALL(sift_ap_lookup_procedure, (uint64 oid, ApProcedure *out, SiftErrBuf *err),
-	HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
-	Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
+		   HeapTuple tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
+		   Form_pg_proc pf = HeapTupleIsValid(tp) ? (Form_pg_proc) GETSTRUCT(tp) : NULL;
 
-	*out = pf ? (ApProcedure){1, (pf->proisstrict ? 1ULL : 0ULL) | (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) | (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) | (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) | (pf->proleakproof ? 16ULL : 0ULL) | (sift_agg_jsonb_srf_want_type(oid) != NULL ? 32ULL : 0ULL), pf->pronamespace, sift_catalog()->json_build_object_func, strcmp(NameStr(pf->proname), "generate_series") == 0} : (ApProcedure){0, 0, 0, sift_catalog()->json_build_object_func};
-	if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
+		   *out = pf ? (ApProcedure){1,
+									 (pf->proisstrict ? 1ULL : 0ULL) |
+										 (pf->provolatile == PROVOLATILE_IMMUTABLE ? 2ULL : 0ULL) |
+										 (pf->prolang == SQLlanguageId ? 4ULL : 0ULL) |
+										 (pf->pronamespace == PG_CATALOG_NAMESPACE ? 8ULL : 0ULL) |
+										 (pf->proleakproof ? 16ULL : 0ULL) |
+										 (sift_agg_jsonb_srf_want_type(oid) != NULL ? 32ULL : 0ULL),
+									 pf->pronamespace, sift_catalog()->json_build_object_func,
+									 strcmp(NameStr(pf->proname), "generate_series") == 0}
+					 : (ApProcedure){0, 0, 0, sift_catalog()->json_build_object_func};
+		   if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_lookup_aggregate, (uint64 oid, void *root, ApAggregate *out, SiftErrBuf *err),
 	HeapTuple tp = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(oid));
 	if (HeapTupleIsValid(tp))
@@ -361,16 +393,29 @@ AP_PG_CALL(sift_ap_lookup_aggregate, (uint64 oid, void *root, ApAggregate *out, 
 		*out = (ApAggregate){0};
 	if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_lookup_class, (uint64 oid, ApClass *out, SiftErrBuf *err),
-	HeapTuple tp = SearchSysCache1(RELOID, ObjectIdGetDatum(oid));
-	*out = HeapTupleIsValid(tp) ? (ApClass){1, ((Form_pg_class) GETSTRUCT(tp))->relam, ((Form_pg_class) GETSTRUCT(tp))->reltablespace, (double) ((Form_pg_class) GETSTRUCT(tp))->relpages, (double) ((Form_pg_class) GETSTRUCT(tp))->reltuples} : (ApClass){0};
-	if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
+		   HeapTuple tp = SearchSysCache1(RELOID, ObjectIdGetDatum(oid));
+		   *out = HeapTupleIsValid(tp) ? (ApClass){1, ((Form_pg_class) GETSTRUCT(tp))->relam,
+												   ((Form_pg_class) GETSTRUCT(tp))->reltablespace,
+												   (double) ((Form_pg_class) GETSTRUCT(tp))->relpages,
+												   (double) ((Form_pg_class) GETSTRUCT(tp))->reltuples}
+									   : (ApClass){0};
+		   if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_lookup_index, (uint64 oid, int64 att, ApIndex *out, SiftErrBuf *err),
 	HeapTuple tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(oid));
 	if (HeapTupleIsValid(tp))
 	{
 		Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
 
-		*out = (ApIndex){1, (ix->indisunique ? 1ULL : 0ULL) | (ix->indimmediate ? 2ULL : 0ULL) | (ix->indisvalid ? 4ULL : 0ULL) | (ix->indislive ? 8ULL : 0ULL) | (heap_attisnull(tp, Anum_pg_index_indpred, NULL) ? 16ULL : 0ULL) | (heap_attisnull(tp, Anum_pg_index_indexprs, NULL) ? 32ULL : 0ULL), ix->indrelid, ix->indnkeyatts, ix->indnatts, ix->indnatts > 0 ? ix->indkey.values[0] : 0, (att >= 1 && att <= ix->indnatts) ? ix->indkey.values[att - 1] : 0};
+		*out = (ApIndex){1,
+						 (ix->indisunique ? 1ULL : 0ULL) | (ix->indimmediate ? 2ULL : 0ULL) |
+							 (ix->indisvalid ? 4ULL : 0ULL) | (ix->indislive ? 8ULL : 0ULL) |
+							 (heap_attisnull(tp, Anum_pg_index_indpred, NULL) ? 16ULL : 0ULL) |
+							 (heap_attisnull(tp, Anum_pg_index_indexprs, NULL) ? 32ULL : 0ULL),
+						 ix->indrelid,
+						 ix->indnkeyatts,
+						 ix->indnatts,
+						 ix->indnatts > 0 ? ix->indkey.values[0] : 0,
+						 (att >= 1 && att <= ix->indnatts) ? ix->indkey.values[att - 1] : 0};
 	}
 	else
 		*out = (ApIndex){0};
@@ -380,9 +425,17 @@ AP_PG_CALL(sift_ap_lookup_not_null, (uint64 oid, int64 att, uint64 *out, SiftErr
 	*out = HeapTupleIsValid(tp) && ((Form_pg_attribute) GETSTRUCT(tp))->attnotnull && sift_att_notnull_validated(oid, (AttrNumber) att);
 	if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_lookup_column_stats, (uint64 oid, int64 att, uint64 ty, ApColumnStats *out, SiftErrBuf *err),
-	HeapTuple tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(oid), Int16GetDatum(att), BoolGetDatum(false));
-	*out = HeapTupleIsValid(tp) ? (ApColumnStats){1, ty != 0 ? (ap_stat_nan(tp, STATISTIC_KIND_MCV, (Oid) ty) || ap_stat_nan(tp, STATISTIC_KIND_HISTOGRAM, (Oid) ty)) : 0, (double) ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct, (double) ((Form_pg_statistic) GETSTRUCT(tp))->stawidth} : (ApColumnStats){0};
-	if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
+		   HeapTuple tp = SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(oid), Int16GetDatum(att),
+										  BoolGetDatum(false));
+		   *out = HeapTupleIsValid(tp)
+					  ? (ApColumnStats){1,
+										ty != 0 ? (ap_stat_nan(tp, STATISTIC_KIND_MCV, (Oid) ty) ||
+												   ap_stat_nan(tp, STATISTIC_KIND_HISTOGRAM, (Oid) ty))
+												: 0,
+										(double) ((Form_pg_statistic) GETSTRUCT(tp))->stadistinct,
+										(double) ((Form_pg_statistic) GETSTRUCT(tp))->stawidth}
+					  : (ApColumnStats){0};
+		   if (HeapTupleIsValid(tp)) ReleaseSysCache(tp))
 AP_PG_CALL(sift_ap_index_am, (void *name, uint64 len, uint64 *out, SiftErrBuf *err),
 	*out=get_index_am_oid(pnstrdup(name,len), true))
 AP_PG_CALL(sift_ap_qualified_name, (uint64 oid, void **out, SiftErrBuf *err),
@@ -403,7 +456,12 @@ AP_PG_CALL(sift_ap_clamp_rows, (double rows, double *out, SiftErrBuf *err),
 AP_PG_CALL(sift_ap_estimate_groups, (void *root, void *expressions, double rows, double *out, SiftErrBuf *err),
 	*out=estimate_num_groups(root,expressions,rows,NULL,NULL))
 AP_PG_CALL(sift_ap_qual_cost, (void *qual, void *root, int64 is_list, ApQualCost *out, SiftErrBuf *err),
-	QualCost qc={0,0}; if (is_list) cost_qual_eval(&qc,qual,root); else cost_qual_eval_node(&qc,qual,root); *out=(ApQualCost){qc.startup,qc.per_tuple})
+		   QualCost qc = {0, 0};
+		   if (is_list)
+			cost_qual_eval(&qc, qual, root);
+			else
+			cost_qual_eval_node(&qc, qual, root);
+		   *out = (ApQualCost){qc.startup, qc.per_tuple})
 AP_PG_CALL(sift_ap_page_costs, (uint64 oid, ApPageCosts *out, SiftErrBuf *err),
 	get_tablespace_page_costs(oid,&out->random,&out->sequential))
 AP_PG_CALL(sift_ap_free_stats_slot, (void *slot, SiftErrBuf *err),
@@ -618,8 +676,13 @@ AP_PG_CALL(sift_ap_numeric, (int64 value, uint64 *out, SiftErrBuf *err),
 
 AP_PG_CALL(sift_ap_array_info, (uint64 value, ApArrayInfo *out, SiftErrBuf *err),
 	ArrayType *ar=DatumGetArrayTypeP(value); *out=(ApArrayInfo){ar,ARR_ELEMTYPE(ar),ARR_NDIM(ar),ArrayGetNItems(ARR_NDIM(ar),ARR_DIMS(ar)),array_contains_nulls(ar)})
-AP_PG_CALL(sift_ap_array_values, (void *array, uint64 ty, int64 len, int64 byval, int64 align, ApArrayValues *out, SiftErrBuf *err),
-	int n; Datum *values; bool *nulls; deconstruct_array(array,ty,len,byval,align,&values,&nulls,&n); *out=(ApArrayValues){values,nulls,n})
+AP_PG_CALL(sift_ap_array_values,
+		   (void *array, uint64 ty, int64 len, int64 byval, int64 align, ApArrayValues *out, SiftErrBuf *err),
+		   int n;
+		   Datum * values;
+		   bool *nulls;
+		   deconstruct_array(array, ty, len, byval, align, &values, &nulls, &n);
+		   *out = (ApArrayValues){values, nulls, n})
 AP_PG_CALL(sift_ap_construct_array, (void *values, void *nulls, uint64 ty, uint64 layout, int64 count, int64 len, void **out, SiftErrBuf *err),
 	int			dims = (int) count, lbs = 1;
 
@@ -674,9 +737,11 @@ AP_PG_CALL(sift_ap_interval_bounds, (void *node, ApIntervalBounds *out, SiftErrB
 	out->ok = agg_interval_day_bounds((Node *) node, NIL, NIL, &lo, &hi);
 	out->lo = lo;
 	out->hi = hi)
-AP_PG_CALL(sift_ap_numeric_key, (uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err),
-	out->lo=digits; Datum		d = (Datum) value;
-	const int	scale = (int) digits;
+AP_PG_CALL(
+	sift_ap_numeric_key, (uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err),
+	out->lo = digits;
+	Datum d = (Datum) value;
+	const int scale = (int) digits;
 
 	if (scale < 0)
 		out->key = numeric_is_nan(DatumGetNumeric(d));
@@ -685,9 +750,9 @@ AP_PG_CALL(sift_ap_numeric_key, (uint64 value, uint64 nearest, int64 digits, ApN
 	else if (numeric_is_nan(DatumGetNumeric(d)))
 		out->key = 4;
 	else if (!sift_col_numeric_key_fits(scale, d))
-		out->key = DatumGetInt32(DirectFunctionCall2(numeric_cmp, d, NumericGetDatum(int64_to_numeric(0)))) > 0 ? 2 : 3;
-	else
-	{
+		out->key = DatumGetInt32(DirectFunctionCall2(numeric_cmp, d, NumericGetDatum(int64_to_numeric(0)))) > 0 ? 2
+																												: 3;
+	else {
 		int64		lo = sift_col_numeric_key(scale, d, SIFT_COL_ROUND_DOWN);
 
 		out->lo = lo;
@@ -701,12 +766,15 @@ AP_PG_CALL(sift_ap_make_range, (void *cache, uint64 lower, uint64 upper, uint64 
 	RangeBound	hi = {(Datum) upper, (flags & 4) != 0, (flags & 8) != 0, false};
 
 	*out = (uint64) RangeTypePGetDatum(range_serialize((TypeCacheEntry *) cache, &lo, &hi, (flags & 16) != 0, NULL)))
-AP_PG_CALL(sift_ap_range_bounds, (uint64 ty, uint64 value, ApRangeBounds *out, SiftErrBuf *err),
-	RangeBound	lo, hi;
-	bool		em = false;
+AP_PG_CALL(sift_ap_range_bounds, (uint64 ty, uint64 value, ApRangeBounds *out, SiftErrBuf *err), RangeBound lo, hi;
+		   bool em = false;
 
-	range_deserialize(lookup_type_cache((Oid) ty, TYPECACHE_RANGE_INFO), DatumGetRangeTypeP((Datum) value), &lo, &hi, &em);
-	*out = (ApRangeBounds) {(uint64) em | ((uint64) lo.infinite << 1) | ((uint64) lo.inclusive << 2) | ((uint64) hi.infinite << 3) | ((uint64) hi.inclusive << 4), lo.infinite ? 0 : (uint64) ap_datum_i64((Oid) ty, lo.val), hi.infinite ? 0 : (uint64) ap_datum_i64((Oid) ty, hi.val)})
+		   range_deserialize(lookup_type_cache((Oid) ty, TYPECACHE_RANGE_INFO), DatumGetRangeTypeP((Datum) value),
+							 &lo, &hi, &em);
+		   *out = (ApRangeBounds){(uint64) em | ((uint64) lo.infinite << 1) | ((uint64) lo.inclusive << 2) |
+									  ((uint64) hi.infinite << 3) | ((uint64) hi.inclusive << 4),
+								  lo.infinite ? 0 : (uint64) ap_datum_i64((Oid) ty, lo.val),
+								  hi.infinite ? 0 : (uint64) ap_datum_i64((Oid) ty, hi.val)})
 AP_PG_CALL(sift_ap_range_dates, (void *node, ApRangeDates *out, SiftErrBuf *err),
 	const Const *c = (const Const *) node;
 	TypeCacheEntry *rt = lookup_type_cache(c->consttype, TYPECACHE_RANGE_INFO);
@@ -717,9 +785,16 @@ AP_PG_CALL(sift_ap_range_dates, (void *node, ApRangeDates *out, SiftErrBuf *err)
 	range_deserialize(rt, DatumGetRangeTypeP(c->constvalue), &lo, &hi, &em);
 	Oid			et = rt->rngelemtype->type_id;
 
-	*out = (!em && !lo.infinite && !hi.infinite && (et == DATEOID || et == TIMESTAMPOID || et == TIMESTAMPTZOID))
-		? (ApRangeDates) {1, (et == DATEOID ? (double) DatumGetDateADT(lo.val) : floor((double) DatumGetTimestamp(lo.val) / (double) USECS_PER_DAY)) + !lo.inclusive, (et == DATEOID ? (double) DatumGetDateADT(hi.val) : floor((double) DatumGetTimestamp(hi.val) / (double) USECS_PER_DAY)) - !hi.inclusive}
-		: (ApRangeDates) {0};
+	*out =
+		(!em && !lo.infinite && !hi.infinite && (et == DATEOID || et == TIMESTAMPOID || et == TIMESTAMPTZOID))
+			? (ApRangeDates){1,
+							 (et == DATEOID ? (double) DatumGetDateADT(lo.val)
+											: floor((double) DatumGetTimestamp(lo.val) / (double) USECS_PER_DAY)) +
+								 !lo.inclusive,
+							 (et == DATEOID ? (double) DatumGetDateADT(hi.val)
+											: floor((double) DatumGetTimestamp(hi.val) / (double) USECS_PER_DAY)) -
+								 !hi.inclusive}
+			: (ApRangeDates){0};
 	})
 AP_PG_CALL(sift_ap_range_value, (uint64 value, void **out, SiftErrBuf *err),
 	*out = DatumGetRangeTypeP((Datum) value))
@@ -728,32 +803,64 @@ AP_PG_CALL(sift_ap_transaction_info, (uint64 oid, ApTransaction *out, SiftErrBuf
 	TimestampTz ts = in_tx ? GetCurrentTransactionStartTimestamp() : 0;
 
 	*out = (ApTransaction) {oid != 0 ? has_subclass((Oid) oid) : 0, GetUserId(), in_tx && !TIMESTAMP_NOT_FINITE(ts), (uint64) ts})
-AP_PG_CALL(sift_ap_range_compare, (void *cache, void *lhs, void *rhs, int64 *out, SiftErrBuf *err),
-	RangeBound la,ua,lb,ub; bool ea,eb; range_deserialize(cache,lhs,&la,&ua,&ea); range_deserialize(cache,rhs,&lb,&ub,&eb); *out=range_cmp_bounds(cache,&la,&lb))
+AP_PG_CALL(sift_ap_range_compare, (void *cache, void *lhs, void *rhs, int64 *out, SiftErrBuf *err), RangeBound la,
+		   ua, lb, ub;
+		   bool ea, eb;
+		   range_deserialize(cache, lhs, &la, &ua, &ea);
+		   range_deserialize(cache, rhs, &lb, &ub, &eb);
+		   *out = range_cmp_bounds(cache, &la, &lb))
 AP_PG_CALL(sift_ap_range_overlap, (void *cache, void *lhs, void *rhs, uint64 *out, SiftErrBuf *err),
 	*out=range_overlaps_internal(cache,lhs,rhs))
 
 StaticAssertDecl(sizeof(JsonPathItem) <= 8 * sizeof(uint64) && _Alignof(JsonPathItem) <= _Alignof(uint64), "JsonPathItem storage");
 
 AP_PG_CALL(sift_ap_json_root, (uint64 datum, void *scalar, ApJsonRoot *out, SiftErrBuf *err),
-	Jsonb	   *j = DatumGetJsonbP((Datum) datum);
-	JsonbValue	v;
-	bool		sc = JsonbExtractScalar(&j->root, &v);
+		   Jsonb *j = DatumGetJsonbP((Datum) datum);
+		   JsonbValue v;
+		   bool sc = JsonbExtractScalar(&j->root, &v);
 
-	if (sc && scalar != NULL)
-		*(JsonbValue *) scalar = v;
-	*out=(ApJsonRoot){&j->root, sc && v.type == jbvNumeric ? (void *) v.val.numeric : NULL, (JsonContainerIsArray(&j->root) ? 1ULL : 0ULL) | (JsonContainerIsObject(&j->root) ? 2ULL : 0ULL) | (JsonContainerIsScalar(&j->root) ? 4ULL : 0ULL) | (sc ? 8ULL : 0ULL), (int32) JsonContainerSize(&j->root), sc ? (int32) v.type : JB_ROOT_IS_ARRAY(j) ? (int32) jbvArray : (int32) jbvObject})
+		   if (sc && scalar != NULL)
+			* (JsonbValue *) scalar = v;
+		   *out = (ApJsonRoot){&j->root, sc && v.type == jbvNumeric ? (void *) v.val.numeric : NULL,
+							   (JsonContainerIsArray(&j->root) ? 1ULL : 0ULL) |
+								   (JsonContainerIsObject(&j->root) ? 2ULL : 0ULL) |
+								   (JsonContainerIsScalar(&j->root) ? 4ULL : 0ULL) | (sc ? 8ULL : 0ULL),
+							   (int32) JsonContainerSize(&j->root),
+							   sc					 ? (int32) v.type
+							   : JB_ROOT_IS_ARRAY(j) ? (int32) jbvArray
+													 : (int32) jbvObject})
 AP_PG_CALL(sift_ap_json_next, (void *iterator, void *value, int64 skip, ApJsonNext *out, SiftErrBuf *err),
-	JsonbIterator *it = (JsonbIterator *) iterator;
-	JsonbValue	lv, *d = value ? (JsonbValue *) value : &lv;
-	int32		tok = (int32) JsonbIteratorNext(&it, d, skip != 0);
+		   JsonbIterator *it = (JsonbIterator *) iterator;
+		   JsonbValue lv, *d = value ? (JsonbValue *) value : &lv;
+		   int32 tok = (int32) JsonbIteratorNext(&it, d, skip != 0);
 
-	*out=(ApJsonNext){it, d->type == jbvString ? (void *) d->val.string.val : d->type == jbvNumeric ? (void *) d->val.numeric : d->type == jbvBinary ? (void *) d->val.binary.data : NULL, d->type == jbvBinary ? ((JsonContainerIsObject(d->val.binary.data) ? 1ULL : 0ULL) | (JsonContainerIsArray(d->val.binary.data) ? 2ULL : 0ULL)) : 0ULL, tok, (int32) d->type, d->type == jbvString ? d->val.string.len : d->type == jbvBool ? d->val.boolean : d->type == jbvBinary ? d->val.binary.len : 0})
-AP_PG_CALL(sift_ap_json_key, (void *json, void *key, int64 len, ApJsonKey *out, SiftErrBuf *err),
-	JsonbValue	fv;
-	JsonbValue *hit = getKeyJsonValueFromContainer((JsonbContainer *) json, (const char *) key, (int) len, &fv);
+		   *out = (ApJsonNext){it,
+							   d->type == jbvString	   ? (void *) d->val.string.val
+							   : d->type == jbvNumeric ? (void *) d->val.numeric
+							   : d->type == jbvBinary  ? (void *) d->val.binary.data
+													   : NULL,
+							   d->type == jbvBinary ? ((JsonContainerIsObject(d->val.binary.data) ? 1ULL : 0ULL) |
+													   (JsonContainerIsArray(d->val.binary.data) ? 2ULL : 0ULL))
+													: 0ULL,
+							   tok, (int32) d->type,
+							   d->type == jbvString	  ? d->val.string.len
+							   : d->type == jbvBool	  ? d->val.boolean
+							   : d->type == jbvBinary ? d->val.binary.len
+													  : 0})
+AP_PG_CALL(sift_ap_json_key, (void *json, void *key, int64 len, ApJsonKey *out, SiftErrBuf *err), JsonbValue fv;
+		   JsonbValue *hit = getKeyJsonValueFromContainer((JsonbContainer *) json, (const char *) key, (int) len,
+														  &fv);
 
-	*out=(ApJsonKey){hit && fv.type == jbvString ? (void *) fv.val.string.val : hit && fv.type == jbvNumeric ? (void *) DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(fv.val.numeric))) : hit && fv.type == jbvBinary ? (void *) JsonbToCString(NULL, fv.val.binary.data, fv.val.binary.len) : NULL, hit ? (int32) fv.type : -1, hit && fv.type == jbvString ? fv.val.string.len : hit && fv.type == jbvBool ? fv.val.boolean : 0})
+		   *out = (ApJsonKey){
+			   hit && fv.type == jbvString ? (void *) fv.val.string.val
+			   : hit && fv.type == jbvNumeric
+				   ? (void *) DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(fv.val.numeric)))
+			   : hit && fv.type == jbvBinary ? (void *) JsonbToCString(NULL, fv.val.binary.data, fv.val.binary.len)
+											 : NULL,
+			   hit ? (int32) fv.type : -1,
+			   hit && fv.type == jbvString ? fv.val.string.len
+			   : hit && fv.type == jbvBool ? fv.val.boolean
+										   : 0})
 AP_PG_CALL(sift_ap_json_push, (void *build, int64 token, void *value, ApJsonPush *out, SiftErrBuf *err),
 	JsonbValue *o = sift_jsonb_push((SiftJsonbBuild *) build, (JsonbIteratorToken) token, (JsonbValue *) value);
 
@@ -780,17 +887,21 @@ AP_PG_CALL(sift_ap_json_literal, (void *value, void *lit, uint64 *out, SiftErrBu
 AP_PG_CALL(sift_ap_path_init, (void *path, void *item, int64 *out, SiftErrBuf *err),
 	jspInit(item,path); *out=ap_jpi_code(((JsonPathItem *)item)->type))
 AP_PG_CALL(sift_ap_path_next, (void *item, void *next, ApPathNext *out, SiftErrBuf *err),
-	out->current=ap_jpi_code(((JsonPathItem *)item)->type); out->found=jspGetNext(item,next); out->kind=ap_jpi_code(((JsonPathItem *)next)->type))
+		   out->current = ap_jpi_code(((JsonPathItem *) item)->type);
+		   out->found = jspGetNext(item, next); out->kind = ap_jpi_code(((JsonPathItem *) next)->type))
 AP_PG_CALL(sift_ap_path_arg, (void *item, void *arg, int64 *out, SiftErrBuf *err),
 	jspGetArg(item,arg); *out=ap_jpi_code(((JsonPathItem *)arg)->type))
 AP_PG_CALL(sift_ap_path_args, (void *item, void *lhs, void *rhs, ApPathArgs *out, SiftErrBuf *err),
-	jspGetLeftArg(item,lhs); jspGetRightArg(item,rhs); out->lhs=ap_jpi_code(((JsonPathItem *)lhs)->type); out->rhs=ap_jpi_code(((JsonPathItem *)rhs)->type))
-AP_PG_CALL(sift_ap_path_string, (void *item, ApPathString *out, SiftErrBuf *err),
-	int32 len=0; out->data=jspGetString(item,&len); out->len=len)
+		   jspGetLeftArg(item, lhs);
+		   jspGetRightArg(item, rhs);
+		   out->lhs = ap_jpi_code(((JsonPathItem *) lhs)->type);
+		   out->rhs = ap_jpi_code(((JsonPathItem *) rhs)->type))
+AP_PG_CALL(sift_ap_path_string, (void *item, ApPathString *out, SiftErrBuf *err), int32 len = 0;
+		   out->data = jspGetString(item, &len); out->len = len)
 AP_PG_CALL(sift_ap_path_key, (void *item, void **out, SiftErrBuf *err),
 	*out=(void *)jsonpath_key(item))
-AP_PG_CALL(sift_ap_path_vars, (void *node, ApPathVars *out, SiftErrBuf *err),
-	bool ok=true; out->vars=unconstify(Jsonb *, jsonpath_vars(node,&ok)); out->ok=ok)
+AP_PG_CALL(sift_ap_path_vars, (void *node, ApPathVars *out, SiftErrBuf *err), bool ok = true;
+		   out->vars = unconstify(Jsonb *, jsonpath_vars(node, &ok)); out->ok = ok)
 AP_PG_CALL(sift_ap_path_has_next, (void *item, uint64 *out, SiftErrBuf *err),
 	*out=jspHasNext((JsonPathItem *) item))
 AP_PG_CALL(sift_ap_path_compare, (void *item, uint64 *out, SiftErrBuf *err),
@@ -806,7 +917,6 @@ sift_ap_index_scan_set_instrument(IndexScanDesc sc, PlanState * ps)
 {
 	sift_index_scan_set_instrument(sc, ps);
 }
-AP_PG_CALL(sift_ap_tupdesc_finalize, (TupleDesc td, SiftErrBuf *err), sift_tupdesc_finalize(td))
 AP_PG_CALL(sift_ap_rel_unique_bound, (PlannerInfo *root, RelOptInfo * rel, bool *out, SiftErrBuf *err), *out = sift_rel_unique_bound(root, rel))
 AP_PG_CALL(sift_ap_collate_is_c, (Oid coll, bool *out, SiftErrBuf *err), *out = sift_collate_is_c(coll))
 AP_PG_CALL(sift_ap_ctype_is_c, (Oid coll, bool *out, SiftErrBuf *err), *out = sift_ctype_is_c(coll))

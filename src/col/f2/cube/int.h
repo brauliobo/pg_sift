@@ -153,7 +153,12 @@ typedef struct SiftEmit
  * What is known of a key before the rebuild: which of its old nodes go, the granules those nodes held (ring entries on them go), the level-0
  * slices they named (dead now), and the granules the rebuild takes.
  */
-typedef struct SiftPatchedPartContrib { uint64 part_id; char *bytes; uint32 len; } SiftPatchedPartContrib;
+typedef struct SiftPatchedPartContrib
+{
+	uint64 part_id;
+	char *bytes;
+	uint32 len;
+} SiftPatchedPartContrib;
 
 typedef struct SiftCubeKeyPlan
 {

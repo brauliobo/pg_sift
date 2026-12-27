@@ -40,7 +40,7 @@ impl Default for CTwoArm {
     }
 }
 
-/// C-ABI mirror of `TwoDim` (`src/agg/two/plan_int.h`).
+/// C-ABI mirror of `TwoDim` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoDim {
@@ -56,7 +56,7 @@ pub struct CTwoDim {
     pub match_quals: *mut c_void,
 }
 
-/// C-ABI mirror of `TwoPlan` (`src/agg/two/plan_int.h`).
+/// C-ABI mirror of `TwoPlan` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoPlan {
@@ -114,7 +114,7 @@ impl Default for CTwoPlan {
 }
 
 /// C-ABI mirror of the fields of `TwoState` immediately following `CustomScanState css`
-/// (`src/agg/two/exec_int.h`).
+/// (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTwoStateTail {

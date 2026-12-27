@@ -101,7 +101,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_check_context(result: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_delete(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_check_switch(ctx: *mut c_void, old: *mut *mut c_void) -> SiftStatus;
     fn sift_check_memory(size: *mut i64) -> SiftStatus;
     fn sift_check_zone(result: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_current(ctx: *mut *mut c_void) -> SiftStatus;
@@ -321,7 +320,10 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (9, 2) => sift_check_alloc(a.u0, a.u1, a.b0, &mut a.p0, err),
             (9, 3) => sift_check_context(&mut a.p0, err),
             (9, 4) => sift_check_delete(a.p0, err),
-            (9, 5) => sift_check_switch(a.p0, &mut a.p1),
+            (9, 5) => {
+                a.p1 = sift_pg_base::pg::mcxt_switch(a.p0);
+                SiftStatus::Ok
+            }
             (9, 6) => sift_check_memory(&mut a.i0),
             (9, 7) => sift_check_zone(&mut a.p0, err),
             (9, _) => sift_check_current(&mut a.p0),

@@ -272,7 +272,7 @@ unsafe extern "C" {
 
 // ---- Shared C-ABI layout types ----
 
-/// C-ABI layout matching `SiftTouched` (`src/table/f2/lock/int.h`).
+/// C-ABI layout matching `SiftTouched` (`src/table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -292,7 +292,7 @@ const _: () = assert!(offset_of!(CSiftTouched, xid) == 32);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(offset_of!(CSiftTouched, subxid) == 36);
 
-/// C-ABI layout matching `SiftRowLockPeek` (`src/table/f2/lock/rowlock.h`).
+/// C-ABI layout matching `SiftRowLockPeek` (`src/table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

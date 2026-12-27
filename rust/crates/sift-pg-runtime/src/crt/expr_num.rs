@@ -1,4 +1,4 @@
-//! Rust numeric-expression & Aggref rewrite driver for `src/agg/expr/num.h`,
+//! Rust numeric-expression & Aggref rewrite driver for `src/agg/expr/pg.h`,
 //! backed by `#![forbid(unsafe_code)]` `sift_col_am::expr_num`.
 
 use core::cell::RefCell;

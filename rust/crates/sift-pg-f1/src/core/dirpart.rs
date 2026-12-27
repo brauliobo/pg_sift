@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 directory partition lineage & layout
-//! (`src/core/f1/dirpart.h`), replacing the core logic of `src/core/f1/dirpart.c`.
+//! (`src/core/f1/lane.h`), replacing the core logic of `src/core/f1/dirpart.c`.
 
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::cell::Cell;
@@ -12,7 +12,7 @@ use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
 use crate::table::col::live::SiftSegEntryC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 
-/// C-ABI mirror of `SiftPartOf` in `src/core/f1/dirpart.h`.
+/// C-ABI mirror of `SiftPartOf` in `src/core/f1/lane.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPartOfC {
@@ -21,7 +21,7 @@ pub struct SiftPartOfC {
     pub lo: [u8; SIFT_BOUND_BYTES],
 }
 
-/// C-ABI mirror of `SiftDirParts` in `src/core/f1/dirpart.h`.
+/// C-ABI mirror of `SiftDirParts` in `src/core/f1/lane.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDirPartsC {

@@ -37,7 +37,7 @@ SRC=$(cd "$(dirname "$0")/../../src" && pwd)
 exec python3 -I - "$SRC" "${1:-}" <<'PY'
 import collections, os, re, sys, tempfile
 
-AMCACHE_FILES = {"col/am/rel.c", "host_pg/col_misc_pg_access.c", "host_pg/bm25_pg_maint.c", "agg/stub_src.c", "table/f1/store.c", "host_pg/table_f1_pg.c", "host_pg/table_am_pg.c"}
+AMCACHE_FILES = {"col/am/rel.c", "agg/stub_src.c", "table/f1/store.c", "core/pg/relcache.c"}
 loop = re.compile(r"\bfor\s*\(\s*(?:const\s+)?(?:int64|uint64|int64_t|uint64_t)\s+(\w+)\s*=[^;]*;\s*\1\s*<=([^;]*);")
 amcache = re.compile(r"\brd_amcache\b")
 alloc = re.compile(r"\b(palloc0?|repalloc|MemoryContextAlloc(?:Zero)?|palloc_array|palloc0_array|repalloc_array)\s*\(")
@@ -56,20 +56,12 @@ STATIC_RULES = {
                          r"SPILL_RUN_BYTES|SIFT_ARRAY_UNLIMITED|sift_rows_alloc|sift_colw_memory|sift_colw_budget|sift_colw_row_memory|sift_colw_leaves_memory)\b"),
 }
 STATIC_EXEMPT = {
-    "toplevel": {"core/cachebudget.c", "host_pg/core_rt_pg.c"},
-    "raw_mwm": {"core/memtrack.c", "host_pg/core_rt_pg.c"},
+    "toplevel": {"core/cachebudget.c", "core/pg/memory.c"},
+    "raw_mwm": {"core/memtrack.c"},
 }
 ROWBUF = re.compile(r"\bsift_rowbuf_new\s*\(")
 ROWBUF_BUDGET = re.compile(r"\b(mem_bytes|sift_mem_budget_bytes|sift_mem_pressure)\b")
 ROWBUF_OWNERS = {"col/f2/rowbuf/rowbuf.c", "col/f2/rowbuf/pg.c"}
-# Verified bounded sites in files owned by concurrent branches (keyed by rel, stripped line)
-EXTERNAL_BOUNDED_SITES = {
-    ("host_pg/agg_exec_leaf_ast.c", "f->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));"),  # bounded by group-by key count
-    ("host_pg/agg_exec_leaf_two.c", "dst->key = palloc(h->nkeys * sizeof(Datum));"),  # bounded by group-by key count
-    ("host_pg/agg_exec_leaf_two.c", "dst->isnull = palloc(h->nkeys * sizeof(bool));"),  # bounded by group-by key count
-    ("host_pg/agg_exec_pg_core_a.c", "a->s[0] == 0 ? (a->b[0] ? exec_agg_use_postgres(st) : exec_agg_enter_sources(st, (EState *) a->p[1])) : a->s[0] == 1 ? (a->b[0] ? sift_agg_scope_route_begin(st->spec, &st->css.ss.ps, a->s[1]) : sift_agg_marker_begin(st->spec, (EState *) a->p[1], a->s[1])) : a->s[0] == 2 ? (void) (st->star = sift_agg_star_begin(st->spec->ext, (PlanState **) a->p[2], &st->css, a->b[0] ? (SiftAggFirstRow *) memcpy(palloc0(sizeof(SiftAggFirstRow)), &(SiftAggFirstRow) {.ps = &st->css.ss.ps, .heap = st->sources[0].heap}, sizeof(SiftAggFirstRow)) : NULL, ((EState *) a->p[1])->es_query_cxt), st->nsources == 1 ? sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, ((EState *) a->p[1])->es_snapshot}, &st->sources[0]) : (void) 0) : a->s[0] == 3 ? (a->b[0] ? (void) (st->par = sift_agg_par_node_begin(st->spec, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, st->sources, st->nsources, st->star, ((EState *) a->p[1])->es_snapshot, ((EState *) a->p[1])->es_query_cxt, ecx->ecxt_per_tuple_memory)) : (void) 0, sift_batch_register((EState *) a->p[1], &st->css.ss.ps, \"SiftAgg\", sift_ca_agg_batch_next, NULL, st)) : a->s[0] == 4 ? (void) (a->b[0] = sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, &st->css.ss.ps, st->eflags, (uint8 *) &a->w[1])) : a->s[0] == 5 ? (sift_agg_fuse_describe(&st->arm, st->sources[0].index ? st->sources[0].index : st->sources[0].heap, !st->sources[0].index, st->sources[0].spec), sift_agg_fuse_arm_add((EState *) a->p[1], &st->arm)) : a->s[0] == 6 ? (void) (a->b[0] = a->b[1] ? sift_agg_fuse_keep((SiftAggFuseCohort *) a->p[1], (Bitmapset *) a->p[2]) : exec_agg_path_avgs_ok(st, ((EState *) a->p[1])->es_snapshot)) : a->s[0] == 7 ? (void) (a->p[2] = sift_agg_fuse_lead((EState *) a->p[1], &st->arm, false, st->explain_only)) : a->s[0] == 8 ? (void) (a->w[1] = st->spec->topk_count ? sift_agg_rows_given_k(st->spec->topk_count, ecx) : 0, a->i[0] = st->spec->rows ? sift_agg_offset_value(st->skip, ecx) : 0) : a->s[0] == 9 ? (a->b[0] ? (void) (st->group = sift_agg_rows_totals_new(st->gcx, st->spec)) : a->b[1] ? sift_agg_par_node_rows(st->par, st->rows, &st->stats) : (void) (st->rows = sift_agg_rows_new(st->gcx, st->spec))) : (void) (st->row_batch = sift_agg_row_batch_new(st->gcx, st->spec, ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist, (EState *) a->p[1]));"),  # single SiftAggFirstRow struct
-    ("host_pg/agg_exec_test_sql.c", "rows = repalloc(rows, (cap *= 2) * sizeof(HeapTuple));"),  # SIFT_TESTING-only SQL helper
-}
 STRING = re.compile(r'"(?:\\.|[^"\\])*"')
 BLOCK_COMMENT = re.compile(r"/\*.*?(\*/|$)")
 STRICT_RULES = ("raw_mwm", "rowbuf_unbudgeted", "rowbuf_notrim")
@@ -164,7 +156,7 @@ def scan(src, allow=None, strict=False):
             budgeted = bool(ROWBUF_BUDGET.search("\n".join(code_of(l) for l in lines)))
             trims = any("sift_mem_release_os" in code_of(l) for l in lines)
             for i, line in enumerate(lines):
-                if "check-memory: allow" in line or (i and "check-memory: allow" in lines[i - 1]) or (rel, line.strip()) in EXTERNAL_BOUNDED_SITES:
+                if "check-memory: allow" in line or (i and "check-memory: allow" in lines[i - 1]):
                     continue
                 code = code_of(line)
                 if code.lstrip().startswith(("/*", "*")):

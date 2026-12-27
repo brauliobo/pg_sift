@@ -2,13 +2,13 @@
 # Format: KIND<TAB>FILE<TAB>SYMBOL<TAB>REASON
 # Never add real C<->Rust ABI mismatches here; fix them in Rust instead.
 const	rust/crates/sift-pg-f2-storage/src/storage/granule/enc_str/mod.rs	SIFT_DICT_MAX	Local granule string-dict cardinality limit (65536), unrelated to BM25 FST byte cap in src/bm25/dict/dict.h
-const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_LT	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_LE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_EQ	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_GE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_NE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_LT	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_LE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_EQ	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_GE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/eval.h
-const	rust/crates/sift-pg-f2-storage/src/storage/l0/delvec/mod.rs	SIFT_DV_BITMAP	Format 2 deletion vector kind, distinct from the Format 1 bitmap flag in src/core/f1/tomb/dv.h
+const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_LT	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_LE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_EQ	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_GE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-f2-agg/src/proj/sort_exec.rs	SPO_NE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_LT	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_LE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_EQ	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-pg-agg-exec/src/f2/proj.rs	SPO_GE	Format 2 projection comparison, distinct from the aggregate filter operator in src/agg/filter/ffi.h
+const	rust/crates/sift-pg-f2-storage/src/storage/l0/delvec/mod.rs	SIFT_DV_BITMAP	Format 2 deletion vector kind, distinct from the Format 1 bitmap flag in src/core/f1/tomb/tomb.h

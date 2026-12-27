@@ -41,7 +41,7 @@ const SIFT_ARR_TEXT: u32 = 1;
 const SIFT_ARR_INT4: u32 = 2;
 const SIFT_ARR_INT8: u32 = 3;
 
-// SiftMonthUnit (`src/agg/unnest/cells.h`)
+// SiftMonthUnit (`src/agg/unnest/ffi.h`)
 const SIFT_MUNIT_MONTH: u32 = 0;
 const SIFT_MUNIT_QUARTER: u32 = 1;
 const SIFT_MUNIT_YEAR: u32 = 2;

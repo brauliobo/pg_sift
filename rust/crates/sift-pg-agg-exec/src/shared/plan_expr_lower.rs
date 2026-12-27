@@ -9,7 +9,7 @@ use sift_pg_base::abi::consts::SIFT_AGG_MAX_COLS;
 
 pub use crate::shared::f1_abi_ws::SIFT_AGG_MAX_MASKS;
 
-/// C-ABI mirror of `SiftAggInMask` (`src/agg/batch_source.h`).
+/// C-ABI mirror of `SiftAggInMask` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggInMask {
@@ -17,7 +17,7 @@ pub struct CSiftAggInMask {
     pub key: *mut c_char,
 }
 
-/// C-ABI mirror of `SiftAggInput` (`src/agg/batch_source.h`).
+/// C-ABI mirror of `SiftAggInput` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggInput {

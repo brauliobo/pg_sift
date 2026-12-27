@@ -175,9 +175,26 @@ static const SiftF1VerifyOps f1a3_verify_ops = {
 };
 SIFT_PG_LEAF(sift_root_pg_predicate, (int32 arg_i320, bool *arg_b0, uint32 arg_u320, uint32 arg_u321, void *arg_p0, void *arg_p1, void *arg_p2, int32 arg_i322, SiftErrBuf *err)) {
 	int32 k = arg_i320;
-	(*arg_b0) = k == 0 ? SearchSysCacheExists1(RELOID, ObjectIdGetDatum(arg_u320)) : k == 1 ? (get_rel_relkind(arg_u320) == RELKIND_RELATION && get_rel_namespace(arg_u320) == arg_u321) : k == 2 ? sift_col_list_has(arg_p0, arg_p1) : k == 3 ? sift_col_paths_redecide(arg_p0) : k == 4 ? sift_scope_stamp_key(arg_p0) : k == 5 ? sift_cschema_same_leaves(arg_p0, arg_p1, RelationGetDescr((Relation) arg_p2)) : k == 6 ? sift_col_def_shape_start(arg_p0, arg_i322) : k == 7 ? sift_col_def_has_kinds(arg_p0) : k == 8 ? list_member_oid(arg_p0, arg_u320) : k == 9 ? sift_cseg_keyed(arg_p1) : k == 10 ? sift_seg_is_wbuf(arg_p1) : sift_tbl_is_table(arg_p0);
+	(*arg_b0) = k == 0 ? SearchSysCacheExists1(RELOID, ObjectIdGetDatum(arg_u320))
+				: k == 1
+					? (get_rel_relkind(arg_u320) == RELKIND_RELATION && get_rel_namespace(arg_u320) == arg_u321)
+				: k == 2  ? sift_col_list_has(arg_p0, arg_p1)
+				: k == 3  ? sift_col_paths_redecide(arg_p0)
+				: k == 4  ? sift_scope_stamp_key(arg_p0)
+				: k == 5  ? sift_cschema_same_leaves(arg_p0, arg_p1, RelationGetDescr((Relation) arg_p2))
+				: k == 6  ? sift_col_def_shape_start(arg_p0, arg_i322)
+				: k == 7  ? sift_col_def_has_kinds(arg_p0)
+				: k == 8  ? list_member_oid(arg_p0, arg_u320)
+				: k == 9  ? sift_cseg_keyed(arg_p1)
+				: k == 10 ? sift_seg_is_wbuf(arg_p1)
+						  : sift_tbl_is_table(arg_p0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_relation, (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i321, int32 *arg_i322, int32 *arg_i323, void **arg_p1, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, bool *arg_b0, bool *arg_b1, bool *arg_b2, bool *arg_b3, bool *arg_b4, bool *arg_b5, uint64 *arg_u640, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_root_pg_relation,
+			 (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
+			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i321, int32 *arg_i322, int32 *arg_i323, void **arg_p1,
+			  void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, bool *arg_b0, bool *arg_b1, bool *arg_b2,
+			  bool *arg_b3, bool *arg_b4, bool *arg_b5, uint64 *arg_u640, SiftErrBuf *err))
+{
 	Relation	rel = arg_p0;
 	(*arg_u320) = RelationGetRelid(rel);
 	(*arg_u321) = rel->rd_locator.relNumber;
@@ -200,19 +217,38 @@ SIFT_PG_LEAF(sift_root_pg_relation, (void *arg_p0, uint32 *arg_u320, uint32 *arg
 	(*arg_b4) = sift_col_is_index(rel);
 	(*arg_b5) = rel->rd_index ? sift_index_ready(rel) : false;
 	(*arg_u640) = rel->rd_rel->relam;
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_format, (int32 arg_i320, void **arg_p1, uint32 arg_u320, int32 *arg_i322, bool arg_b0, void *arg_p0, void *arg_p2, uint32 *arg_u321, uint32 arg_u322, void *arg_p3, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k <= 9)
-		(*arg_p1) = k == 0 ? (void *) format_type_be(arg_u320) : k == 1 ? (void *) get_attname(arg_u320, (AttrNumber) (*arg_i322), arg_b0) : k == 2 ? (void *) sift_col_track_deaf(arg_p0) : k == 3 ? (void *) sift_col_open_heap_briefly(arg_p0, AccessShareLock, arg_p2) : k == 4 ? (void *) sift_col_peer_open(arg_u320) : k == 5 ? (void *) sift_col_index_ref(arg_p0) : k == 6 ? (void *) sift_col_leaf_name(arg_p0, arg_p2) : k == 7 ? (void *) RelationGetIndexList(arg_p0) : k == 8 ? list_nth(arg_p0, (*arg_i322)) : (void *) lcons_oid(arg_u320, get_partition_ancestors(arg_u320));
+		(*arg_p1) = k == 0	 ? (void *) format_type_be(arg_u320)
+					: k == 1 ? (void *) get_attname(arg_u320, (AttrNumber) (*arg_i322), arg_b0)
+					: k == 2 ? (void *) sift_col_track_deaf(arg_p0)
+					: k == 3 ? (void *) sift_col_open_heap_briefly(arg_p0, AccessShareLock, arg_p2)
+					: k == 4 ? (void *) sift_col_peer_open(arg_u320)
+					: k == 5 ? (void *) sift_col_index_ref(arg_p0)
+					: k == 6 ? (void *) sift_col_leaf_name(arg_p0, arg_p2)
+					: k == 7 ? (void *) RelationGetIndexList(arg_p0)
+					: k == 8 ? list_nth(arg_p0, (*arg_i322))
+							 : (void *) lcons_oid(arg_u320, get_partition_ancestors(arg_u320));
 	else if (k <= 15)
-		(k == 10 ? (void) ((*arg_i322) = get_attnum(arg_u320, arg_p0)) : k == 11 ? (void) ((*arg_i322) = list_length(arg_p0)) : k == 12 ? (void) ((*arg_i322) = (int32) sift_col_sketch_columns(arg_p0, (*arg_p1))) : k == 13 ? (void) ((*arg_u321) = get_opcode(get_opfamily_member(arg_u320, arg_u322, arg_u322, (StrategyNumber) (*arg_i322)))) : k == 14 ? (void) ((*arg_u321) = RelationGetNumberOfBlocks(arg_p0)) : (void) ((*arg_u321) = list_nth_oid(arg_p0, (*arg_i322))));
+		(k == 10   ? (void) ((*arg_i322) = get_attnum(arg_u320, arg_p0))
+		 : k == 11 ? (void) ((*arg_i322) = list_length(arg_p0))
+		 : k == 12 ? (void) ((*arg_i322) = (int32) sift_col_sketch_columns(arg_p0, (*arg_p1)))
+		 : k == 13 ? (void) ((*arg_u321) = get_opcode(
+								 get_opfamily_member(arg_u320, arg_u322, arg_u322, (StrategyNumber) (*arg_i322))))
+		 : k == 14 ? (void) ((*arg_u321) = RelationGetNumberOfBlocks(arg_p0))
+				   : (void) ((*arg_u321) = list_nth_oid(arg_p0, (*arg_i322))));
 	else
 		(k == 16 ? sift_col_set_option(arg_p0, arg_p2, arg_p3) : k == 17 ? sift_col_peer_close(arg_p0) : list_free(arg_p0));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_catalog, (int32 arg_i320, bool arg_b0, uint32 arg_u320, bool arg_b3, bool *arg_b1, int32 *arg_i322, bool *arg_b2, double *arg_f640, SiftErrBuf *err)) {
 	int32 k = arg_i320;
-	HeapTuple	tp = arg_b0 ? SearchSysCache1(INDEXRELID, ObjectIdGetDatum(arg_u320)) : arg_b3 ? SearchSysCache2(ATTNUM, ObjectIdGetDatum(arg_u320), Int16GetDatum(k)) : SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(arg_u320), Int16GetDatum(k), BoolGetDatum(false));
+	HeapTuple tp = arg_b0	? SearchSysCache1(INDEXRELID, ObjectIdGetDatum(arg_u320))
+				   : arg_b3 ? SearchSysCache2(ATTNUM, ObjectIdGetDatum(arg_u320), Int16GetDatum(k))
+							: SearchSysCache3(STATRELATTINH, ObjectIdGetDatum(arg_u320), Int16GetDatum(k),
+											  BoolGetDatum(false));
 	(*arg_b1) = HeapTupleIsValid(tp);
 	(*arg_i322) = InvalidAttrNumber;
 	if ((*arg_b1))
@@ -250,7 +286,13 @@ SIFT_PG_LEAF(sift_root_pg_descriptor, (int32 arg_i320, void *arg_p0, bool *arg_b
 		(*arg_p1) = arg_b2 ? (void *) pstrdup(NameStr(a->attname)) : (void *) NameStr(a->attname);
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_options, (int32 arg_i320, void *arg_p0, void **arg_p1, void **arg_p2, int32 *arg_i322, int32 *arg_i323, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, bool *arg_b0, bool *arg_b1, bool *arg_b2, bool *arg_b3, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, void **arg_p7, void **arg_p8, void **arg_p9, void **arg_p10, void **arg_p11, int32 *arg_i324, int32 *arg_i325, bool *arg_b4, bool *arg_b5, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_root_pg_options,
+			 (int32 arg_i320, void *arg_p0, void **arg_p1, void **arg_p2, int32 *arg_i322, int32 *arg_i323,
+			  uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, bool *arg_b0, bool *arg_b1,
+			  bool *arg_b2, bool *arg_b3, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, void **arg_p7,
+			  void **arg_p8, void **arg_p9, void **arg_p10, void **arg_p11, int32 *arg_i324, int32 *arg_i325,
+			  bool *arg_b4, bool *arg_b5, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	Relation	rel = arg_p0;
 	if (k == 0)
@@ -272,7 +314,21 @@ SIFT_PG_LEAF(sift_root_pg_options, (int32 arg_i320, void *arg_p0, void **arg_p1,
 	else if (k == 1)
 	{
 		int32		w = (*arg_i322);
-		(*arg_p1) = (void *) (w == 0 ? sift_col_options_row_key(rel) : w == 1 ? sift_col_options_point_tid_columns(rel) : w == 2 ? sift_col_options_key_order(rel) : w == 3 ? sift_col_options_hll_columns(rel) : w == 4 ? sift_col_options_count_columns(rel) : w == 5 ? sift_col_options_key_cut(rel) : w == 6 ? sift_col_options_preagg(rel) : w == 7 ? sift_col_options_rollup_leaves(rel) : w == 8 ? sift_col_options_rollup_columns(rel) : w == 9 ? sift_col_options_calendar_columns(rel) : w == 10 ? sift_col_options_key_columns(rel) : w == 11 ? sift_col_options_order_array_columns(rel) : w == 12 ? sift_col_options_order_layout(rel) : w == 13 ? sift_col_options_order_array_group(rel) : sift_col_options_sketches(rel));
+		(*arg_p1) = (void *) (w == 0	? sift_col_options_row_key(rel)
+							  : w == 1	? sift_col_options_point_tid_columns(rel)
+							  : w == 2	? sift_col_options_key_order(rel)
+							  : w == 3	? sift_col_options_hll_columns(rel)
+							  : w == 4	? sift_col_options_count_columns(rel)
+							  : w == 5	? sift_col_options_key_cut(rel)
+							  : w == 6	? sift_col_options_preagg(rel)
+							  : w == 7	? sift_col_options_rollup_leaves(rel)
+							  : w == 8	? sift_col_options_rollup_columns(rel)
+							  : w == 9	? sift_col_options_calendar_columns(rel)
+							  : w == 10 ? sift_col_options_key_columns(rel)
+							  : w == 11 ? sift_col_options_order_array_columns(rel)
+							  : w == 12 ? sift_col_options_order_layout(rel)
+							  : w == 13 ? sift_col_options_order_array_group(rel)
+										: sift_col_options_sketches(rel));
 	}
 	else if (k == 2)
 	{
@@ -317,10 +373,20 @@ SIFT_PG_LEAF(sift_root_pg_options, (int32 arg_i320, void *arg_p0, void **arg_p1,
 		(*arg_p1) = (void *) d;
 		(*arg_i322) = d->ncols;
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_directory, (int32 arg_i320, void *arg_p0, bool arg_b0, bool arg_b1, uint32 *arg_u320, void **arg_p1, void **arg_p2, void **arg_p5, int32 *arg_i322, int32 *arg_i323, uint32 *arg_u321, uint32 *arg_u322, uint64 *arg_u640, uint64 *arg_u641, void **arg_p3, void **arg_p4, int32 *arg_i324, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_root_pg_directory,
+			 (int32 arg_i320, void *arg_p0, bool arg_b0, bool arg_b1, uint32 *arg_u320, void **arg_p1,
+			  void **arg_p2, void **arg_p5, int32 *arg_i322, int32 *arg_i323, uint32 *arg_u321, uint32 *arg_u322,
+			  uint64 *arg_u640, uint64 *arg_u641, void **arg_p3, void **arg_p4, int32 *arg_i324, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
-	SiftDirSnapshot *snap = k == 0 ? sift_dir_read(arg_p0) : k == 1 ? sift_col_dir_read(arg_p0, arg_b0) : k == 3 ? (arg_b1 ? sift_dir_read_segs(arg_p0) : sift_col_dir_read_segs(arg_p0, arg_b0)) : k == 5 ? (SiftDirSnapshot *) arg_p0 : NULL;
+	SiftDirSnapshot *snap = k == 0	 ? sift_dir_read(arg_p0)
+							: k == 1 ? sift_col_dir_read(arg_p0, arg_b0)
+							: k == 3
+								? (arg_b1 ? sift_dir_read_segs(arg_p0) : sift_col_dir_read_segs(arg_p0, arg_b0))
+							: k == 5 ? (SiftDirSnapshot *) arg_p0
+									 : NULL;
 	SiftDirSnapshot *sdir = NULL;
 	if (k == 2)
 		sift_col_dir_read_families(arg_p0, &snap, &sdir);
@@ -345,7 +411,8 @@ SIFT_PG_LEAF(sift_root_pg_directory, (int32 arg_i320, void *arg_p0, bool arg_b0,
 		(*arg_p4) = sdir->segs;
 		(*arg_i324) = sdir->nsegs;
 	}
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_stats, (int32 arg_i320, int64 *arg_i640, void *arg_p0, bool *arg_b0, uint32 *arg_u320, uint32 *arg_u321, bool arg_b1, void **arg_p1, int32 *arg_i322, uint64 *arg_u640, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k == 0)
@@ -382,7 +449,11 @@ SIFT_PG_LEAF(sift_root_pg_stats, (int32 arg_i320, int64 *arg_i640, void *arg_p0,
 SIFT_PG_LEAF(sift_root_pg_open, (int32 arg_i320, void **arg_p0, uint32 arg_u320, bool arg_b0, int32 arg_i322, bool arg_b1, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k <= 4)
-		(*arg_p0) = k == 0 ? (void *) sift_col_open_inspect(arg_u320, NULL) : k == 1 ? (void *) relation_open(arg_b0 ? sift_rel_must_exist(arg_u320) : arg_u320, arg_i322) : k == 2 ? (void *) table_open(arg_u320, arg_i322) : k == 3 ? (void *) index_open(arg_u320, arg_i322) : (void *) try_relation_open(arg_u320, arg_i322);
+		(*arg_p0) = k == 0	 ? (void *) sift_col_open_inspect(arg_u320, NULL)
+					: k == 1 ? (void *) relation_open(arg_b0 ? sift_rel_must_exist(arg_u320) : arg_u320, arg_i322)
+					: k == 2 ? (void *) table_open(arg_u320, arg_i322)
+					: k == 3 ? (void *) index_open(arg_u320, arg_i322)
+							 : (void *) try_relation_open(arg_u320, arg_i322);
 	else if (k <= 7)
 		(k == 5 ? relation_close : k == 6 ? index_close : table_close)((*arg_p0), arg_i322);
 	else if (k == 8)
@@ -418,13 +489,27 @@ SIFT_PG_LEAF(sift_root_pg_callbacks, (int32 arg_i320, void *arg_p0, uint64 arg_u
 SIFT_PG_LEAF(sift_root_pg_memory, (int32 arg_i320, void **arg_p2, bool arg_b1, void *arg_p0, void *arg_p1, bool arg_b0, uint64 arg_u640, int64 *arg_i640, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k <= 3)
-		(*arg_p2) = k == 0 ? (arg_b1 ? (void *) sift_mem_allocset_create(arg_p0, arg_p1) : (void *) AllocSetContextCreateInternal(arg_p0 ? arg_p0 : CurrentMemoryContext, arg_p1, arg_b0 ? ALLOCSET_SMALL_MINSIZE : ALLOCSET_DEFAULT_MINSIZE, arg_b0 ? ALLOCSET_SMALL_INITSIZE : ALLOCSET_DEFAULT_INITSIZE, arg_b0 ? ALLOCSET_SMALL_MAXSIZE : ALLOCSET_DEFAULT_MAXSIZE)) : k == 1 ? (void *) sift_cache_create_context_in(CurrentMemoryContext, arg_p1) : k == 2 ? (void *) (arg_b0 ? CurrentMemoryContext : MemoryContextSwitchTo(arg_p0)) : arg_b0 ? (void *) pstrdup(arg_p0) : arg_b1 ? repalloc(arg_p0, (Size) arg_u640) : (pfree(arg_p0), NULL);
+		(*arg_p2) = k == 0	 ? (arg_b1 ? (void *) sift_mem_allocset_create(arg_p0, arg_p1)
+									   : (void *) AllocSetContextCreateInternal(
+											 arg_p0 ? arg_p0 : CurrentMemoryContext, arg_p1,
+											 arg_b0 ? ALLOCSET_SMALL_MINSIZE : ALLOCSET_DEFAULT_MINSIZE,
+											 arg_b0 ? ALLOCSET_SMALL_INITSIZE : ALLOCSET_DEFAULT_INITSIZE,
+											 arg_b0 ? ALLOCSET_SMALL_MAXSIZE : ALLOCSET_DEFAULT_MAXSIZE))
+					: k == 1 ? (void *) sift_cache_create_context_in(CurrentMemoryContext, arg_p1)
+					: k == 2 ? (void *) (arg_b0 ? CurrentMemoryContext : MemoryContextSwitchTo(arg_p0))
+					: arg_b0 ? (void *) pstrdup(arg_p0)
+					: arg_b1 ? repalloc(arg_p0, (Size) arg_u640)
+							 : (pfree(arg_p0), NULL);
 	else if (k == 4)
 		(*arg_i640) = (int64) MemoryContextMemAllocated(arg_p0, arg_b0);
 	else
 		(arg_b0 ? MemoryContextDelete : MemoryContextReset)(arg_p0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_argument, (int32 arg_i320, void *arg_p0, bool *arg_b0, uint32 *arg_u320, bool arg_b1, int64 *arg_i640, bool arg_b2, double *arg_f640, bool arg_b3, bool *arg_b4, bool arg_b5, void **arg_p1, void *arg_p2, int32 arg_i322, void *arg_p3, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_root_pg_argument,
+			 (int32 arg_i320, void *arg_p0, bool *arg_b0, uint32 *arg_u320, bool arg_b1, int64 *arg_i640,
+			  bool arg_b2, double *arg_f640, bool arg_b3, bool *arg_b4, bool arg_b5, void **arg_p1, void *arg_p2,
+			  int32 arg_i322, void *arg_p3, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	if (k == 0)
 	{
@@ -455,7 +540,8 @@ SIFT_PG_LEAF(sift_root_pg_argument, (int32 arg_i320, void *arg_p0, bool *arg_b0,
 		sift_col_emit_clustering_row(arg_p0, (*arg_p1), arg_i322, arg_p2, (*arg_i640), arg_p3, (*arg_b0));
 	else
 		(*arg_b0) = arg_b1 ? (tuplestore_rescan(arg_p0), true) : tuplestore_gettupleslot(arg_p0, true, false, (*arg_p1));
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_limit, (int32 arg_i320, int64 *arg_i641, int64 arg_i640, void *arg_p0, bool arg_b0, int32 arg_i322, void *arg_p1, void *arg_p2, uint32 *arg_u320, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k == 0)
@@ -473,69 +559,15 @@ SIFT_PG_LEAF(sift_root_pg_limit, (int32 arg_i320, int64 *arg_i641, int64 arg_i64
 	else if (k == 1)
 		sift_phase_visit(sift_resource_id(core_cache_eviction, leaf_evict_all_visits, count));
 	else if (k == 2)
-		ereport(arg_b0 ? ERROR : NOTICE, (arg_b0 ? errcode(arg_i322) : 0, errmsg("%s", (const char *) arg_p0), arg_p1 ? errdetail("%s", (const char *) arg_p1) : 0, arg_p2 ? errhint("%s", (const char *) arg_p2) : 0));
+		ereport(arg_b0 ? ERROR : NOTICE, (arg_b0 ? errcode(arg_i322) : 0, errmsg("%s", (const char *) arg_p0),
+										  arg_p1 ? errdetail("%s", (const char *) arg_p1) : 0,
+										  arg_p2 ? errhint("%s", (const char *) arg_p2) : 0));
 	else if (k == 3 && arg_b0)
 		SIFT_CORRUPT((Relation) arg_p0, "%s", (const char *) arg_p1);
 	else if (k == 3)
 		sift_col_option_error(arg_p0, arg_p1, arg_p2);
 	else
 		(*arg_u320) = hash_bytes((const unsigned char *) arg_p0, (int) arg_i322);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i322, void **arg_p0, void **arg_p2, int32 arg_i323, int32 arg_i324, void **arg_p4, void *arg_p3, uint32 *arg_u320, uint64 *arg_u640, uint64 *arg_u641, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k == 0 || k == 1)
-	{
-		SiftColRel *rel = (*arg_p1);
-		if (k == 0)
-		{
-			rel->f1 = palloc0(sizeof(SiftColF1Rel));
-			(*arg_i322) = sift_conn_leaves((*arg_p0), (*arg_p2), arg_i323, arg_i324, rel->f1->conn_found, &rel->f1->nconn);
-		}
-		else
-		{
-			rel->f1->policy = palloc(rel->schema->ncols * sizeof(SiftCcPolicy));
-			sift_col_parse_compression((*arg_p0), (*arg_p2), rel->schema->ncols, rel->f1->policy);
-		}
-	}
-	else if (k == 2)
-		(*arg_p4) = (void *) sift_hll_spec_parse((*arg_p0), (*arg_p1), (*arg_p2), arg_p3);
-	else if (k == 3)
-	{
-		const char *p = (*arg_p0);
-		(*arg_p1) = sift_ident_take(&p, ",");
-		(*arg_p0) = (void *) p;
-	}
-	else if (k == 4 || k == 5)
-		(k == 4 ? (sift_col_alter_reconcile((*arg_p0)), sift_list_lookup_format1((*arg_p0))) : sift_conn_route_check_parents((*arg_p0), (*arg_p1), SIFT_FORMAT_MAJOR));
-	else if (k == 6)
-	{
-		SiftColIndexMeta *m = palloc(sizeof(SiftColIndexMeta));
-		*m = *sift_col_index_defs((*arg_p0));
-		m->cols = sift_col_rel_private((*arg_p0), CurrentMemoryContext)->meta.cols;
-		(*arg_p1) = m;
-		(*arg_p2) = &m->stats;
-		(*arg_u320) = m->heapoid;
-	}
-	else if (k == 7)
-	{
-		SiftColIndexStats *ms = (*arg_p2);
-		BlockNumber rp = RelationGetNumberOfBlocks((*arg_p0));
-		BlockNumber vis = 0;
-		BlockNumber cln = 0;
-		ms->heap_pages = rp;
-		sift_vis_count((*arg_p0), rp, &vis, &cln);
-		ms->allvisible_frac = rp > 0 ? (double) vis / rp : 0;
-		ms->clean_frac = rp > 0 ? (double) cln / ((rp + SIFT_SB_PAGES - 1) / SIFT_SB_PAGES) : 0;
-	}
-	else
-		sift_cwbuf_summary((*arg_p0), (*arg_p1), &(*arg_u640), &(*arg_u641));
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_command, (int32 arg_i320, uint32 *arg_u320, bool *arg_b0, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k < 5)
-		(*arg_u320) = k == 0 ? GetCurrentCommandId(true) : k == 1 ? GetCurrentTransactionId() : k == 2 ? GetCurrentSubTransactionId() : k == 3 ? ReadNextTransactionId() : GetOldestNonRemovableTransactionId(NULL);
-	else
-		(*arg_b0) = TransactionIdIsCurrentTransactionId((*arg_u320));
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_write_buffer, (int32 arg_i320, bool *arg_b0, uint32 *arg_u320, void *arg_p0, int32 arg_i322, void *arg_p1, bool *arg_b1, void *arg_p2, void *arg_p3, void **arg_p4, void *arg_p5, bool *arg_b2, SiftErrBuf *err)) {
 	int32 k = arg_i320;
@@ -571,66 +603,12 @@ SIFT_PG_LEAF(sift_root_pg_write_buffer, (int32 arg_i320, bool *arg_b0, uint32 *a
 		sift_quarantine_run(arg_p0, SIFT_SKIP_WRITE, f1a3_append_held, &f);
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_query, (int32 arg_i320, void *arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, void **arg_p4, bool *arg_b0, bool *arg_b1, uint32 *arg_u320, int32 *arg_i322, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k == 0)
-	{
-		QueryDesc  *qd = arg_p0;
-		PlannedStmt *ps = qd->plannedstmt;
-		(*arg_p1) = qd->estate;
-		(*arg_p2) = ps->planTree;
-		(*arg_p3) = ps->subplans;
-		(*arg_p4) = ps;
-		(*arg_b0) = ps->commandType != CMD_SELECT || ps->hasModifyingCTE;
-		(*arg_b1) = ps->commandType == CMD_DELETE || ps->hasModifyingCTE;
-	}
-	else if (k == 1)
-	{
-		ModifyTable *mt = (arg_p0 != NULL && IsA(arg_p0, ModifyTable)) ? (ModifyTable *) arg_p0 : NULL;
-		(*arg_b0) = mt != NULL && mt->onConflictAction != ONCONFLICT_NONE;
-		(*arg_b1) = mt != NULL && (mt->operation == CMD_UPDATE || mt->operation == CMD_MERGE || mt->onConflictAction == ONCONFLICT_UPDATE);
-		(*arg_u320) = mt != NULL && mt->operation == CMD_INSERT && mt->onConflictAction == ONCONFLICT_UPDATE ? rt_fetch(mt->nominalRelation, ((PlannedStmt *) (*arg_p1))->rtable)->relid : InvalidOid;
-	}
-	else if (k == 2)
-	{
-		PlannedStmt *ps = arg_p0;
-		int			n = sift_result_rel_count(ps);
-		Oid		   *arr = n > 0 ? palloc(n * sizeof(Oid)) : NULL;
-		int			i = 0;
-		if (n > 0)
-			sift_result_rel_collect(ps, arr, i);
-		(*arg_p1) = arr;
-		(*arg_i322) = n;
-	}
-	else if (k == 3)
-	{
-		(*arg_b0) = IsTransactionState() && ActivePortal != NULL;
-		(*arg_b1) = (*arg_b0) && list_length(ActivePortal->stmts) == 1 && !(error_context_stack != NULL && error_context_stack->previous != NULL);
-		(*arg_u320) = InvalidOid;
-		if ((*arg_b1))
-		{
-			PlannedStmt *ps = linitial_node(PlannedStmt, ActivePortal->stmts);
-			if (ps->utilityStmt != NULL && IsA(ps->utilityStmt, CopyStmt) && ((CopyStmt *) ps->utilityStmt)->is_from)
-				(*arg_u320) = RangeVarGetRelid(((CopyStmt *) ps->utilityStmt)->relation, NoLock, true);
-		}
-	}
-	else
-	{
-		Relation	tr = NULL;
-		SysScanDesc sc = sift_host_oid_scan_begin(TriggerRelationId, TriggerRelidNameIndexId, Anum_pg_trigger_tgrelid, (*arg_u320), &tr);
-		HeapTuple	tp;
-		bool		found = false;
-		while (!found && HeapTupleIsValid(tp = systable_getnext(sc)))
-		{
-			int16		t = ((Form_pg_trigger) GETSTRUCT(tp))->tgtype;
-			found = TRIGGER_FOR_BEFORE(t) && !TRIGGER_FOR_ROW(t) && TRIGGER_FOR_INSERT(t);
-		}
-		systable_endscan(sc);
-		table_close(tr, AccessShareLock);
-		(*arg_b0) = found;
-	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_cache, (int32 arg_i320, void **arg_p0, void **arg_p1, void **arg_p2, uint64 *arg_u640, bool *arg_b0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, uint32 *arg_u324, bool arg_b1, int32 arg_i322, int32 *arg_i323, int32 *arg_i324, int32 *arg_i325, bool *arg_b2, void **arg_p3, void *arg_p4, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_root_pg_cache,
+			 (int32 arg_i320, void **arg_p0, void **arg_p1, void **arg_p2, uint64 *arg_u640, bool *arg_b0,
+			  uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323, uint32 *arg_u324, bool arg_b1,
+			  int32 arg_i322, int32 *arg_i323, int32 *arg_i324, int32 *arg_i325, bool *arg_b2, void **arg_p3,
+			  void *arg_p4, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	if (k == 0)
 	{
@@ -735,7 +713,10 @@ SIFT_PG_LEAF(sift_root_pg_cache, (int32 arg_i320, void **arg_p0, void **arg_p1, 
 				((IndexBulkDeleteResult *) (*arg_p2))->tuples_removed += (double) cl;
 		}
 		else if (m <= 4)
-			(*arg_p3) = m == 1 ? (void *) sift_col_dv_settle_begin((*arg_p0)) : m == 2 ? ((*arg_b0) = sift_col_dv_settled((*arg_p0), (*arg_p1), (*arg_u320)), NULL) : m == 3 ? (sift_col_dv_settle_end((*arg_p0)), NULL) : (void *) sift_col_dead_begin((*arg_p0), (*arg_p1), (*arg_p2));
+			(*arg_p3) = m == 1	 ? (void *) sift_col_dv_settle_begin((*arg_p0))
+						: m == 2 ? ((*arg_b0) = sift_col_dv_settled((*arg_p0), (*arg_p1), (*arg_u320)), NULL)
+						: m == 3 ? (sift_col_dv_settle_end((*arg_p0)), NULL)
+								 : (void *) sift_col_dead_begin((*arg_p0), (*arg_p1), (*arg_p2));
 		else if (m == 5)
 			((*arg_b0) ? sift_col_dead_add((*arg_p0), (*arg_u640)) : arg_b1 ? sift_col_dead_note_row((*arg_p0), (*arg_p1), (AttrNumber) (*arg_i323)) : sift_col_dead_end((*arg_p0)));
 		else
@@ -745,66 +726,13 @@ SIFT_PG_LEAF(sift_root_pg_cache, (int32 arg_i320, void **arg_p0, void **arg_p1, 
 			(*arg_b0) = ((IndexBulkDeleteCallback) (*arg_p0))(&tid, (*arg_p1));
 		}
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_owner, (int32 arg_i320, void *arg_p0, void **arg_p1, int64 *arg_i640, bool *arg_b0, bool arg_b1, uint64 arg_u640, void **arg_p2, void **arg_p3, void **arg_p4, int32 arg_i322, int64 arg_i641, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	ResourceOwner saved = CurrentResourceOwner;
-	if (arg_p0 != NULL)
-		CurrentResourceOwner = arg_p0;
-	if (k == 0)
-		(*arg_p1) = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, TUPLESORT_NONE);
-	else if (k == 1)
-		tuplesort_putdatum((*arg_p1), Int64GetDatum((*arg_i640)), false);
-	else if (k == 2)
-		((*arg_b0) ? tuplesort_rescan : arg_b1 ? tuplesort_end : tuplesort_performsort)((*arg_p1));
-	else if (k == 3)
-	{
-		Datum		d = 0;
-		bool		isn = false;
-		(*arg_b0) = tuplesort_getdatum((*arg_p1), true, false, &d, &isn, NULL);
-		(*arg_i640) = DatumGetInt64(d);
-	}
-	else if (k == 4)
-	{
-		AttrNumber	att[] = {1, 2, 3};
-		Oid			ops[] = {Int8LessOperator, Int4LessOperator, Int8LessOperator};
-		Oid			coll[] = {InvalidOid, InvalidOid, InvalidOid};
-		bool		nf[] = {false, false, false};
-		Oid			tps[] = {INT8OID, INT4OID, INT8OID, BYTEAOID};
-		TupleDesc	desc = CreateTemplateTupleDesc(4);
-		bytea	   *img = palloc(VARHDRSZ + (Size) arg_u640);
-		for (int i = 0; i < 4; i++)
-			TupleDescInitEntry(desc, i + 1, "c", tps[i], -1, 0);
-		sift_tupdesc_finalize(desc);
-		SET_VARSIZE(img, VARHDRSZ + (Size) arg_u640);
-		(*arg_p2) = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-		(*arg_p3) = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-		(*arg_p4) = img;
-		(*arg_p1) = tuplesort_begin_heap(desc, 3, att, ops, coll, nf, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, (*arg_b0) ? TUPLESORT_RANDOMACCESS : TUPLESORT_NONE);
-	}
-	else if (k == 5)
-	{
-		TupleTableSlot *put = (*arg_p2);
-		memcpy(VARDATA((bytea *) (*arg_p3)), (*arg_p4), (Size) arg_u640);
-		ExecClearTuple(put);
-		put->tts_values[0] = Int64GetDatum((*arg_i640));
-		put->tts_values[1] = Int32GetDatum(arg_i322);
-		put->tts_values[2] = Int64GetDatum(arg_i641);
-		put->tts_values[3] = PointerGetDatum((*arg_p3));
-		memset(put->tts_isnull, false, 4);
-		ExecStoreVirtualTuple(put);
-		tuplesort_puttupleslot((*arg_p1), put);
-	}
-	else
-	{
-		bool		isn = false;
-		(*arg_b0) = tuplesort_gettupleslot((*arg_p1), true, false, (*arg_p2), NULL);
-		if ((*arg_b0))
-			memcpy((*arg_p3), VARDATA_ANY(DatumGetByteaPP(slot_getattr((*arg_p2), 4, &isn))), (Size) arg_u640);
-	}
-	CurrentResourceOwner = saved;
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_verify, (int32 arg_i320, void **arg_p2, void *arg_p0, void **arg_p1, bool *arg_b0, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, int32 arg_i322, uint64 arg_u640, int64 arg_i640, int64 arg_i641, int64 arg_i642, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_root_pg_verify,
+			 (int32 arg_i320, void **arg_p2, void *arg_p0, void **arg_p1, bool *arg_b0, void **arg_p3,
+			  void **arg_p4, void **arg_p5, void **arg_p6, int32 arg_i322, uint64 arg_u640, int64 arg_i640,
+			  int64 arg_i641, int64 arg_i642, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	if (k == 0)
 	{
@@ -856,8 +784,14 @@ SIFT_PG_LEAF(sift_root_pg_verify, (int32 arg_i320, void **arg_p2, void *arg_p0, 
 	}
 	else
 		((VfyShell *) arg_p0)->snap = (*arg_p1);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_page, (int32 arg_i320, void **arg_p0, uint32 *arg_u320, uint32 *arg_u321, bool *arg_b0, bool arg_b4, int32 *arg_i322, uint64 *arg_u640, uint64 arg_u641, bool *arg_b1, bool arg_b2, void **arg_p1, bool arg_b3, void *arg_p2, void **arg_p3, void **arg_p4, int32 arg_i323, uint32 *arg_u322, uint32 *arg_u323, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_root_pg_page,
+			 (int32 arg_i320, void **arg_p0, uint32 *arg_u320, uint32 *arg_u321, bool *arg_b0, bool arg_b4,
+			  int32 *arg_i322, uint64 *arg_u640, uint64 arg_u641, bool *arg_b1, bool arg_b2, void **arg_p1,
+			  bool arg_b3, void *arg_p2, void **arg_p3, void **arg_p4, int32 arg_i323, uint32 *arg_u322,
+			  uint32 *arg_u323, SiftErrBuf *err))
+{
 	int32 k = arg_i320;
 	if (k == 0)
 	{
@@ -871,7 +805,15 @@ SIFT_PG_LEAF(sift_root_pg_page, (int32 arg_i320, void **arg_p0, uint32 *arg_u320
 		UnlockReleaseBuffer(buf);
 	}
 	else if (k == 1)
-		(arg_b4 ? (void) ((*arg_i322) = DatumGetInt32(FunctionCall2Coll((*arg_p0), (*arg_u320), (Datum) (*arg_u640), (Datum) arg_u641))) : (void) ((*arg_b0) = (*arg_b1) ? DatumGetBool(FunctionCall2Coll((*arg_p0), (*arg_u320), (Datum) (*arg_u640), (Datum) arg_u641)) : arg_b2 ? index_fetch_heap((*arg_p0), (*arg_p1)) : arg_b3 ? index_getnext_slot((*arg_p0), ForwardScanDirection, (*arg_p1)) : sift_conn_record((*arg_p0), (*arg_u320), (Datum) (*arg_u640), (uint16) (*arg_u321), (*arg_p1))));
+		(arg_b4
+			 ? (void) ((*arg_i322) = DatumGetInt32(
+						   FunctionCall2Coll((*arg_p0), (*arg_u320), (Datum) (*arg_u640), (Datum) arg_u641)))
+			 : (void) ((*arg_b0) = (*arg_b1) ? DatumGetBool(FunctionCall2Coll(
+												   (*arg_p0), (*arg_u320), (Datum) (*arg_u640), (Datum) arg_u641))
+								   : arg_b2	 ? index_fetch_heap((*arg_p0), (*arg_p1))
+								   : arg_b3	 ? index_getnext_slot((*arg_p0), ForwardScanDirection, (*arg_p1))
+											 : sift_conn_record((*arg_p0), (*arg_u320), (Datum) (*arg_u640),
+																(uint16) (*arg_u321), (*arg_p1))));
 	else if (k == 2)
 	{
 		TypeCacheEntry *tc = lookup_type_cache((*arg_u320), TYPECACHE_EQ_OPR_FINFO);
@@ -922,7 +864,12 @@ SIFT_PG_LEAF(sift_root_pg_page, (int32 arg_i320, void **arg_p0, uint32 *arg_u320
 	else if (k == 7)
 		((*arg_b0) ? table_index_fetch_end((*arg_p0)) : (*arg_b1) ? ExecDropSingleTupleTableSlot((*arg_p0)) : index_endscan((*arg_p0)));
 	else if (k == 8)
-		(*arg_p1) = (*arg_b0) ? (void *) MakeSingleTupleTableSlot(RelationGetDescr((Relation) (*arg_p0)), &TTSOpsMinimalTuple) : (*arg_b1) ? (void *) table_slot_create((*arg_p0), NULL) : arg_b2 ? (void *) accumArrayResult((*arg_p0), (Datum) (*arg_u640), false, (*arg_u320), (*arg_p1)) : (void *) sift_table_index_fetch_begin((*arg_p0));
+		(*arg_p1) =
+			(*arg_b0)
+				? (void *) MakeSingleTupleTableSlot(RelationGetDescr((Relation) (*arg_p0)), &TTSOpsMinimalTuple)
+			: (*arg_b1) ? (void *) table_slot_create((*arg_p0), NULL)
+			: arg_b2	? (void *) accumArrayResult((*arg_p0), (Datum) (*arg_u640), false, (*arg_u320), (*arg_p1))
+						: (void *) sift_table_index_fetch_begin((*arg_p0));
 	else if (k == 9)
 	{
 		ItemPointerData tid;
@@ -957,4 +904,5 @@ SIFT_PG_LEAF(sift_root_pg_page, (int32 arg_i320, void **arg_p0, uint32 *arg_u320
 		(*arg_b0) = (*arg_i322) == 0 ? sift_test_tombs_at_once : (*arg_i322) == 1 ? sift_test_no_supersede : (*arg_i322) == 2 ? sift_test_supersede_scan : sift_test_col_verify_inval;
 #endif
 	}
-} SIFT_PG_END
+}
+SIFT_PG_END

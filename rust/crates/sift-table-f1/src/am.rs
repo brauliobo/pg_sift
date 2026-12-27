@@ -79,7 +79,7 @@ pub struct AutoDefragState {
     pub settle_horizon: u32,
 }
 
-/// Per-relation Format 1 `sift_table` state (`SiftTblRel` in `src/table/f1/table.h`).
+/// Per-relation Format 1 `sift_table` state (`SiftTblRel` in `src/table/f1/ffi.h`).
 #[derive(Clone, Debug)]
 pub struct F1TableRel {
     pub rel: RelHandle,

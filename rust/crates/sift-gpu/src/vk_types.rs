@@ -1,5 +1,5 @@
 //! Pure-Rust Vulkan compute ABI types, opcodes, chunk/table cache keys,
-//! and job/result descriptors mirroring `src/agg/vk/vk.h` and `src/agg/vk/layout.h`.
+//! and job/result descriptors mirroring `src/agg/vk/vk.h` and `src/agg/vk/vk.h`.
 
 use std::sync::Arc;
 

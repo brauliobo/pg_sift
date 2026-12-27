@@ -6,7 +6,7 @@ use core::ffi::c_void;
 use sift_agg_vexpr::stream_ops::StreamAggSpec;
 use sift_agg_vexpr::stream_ops::StreamValSpec;
 
-/// C-ABI transfer struct for `SiftAggStreamVal` (`src/agg/stream.h`).
+/// C-ABI transfer struct for `SiftAggStreamVal` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamValSpec {
@@ -41,7 +41,7 @@ impl From<&CStreamValSpec> for StreamValSpec {
     }
 }
 
-/// C-ABI transfer struct for `SiftAggStreamAgg` (`src/agg/stream.h`).
+/// C-ABI transfer struct for `SiftAggStreamAgg` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamAggSpec {
@@ -70,7 +70,7 @@ impl From<&CStreamAggSpec> for StreamAggSpec {
     }
 }
 
-/// C-ABI transfer struct for `SiftAggStreamBin` (`src/agg/stream.h`).
+/// C-ABI transfer struct for `SiftAggStreamBin` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamBinSpec {

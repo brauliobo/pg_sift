@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/agg/cost/ffi.h`, `src/agg/cost/card_est.h`,
+//! C-ABI FFI exports for `src/agg/cost/ffi.h`, `src/agg/cost/ffi.h`,
 //! and range-join interval/selectivity kernels (`src/agg/cost/range_join*.c`),
 //! backed by `sift_cost::{model, card_est, card_stats, range_join}`.
 
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_agg_choose_workers(
 }
 
 // ============================================================================
-// 2. Zero-I/O Cardinality Estimator (`src/agg/cost/card_est.h`)
+// 2. Zero-I/O Cardinality Estimator (`src/agg/cost/ffi.h`)
 // ============================================================================
 
 pub use sift_pg_f2_storage::host::SiftCardMcv;

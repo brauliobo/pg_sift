@@ -188,7 +188,13 @@ SiftStatus sift_pg_scope_test_index_get_relation(uint64 u_1, uint64 *u_2, SiftEr
 SiftStatus sift_pg_scope_test_f2s_test_open_share(void **p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = f2s_test_open_share((Oid) u_1)); }
 SiftStatus sift_pg_scope_test_f2s_test_lock_sue(uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(f2s_test_lock_sue((Oid) u_1)); }
 SiftStatus sift_pg_scope_test_relation_open(void **p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = relation_open((Oid) u_1, RowExclusiveLock)); }
-SiftStatus sift_pg_scope_test_f2t_open_col_index(void *p_0, void **p_1, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = f2t_open_col_index((FunctionCallInfo) p_0, u_1 == 0 ? AccessShareLock : u_1 == 1 ? ShareUpdateExclusiveLock : AccessExclusiveLock)); }
+SiftStatus
+sift_pg_scope_test_f2t_open_col_index(void *p_0, void **p_1, uint64 u_1, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY((*p_1) = f2t_open_col_index((FunctionCallInfo) p_0, u_1 == 0	 ? AccessShareLock
+																	  : u_1 == 1 ? ShareUpdateExclusiveLock
+																				 : AccessExclusiveLock));
+}
 SiftStatus sift_pg_scope_test_f2t_open_index(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = f2t_open_index((FunctionCallInfo) p_0, AccessShareLock)); }
 SiftStatus sift_pg_scope_test_inspect_expect(void *p_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_inspect_expect((Oid) u_1, (const char *) p_0, NULL)); }
 SiftStatus sift_pg_scope_test_get_active_snapshot(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_0) = GetActiveSnapshot()); }

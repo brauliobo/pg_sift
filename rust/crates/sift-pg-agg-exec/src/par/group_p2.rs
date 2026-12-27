@@ -1,4 +1,4 @@
-//! Phase 2, finish, overflow drain, and creation for `SiftParGroup` (`src/agg/par/group.h`).
+//! Phase 2, finish, overflow drain, and creation for `SiftParGroup` (`src/agg/par/ffi.h`).
 
 use crate::abi::agg::SIFT_PAR_MAX_THREADS;
 use core::ffi::{c_int, c_void};

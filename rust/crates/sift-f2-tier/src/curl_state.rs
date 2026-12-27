@@ -4,7 +4,7 @@
 
 pub const EASY_POOL_CAP: usize = 16;
 
-// libcurl error codes mirrored from `src/col/f2/tier/curlabi.h`
+// libcurl error codes mirrored from `src/col/f2/tier/ffi.h`
 pub const SC_OK: i32 = 0;
 pub const SC_COULDNT_RESOLVE_HOST: i32 = 6;
 pub const SC_COULDNT_CONNECT: i32 = 7;

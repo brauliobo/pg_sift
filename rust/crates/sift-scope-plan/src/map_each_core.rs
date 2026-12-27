@@ -10,7 +10,7 @@ const OID_FLOAT4: u32 = 700;
 const OID_FLOAT8: u32 = 701;
 const OID_NUMERIC: u32 = 1700;
 
-/// `SiftColType` ordinals (`src/col/api/rel.h`).
+/// `SiftColType` ordinals (`src/col/ffi.h`).
 const COLT_INT2: u32 = 2;
 const COLT_INT4: u32 = 3;
 const COLT_INT8: u32 = 4;
@@ -19,7 +19,7 @@ const COLT_FLOAT8: u32 = 6;
 
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_SUM};
 
-/// Strategy numbers (`access/stratnum.h`, `src/agg/safety.h`).
+/// Strategy numbers (`access/stratnum.h`, `src/agg/engine.h`).
 const BT_LESS: i32 = 1;
 const BT_LESS_EQUAL: i32 = 2;
 const BT_EQUAL: i32 = 3;

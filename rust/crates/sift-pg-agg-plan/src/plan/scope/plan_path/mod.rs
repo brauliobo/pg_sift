@@ -67,7 +67,7 @@ thread_local! {
     static DETACHED_SKIP_PREAGG_OUT: Cell<u64> = const { Cell::new(0) };
 }
 
-/// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopeInputLayout {

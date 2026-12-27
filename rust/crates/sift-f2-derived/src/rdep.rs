@@ -79,7 +79,7 @@ pub fn encode_composite(parts: [Option<&[u8]>; 3]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// 32-byte `SiftRdepDirHdr` mirroring `src/col/f2/rdep.h`.
+/// 32-byte `SiftRdepDirHdr` mirroring `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RdepDirHdr {
@@ -112,7 +112,7 @@ crate::wire_io::impl_le_codec!(RdepDirHdr, RdepDirHdr::WIRE_SIZE, {
     total_bytes,
 });
 
-/// 32-byte `SiftRdepEntry` mirroring `src/col/f2/rdep.h`.
+/// 32-byte `SiftRdepEntry` mirroring `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RdepEntry {

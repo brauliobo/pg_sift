@@ -31,7 +31,7 @@ pub struct CPlanRaiseWalk {
     pub sub_memo: *mut u8,
 }
 
-/// C-ABI prefix of `SiftAggFuseArm` (`src/agg/fuse/fuse.h`).
+/// C-ABI prefix of `SiftAggFuseArm` (`src/agg/fuse/ffi.h`).
 #[repr(C)]
 struct FuseArmPrefix {
     owner: *mut c_void,

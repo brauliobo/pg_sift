@@ -153,7 +153,7 @@ fn close_probe_handles(p: &mut CSiftScopeUnionProbe) -> Result<(), sift_host::Si
     Ok(())
 }
 
-/// Direct C-ABI export of `sift_agg_scope_union_probe_close` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_union_probe_close` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `pr` must be a valid writable `SiftScopeUnionProbe`.
@@ -169,7 +169,7 @@ pub unsafe fn sift_agg_scope_union_probe_close(pr: *mut CSiftScopeUnionProbe) {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_union_probe_open` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_union_probe_open` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `pr` must be a valid writable `SiftScopeUnionProbe`.
@@ -239,7 +239,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_union_probe_has_via_key` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_union_probe_has_via_key` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `pr` and `snap` must be valid pointers.
@@ -272,7 +272,7 @@ pub unsafe fn sift_agg_scope_union_probe_has_via_key(
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_union_probe_has_member` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_union_probe_has_member` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `pr`, `econtext`, and `snap` must be valid pointers.

@@ -142,7 +142,11 @@ F2AS_CALL(sift_f2as_tuple_entry, TupleDescInitEntry(r->p[0], (AttrNumber) r->i32
 F2AS_CALL(sift_f2as_tuple_finalize, sift_tupdesc_finalize(r->p[0]);)
 F2AS_CALL(sift_f2as_slot_create, r->p[1] = MakeSingleTupleTableSlot(r->p[0], r->b[0] ? &TTSOpsMinimalTuple : &TTSOpsVirtual);)
 F2AS_CALL(sift_f2as_slot_drop, ExecDropSingleTupleTableSlot(r->p[0]);)
-F2AS_CALL(sift_f2as_slot_action, (r->i32[1] == 0 ? ExecClearTuple(r->p[0]) : r->i32[1] == 1 ? (void) ExecStoreVirtualTuple(r->p[0]) : r->i32[1] == 2 ? (void) ExecStoreMinimalTuple(r->p[1], r->p[0], false) : r->i32[1] == 3 ? (void) ExecCopySlot(r->p[0], r->p[1]) : slot_getallattrs(r->p[0]));)
+F2AS_CALL(sift_f2as_slot_action, (r->i32[1] == 0   ? ExecClearTuple(r->p[0])
+								  : r->i32[1] == 1 ? (void) ExecStoreVirtualTuple(r->p[0])
+								  : r->i32[1] == 2 ? (void) ExecStoreMinimalTuple(r->p[1], r->p[0], false)
+								  : r->i32[1] == 3 ? (void) ExecCopySlot(r->p[0], r->p[1])
+												   : slot_getallattrs(r->p[0]));)
 F2AS_CALL(sift_f2as_slot_copy, r->p[1] = ExecCopySlotMinimalTuple(r->p[0]);)
 F2AS_CALL(sift_f2as_slot_attr, r->u64[0] = (uint64) slot_getattr(r->p[0], (AttrNumber) r->i32[1], &r->b[0]);)
 F2AS_CALL(sift_f2as_tuple_form, r->p[3] = r->b[0] ? (void *) index_form_tuple(r->p[0], r->p[1], r->p[2]) : (void *) heap_form_tuple(r->p[0], r->p[1], r->p[2]);)
@@ -170,7 +174,11 @@ F2AS_READ(sift_f2as_attr_info,
 F2AS_CALL(sift_f2as_sort_begin, r->p[5] = tuplesort_begin_heap(r->p[0], r->i32[1], r->p[1], r->p[2], r->p[3], r->p[4], r->i32[2], NULL, TUPLESORT_RANDOMACCESS);)
 F2AS_CALL(sift_f2as_sort_put, tuplesort_puttupleslot(r->p[0], r->p[1]);)
 F2AS_CALL(sift_f2as_sort_get, r->b[1] = tuplesort_gettupleslot(r->p[0], r->b[0], false, r->p[1], NULL);)
-F2AS_CALL(sift_f2as_sort_action, (r->i32[1] == 0 ? tuplesort_performsort : r->i32[1] == 1 ? tuplesort_rescan : r->i32[1] == 2 ? tuplesort_markpos : r->i32[1] == 3 ? tuplesort_restorepos : tuplesort_end)(r->p[0]);)
+F2AS_CALL(sift_f2as_sort_action, (r->i32[1] == 0   ? tuplesort_performsort
+								  : r->i32[1] == 1 ? tuplesort_rescan
+								  : r->i32[1] == 2 ? tuplesort_markpos
+								  : r->i32[1] == 3 ? tuplesort_restorepos
+												   : tuplesort_end)(r->p[0]);)
 
 F2AS_CALL(sift_f2as_index_scan,
 	IndexScanDesc sc = RelationGetIndexScan(r->p[0], r->i32[1], r->i32[2]);
@@ -297,7 +305,17 @@ F2AS_CALL(sift_f2as_array_make, r->p[1] = construct_array(r->p[0], r->i32[1], r-
 F2AS_CALL(sift_f2as_key_value, key_value(r->u32[0], -1, (Datum) r->u64[0], r->p[0]);)
 F2AS_CALL(sift_f2as_numeric_datum, r->u64[0] = (uint64) NumericGetDatum(DatumGetNumeric((Datum) r->u64[0]));)
 
-F2AS_CALL(sift_f2as_type_oid, r->u32[1] = r->i32[1] == 0 ? getBaseType(r->u32[0]) : r->i32[1] == 1 ? exprType(r->p[0]) : r->i32[1] == 2 ? get_commutator(r->u32[0]) : r->i32[1] == 3 ? get_negator(r->u32[0]) : r->i32[1] == 4 ? get_opcode(r->u32[0]) : r->i32[1] == 5 ? get_opclass_family(r->u32[0]) : r->i32[1] == 6 ? get_opclass_input_type(r->u32[0]) : r->i32[1] == 7 ? GetDefaultOpClass(r->u32[0], BTREE_AM_OID) : r->i32[1] == 8 ? sift_default_btree_opclass(r->u32[0]) : r->i32[1] == 9 ? sift_default_btree_opfamily(r->u32[0]) : get_array_type(r->u32[0]);)
+F2AS_CALL(sift_f2as_type_oid, r->u32[1] = r->i32[1] == 0   ? getBaseType(r->u32[0])
+										  : r->i32[1] == 1 ? exprType(r->p[0])
+										  : r->i32[1] == 2 ? get_commutator(r->u32[0])
+										  : r->i32[1] == 3 ? get_negator(r->u32[0])
+										  : r->i32[1] == 4 ? get_opcode(r->u32[0])
+										  : r->i32[1] == 5 ? get_opclass_family(r->u32[0])
+										  : r->i32[1] == 6 ? get_opclass_input_type(r->u32[0])
+										  : r->i32[1] == 7 ? GetDefaultOpClass(r->u32[0], BTREE_AM_OID)
+										  : r->i32[1] == 8 ? sift_default_btree_opclass(r->u32[0])
+										  : r->i32[1] == 9 ? sift_default_btree_opfamily(r->u32[0])
+														   : get_array_type(r->u32[0]);)
 F2AS_CALL(sift_f2as_strategy, r->i32[1] = get_op_opfamily_strategy(r->u32[0], r->u32[1]);)
 F2AS_CALL(sift_f2as_op_properties, get_op_opfamily_properties(r->u32[0], r->u32[1], false, &r->i32[1], &r->u32[2], &r->u32[3]);)
 F2AS_CALL(sift_f2as_family_member, r->u32[3] = get_opfamily_member(r->u32[0], r->u32[1], r->u32[2], (int16) r->i32[1]);)
@@ -318,14 +336,30 @@ F2AS_CALL(sift_f2as_private_strategy, r->i32[1] = sift_agg_qual_private_strategy
 F2AS_CALL(sift_f2as_comparable, r->b[0] = r->b[1] ? sift_text_bytes_equal(r->u32[0]) : sift_int_pair(r->u32[0], r->u32[1]);)
 F2AS_CALL(sift_f2as_attr_type, get_atttypetypmodcoll(r->u32[0], (AttrNumber) r->i32[1], &r->u32[1], &r->i32[2], &r->u32[2]);)
 F2AS_CALL(sift_f2as_attr_number, r->i32[1] = get_attnum(r->u32[0], r->p[0]);)
-F2AS_CALL(sift_f2as_catalog_name, r->p[1] = r->i32[1] == 0 ? (void *) get_rel_name(r->u32[0]) : r->i32[1] == 1 ? (void *) get_attname(r->u32[0], (AttrNumber) r->i32[2], false) : r->i32[1] == 2 ? (void *) quote_identifier(r->p[0]) : r->i32[1] == 3 ? (void *) quote_qualified_identifier(get_namespace_name(get_rel_namespace(r->u32[0])), get_rel_name(r->u32[0])) : (void *) quote_literal_cstr(r->p[0]);)
+F2AS_CALL(sift_f2as_catalog_name,
+		  r->p[1] = r->i32[1] == 0	 ? (void *) get_rel_name(r->u32[0])
+					: r->i32[1] == 1 ? (void *) get_attname(r->u32[0], (AttrNumber) r->i32[2], false)
+					: r->i32[1] == 2 ? (void *) quote_identifier(r->p[0])
+					: r->i32[1] == 3
+						? (void *) quote_qualified_identifier(get_namespace_name(get_rel_namespace(r->u32[0])),
+															  get_rel_name(r->u32[0]))
+						: (void *) quote_literal_cstr(r->p[0]);)
 F2AS_CALL(sift_f2as_col_type, r->u32[1] = (uint32) sift_col_type_of_oid(r->u32[0]);)
 
-F2AS_READ(sift_f2as_node_info,
-	const Node *n = r->p[0];
-	if (n != NULL)
-	{
-		r->i32[1] = IsA(n, OpExpr) ? 1 : IsA(n, FuncExpr) ? 2 : IsA(n, Var) ? 3 : IsA(n, Const) ? 4 : is_orclause(n) ? 5 : is_andclause(n) ? 6 : IsA(n, NullTest) ? 7 : IsA(n, ScalarArrayOpExpr) ? 8 : IsA(n, CaseExpr) ? 9 : IsA(n, CoerceViaIO) ? 10 : IsA(n, CustomPath) ? 11 : 0;
+F2AS_READ(
+	sift_f2as_node_info, const Node *n = r->p[0]; if (n != NULL) {
+		r->i32[1] = IsA(n, OpExpr)				? 1
+					: IsA(n, FuncExpr)			? 2
+					: IsA(n, Var)				? 3
+					: IsA(n, Const)				? 4
+					: is_orclause(n)			? 5
+					: is_andclause(n)			? 6
+					: IsA(n, NullTest)			? 7
+					: IsA(n, ScalarArrayOpExpr) ? 8
+					: IsA(n, CaseExpr)			? 9
+					: IsA(n, CoerceViaIO)		? 10
+					: IsA(n, CustomPath)		? 11
+												: 0;
 		if (r->i32[1] == 1)
 			(r->u32[0] = ((const OpExpr *) n)->opno, r->u32[1] = ((const OpExpr *) n)->inputcollid, r->p[1] = ((const OpExpr *) n)->args);
 		else if (r->i32[1] == 2)
@@ -364,8 +398,7 @@ F2AS_READ(sift_f2as_node_info,
 			(r->u32[0] = ((const CoerceViaIO *) n)->resulttype, r->p[1] = ((const CoerceViaIO *) n)->arg);
 		else if (r->i32[1] == 11)
 			r->p[1] = (void *) ((const CustomPath *) n)->methods;
-	}
-)
+	})
 F2AS_READ(sift_f2as_rel_info,
 	const RelOptInfo *rel = r->p[0];
 	r->p[1] = rel->indexlist;

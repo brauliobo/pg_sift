@@ -513,7 +513,11 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_spool, (int64 arg_i0, void *arg_p0, void **arg_p1
 	else if (sub == 7)
 		(*arg_u1) = ((SiftPositionRead) arg_p0) ((*arg_p1), (uint8 *) arg_p2, (size_t) arg_u0);
 } BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_limits, (int64 arg_i0, int64 *arg_i1, int64 *arg_i2, int64 *arg_i3, int64 *arg_i4, int64 *arg_i5, int64 *arg_i6, uint64 *arg_u0, bool *arg_b0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint64 *arg_u4, uint64 *arg_u5, SiftErrBuf *err)) {
+BM25_RUNTIME_LEAF(sift_bm25_pg_limits,
+				  (int64 arg_i0, int64 *arg_i1, int64 *arg_i2, int64 *arg_i3, int64 *arg_i4, int64 *arg_i5,
+				   int64 *arg_i6, uint64 *arg_u0, bool *arg_b0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3,
+				   uint64 *arg_u4, uint64 *arg_u5, SiftErrBuf *err))
+{
 	int sub = (int) arg_i0;
 	int			k = (int) (*arg_i1);
 
@@ -574,7 +578,8 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_limits, (int64 arg_i0, int64 *arg_i1, int64 *arg_
 				sift_phase_visit(ids[(*arg_u0)]);
 		}
 	}
-} BM25_RUNTIME_END
+}
+BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_bm25_pg_corrupt, (int64 arg_i0, void *arg_p0, uint64 arg_u0, void *arg_p1, uint64 arg_u1, uint64 arg_u2, uint64 arg_u3, uint64 arg_u4, double arg_f0, SiftErrBuf *err)) {
 	int sub = (int) arg_i0;
 	if (sub == 0)
@@ -648,7 +653,11 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_query, (int64 arg_i0, int64 *arg_i1, void *arg_p2
 	else if (sub == 3)
 		(*arg_b0) = sift_tidbridge_intersect_pages((const SiftTidBridgeSB *) (*arg_p0), (const uint64 *) (*arg_p1), (uint64 *) arg_p2);
 } BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_parallel, (int64 arg_i0, void **arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, void **arg_p4, void **arg_p5, void **arg_p6, void **arg_p7, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint64 *arg_u4, uint64 *arg_u5, int64 arg_i1, double *arg_f0, SiftErrBuf *err)) {
+BM25_RUNTIME_LEAF(sift_bm25_pg_parallel,
+				  (int64 arg_i0, void **arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, void **arg_p4,
+				   void **arg_p5, void **arg_p6, void **arg_p7, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2,
+				   uint64 *arg_u3, uint64 *arg_u4, uint64 *arg_u5, int64 arg_i1, double *arg_f0, SiftErrBuf *err))
+{
 	int sub = (int) arg_i0;
 	SiftParShared *sh = (SiftParShared *) (*arg_p0);
 
@@ -673,14 +682,30 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_parallel, (int64 arg_i0, void **arg_p0, void **ar
 	{
 		switch (arg_i1)
 		{
-			case 0: SpinLockInit((slock_t *) (*arg_p0)); break;
-			case 1: SpinLockAcquire((slock_t *) (*arg_p0)); break;
-			case 2: SpinLockRelease((slock_t *) (*arg_p0)); break;
-			case 3: ConditionVariableInit((ConditionVariable *) (*arg_p0)); break;
-			case 4: ConditionVariablePrepareToSleep((ConditionVariable *) (*arg_p0)); break;
-			case 5: ConditionVariableSleep((ConditionVariable *) (*arg_p0), WAIT_EVENT_PARALLEL_FINISH); break;
-			case 6: ConditionVariableCancelSleep(); break;
-			case 7: ConditionVariableBroadcast((ConditionVariable *) (*arg_p0)); break;
+			case 0:
+				SpinLockInit((slock_t *) (*arg_p0));
+				break;
+			case 1:
+				SpinLockAcquire((slock_t *) (*arg_p0));
+				break;
+			case 2:
+				SpinLockRelease((slock_t *) (*arg_p0));
+				break;
+			case 3:
+				ConditionVariableInit((ConditionVariable *) (*arg_p0));
+				break;
+			case 4:
+				ConditionVariablePrepareToSleep((ConditionVariable *) (*arg_p0));
+				break;
+			case 5:
+				ConditionVariableSleep((ConditionVariable *) (*arg_p0), WAIT_EVENT_PARALLEL_FINISH);
+				break;
+			case 6:
+				ConditionVariableCancelSleep();
+				break;
+			case 7:
+				ConditionVariableBroadcast((ConditionVariable *) (*arg_p0));
+				break;
 		}
 	}
 	else if (sub == 2)
@@ -706,4 +731,5 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_parallel, (int64 arg_i0, void **arg_p0, void **ar
 		else if (arg_i1 == 2)
 			sift_bound_raise((SiftAtomicBound *) (*arg_p0), sift_bound_key_f32((float4) (*arg_f0)));
 	}
-} BM25_RUNTIME_END
+}
+BM25_RUNTIME_END

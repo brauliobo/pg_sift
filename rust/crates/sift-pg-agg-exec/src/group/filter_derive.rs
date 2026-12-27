@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/int.h`, replacing `src/agg/group/filter.c` (181 LOC)
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/filter.c` (181 LOC)
 //! and `src/agg/group/derive.c` (81 LOC).
 
 use crate::filter::pivot::{

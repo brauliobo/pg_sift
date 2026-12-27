@@ -69,7 +69,7 @@ pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;
 
 pub(crate) use sift_pg_agg_exec::shared::plan_fuse_scope::CSiftF2TimeWin;
 
-/// C-ABI mirror of `SiftF2Spans` (`src/col/f2/marks.h`, 136 bytes).
+/// C-ABI mirror of `SiftF2Spans` (`src/col/f2/ffi.h`, 136 bytes).
 pub(crate) use sift_pg_base::abi::sift_types::CSiftF2Spans;
 
 /// C-ABI mirror of `F2MorselCursor` (`src/col/f2/agg/scan_int.h`, 16 bytes).

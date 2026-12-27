@@ -69,7 +69,7 @@ pub struct SiftPreaggGranCount {
 
 const _: () = assert!(size_of::<SiftPreaggGranCount>() == 8);
 
-/// C-ABI mirror of `SiftPreaggFamilyMetaHdr` in `src/col/f2/preagg/family_meta.h` (32 bytes).
+/// C-ABI mirror of `SiftPreaggFamilyMetaHdr` in `src/col/f2/preagg/ffi.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggFamilyMetaHdr {
@@ -86,7 +86,7 @@ pub struct SiftPreaggFamilyMetaHdr {
 
 const _: () = assert!(size_of::<SiftPreaggFamilyMetaHdr>() == 32);
 
-/// C-ABI mirror of `SiftPreaggCubeMeta` in `src/col/f2/preagg/family_meta.h` (72 bytes).
+/// C-ABI mirror of `SiftPreaggCubeMeta` in `src/col/f2/preagg/ffi.h` (72 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggCubeMeta {
@@ -112,7 +112,7 @@ pub struct SiftPreaggCubeMeta {
 
 const _: () = assert!(size_of::<SiftPreaggCubeMeta>() == 72);
 
-/// C-ABI mirror of `SiftPreaggFamilyMeta` in `src/col/f2/preagg/family_meta.h`.
+/// C-ABI mirror of `SiftPreaggFamilyMeta` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggFamilyMeta {
@@ -120,7 +120,7 @@ pub struct SiftPreaggFamilyMeta {
     pub cube: [SiftPreaggCubeMeta; SIFT_PREAGG_MAX_CUBES],
 }
 
-/// C-ABI mirror of `SiftPreaggRouteInput` in `src/col/f2/preagg/family_meta.h`.
+/// C-ABI mirror of `SiftPreaggRouteInput` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggRouteInput {

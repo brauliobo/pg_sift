@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/filter/eval.h`, replacing `src/agg/filter/eval.c` (602 LOC).
+//! Live C-ABI exports for `src/agg/filter/ffi.h`, replacing `src/agg/filter/eval.c` (602 LOC).
 //!
 //! Backed by `sift_vec::float_ord::cmp_f64_pg` and `crate::shred::sift_like_shape_holds`.
 //! PG `SPK_NUM` numeric comparison/hashing calls `SIFT_HOST_TRY`-wrapped trampolines in
@@ -29,7 +29,7 @@ use crate::abi::vec::CSiftGranuleDict;
 
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 
-// `SiftPredOp` (`src/agg/filter/eval.h`).
+// `SiftPredOp` (`src/agg/filter/ffi.h`).
 const FILTER_SPO_EQ: u32 = 0;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_GT;
@@ -45,7 +45,7 @@ use sift_pg_base::abi::consts::SPO_IS_NULL;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPO_NOT_NULL;
 
-// `SiftPredKind` (`src/agg/filter/eval.h`).
+// `SiftPredKind` (`src/agg/filter/ffi.h`).
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::SPK_F64;
 #[allow(unused_imports)]
@@ -55,7 +55,7 @@ use sift_pg_base::abi::consts::SPK_STR;
 const SPK_NUM: u32 = 3;
 const SPK_WIDE: u32 = 4;
 
-/// C-ABI mirror of `SiftPredStr` (`src/agg/filter/eval.h`).
+/// C-ABI mirror of `SiftPredStr` (`src/agg/filter/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPredStr {
@@ -63,7 +63,7 @@ pub struct CSiftPredStr {
     pub len: u32,
 }
 
-/// C-ABI mirror of `SiftPredValue` (`src/agg/filter/eval.h`, size 16, align 8).
+/// C-ABI mirror of `SiftPredValue` (`src/agg/filter/ffi.h`, size 16, align 8).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CSiftPredValue {
@@ -91,7 +91,7 @@ impl CSiftPredValue {
     }
 }
 
-/// C-ABI mirror of `SiftInSet` (`src/agg/filter/eval.h`, size 32).
+/// C-ABI mirror of `SiftInSet` (`src/agg/filter/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftInSet {
@@ -105,7 +105,7 @@ pub struct CSiftInSet {
     pub has_nan: bool,
 }
 
-/// C-ABI mirror of `SiftPred` (`src/agg/filter/eval.h`, size 128).
+/// C-ABI mirror of `SiftPred` (`src/agg/filter/ffi.h`, size 128).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPred {
@@ -122,7 +122,7 @@ pub struct CSiftPred {
     pub empty_array: bool,
 }
 
-/// C-ABI mirror of `SiftClause` (`src/agg/filter/eval.h`, size 2056).
+/// C-ABI mirror of `SiftClause` (`src/agg/filter/ffi.h`, size 2056).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftClause {

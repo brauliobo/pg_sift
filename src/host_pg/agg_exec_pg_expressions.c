@@ -1,4 +1,5 @@
 #include "postgres.h"
+#include "agg/pg/strictness.h"
 #include "host_pg/agg_exec_pg_ile.h"
 static bool
 ile_list_child(Node *n, List **out)
@@ -513,7 +514,7 @@ sift_ile_expression(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrB
 			  : arg1 == 4 ? (check_stack_depth(), 0)
 			  : arg1 == 11 ? (list_free(P(List, arg0)), 0)
 			  : arg1 == 2  ? U(eval_const_expressions(NULL, P(Node, arg0)))
-			  : arg1 == 3  ? contain_nonstrict_functions(P(Node, arg0))
+			  : arg1 == 3  ? sift_pg_expr_nonstrict(P(Node, arg0))
 			  : arg1 == 5  ? IsInParallelMode()
 			  : arg1 == 6  ? IsTransactionState()
 			  : arg1 == 7  ? bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2))

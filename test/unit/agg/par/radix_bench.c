@@ -103,8 +103,17 @@ b_distinct(void *arg, const SiftParDistinctRow *row)
 static Outcome
 run_once(const Work *w, const void *data, uint32 workers)
 {
-	const SiftParGroupSpec sp = {.nk = w->kind == 's' ? 1 : w->kind == 'm' ? w->kw + 1 : w->kw,.strs = w->kind == 's' ? 1 : w->kind == 'm' ? 1 << w->kw : 0,.nsum = w->nsum,
-		.key1_u32 = w->key1_u32,.topk = w->topk,.order = 0,.desc = w->desc};
+	const SiftParGroupSpec sp = {.nk = w->kind == 's'	? 1
+									   : w->kind == 'm' ? w->kw + 1
+														: w->kw,
+								 .strs = w->kind == 's'	  ? 1
+										 : w->kind == 'm' ? 1 << w->kw
+														  : 0,
+								 .nsum = w->nsum,
+								 .key1_u32 = w->key1_u32,
+								 .topk = w->topk,
+								 .order = 0,
+								 .desc = w->desc};
 	BCtx		c = {.src = {data, &sp}};
 	const size_t state = (size_t) ROWS * 80 / workers + (64 << 20);
 	SiftParArenas *ar;

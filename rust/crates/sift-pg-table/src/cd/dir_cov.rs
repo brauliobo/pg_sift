@@ -17,7 +17,7 @@ use crate::host_helpers::{si_append, si_pad};
 use sift_pg_base::c_host::sift_host_stringinfo_len;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI layout matching `SiftParCdViewHdr` (`src/table/f2/col_delta/dir_cov.h`, 16 bytes).
+/// C-ABI layout matching `SiftParCdViewHdr` (`src/table/f2/col_delta/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParCdViewHdr {

@@ -1,4 +1,4 @@
-//! Thin C-ABI shim for derived string/extract expressions (`src/agg/expr/str.h`),
+//! Thin C-ABI shim for derived string/extract expressions (`src/agg/expr/pg.h`),
 //! backed by safe `sift_agg_vexpr::{str_ops, ext_ops}`.
 
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -43,7 +43,7 @@ pub struct CSiftAggDerive {
     pub utf8: bool,
 }
 
-/// C-ABI mirror of `SiftVxOut` in `src/agg/expr/str.h`.
+/// C-ABI mirror of `SiftVxOut` in `src/agg/expr/pg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVxOut {

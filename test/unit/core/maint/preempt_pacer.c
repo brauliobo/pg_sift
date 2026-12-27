@@ -31,7 +31,13 @@ void sift_horizon_ring_init(SiftStandbyHorizon *r) { memset(r, 0, sizeof(*r)); }
 static TimestampTz host_now(void) { return clock_now; }
 static int host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
-static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; last_spawn_db = db; return spawn_ok; }
+static bool
+host_spawn(Oid db, SiftMaintTicket t)
+{
+	spawns++;
+	last_spawn_db = db;
+	return spawn_ok;
+}
 static void host_wake(int procno) {}
 static bool
 host_defer_cold(Oid db)
@@ -888,5 +894,10 @@ main(void)
 }
 
 #ifdef SIFT_TESTING
-void sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id) { (void) w; (void) part_id; }
+void
+sift_maint_test_watch_attempt(SiftMaintTestWatch *w, uint64 part_id)
+{
+	(void) w;
+	(void) part_id;
+}
 #endif

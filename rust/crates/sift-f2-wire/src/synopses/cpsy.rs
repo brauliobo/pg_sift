@@ -103,7 +103,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-/// 16-byte joint column NDV entry mirroring `SiftCardJoint` in `src/agg/cost/card_est.h`.
+/// 16-byte joint column NDV entry mirroring `SiftCardJoint` in `src/agg/cost/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct SiftCardJoint {

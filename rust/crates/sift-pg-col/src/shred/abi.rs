@@ -1,8 +1,7 @@
 //! Live C-ABI cutover for `src/col/shred/shred.c` (`sift_shred_*` state machine).
 //!
 //! Compiled under both `host-pg` and `host-embed`. On PostgreSQL, fallible entry
-//! points are invoked through thin `SIFT_RS_CALL` trampolines in
-//! `src/col/shred/shred_pg.c` so `ereport(ERROR)` never unwinds across Rust.
+//! points are invoked through thin `SIFT_RS_CALL` trampolines so `ereport(ERROR)` never unwinds across Rust.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

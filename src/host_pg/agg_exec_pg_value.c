@@ -375,6 +375,8 @@ sift_ca_procedure(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool flag4
 	SIFT_HOST_TRY(err, status)
 	{
 		HeapTuple t = SearchSysCache1(PROCOID, ObjectIdGetDatum((*oid1)));
+		if (!HeapTupleIsValid(t))
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("function %u does not exist", *oid1)));
 		Form_pg_proc p = (Form_pg_proc)GETSTRUCT(t);
 		char *src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, t, Anum_pg_proc_prosrc));
 		bool r =

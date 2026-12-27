@@ -30,7 +30,7 @@ pub use crate::wbuf_read::{
     WbufDecodedRec, WbufStream, wbuf_dir_masks, wbuf_lookup, wbuf_read_records, wbuf_verify,
 };
 
-/// Record flags (`src/col/f1/wbuf/int.h`).
+/// Record flags (`src/col/f1/ffi.h`).
 pub const SIFT_COLR_DELETED: u16 = 0x0001;
 pub const SIFT_COLR_CONT: u16 = 0x0002;
 pub const SIFT_COLR_XMIN: u16 = 0x0004;

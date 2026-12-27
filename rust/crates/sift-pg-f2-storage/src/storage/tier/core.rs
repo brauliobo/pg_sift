@@ -19,7 +19,7 @@ pub const SIFT_TIER_E_IO: i32 = 5;
 pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
 pub const SIFT_TIER_E_TOO_LARGE: i32 = 9;
 
-/// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/tier.h`.
+/// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTierErrC {

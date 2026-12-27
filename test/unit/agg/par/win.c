@@ -129,8 +129,18 @@ make_spec(SiftParWinSpec *sp, SiftVecType *argtype)
 		const int	kind = rnd(12);
 
 		*fn = (SiftWinFuncSpec) {0};
-		fn->kind = kind == 0 ? SWIN_ROW_NUMBER : kind == 1 ? SWIN_RANK : kind == 2 ? SWIN_DENSE_RANK : kind == 3 ? SWIN_LAG : kind == 4 ? SWIN_LEAD :
-			kind == 5 ? SWIN_FIRST_VALUE : kind == 6 ? SWIN_COUNT_STAR : kind == 7 ? SWIN_COUNT : kind == 8 ? SWIN_SUM : kind == 9 ? SWIN_AVG : kind == 10 ? SWIN_MIN : SWIN_MAX;
+		fn->kind = kind == 0	? SWIN_ROW_NUMBER
+				   : kind == 1	? SWIN_RANK
+				   : kind == 2	? SWIN_DENSE_RANK
+				   : kind == 3	? SWIN_LAG
+				   : kind == 4	? SWIN_LEAD
+				   : kind == 5	? SWIN_FIRST_VALUE
+				   : kind == 6	? SWIN_COUNT_STAR
+				   : kind == 7	? SWIN_COUNT
+				   : kind == 8	? SWIN_SUM
+				   : kind == 9	? SWIN_AVG
+				   : kind == 10 ? SWIN_MIN
+								: SWIN_MAX;
 		fn->arg_type = pick_type(fn->kind == SWIN_AVG);
 		argtype[f] = fn->arg_type;
 		if (fn->kind >= SWIN_COUNT_STAR)

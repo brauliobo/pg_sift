@@ -1,5 +1,5 @@
 //! C-ABI FFI cutover for `src/col/f2/sink/ext_slice.c` + shared `SiftF2Pull` ABI helpers
-//! (`src/col/f2/sink/ext_int.h`, `ext.h`).
+//! (`src/col/f2/ffi.h`, `ext.h`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;

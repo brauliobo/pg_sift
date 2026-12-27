@@ -24,10 +24,10 @@ const LATCH_WRITING: u32 = 1;
 const LATCH_SET: u32 = 2;
 
 // ============================================================================
-// 1. Arena & Error Latch (`src/core/par/arena.h`)
+// 1. Arena & Error Latch (`src/core/par/portable.h`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftArena` in `src/core/par/arena.h`.
+/// C-ABI mirror of `SiftArena` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CShmArena {
@@ -78,7 +78,7 @@ pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize)
     p
 }
 
-/// C-ABI mirror of `SiftErr` in `src/core/par/arena.h`.
+/// C-ABI mirror of `SiftErr` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CShmErr {
@@ -89,7 +89,7 @@ pub struct CShmErr {
     pub msg: [u8; 96],
 }
 
-/// C-ABI mirror of `SiftErrLatch` in `src/core/par/arena.h`.
+/// C-ABI mirror of `SiftErrLatch` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CShmErrLatch {
@@ -199,13 +199,13 @@ pub unsafe extern "C" fn sift_err_fill(
 }
 
 // ============================================================================
-// 2. Parallel Top-K Heap & Atomic Bound (`src/core/par/topk.h`)
+// 2. Parallel Top-K Heap & Atomic Bound (`src/core/par/portable.h`)
 // ============================================================================
 
 pub type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 pub type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CParTopK) -> bool;
 
-/// C-ABI mirror of `SiftParTopK` in `src/core/par/topk.h`.
+/// C-ABI mirror of `SiftParTopK` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParTopK {
@@ -219,7 +219,7 @@ pub struct CParTopK {
     pub ctx: *const c_void,
 }
 
-/// C-ABI mirror of `SiftAtomicBound` in `src/core/par/topk.h`.
+/// C-ABI mirror of `SiftAtomicBound` in `src/core/par/portable.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAtomicBound {
@@ -550,7 +550,7 @@ pub extern "C" fn sift_bound_f32(key: u64) -> f32 {
 }
 
 // ============================================================================
-// 3. 64-Partition Software Write-Combining Radix Streams (`src/core/par/radix.h`)
+// 3. 64-Partition Software Write-Combining Radix Streams (`src/core/par/portable.h`)
 // ============================================================================
 
 #[repr(C)]

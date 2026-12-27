@@ -48,16 +48,16 @@
 	  "inputs to one BM25 merge", "select a smaller group", "-", 1) \
 	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/maint/int.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 1) \
-	X(skip_pending, "GORD_PEND_MAX", "col/f1/amscan/ord_merge_int.h", 1048576, "entries", \
+	X(skip_pending, "GORD_PEND_MAX", "rust/crates/sift-pg-f1/src/amscan/ord_merge_cut_group.rs", 1048576, "entries", \
 	  "the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked", \
 	  "the entries the skip leaves are read one by one, as without the skip (the rows are the same)", "-", 1) \
-	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "col/f1/gorder/gorder.h", 115, "percent", \
+	X(gord_seek_pct, "SIFT_CGORD_SEEK_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 115, "percent", \
 	  "the bytes a seekable chunk of an order array (a fence key every 32 entries) may take, against the plain chunk of the same entries: the writer keeps the seekable form of a chunk up to this; 0 writes none", \
 	  "the chunk is written plain and read by the old walk (the rows are the same)", "-", 1) \
-	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "col/f1/gorder/gorder.h", 75, "percent", \
+	X(gord_pos_pct, "SIFT_CGORD_POS_MAX_PCT", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 75, "percent", \
 	  "the bytes a positional chunk of a grouped order array (its entries as positions in the plain order of the leaf, read through it) may take, against the other form of the same entries: the writer keeps the positional form of a chunk up to this; 0 writes none", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
-	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "col/f1/gorder/gorder.h", 1024, "entries", \
+	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 1024, "entries", \
 	  "the mean distance between the positions of a group in a chunk of a grouped order array that the writer keeps positional (as many entries as two chunks of the plain order): farther apart, each entry a scan reads is in a chunk of the plain order of its own", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
 	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/f1/gorder/gorder.h", SIFT_CGORD_MEM_MAX, "rows", \
@@ -198,7 +198,7 @@
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 1) \
 	X(semi_set, "SIFT_SEMI_MAX_SET", "bm25/ffi.h", 65536, "rows", \
 	  "rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys)", "the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns)", "-", 1) \
-	X(fold_bytes, "FOLD_MAX_LEN", "bm25/bridge/int.h", 715827882, "bytes", \
+	X(fold_bytes, "FOLD_MAX_LEN", "rust/crates/sift-pg-bm25/src/abi.rs", 715827882, "bytes", \
 	  "a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length)", "ERROR 54000", "-", 1) \
 	X(key_store_codes, "SIFT_KEYSTORE_MAX_CODES", "col/ffi.h", SIFT_KEYSTORE_MAX_CODES, "codes", \
 	  "keys of a scope key store (the distinct text, varchar or uuid values of a scope key column)", \
@@ -224,7 +224,7 @@
 	  "declared metrics per participant in a phase", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_depth, "PROGRESS_DEPTH", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 8, "operations", \
 	  "nested operations reported in a backend", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_history, "PROGRESS_HISTORY", "core/scan_types.h", 31, "snapshots", \
+	X(progress_history, "PROGRESS_HISTORY", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 31, "snapshots", \
 	  "phase snapshots of the last operation in a session", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_pages, "PROGRESS_PAGES", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 64, "pages", \
 	  "page deliveries between live checkpoints", "publish all pending counters", "-", 0) \
@@ -254,7 +254,7 @@
 	X(rank_batch_units, "RANK_BATCH_MAX_UNITS", "host_pg/bm25_pg_runtime.c", 65536, "units", \
 	  "ranking units of a top-k query up to which the batched block-max ranking is used", \
 	  "normal plan: the query is ranked by max-score over the superblocks instead", "-", 1) \
-	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \
+	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "rust/crates/sift-pg-runtime/src/crt/reader.rs", 512, "blocks", \
 	  "blocks of segment pages one wave of the read-ahead of a ranked query asks for", \
 	  "the next wave starts after the blocks of this one", "-", 1) \
 	X(star_join_parts, "STAR_MAX_PARTS", "agg/star/ffi.h", 65536, "parts", \
@@ -400,7 +400,7 @@
 	  "slabs of each free-space map chain page", "a further slab needs a chain page", "-", 1) \
 	X(fsm_sparse_scan, "SIFT_FSM_SPARSE_SCAN_MAX", "core/f2/fsm/fsm.h", SIFT_FSM_SPARSE_SCAN_MAX, "pages", \
 	  "list pages scanned per online sparse-slab repack step", "cursor resumes on the next maintenance step", "-", 1) \
-	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "table/f2/lock/ffi.h", 32768, "rows", \
+	X(rowlock_escalate_at, "SIFT_ROWLOCK_ESCALATE_AT", "rust/crates/sift-table-f2/src/lock/esc.rs", 32768, "rows", \
 	  "row locks held for a partition before escalation", "the transaction can lock the partition", "-", 1) \
 	X(validation_words, "-", "rust/crates/sift-pg-f2-storage/src/storage/build/core/validate.rs", 1024, "words", \
 	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
@@ -410,7 +410,7 @@
 	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
 	X(l0_slab_flush_rows, "SIFT_L0_SLAB_FLUSH_ROWS", "col/f2/l0/ffi.h", 4096, "rows", \
 	  "rows that seal a write slab", "the slab is flushed to a sorted part", "-", 1) \
-	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "table/f1/ffi.h", 2048, "kB", \
+	X(tbl_wbuf_min_kb, "SIFT_TBL_WBUF_MIN_KB", "rust/crates/sift-table-f1/src/options.rs", 2048, "kB", \
 	  "smallest Format 1 table write buffer option", "a smaller option is rejected", "-", 1) \
 	X(max_wide_alloc_bytes, "-", "agg/ht/ffi.h", MaxAllocSize, "bytes", \
 	  "single allocation for wide aggregation keys", "groups spill before exceeding the cap", "-", 1) \
@@ -509,9 +509,9 @@
 	  "staged row lock entries held by one transaction in shared memory", "falls back to coarse partition/relation locks", "-", 1) \
 	X(agg_pattern_bytes, "-", "host_pg/agg_exec_pg_host.c", 4096, "bytes", \
 	  "regular expression pattern length assumed safe against compilation failure", "treated as potentially raising; normal plan when required", "-", 1) \
-	X(cscan_limit_hint, "LIMIT_HINT_MAX", "bm25/cscan/int.h", 1048576, "rows", \
+	X(cscan_limit_hint, "LIMIT_HINT_MAX", "rust/crates/sift-pg-bm25/src/index_access/custom_scan.rs", 1048576, "rows", \
 	  "LIMIT + OFFSET row hint accepted by BM25 custom scan plans", "clamped to the cap or planned without bounded hint", "-", 1) \
-	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "col/f2/part/ffi.h", 32, "columns", \
+	X(wide_part_min_cols, "SIFT_WIDE_MIN_COLS", "rust/crates/sift-f2-part/src/wide/mod.rs", 32, "columns", \
 	  "minimum columns in a Format 2.1 L1+ part before switching from compact PAX to wide column-stream layout", "narrower parts stay compact PAX", "-", 1) \
 	X(drop_events, "SIFT_DROP_PAGE_EVENTS", "core/limits.h", SIFT_DROP_PAGE_EVENTS, "count", \
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/gpu/emit.h`, replacing `src/agg/gpu/emit.c` (428 LOC).
+//! Live C-ABI exports for `src/agg/gpu/scan.h`, replacing `src/agg/gpu/emit.c` (428 LOC).
 //!
 //! Pure Vulkan compute bytecode emitter (`sift_gpu_emit_init`, `sift_gpu_emit_agg`,
 //! `sift_gpu_emit_topn`) with zero PG callbacks.
@@ -55,7 +55,7 @@ use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 
 // Standard PG built-in type OIDs for `sift_agg_class`.
 
-/// C-ABI mirror of `SiftGpuEmit` (`src/agg/gpu/emit.h`, size 67776).
+/// C-ABI mirror of `SiftGpuEmit` (`src/agg/gpu/scan.h`, size 67776).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuEmit {

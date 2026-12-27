@@ -1,9 +1,9 @@
 //! 1-hop & 2-hop leg canonicalization, distinct-pair sort, and instruction-fit
-//! scope read cost model (`src/col/scope/scope.h`, `src/col/scope/legs.c`).
+//! scope read cost model (`src/col/scope/ffi.h`, `src/col/scope/legs.c`).
 
 use sift_plan_ir::ScopeLayout;
 
-/// Calibrated instruction constants from `src/col/scope/scope.h`.
+/// Calibrated instruction constants from `src/col/scope/ffi.h`.
 pub const SIFT_SCOPE_SETUP_INSTR: f64 = 450_000.0;
 pub const SIFT_SCOPE_UNIT_INSTR: f64 = 36_700.0;
 pub const SIFT_SCOPE_PREAGG_UNIT_INSTR: f64 = 13_300.0;

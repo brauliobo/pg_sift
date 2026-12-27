@@ -31,7 +31,7 @@ impl From<SiftCostInputs> for CostInputs {
     }
 }
 
-/// C-ABI mirror of `SiftAggAggPrice` (`src/agg/cost/card.h`).
+/// C-ABI mirror of `SiftAggAggPrice` (`src/agg/cost/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggAggPrice {

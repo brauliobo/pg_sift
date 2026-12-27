@@ -71,7 +71,7 @@ pub(crate) const DEFRAG_TRIES: c_int = 20;
 pub(crate) const DEFRAG_IDLE_TRIES: c_int = 3;
 pub(crate) use crate::consts::{SIFT_SRC_CAL, SIFT_SRC_MAX_RDIMS, SIFT_SRC_PAD};
 
-/// C-ABI `SiftTblRec` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblRec` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblRec {
@@ -84,7 +84,7 @@ pub struct CSiftTblRec {
     pub token: u32,
 }
 
-/// C-ABI `SiftTblSeg` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblSeg` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblSeg {
@@ -113,7 +113,7 @@ impl Default for CSiftTblSeg {
 
 pub use crate::dml::scan_reader::CSiftTblScanSeg;
 
-/// C-ABI `SiftTblKeyState` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblKeyState` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblKeyState {
@@ -125,7 +125,7 @@ pub struct CSiftTblKeyState {
     pub out_of_order_pct: f64,
 }
 
-/// C-ABI `SiftTblMaintain` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblMaintain` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblMaintain {
@@ -140,7 +140,7 @@ pub struct CSiftTblMaintain {
 
 pub use crate::abi::sift_types::CSiftTblScanState;
 
-/// C-ABI `SiftTblAbortScan` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblAbortScan` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblAbortScan {
@@ -148,7 +148,7 @@ pub struct CSiftTblAbortScan {
     pub unit: u32,
 }
 
-/// C-ABI `SiftTblKeyRuns` (`src/table/f1/table.h`).
+/// C-ABI `SiftTblKeyRuns` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblKeyRuns {

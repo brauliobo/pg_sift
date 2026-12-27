@@ -390,7 +390,7 @@ unsafe fn sc_key_pairs(
 }
 
 // `SiftScopeRel` = { char *schema; char *rel; char *a; char *b; } (32 bytes on 64-bit) -> joined @ 48.
-// Verified against `src/col/scope/scope.h` below!
+// Verified against `src/col/scope/ffi.h` below!
 const SCOPE_SPEC_JOINED_OFF: usize = 56;
 
 pub(crate) unsafe fn scope_columns_try(

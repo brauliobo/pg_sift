@@ -1,23 +1,12 @@
 # Macros named *_MAX_* or *_LIMIT* that are not limits a user can reach, so they have no row in SIFT_LIMITS (src/core/limits.h).
 # NAME, a tab, the reason. scripts/gen/limits.sh --check fails for a macro that is neither here nor a row, and for a line whose macro is gone.
 # A bound that a user can reach gets a row, not a line here.
-DIST_FALLBACK_MAX_MEMBERS	members of a scope key inspected per-entity for Tier 2 filtered count distinct before falling back to the join; the answer is identical either way
 SIFT_MAINT_CLEAN_SLOTS	slots in the shared-memory ring buffer of clean-index maintenance stamps across relations; evictions only bypass the no-op maintenance fast path with identical results
 MERGE_MAX_BYTES	no caller left: delete it in a cleanup
 SIFT_BLOB_MAX_64	sanity bound on a 64-bit BM25 posting blob length (64 GB): a layout constant and corruption check, not a limit a user can reach
 SIFT_DICT_MAX_64	sanity bound on a 64-bit BM25 dictionary stream length (16 GB): a layout constant and corruption check, not a limit a user can reach
-SIFT_ALLOC_MAX_LOCKED	invariant of the block allocator, not reachable by valid input
-SIFT_BUILD_MAX_PARTS	maximum range fanout and size of the build split array; the rows are the same at any fanout
-SIFT_COL_DELTA_FOLD_MAX_PAGES	column delta chain depth that schedules a fold regardless of partition size (longer index chains allocate data pages and SIFT_COL_DELTA_MAX_PAGES caps the chain)
 SIFT_COL_FORMAT_MAX_READ	the newest column format minor this build reads: a version, not a size
 SIFT_COL_MAX_LANES	array size of the lanes of one numeric leaf
-SIFT_CORDER_MAX_KEYS	an IN list of more keys than this is read from the units: each key seeks a chunk of the sorted keys of its own
-SIFT_CORDER_MAX_ROWS	a range of more rows than this is read from the units: the addresses of a range are sorted by position before the heap is read
-SIFT_CPOINT_MAX_KEYS	keys of one lookup that the point directory answers: a speed threshold, the answer is the same either way
-SIFT_CPOINT_MAX_RANGE	keys of one range that the point directory enumerates: a speed threshold, the zones answer a longer range the same way
-SIFT_CPOINT_MAX_ROWS	rows of one lookup that the point directory answers: a speed threshold, the answer is the same either way
-SIFT_DIST_CACHE_SLOTS	entries in a write-through distinct deduplication cache, independent of the query size
-SIFT_FSM_SMALL_SLAB_LIMIT	metadata slab count through which the allocator keeps the smaller free-page reserve
 SIFT_MAX_EXTENTS	derived from the page layout (extents of a segment header)
 SIFT_MAX_OFF	width of a page bitmap: the layout of the postings
 SIFT_MAX_OFFSET	MaxHeapTuplesPerPage, a PostgreSQL bound
@@ -31,68 +20,34 @@ SIFT_SRC_MAX_ROLLUPS	planner-side array size that mirrors rollups
 SIFT_TBL_MAX_OFF	MaxHeapTuplesPerPage, a PostgreSQL bound
 SIFT_TBL_PAR_MAX_UNITS	scan scheduling window capacity in units, reused for each refill
 SIFT_TBL_MAX_WBUF_PAGES	array size of the page list of one write buffer: see write_buffer_kb and tx_write_buffers
-SIFT_TBL_ROW_MAX_INLINE	a sift_table row above half a page goes to overflow pages: a layout threshold, not a limit
-SIFT_KTAB_MAX_GROUPS	the keys of a leaf in a segment beyond which the accumulator of its key table stops: a memory bound, a table that large takes more than 3% of any segment
-VK_MAX_MEMORY_HEAPS	constant of the Vulkan API
-VK_MAX_MEMORY_TYPES	constant of the Vulkan API
-VK_MAX_PHYSICAL_DEVICE_NAME_SIZE	constant of the Vulkan API
 SIFT_CONN_MAX_CONNECTIONS	connections one connect option names: a syntax bound of the option text, rejected with an error
 BLK_SLOTS	layout: the offsets of one scoring block, SIFT_BLK_PAGES pages of SIFT_KERN_SLOTS
 SIFT_KERN_SLOTS	layout: the offsets of one heap page in the offset mask (SIFT_OFFMASK_WORDS words of 64 bits)
 SIFT_COL_BTREE_WORKERS	participants of a build through a btree on the key at most (the directory holds the segments of each): a share of the directory, not a size a table may reach (col/f1/build/btree_par.c)
 SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the backend cache budget: one row for each cache of the source tree, fixed when the code is
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
-SIFT_VM_LOCK_SLOTS	virtual block range stripes for visibility map validation (core/part_lock.h): bounds page locks held per writer, with overlapping ranges sharing a stripe
-SIFT_PART_APPEND_SLOTS	the counters of the in-place writes of the newest pages of the column delta chains (core/part_lock.h): a partition takes one by its hash, so partitions that share one read their chain again for each other's writes; no count is refused
 SIFT_UNIQUE_LOCK_SLOTS	the virtual page locks of the keys of a unique index (core/part_lock.h): the hash of a key is taken modulo it, so two keys may share a lock and wait for each other; no count is refused
 SIFT_SHM_MANIFEST_SLOTS	the slots of the manifest registry (core/shm/manifest.h): an index the registry has no slot for is read from its pages, and the least used slot is given up; no count is refused
 SIFT_RETIRED_SLOTS	the slots of the retired lease pool table (core/shm/lease_retired.h): evicts empty (n=0) entries first and falls back to orphan notes when full; no write is refused
 SIFT_F2_MAX_RANGES	key ranges of one predicate that the zones of a part prune: a speed threshold, the rows are the same
 SIFT_FUSE_MAX_SPANS	disjoint lead-key spans of a shared scan: arms beyond the capacity take another scan
-SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES	metadata pages drained from the structural queue per foreground allocation
-SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS	metadata slabs returned per foreground allocation after structural reclaim
-SIFT_FSM_CLASS_QUEUE	the tag of the queue of released extents among the lists of the allocator (a list is told by it), not a bound
-SIFT_FSM_MAX_EXTENT	the largest size class of the allocator of format major 2: derived from the number of classes
-SIFT_TAIL_MAX_PIECES	the extents the free space below a cut may be cut into for the pieces of a part that move below it (col/f2/tail_plan.h): a free space in more pieces would give the part more extents than the file gains
-SIFT_L0_SLAB_MAX_PAGES	the pages of the L0 slab of a partition (col/l0_slab.h): a micro-part is made from the slab before it grows past it, so no table reaches it
-SIFT_NULL_SPARSE_MAX_DIV	the share of nulls from which a list of them is not written: an encoding choice with no visible effect
 SIFT_PARTDIR_MAX_LEVEL	the levels of the partition directory above its leaves (core/manifest.h): a bound of the page layout, millions of partitions away
 SIFT_FSST_MAX_SYMBOLS	array size of the symbol table of a string chunk: a property of the coding, not a setting
 SIFT_META_INLINE_MAX_PARTS	the parts of a partition that its manifest entry keeps inline: a layout threshold, the rows are the same either way
-SIFT_TRIGRAM_MAX_BLOCKS	the most blocks of the substring filter of one granule: a size bound of a summary, a granule that needs more keeps none and is read
-SIFT_ALP_RD_MAX_LEFT	the widest left part (bits) of a split of a double in the ALP RD coding of a granule: a property of the coding, the values read back are the same
-SIFT_MAX_PART_LEVEL	the levels of the parts of a partition above level 0 (col/f2/compact/compact.h): a compaction policy, no part is rewritten past it and the rows are the same
-SC_LOW_SPEED_LIMIT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_ALPRD_MAX_TZ	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_APIPE_MAX_OPS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_BATCH_MIN_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_CARD_MAX_PREDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_CLAUSE_MAX_PREDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COL_DELTA_MAX_COLS_PER_REC	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COL_DELTA_MAX_PAYLOAD	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_COL_DELTA_MAX_RATIO_DEN	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_COL_DELTA_MAX_RATIO_NUM	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COL_DELTA_MAX_REC_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_COL_DELTA_MAX_ROW_ORDINAL	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_COMB_POOL_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_DISTINCT_MAX_LEVEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_DV_DELTA_MAX_MARKS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_DVG_RLE_MAX_UNIQ	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_F2_DIFF_MAX_LEAVES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_F2_PULL_MAX_CHILD	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_GJOIN_MAX_LEVEL	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_GPU_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_HORIZON_RING_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_HT_MAX_LOAD_DEN	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_HT_MAX_LOAD_NUM	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_HT_MIN_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_KEY_PLAN_MAX_RANGES	inline storage for key ranges; longer lists allocate more ranges
 SIFT_KLL_MAX_LEVELS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_KLL_SEC_MAX_ENTRIES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_L0_GC_MAX_BATCH	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_L0_GC_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_L0_GC_MAX_DELS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_L0_GC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_L0_HEAPREF_MAX_PAGES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_LOCK_PART_ESC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
@@ -102,23 +57,14 @@ SIFT_MC_MAX_BATCH	bound of an on-disk or shared-memory record or of a decoder: a
 SIFT_MC_MAX_RELEASE	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_MC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
 SIFT_PACKED_MAX_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_PACKED_SLOT_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_PF_MAX_GAP_PAGES	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_POINT_MAX_PCT	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_RADIX_MQ_WIDE_WORKERS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_SCOPE_OVERLAY_MAX_ROWS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_SHM_MAX_PROCS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_SIP_MAX_BYTES	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_SIP_MAX_FPR	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_SPILL_MAX_DEPTH	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_SPILL_MAX_PARTS	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
 SIFT_STAR_MAX_DIMS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STAR_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STAR_MAX_PAY	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_STREAM_NO_LIMIT	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_TBL_LOG_MAX_BYTES	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_TIDB_MAX_OFFSET	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
-SIFT_TIER_MAX_REFS	bound of an on-disk or shared-memory record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 SIFT_TOURN_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_BOUNDS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_COLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
@@ -126,35 +72,20 @@ SIFT_AGG_MAX_DCOLS	the most items (columns, keys, filters, masks, operations) on
 SIFT_AGG_MAX_FCOLS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_FILTERS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_INSETS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_AGG_MAX_RANGES	the ranges of one OR a scan tests the zones of its units by (agg/vexpr.h): an OR with more prunes no unit and the batch quals still test every row, the rows are the same
 SIFT_AGG_MAX_SETS	the OR conjuncts a scan tests the zones of its units by (agg/vexpr.h): those past it prune no unit and the batch quals still test every row, the rows are the same
 SIFT_AGG_MAX_KEYS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_AGG_MAX_MASKS	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 SIFT_VK_AK_MAX_F	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-SIFT_VK_DEC_SLOTS	slots of a fixed internal table or shared array: a capacity of the implementation that a full table handles by waiting or falling back, not a limit on a statement
-SIFT_VK_MAX_DENSE_WORDS	capacity of the Vulkan result buffer in 64-bit words; the host also checks the staging slot size and can use a hash job
-SIFT_WIN_NO_LIMIT	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-VK_MAX_EXTENSION_NAME_SIZE	tuning bound of an algorithm (memory, batch or radix size, load factor): it changes the speed or memory of a plan, not its rows
-SIFT_PAR_TWO_STAGE_MAX_GROUPS	size of the table a participant of the two-stage parallel strategy keeps before it hands it over (the direct-table bound of the cost model): a speed choice, the rows are the same
-SIFT_PAR_WIDE_WORKERS	the number of parallel workers from which the radix strategy uses more partitions: a tuning bound, the rows are the same
-AGG_NUMERIC_MAX_DIGITS	size of the digit buffer of a 128-bit numeric (the largest value of the format has 12 base-10000 digits): a representation size, not a limit a user reaches
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
 QUAR_HASH_SLOTS	shared and backend quarantine hash capacity, twice QUAR_ENTRIES
 SIFT_F2S_EXCL_SLOTS	granules whose excluded rows an open scope keeps (col/f2/scope/int.h), direct-mapped by granule and slot: the entry a new one replaces is worked out again when asked for; the rows are the same
-SIFT_PACK_MAX_BYTES	bytes (12) of the packed group key of a Sift Aggregate scan, the fixed-width integer keys of a group set in one inline key (agg/group/fast.c): a set that needs more is not packed and its keys are hashed as they are; the rows are the same
 SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one inline key (agg/group/fast.c): a set with more is not packed; the rows are the same
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary
 SIFT_SCOPE_TOPK_CAP	fixed wire capacity of a scope ring; a scope can choose to retain fewer entries
 SIFT_SCOPE_DUE_PAIR_EDITS	threshold in changed members for requesting a scope refresh (col/f2/cube/overlay.h)
 SIFT_SCOPE_DUE_MAX_ROWS	absolute cap on the added rows that can wait for a scope refresh (col/f2/scope/refresh_policy.h)
-SIFT_SCOPE_COW_TARGET_PACKED	target compressed bytes of one independently stored scope chunk (col/f2/scope/chunk_tree.h)
-SIFT_SCOPE_COW_SAMPLE_MIN	minimum raw summary size for sampling compressed scope chunk sizes (col/f2/scope/chunk_tree.h)
-SIFT_BRIDGE_MAX_HOPS	maximum consecutive compactions a scope reader can follow (col/f2/scope/bridge.h)
-SIFT_SCOPE_CTREE_MAX_CHUNKS	maximum key-range chunks (1024) per chunked scope metadata tree (col/f2/scope/chunk_tree.h): larger scopes partition keys into at most this many chunks
-SIFT_SCOPE_CHUNK_MAX_RAW	2 GiB per-chunk raw byte cap for chunked scope streams (col/f2/scope/chunk_tree.h): keeps uint32 hot_raw_len, cold_raw_len, hot_len, and cold_len well below UINT32_MAX
 CMP_MAX_WORDS	words (32) of a compact group slot in a serial Sift Aggregate scan (agg/group/cmp.h, agg/group/compact.c): a set that needs more uses the normal group table
 SIFT_CDDIR_MAX_ENTRIES	the entries of one page of the directory of a column delta chain (table/f2/col_delta/dir.h): a StaticAssert holds it to the page; a chain with more pages has the next directory page, no count is refused
-SIFT_COL_DELTA_MAX_COLS_INDEX	changed leaves (8) of one record of the column delta chain of a sift_col index (core/f2/col_delta/col_delta.h): an UPDATE that changes more takes the tombstone and a new entry; a speed threshold, the rows are the same
 SIFT_MAX_BM25_FIELDS	the capacity (16) of the field length arrays of a segment (bm25/segment/int.h), at least the fields an index may have (SIFT_MAX_FIELDS, 14, a limit of the registry): a layout bound, no count is refused
 SIFT_UNIQ_SHM_SLOTS	the entries of the shared registry of the staged keys of unique sift_col indexes (col/f2/uniq/shm.h): a stripe with no entry free borrows a spare one (SIFT_UNIQ_SHM_SPARE), and with none left sends the stage of the transaction to the partition and the entries go; no count is refused
 SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/journal.h): a layout bound of the page, no count is refused
@@ -164,8 +95,6 @@ SIFT_ROWLOCK_CHUNK_ENTRIES	the row lock entries of one chunk of dynamic shared m
 SIFT_PREAGG_MAX_CUBES	cubes (48) a part builds from the columns of an index (col/f2/preagg/v2.h): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused
 SIFT_PREAGG_MAX_SKETCHES	sketches of one preagg cube (8) are bounded in the section format and its in-memory plan; the base sketch parameters are validated separately
-SIFT_SRC_MAX_BOUNDS	bounds and lists of a scan that a source takes to skip units (col/source_fold.h): the sum of the limits of the program (SIFT_AGG_MAX_BOUNDS and SIFT_AGG_MAX_INSETS, held by a StaticAssert); the rows are the same
-SIFT_SRC_MAX_SETS	the OR conjuncts of a scan that a source takes to skip units (col/source_fold.h): SIFT_AGG_MAX_SETS, held by a StaticAssert; the rows are the same
 SIFT_F1_MAX_ELEM_COLS	columns of the elements of a shredded array a Format 1 source reads (col/f1/store_ops.h): the value of SIFT_AGG_XELEM_COLS of the engine
 SIFT_F1_MAX_ELEM_ARRAYS	arrays of a row whose elements a Format 1 source reads (col/f1/store_ops.h): the value of SIFT_AGG_XSTREAMS of the engine
 SIFT_F1_MAX_TYPE_TESTS	JSON type and key tests of one aggregate scan of a sift_col index of format major 1 (col/f1/store_ops.h): a SIFT_INVARIANT of the scan holds the planner to it
@@ -173,88 +102,42 @@ SIFT_F1_MAX_TEXT_TESTS	text quals of the batch quals a Format 1 source tests on 
 AGGGEN_MAX_COLS	columns one aggregate of the general scan reads (agg/gen/gen.h): the columns of a COUNT(DISTINCT (a, b, ..)) of the engine (SIFT_AGG_MAX_DCOLS) and one more
 SIFT_L0_HOT_SLOTS	slots of the shared table of hot L0 shard directories (col/f2/l0/shard_dir.h): an entry no backend holds goes to another partition, and a partition that finds none stays on its cold chain or is flushed without it; no count is refused
 SIFT_COMB_MAX_SLOTS	slots of all shards of the shared combiner pool (core/shm/combiner.h): a writer that finds no free slot applies its request directly under the lock; no count is refused
-SIFT_COMB_MAX_RETRIES	internal retry cap before a flat-combiner follower falls back to direct lock acquisition (core/shm/combiner.h); no statement is refused
 SIFT_L0_GC_MAX_SHARDS	shards (8) of a hot partition's L0 group-commit directory (col/f2/l0/group_commit.h): a concurrency width of the shared table, the rows are the same
-SIFT_L0_HOT_MAX_REFS	heap references one group-commit slot holds (col/f2/l0/shard_dir.h): a statement with more falls back to the partition lock; the rows are the same
 SIFT_LEASE_SLOTS	slots (4096) of the shared relation lease table (core/shm/lease.h): a relation without a slot falls back to Block 0 directly; no count is refused
 SIFT_U64SET_MAX_KEYS	the most keys of one id set (core/u64set.h), half its slots: the OR of SiftHybridAgg remembers at most this many store rows and reads the others from the heap, with the same rows
 SIFT_U64SET_MAX_SLOTS	the slots of the table of one id set (core/u64set.h) that one palloc holds: an allocation bound behind SIFT_U64SET_MAX_KEYS
-SIFT_AGG_MAX_JMEMBERS	the members of documents one statement reads by a path (agg/vclass.h), each a pair of virtual attributes below the largest attribute number: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
-RANK_MAX_KEYS	sort keys (8) past which the Sort of PostgreSQL is not replaced by SiftSort (agg/order/rank_plan.c): the Sort stays; the rows are the same
 SIFT_FUSED_MAX_ARMS	arms per fused distinct table (64 bits of uint64 mask); statements with more split into multiple fused tables, no statement is refused
-SIFT_TIER2_MAX_BITS	maximum span in bits (8192) of a Tier 2 per-group dense bitset before promoting to SiftDu64G; no count is refused
 SIFT_TWO_CELLS_MAX_AGGS	outer aggregates (64) mapped by the two-level post-cube re-aggregator (agg/unnest/cells.h): statements with more fall back to the per-fact scan, the rows are the same
 SIFT_TWO_BIN_MAX_CLAUSES	comparison clauses (4) in one bucket FILTER predicate of the two-level post-cube re-aggregator (agg/unnest/cells.h): predicates with more fall back to the per-fact scan, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_BYTES	upfront DSM chunk pool cap (64 MB) for parallel radix repartitioning (agg/par/radix.h): excess blocks spill to per-worker per-partition BufFiles, the rows are the same
 SIFT_RADIX_DSM_POOL_MAX_CHUNKS	chunk count derived from SIFT_RADIX_DSM_POOL_MAX_BYTES (agg/par/radix.h): excess blocks spill to BufFiles, the rows are the same
-SIFT_F2S_DIM_MAX_CARD	distinct-value discovery cap (32) per low-cardinality scope summary dimension (col/f2/scope/dims.h): higher-cardinality columns are skipped and answered by the scan or join, the rows are the same
-SIFT_F2S_ROLLUP_MAX_PROD	maximum cardinality product (128) of a two-dimension scope summary rollup pair (col/f2/scope/dims.h): larger pairs are omitted and answered by the scan or join, the rows are the same
-SIFT_F2S_DIM_CELL_BUDGET	cumulative cell budget (128) across auto-inferred single dimensions per scope cube (col/f2/scope/dims.h): lower-cardinality dims are preferred and excess dims fall back to the scan or join, the rows are the same
-SIFT_F2S_CUBE_CELL_BUDGET	cumulative cell budget (320) across auto-inferred dims and rollups per scope cube (col/f2/scope/dims.h): excess rollups fall back to the scan or join, the rows are the same
-SIFT_F2S_AUTO_ROLLUPS_CAP	auto-inferred two-dimension rollup count cap (3) per scope cube (col/f2/scope/dims.h): extra combinations fall back to the scan or join, the rows are the same
-SIFT_SCOPE_DIM_JOIN_MAX_KEYS	maximum small-dimension join keys (256) materialized for scope summary composition (col/f2/agg/scope/int.h): larger dimension sides fall back to the child join plan, the rows are the same
-SIFT_SCOPE_KEY_REL_MAX_KEYS	maximum keys (65536) materialized from the relations joined to a scope key (col/f2/agg/scope/int.h): more fall back to the child join plan, the rows are the same
-SIFT_DV_MAX_EXTENTS	derived from the directory page layout (col/f2/del/delvec_delta.h): covers over 8 GiB of deletion-vector stream blocks, exceeding the 32-bit stream length
 SIFT_SCOPE_IDX_WIN_SLOTS	per-reader cached 1 KiB sub-chunk index window slots (8) in col/f2/scope/chunk_tree.h: LRU evicts oldest window on miss; does not bound chunk count
 SIFT_SCOPE_SUB_LRU_SLOTS	per-reader fallback 64 KiB decompressed sub-chunk LRU slots (24) in col/f2/scope/chunk_tree.h: evicts least-recently-used sub-chunk on miss; does not bound summary size
 SIFT_SCOPE_SPILL_SLOTS	LRU cache slots (8) for decompressed 64 KiB scope spill blocks (col/f2/scope/spill.h): evicts least-recently-used block on miss; does not bound spill size
-SCOPE_TOPK_MAX_KEYS	maximum explicit key list size (64) handled by the scope Top-K fast path (agg/scope/ext.h, col/f2/agg/scope/topn.c): larger key lists fall back to the columnar scan, the rows are the same
-SIFT_SCOPE_DIM_EXT_MAX_KEYS	maximum small-dimension table keys (4096) materialized for extended scope summary dim execution (col/f2/agg/scope/run_ext.c): larger dimension tables fall back to the child join plan, the rows are the same
 SCOPE_LOOKUP_MAX_KEYS	maximum join key columns (8) per deferred unique lookup relation (agg/scope/lookup.h): wider composite keys fall back to the join plan, the rows are the same
-SIFT_SCOPE_LOOKUP_MAX_ROWS	maximum lookup rows (16384) materialized per deferred unique lookup table (agg/scope/lookup.h, col/f2/agg/scope/lookup.c): larger lookup tables fall back to the child join plan, the rows are the same
-SIFT_BRIDGE_MAX_OLD	retired parts recorded per compaction-bridge entry (32 in col/f2/scope/bridge.c): larger batches omit the bridge and fall back safely, the rows are the same
-SIFT_BRIDGE_MAX_NEW	replacement parts recorded per compaction-bridge entry (8 in col/f2/scope/bridge.h): larger batches omit the bridge and fall back safely, the rows are the same
-SIFT_LINEAGE_MAX_EVENTS	durable compaction lineage events retained in one log part (128 in col/f2/scope/lineage.h): older events are pruned once no consumer names them and consumers beyond the window fall back to standard part refresh
-SIFT_LINEAGE_MAX_OLD	retired input parts recorded per compaction lineage event (32 in col/f2/scope/lineage.h): larger batches omit metadata-only handoff and fall back safely
-SIFT_LINEAGE_MAX_FOLDED	folded deleted rows recorded per compaction lineage event (4096 in col/f2/scope/lineage.h): larger fold batches mark overflow and fall back to standard part refresh
-CARD_SHM_SLOTS	shared-memory planner cardinality summary cache slots (16 in col/f2/agg/card.c): evicts least-recently-used slot on fill; misses recompute from parts with identical results
-CARD_SHM_MAX_COLS	maximum per-column NDV entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): wider tables omit SHM caching and compute locally without refusing statements
-CARD_SHM_MAX_ZCOLS	maximum per-column folded zone-map arrays cached inline per SHM cardinality slot (16 in col/f2/agg/card.c): wider tables compute zones locally without refusing statements
-CARD_SHM_MAX_PARTS	maximum part zone-map entries cached inline per SHM cardinality slot (32 in col/f2/agg/card.c): larger part counts compute zones locally without refusing statements
-SIFT_DHASH_MAX_BUCKETS	per-shard dynamic DSA hash table bucket ceiling (65536 buckets x 64 shards in core/shm/dhash.h): extra entries chain cleanly without refusing inserts
-EM_MAX_RUNS	64 binary spill tiers of the entity-month accumulator, one temporary file per tier
-CTE_MAX_COPIES	copies of a shared CTE body that inlining a chain of shared CTEs may make: a planning bound, the CTEs past it stay one shared copy as PostgreSQL plans them
-CTE_MAX_NESTED_COPIES	copies of a shared CTE body allowed when nested shared CTEs multiply readers: prevents exponential expansion across levels
-SIFT_VAL_CACHE_MAX_ENTRIES	memoization cache entry cap (4096 in agg/expr/pg.h) for deterministic 1-input expression evaluation: beyond it or <10% hit rate, freezes or bypasses to per-row eval without refusing statements
-SIFT_VAL_CACHE_MAX_CAP	power-of-two hash table capacity cap (8192 in agg/expr/pg.h) keeping SiftValCache at <= 50% load factor at MAX_ENTRIES without refusing statements
-SIFT_VAL_CACHE_MAX_KEY_LEN	maximum cached text key byte length (256 in agg/expr/pg.h): longer keys bypass the cache and evaluate per row without refusing statements
-SIFT_VAL_CACHE_MAX_BYTES	hard memory cap (1 MiB in agg/expr/pg.h) for SiftValCache copied keys and result Datums: freezes inserts on fill without refusing statements
 SIFT_PREAGG_VQUAL_MAX_SPANS	maximum date/time OR-of-ANDs spans (32 in col/f2/agg/preagg_elem.h) compiled for element/two-level preagg pruning: larger clauses fall back to raw granule scan without changing rows
 ORPHAN_SHM_SLOTS	per-database shared slots (64 in col/f1/track/drop.c) coalescing concurrent orphan-trigger cleanup workers; overflow databases fall back to registering a worker directly without refusing drops
 SIFT_PAG_ENUM_SLOTS	fixed inline element-enum counter slots (4 in col/f2/preagg/v2.h) on SIFT_PCUBE_ELEM_ENUM cells; higher-cardinality columns stay unattached with identical query results
-STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the ordinary two-level executor.
 DERIVED_LOOKUP_MAX_KEYS	maximum leading B-tree key columns (8 in col/f2/lookup/cache.h) matched into ScanKeys during derived-list lookup probes; trailing keys and WHERE quals still filter every returned tuple
 SIFT_HYBRID_PART_MAX_BYTES	target upper size per split output part in multi-way hybrid compaction (512 MB in col/f2/compact/compact.h): compaction policy only, rows are identical
 SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/slab.h): slab flushes asynchronously into micro-parts before exceeding it, never refuses writes
 SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence
-SIFT_JPAR_MAX_DSM	maximum shared DSM build buffer for parallel SiftHashJoin (agg/join/par.h): larger build sides spill via parallel grace partitions without refusing statements
 SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
 SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather
-SIFT_UNIQ_BLOOM_MAX_BYTES	maximum serialized SEC_UNIQUE_FILTER blocked Bloom size per part (1 MiB in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
-SIFT_UNIQ_FILTER_MAX_ROWS	maximum part row count eligible for persisted SEC_UNIQUE_FILTER blocked Bloom (1M rows in col/f2/uniq/bloom.h): larger parts fall back to exact key scans without refusing writes
 SIFT_MEM_POOL_MAX_INLINE	inline buffer pool cap (16 MiB in core/memtrack.h) for per-share pool sizing; larger budgets stay capped without refusing operations
 SIFT_PREAGG_V2_MAX_DIMS	legacy wire v2..v4 fixed dimension array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
 SIFT_PREAGG_V2_MAX_MEAS	legacy wire v2..v4 fixed measure array slot count (8 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
 SIFT_PREAGG_V2_MAX_DIST	legacy wire v2..v4 fixed distinct-column array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
-SIFT_PREAGG_V2_MAX_SKETCHES	legacy wire v2..v4 fixed sketch array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
 SIFT_AGG_MAX_MAP_LAYOUTS	maximum cached map-column layouts per scan (8 in col/f2/agg/scan_int.h): excess layouts fall back to uncached decode without changing results
-SIFT_CONTRIB_MAX_LEVELS	maximum fan-in hierarchy depth for preagg contribution trees (5 in col/f2/preagg/contrib_tree.h): layout bound of the internal merge tree
 SIFT_PREAGG_COND_MAX_TERMS	maximum predicate terms per conditional preagg stream (4 in col/f2/preagg/cond_stream.h): more complex predicates fall back to base scan without changing results
 SIFT_PREAGG_COND_MAX_STREAMS	maximum conditional preagg streams per part (16 in col/f2/preagg/cond_stream.h): additional predicates fall back to base scan without changing results
-SIFT_SOA_MAX_STREAMS	maximum column streams in a Format 2.4 SoA preagg section (col/f2/preagg/v2_soa.h): fixed layout bound derived from distinct and bin limits
 SCOPE_MAX_BIN_BANDS	maximum CASE score-band buckets served from stored 5-bin scope histograms (6 in agg/scope/scope.h: 5 value bins plus NULL); queries with more bands fall back without changing results
 SCOPE_MAX_LC_COLS	maximum jsonb_to_recordset output columns mapped against SEC_SCOPE_LIST_CUBE (32 in agg/scope/scope.h); wider recordsets fall back to Sift Aggregate without changing results
 SCOPE_MAX_LC_FILTERS	maximum element WHERE and FILTER predicates tracked for SEC_SCOPE_LIST_CUBE (16 in agg/scope/scope.h); queries with more predicates fall back without changing results
-SIFT_SLC_MAX_CELLS	maximum distinct (scope_key, group, month, str_ids) cells retained per SEC_SCOPE_LIST_CUBE build (262144 in col/f2/cube/list_cube.h); overflowing groups are marked incomplete and fall back cleanly
-SIFT_SLC_MAX_GROUPS	maximum shredded array groups summarized in SEC_SCOPE_LIST_CUBE (4 in col/f2/cube/list_cube.h); extra groups fall back to Sift Aggregate without changing results
 SIFT_SLC_MAX_STR	maximum string key/enum leaves per SEC_SCOPE_LIST_CUBE group (3 in col/f2/cube/list_cube.h); extra leaves fall back cleanly
-SIFT_SLC_MAX_STRINGS	maximum distinct dictionary strings retained in SEC_SCOPE_LIST_CUBE (65536 in col/f2/cube/list_cube.h); high-cardinality groups are marked incomplete and fall back cleanly
 SIFT_SLC_MAX_VAL	maximum numeric measure leaves per SEC_SCOPE_LIST_CUBE group (2 in col/f2/cube/list_cube.h); extra leaves fall back cleanly
-SIFT_LOOKUP_ROUTE_MAX_LEAVES	leaves of the lookup route directory: route publication folds leaves to stay under it, a layout bound and not a limit a user can reach
 SIFT_SCOPE_OPT_LRU_SLOTS	per-reader opt-stream sub-chunk LRU slots in col/f2/scope/chunk_tree.h (4): bounded internal cache avoiding EOF/payload eviction without changing results
-SIFT_SCOPE_OPT_MAX_CACHED_ENTS	per-reader opt-stream sub-chunk index entry cache ceiling in col/f2/scope/chunk_tree.h (65536): bounded in-memory binary-search cache for 64 KiB sub-chunked opt streams without changing results
 SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	maximum heavy-hitter scope keys stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (64 in col/f2/scope/plan_synopsis.h): remaining keys use median/bloom estimate without refusing queries
 SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	maximum binned base measures stored inline in Format 2.5 Block 0 SiftScopePlanSynopsis (8 in col/f2/scope/plan_synopsis.h): wider scopes fall back to SEC_SCOPE_HDR without refusing queries
-SIFT_COL_SYNOPSIS_MAX_COLS	maximum columns stored inline in Format 2.5 Block 0 SiftColPlanSynopsis (64 in col/f2/agg/synopsis.h): wider indexes fall back to part sampling without refusing queries
 F1A2_MAX_RANGES	stack array bound in host_pg/f1_pg_parallel_build.c range dispatch
 F2C_PROJ_MAX_COLS	local alias for SIFT_PROJ_MAX_COLS in host_pg/f2_agg_pg_custom_scan.c

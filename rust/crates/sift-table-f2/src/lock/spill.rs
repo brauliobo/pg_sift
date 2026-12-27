@@ -13,7 +13,7 @@ pub const SIFT_SPILL_READ_BUF: usize = 64;
 pub const SIFT_SPILL_BATCH: usize = 4096;
 pub const LOCK_TUPLE_EXCLUSIVE_RAW: i32 = 3;
 
-/// Safe touched-row record matching `SiftTouched` (`src/table/f2/lock/int.h`, 40 bytes).
+/// Safe touched-row record matching `SiftTouched` (`src/table/f2/lock/ffi.h`, 40 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TouchedSpillRec {
     pub key: RowLockKey,

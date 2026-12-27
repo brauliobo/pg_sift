@@ -1,5 +1,5 @@
 //! `ScopeSpec`, slot encoding (`SCOPE_COL_*`), dimension/list-cube/bin-band/period
-//! descriptors (`src/agg/scope/scope.h`).
+//! descriptors (`src/agg/scope/ffi.h`).
 
 use sift_plan_ir::{IndexId, RelId};
 

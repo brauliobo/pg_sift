@@ -22,7 +22,7 @@ pub const CENC_ALP: u16 = 16;
 pub const CENC_FLOAT_BSS: u16 = 20;
 pub const CENC_ALP_RD: u16 = 25;
 
-/// ALP-RD constants (`src/col/granule/int.h`).
+/// ALP-RD constants (`src/col/granule/filter.h`).
 pub const ALP_RD_DICT: usize = 8;
 pub const ALP_RD_MIN_LEFT: u8 = 8;
 pub const ALP_RD_MAX_LEFT: u8 = 16;

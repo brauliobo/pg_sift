@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 external entry-set spool (`src/col/f1/spool.h`),
+//! C-ABI FFI exports for Format 1 external entry-set spool (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/spool.c`.
 
 use core::mem::size_of;
@@ -33,7 +33,7 @@ fn ent_less(a: &SiftEntC, b: &SiftEntC) -> bool {
     a.key < b.key || (a.key == b.key && a.code < b.code)
 }
 
-/// C-ABI mirror of `SiftEntRun` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEntRun` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEntRunC {
@@ -58,7 +58,7 @@ impl Default for SiftEntRunC {
     }
 }
 
-/// C-ABI mirror of `SiftEntSpill` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEntSpill` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEntSpillC {
@@ -69,7 +69,7 @@ pub struct SiftEntSpillC {
     pub flen: u64,
 }
 
-/// C-ABI mirror of `SiftEntSet` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEntSet` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEntSetC {
@@ -89,7 +89,7 @@ pub struct SiftEntSetC {
     pub nsealed: u32,
 }
 
-/// C-ABI mirror of `SiftEntCur` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEntCur` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEntCurC {
@@ -110,7 +110,7 @@ pub struct SiftEntCurC {
     pub blk: *mut SiftEntC,
 }
 
-/// C-ABI mirror of `SiftEntSrc` in `src/col/f1/spool.h`.
+/// C-ABI mirror of `SiftEntSrc` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEntSrcC {

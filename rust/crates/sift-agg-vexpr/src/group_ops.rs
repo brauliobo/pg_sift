@@ -40,7 +40,7 @@ pub const SET_PRESIZE_MAX: u64 = 131_072;
 pub const SET_FILTERED_PRESIZE_MAX: u64 = 16_384;
 pub const VEC_LEN: u64 = 2048;
 
-/// Safe mirror of `AggAcc` (`src/agg/acc_type.h`).
+/// Safe mirror of `AggAcc` (`src/agg/ffi.h`).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Acc {
     pub n: i64,
@@ -56,7 +56,7 @@ pub enum FoldErr {
     WideOverflow,
 }
 
-/// Safe mirror of `AggAccOp` (`src/agg/acc.h`).
+/// Safe mirror of `AggAccOp` (`src/agg/accumulator.h`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum AccOp {
     None,

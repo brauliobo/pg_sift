@@ -356,6 +356,7 @@ sift_rank_begin_pg(RankPgState *pg, EState *estate, int flags, CRankKeyInit *ini
 	{
 		CustomScan *cs = (CustomScan *) pg->css.ss.ps.plan;
 		TupleDesc	desc = pg->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+		SIFT_INVARIANT(list_length(cs->custom_private) >= 4, "incomplete rank sort keys");
 		List	   *att = linitial(cs->custom_private), *op_l = lsecond(cs->custom_private), *coll = lthird(cs->custom_private), *nf = lfourth(cs->custom_private);
 		MemoryContext pcxt = CurrentMemoryContext;
 
@@ -372,7 +373,19 @@ sift_rank_begin_pg(RankPgState *pg, EState *estate, int flags, CRankKeyInit *ini
 			get_typlenbyval(TupleDescAttr(desc, a - 1)->atttypid, &typlen, &byval);
 			pg->ssup[k] = (SortSupportData) {.ssup_cxt = pcxt, .ssup_collation = list_nth_oid(coll, k), .ssup_nulls_first = list_nth_int(nf, k) != 0};
 			PrepareSortSupportFromOrderingOp(list_nth_oid(op_l, k), &pg->ssup[k]);
-			init[k] = (CRankKeyInit) {.att = a, .sortop = list_nth_oid(op_l, k), .collation = pg->ssup[k].ssup_collation, .nulls_first = pg->ssup[k].ssup_nulls_first, .reverse = pg->ssup[k].ssup_reverse, .typlen = typlen, .byval = byval, .ssup = &pg->ssup[k], .init_kind = (byval && pg->ssup[k].comparator == ssup_datum_int32_cmp) ? RK_DIRECT_I32 : (byval && pg->ssup[k].comparator == ssup_datum_signed_cmp) ? RK_DIRECT_I64 : (byval && pg->ssup[k].comparator == ssup_datum_unsigned_cmp) ? RK_DIRECT_U64 : RK_RANKED};
+			init[k] = (CRankKeyInit){
+				.att = a,
+				.sortop = list_nth_oid(op_l, k),
+				.collation = pg->ssup[k].ssup_collation,
+				.nulls_first = pg->ssup[k].ssup_nulls_first,
+				.reverse = pg->ssup[k].ssup_reverse,
+				.typlen = typlen,
+				.byval = byval,
+				.ssup = &pg->ssup[k],
+				.init_kind = (byval && pg->ssup[k].comparator == ssup_datum_int32_cmp)		? RK_DIRECT_I32
+							 : (byval && pg->ssup[k].comparator == ssup_datum_signed_cmp)	? RK_DIRECT_I64
+							 : (byval && pg->ssup[k].comparator == ssup_datum_unsigned_cmp) ? RK_DIRECT_U64
+																							: RK_RANKED};
 		}
 		out->parent = pcxt;
 		out->context = pg->cxt;
@@ -487,6 +500,7 @@ sift_rank_explain_keys(RankPgState *pg, List *ancestors, ExplainState *es, bool 
 	{
 		CustomScan *cs = (CustomScan *) pg->css.ss.ps.plan;
 		Plan	   *ch = outerPlan(cs);
+		SIFT_INVARIANT(list_length(cs->custom_private) >= 4, "incomplete rank sort keys");
 		List	   *att = linitial(cs->custom_private), *coll = lthird(cs->custom_private), *nf = lfourth(cs->custom_private);
 		List	   *ca = lcons(cs, list_copy(ancestors)), *ctx = set_deparse_context_plan(es->deparse_cxt, ch, ca), *keys = NIL;
 		const bool	up = list_length(es->rtable) > 1 || es->verbose;

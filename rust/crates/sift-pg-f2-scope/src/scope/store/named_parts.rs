@@ -52,7 +52,7 @@ pub(crate) struct CBridgeDeletes {
     pub cap: u32,
 }
 
-/// Exact C ABI mirror of `SiftScopeReadMask` (`src/col/f2/cube/mask.h`, 24 bytes).
+/// Exact C ABI mirror of `SiftScopeReadMask` (`src/col/f2/cube/list_cube.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CScopeReadMask {

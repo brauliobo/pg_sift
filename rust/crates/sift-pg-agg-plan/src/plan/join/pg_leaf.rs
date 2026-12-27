@@ -53,7 +53,7 @@ pub use crate::abi::consts::SVD_PG_EXPR;
 pub use crate::plan::consts::SVD_ARITH;
 pub use crate::plan::consts::SVD_NUM_EXPR;
 
-/// C-ABI mirror of `SiftAggGuardDim` (`src/agg/join/pairs.h`).
+/// C-ABI mirror of `SiftAggGuardDim` (`src/agg/join/shape.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggGuardDim {
@@ -76,7 +76,7 @@ pub struct CSiftBatchFilter {
     pub mask: [u64; SIFT_VEC_WORDS],
 }
 
-/// C-ABI mirror of `SiftLookupReads` (`src/agg/join/lookup.h`).
+/// C-ABI mirror of `SiftLookupReads` (`src/agg/join/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLookupReads {

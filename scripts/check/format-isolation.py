@@ -391,11 +391,11 @@ def selftest():
             'int format_major_next = \'"\';\n'
             'ok && sift_col_f1_ops;\n'
         ), "col/f2/x.h": ""}, set()),
-        ("format tokens", {"core/store/table_qual.h": (
+        ("format tokens", {"core/store/ops.h": (
             " ".join(FORMAT_NAMES) + "\n"
             "ok&&&sift_col_f1_ops; &/**/sift_col_v2_ops; &\nsift_tbl_f1_ops; &sift_tbl_v2_ops;"
         )}, {
-            ("FORMAT_TOKEN", "src/core/store/table_qual.h", token)
+            ("FORMAT_TOKEN", "src/core/store/ops.h", token)
             for token in (*FORMAT_NAMES, "&sift_col_f1_ops", "&sift_col_v2_ops", "&sift_tbl_f1_ops", "&sift_tbl_v2_ops")
         }),
         ("F1 reader independence", {

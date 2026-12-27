@@ -10,7 +10,7 @@ use super::{plan, plan_build, plan_match, plan_path, seg_sql};
 use crate::SiftSegEntry;
 use crate::guard::opt_slice;
 
-/// C-ABI mirror of `ScoreRefs` (`src/bm25/planner/int.h`).
+/// C-ABI mirror of `ScoreRefs` (`src/bm25/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScoreRefs {
@@ -18,7 +18,7 @@ pub struct CScoreRefs {
     pub found: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftIndexStats` (`src/core/explain.h`).
+/// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct CSiftIndexStats {

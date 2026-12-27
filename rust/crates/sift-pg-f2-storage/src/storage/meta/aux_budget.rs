@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SiftAuxBudget` (`src/col/f2/aux_budget.h`),
+//! C-ABI FFI exports for `SiftAuxBudget` (`src/col/f2/portable.h`),
 //! replacing `src/col/f2/aux_budget.c`.
 
 pub const SIFT_AUX_CAP_PERMILLE: u64 = 10;
@@ -18,7 +18,7 @@ pub const SIFT_AUX_BLOOM_MIN_NDV: u64 = 65;
 pub const SIFT_AUX_TRIGRAM_MIN_AVG: u64 = 12;
 pub use crate::f2::storage::abi::consts::SIFT_PACKED_SLOT_MAX_BYTES;
 
-/// C-ABI mirror of `SiftAuxBudget` in `src/col/f2/aux_budget.h`.
+/// C-ABI mirror of `SiftAuxBudget` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftAuxBudget {

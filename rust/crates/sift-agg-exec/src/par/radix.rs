@@ -1,5 +1,5 @@
 //! Partitioned radix record exchange (`RadixExchange`) with bounded-memory spill
-//! and atomic partition claiming (`src/agg/par/radix.h`, `src/agg/par/radix.c`).
+//! and atomic partition claiming (`src/agg/par/par.h`, `src/agg/par/radix.c`).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::bytes::i16_at;

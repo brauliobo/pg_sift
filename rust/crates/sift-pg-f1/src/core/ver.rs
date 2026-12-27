@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shims for Format 1 version vector codecs (`src/col/f1/ver.h`),
+//! Thin C-ABI FFI shims for Format 1 version vector codecs (`src/col/f1/portable.h`),
 //! delegating encoding/decoding to `#![forbid(unsafe_code)]` `sift_f1_store::ver_xstamp`.
 
 use core::ffi::c_void;

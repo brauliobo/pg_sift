@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/gpu/dict.h`, replacing `src/agg/gpu/dict.c` (167 LOC).
+//! Live C-ABI exports for `src/agg/gpu/scan.h`, replacing `src/agg/gpu/dict.c` (167 LOC).
 //!
 //! Binary-searches part dictionaries, counts runnable GPU units, and trims multi-unit
 //! Top-K ranking prefixes in pure Rust.

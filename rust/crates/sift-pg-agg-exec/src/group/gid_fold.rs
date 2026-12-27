@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/compact.h`, replacing `src/agg/group/gid_fold.c` (564 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/gid_fold.c` (564 LOC).
 //!
 //! Vectorized per-group accumulation over `SiftSaltedHT` and `SiftCompact` using the
 //! active `sift_aggk` SIMD kernels. Rare non-vectorized / generic / exact-float fallback

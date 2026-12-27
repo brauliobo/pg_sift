@@ -26,7 +26,7 @@ const _: () = assert!(offset_of!(CSiftTomb, kind) == 24);
 const _: () = assert!(offset_of!(CSiftTomb, flags) == 26);
 const _: () = assert!(offset_of!(CSiftTomb, seq) == 28);
 
-/// C-ABI `SiftDvDesc` / `SiftDvRec` matching `src/core/f1/tomb/dv.h`.
+/// C-ABI `SiftDvDesc` / `SiftDvRec` matching `src/core/f1/tomb/tomb.h`.
 pub use sift_pg_col::host::types::{CSiftDvDesc, CSiftDvRec};
 
 const _: () = assert!(size_of::<CSiftDvDesc>() == SIFT_DV_SLOT_BYTES);

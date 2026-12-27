@@ -1,4 +1,4 @@
-//! Live C-ABI export for `src/col/f2/gpu/chunk.h` (`sift_gpu_blob_unwrap`), replacing
+//! Live C-ABI export for `src/col/f2/ffi.h` (`sift_gpu_blob_unwrap`), replacing
 //! `src/col/f2/gpu/unwrap.c` (301 LOC).
 //!
 //! Thin FFI boundary delegating to `#![forbid(unsafe_code)]` `sift_gpu::unwrap::unwrap_codec_blob`,

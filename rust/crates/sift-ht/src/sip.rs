@@ -1,6 +1,6 @@
 //! Safe Sideways Information Passing (SIP) filter kernels and adaptive probing state machine.
 //!
-//! Backs `agg_exec_f2_ffi::sip` (`src/agg/sip.h`) with zero `unsafe`, operating directly on
+//! Backs `agg_exec_f2_ffi::sip` (`src/agg/planning.h`) with zero `unsafe`, operating directly on
 //! `&[u32]` / `&mut [u32]` SBBF block slices and `&mut [u64]` row selection bitmaps.
 
 use sift_sketches::sbbf::{SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for};

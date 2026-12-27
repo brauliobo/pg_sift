@@ -67,20 +67,175 @@ f2a_phase_visit(uint32_t id)
 {
 #ifdef SIFT_TESTING
 	static const SiftResourceId ids[] = {
-		sift_resource_id(scope_build_windows, sbld_unspill_visits, count), sift_resource_id(scope_build_windows, fold_key_visits, count), sift_resource_id(scope_build_windows, emit_key_nodes_coalesced_pool_visits, count), sift_resource_id(scope_build_windows, build_end_emit_visits, count), sift_resource_id(scope_build_merge, build_end_emit_visits, count), sift_resource_id(scope_refresh_part_local, add_part_owned_visits, count), sift_resource_id(scope_cube_cut, member_rows_visits, count), sift_resource_id(scope_cube_cut, granule_cut_visits, count), sift_resource_id(scope_build_windows, homes_keep_part_visits, count), sift_resource_id(scope_build_windows, remap_arrival_visits, count), sift_resource_id(scope_build_windows, save_time_visits, count), sift_resource_id(scope_build_windows, merge_time_visits, count),
-		sift_resource_id(scope_build_windows, sbld_key_reset_cb_visits, count), sift_resource_id(scope_refresh_absorb, note_owners_visits, count), sift_resource_id(scope_refresh_absorb, note_edited_visits, count), sift_resource_id(scope_refresh_absorb, scope_member_lower_visits, count), sift_resource_id(scope_refresh_absorb, scope_held_granules_visits, count), sift_resource_id(scope_refresh_absorb, take_key_visits, count), sift_resource_id(scope_refresh_absorb, noted_dirty_visits, count), sift_resource_id(scope_refresh_absorb, scope_dirty_rows_visits, count), sift_resource_id(scope_refresh_absorb, add_leaves_visits, count), sift_resource_id(scope_build_members, em_hll_union_visits, count), sift_resource_id(scope_build_members, em_spill_visits, count), sift_resource_id(scope_build_members, em_finish_visits, count),
-		sift_resource_id(scope_build_members, em_split_visits, count), sift_resource_id(scope_build_members, em_stitch_visits, count), sift_resource_id(scope_cube_pack, scope_write_months_visits, count), sift_resource_id(scope_build_flat, scope_write_flat_visits, count), sift_resource_id(scope_build_merge, emit_parts_visits, count), sift_resource_id(scope_native_v3, join_key_stream_visits, count), sift_resource_id(scope_native_v3, bloom_popcount_visits, count), sift_resource_id(scope_cube_pack, l1_encode_full_visits, count), sift_resource_id(scope_native_v3, excl_ensure_visits, count), sift_resource_id(scope_native_v3, excl_merge_key_visits, count), sift_resource_id(scope_native_v3, join_merge_l2_visits, count), sift_resource_id(scope_refresh_part_local, refresh_kept_load_visits, count),
-		sift_resource_id(scope_cube_cut, member_write_visits, count), sift_resource_id(scope_cube_cut, sbld_member_put_visits, count), sift_resource_id(scope_cube_cut, member_head_visits, count), sift_resource_id(scope_cube_cut, member_merge_visits, count), sift_resource_id(scope_cube_cut, sbld_member_sort_visits, count), sift_resource_id(scope_cube_cut, sbld_member_next_visits, count), sift_resource_id(scope_build_merge, merge_entries_visits, count), sift_resource_id(scope_build_merge, merge_slices_visits, count), sift_resource_id(scope_merge_keys, sec_win_read_visits, count), sift_resource_id(scope_merge_keys, win_l1_read_visits, count), sift_resource_id(scope_merge_keys, win_excl_read_visits, count), sift_resource_id(scope_merge_keys, merge_key_range_visits, count),
-		sift_resource_id(scope_build_merge, merge_with_pools_visits, count), sift_resource_id(scope_build_members, merge_members_visits, count), sift_resource_id(scope_build_members, stitch_members_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_note_coarse_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_build_layout_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_local_to_global_visits, count), sift_resource_id(scope_pair_ckpt_v2, find_coarse_visits, count), sift_resource_id(scope_pair_ckpt_v2, encode_member_grans_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_finish_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_mw_push_block_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_collect_pids_visits, count),
-		sift_resource_id(scope_pair_ckpt_v2, decode_member_grans_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_check_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_in_part_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_parts_visits, count), sift_resource_id(scope_pair_ckpt_v2, mw_copy_part_verbatim_visits, count), sift_resource_id(scope_pair_ckpt_v2, decode_part_to_acc_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_merge_sources_visits, count), sift_resource_id(scope_pair_ckpt_v2, decode_meta_part_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_refresh_merge_visits, count), sift_resource_id(scope_pair_probe, scope_member_pairmap_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_check_visits, count), sift_resource_id(scope_pair_ckpt_v2, stage_flush_visits, count),
-		sift_resource_id(scope_pair_ckpt_v2, pck2_write_iter_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_find_block_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_lookup_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_fetch_block_bytes_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_iter_next_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_iter_close_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_iter_open_visits, count), sift_resource_id(scope_pair_ckpt_v2, spm_iter_next_visits, count), sift_resource_id(scope_pair_ckpt_v2, spm_iter_close_visits, count), sift_resource_id(scope_pair_ckpt_v2, spm_iter_open_visits, count), sift_resource_id(scope_pair_ckpt_v2, route_iter_next_visits, count), sift_resource_id(scope_pair_ckpt_v2, ent_route_iter_open_visits, count),
-		sift_resource_id(scope_pair_ckpt_v2, pair_iter_diff_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_decode_block_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_probe_lower_bound_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_probe_member_at_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_probe_ordinal_at_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_probe_key_at_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_probe_close_visits, count), sift_resource_id(scope_pair_ckpt_v2, pck2_pairmap_visits, count), sift_resource_id(scope_refresh_part_local, part_id_in_visits, count), sift_resource_id(scope_refresh_part_local, granule_part_id_visits, count), sift_resource_id(scope_refresh_part_local, u64_in_sorted_visits, count), sift_resource_id(scope_refresh_part_local, u64_sort_dedup_visits, count),
-		sift_resource_id(scope_refresh_part_local, pcw_init_budget_visits, count), sift_resource_id(scope_refresh_part_local, pcw_push_entry_visits, count), sift_resource_id(scope_refresh_part_local, pcw_copy_key_filtered_visits, count), sift_resource_id(scope_refresh_part_local, pcw_merge_group_visits, count), sift_resource_id(scope_refresh_part_local, pcw_finish_visits, count), sift_resource_id(scope_refresh_part_local, sbld_pcontrib_fold_key_visits, count), sift_resource_id(scope_refresh_part_local, sbld_pcontrib_prepare_visits, count), sift_resource_id(scope_refresh_part_local, pcontrib_merge_sources_visits, count), sift_resource_id(scope_refresh_part_local, refresh_all_parts_dirty_visits, count), sift_resource_id(scope_refresh_part_local, plan_drops_part_local_visits, count), sift_resource_id(scope_refresh_part_local, pcontrib_load_cold_visits, count), sift_resource_id(scope_build_merge, scpool_init_entries_visits, count),
-		sift_resource_id(scope_build_merge, pool_write_visits, count), sift_resource_id(scope_build_merge, scpool_copy_blocks_visits, count), sift_resource_id(scope_build_merge, pool_read_owned_visits, count), sift_resource_id(scope_build_windows, sort_batch_visits, count), sift_resource_id(scope_build_windows, sort_grow_visits, count), sift_resource_id(scope_build_windows, scsort_put_visits, count), sift_resource_id(scope_build_windows, sort_merge_visits, count), sift_resource_id(scope_build_windows, scsort_finish_visits, count), sift_resource_id(scope_refresh_part_local, bytes_dup_visits, count), sift_resource_id(scope_refresh_part_local, repair_outputs_keep_visits, count), sift_resource_id(scope_pair_ckpt_v2, mpost_hit_cb_visits, count), sift_resource_id(scope_pair_ckpt_v2, granules_hit_visits, count),
-		sift_resource_id(scope_refresh_absorb, held_granules_hit_visits, count), sift_resource_id(scope_refresh_part_local, refresh_dirty_visits, count), sift_resource_id(scope_native_v3, retire_parts_visits, count), sift_resource_id(scope_refresh_part_local, prepare_part_swap_visits, count), sift_resource_id(scope_refresh_absorb, psub_add_many_visits, count), sift_resource_id(scope_refresh_absorb, delta_part_visits, count), sift_resource_id(scope_refresh_absorb, delta_gone_visits, count), sift_resource_id(scope_refresh_absorb, fold_granule_visits, count), sift_resource_id(scope_refresh_absorb, swap_slice_visits, count), sift_resource_id(scope_refresh_absorb, delta_free_visits, count), sift_resource_id(scope_refresh_absorb, keep_moved_visits, count), sift_resource_id(scope_refresh_absorb, take_node_visits, count),
-		sift_resource_id(scope_refresh_absorb, scope_keep_l2_visits, count), sift_resource_id(scope_refresh_absorb, scope_take_rows_visits, count), sift_resource_id(scope_refresh_absorb, scope_free_taken_visits, count), sift_resource_id(scope_refresh_absorb, scope_slice_swaps_visits, count), sift_resource_id(scope_refresh_absorb, scope_absorbed_add_visits, count), sift_resource_id(scope_refresh_absorb, scope_absorbed_keep_visits, count), sift_resource_id(scope_refresh_absorb, set_cells_visits, count), sift_resource_id(scope_read_overlay, check_part_visits, count), sift_resource_id(scope_read_overlay, read_deltas_visits, count), sift_resource_id(scope_read_overlay, delta_lower_visits, count), sift_resource_id(scope_read_overlay, scope_absorbed_cells_visits, count), sift_resource_id(scope_read_overlay, scope_absorbed_read_visits, count),
-		sift_resource_id(scope_read_overlay, ent_lower_visits, count), sift_resource_id(scope_read_overlay, scope_absorbed_span_rows_visits, count), sift_resource_id(scope_native_v3, crc32c_update_visits, count), sift_resource_id(scope_native_v3, build_part_dir_visits, count), sift_resource_id(scope_native_v3, collect_append_visits, count), sift_resource_id(scope_native_v3, emit_part_dir_visits, count), sift_resource_id(scope_native_v3, emit_part_cubes_visits, count), sift_resource_id(scope_native_v3, meta_open_visits, count), sift_resource_id(scope_native_v3, part_owner_at_visits, count), sift_resource_id(scope_native_v3, copy_parts_visits, count), sift_resource_id(scope_native_v3, find_run_in_part_visits, count), sift_resource_id(scope_native_v3, part_dir_find_visits, count),
-		sift_resource_id(scope_native_v3, resolve_local_visits, count), sift_resource_id(scope_native_v3, gidx_part_visits, count), sift_resource_id(scope_native_v3, granule_part_id_visits, count), sift_resource_id(scope_native_v3, route_key_range_visits, count), sift_resource_id(scope_native_v3, unreachable_bytes_visits, count), sift_resource_id(scope_native_v3, foreach_key_blob_visits, count), sift_resource_id(scope_native_v3, blob_month_cube_visits, count), sift_resource_id(scope_native_v3, key_cube_merge_visits, count), sift_resource_id(scope_native_v3, days_scan_visits, count), sift_resource_id(scope_native_v3, excl_cube_visits, count), sift_resource_id(scope_native_v3, excl_year_cube_visits, count), sift_resource_id(scope_native_v3, excl_months_visits, count), sift_resource_id(scope_pair_probe, route_close_visits, count),
+		sift_resource_id(scope_build_windows, sbld_unspill_visits, count),
+		sift_resource_id(scope_build_windows, fold_key_visits, count),
+		sift_resource_id(scope_build_windows, emit_key_nodes_coalesced_pool_visits, count),
+		sift_resource_id(scope_build_windows, build_end_emit_visits, count),
+		sift_resource_id(scope_build_merge, build_end_emit_visits, count),
+		sift_resource_id(scope_refresh_part_local, add_part_owned_visits, count),
+		sift_resource_id(scope_cube_cut, member_rows_visits, count),
+		sift_resource_id(scope_cube_cut, granule_cut_visits, count),
+		sift_resource_id(scope_build_windows, homes_keep_part_visits, count),
+		sift_resource_id(scope_build_windows, remap_arrival_visits, count),
+		sift_resource_id(scope_build_windows, save_time_visits, count),
+		sift_resource_id(scope_build_windows, merge_time_visits, count),
+		sift_resource_id(scope_build_windows, sbld_key_reset_cb_visits, count),
+		sift_resource_id(scope_refresh_absorb, note_owners_visits, count),
+		sift_resource_id(scope_refresh_absorb, note_edited_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_member_lower_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_held_granules_visits, count),
+		sift_resource_id(scope_refresh_absorb, take_key_visits, count),
+		sift_resource_id(scope_refresh_absorb, noted_dirty_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_dirty_rows_visits, count),
+		sift_resource_id(scope_refresh_absorb, add_leaves_visits, count),
+		sift_resource_id(scope_build_members, em_hll_union_visits, count),
+		sift_resource_id(scope_build_members, em_spill_visits, count),
+		sift_resource_id(scope_build_members, em_finish_visits, count),
+		sift_resource_id(scope_build_members, em_split_visits, count),
+		sift_resource_id(scope_build_members, em_stitch_visits, count),
+		sift_resource_id(scope_cube_pack, scope_write_months_visits, count),
+		sift_resource_id(scope_build_flat, scope_write_flat_visits, count),
+		sift_resource_id(scope_build_merge, emit_parts_visits, count),
+		sift_resource_id(scope_native_v3, join_key_stream_visits, count),
+		sift_resource_id(scope_native_v3, bloom_popcount_visits, count),
+		sift_resource_id(scope_cube_pack, l1_encode_full_visits, count),
+		sift_resource_id(scope_native_v3, excl_ensure_visits, count),
+		sift_resource_id(scope_native_v3, excl_merge_key_visits, count),
+		sift_resource_id(scope_native_v3, join_merge_l2_visits, count),
+		sift_resource_id(scope_refresh_part_local, refresh_kept_load_visits, count),
+		sift_resource_id(scope_cube_cut, member_write_visits, count),
+		sift_resource_id(scope_cube_cut, sbld_member_put_visits, count),
+		sift_resource_id(scope_cube_cut, member_head_visits, count),
+		sift_resource_id(scope_cube_cut, member_merge_visits, count),
+		sift_resource_id(scope_cube_cut, sbld_member_sort_visits, count),
+		sift_resource_id(scope_cube_cut, sbld_member_next_visits, count),
+		sift_resource_id(scope_build_merge, merge_entries_visits, count),
+		sift_resource_id(scope_build_merge, merge_slices_visits, count),
+		sift_resource_id(scope_merge_keys, sec_win_read_visits, count),
+		sift_resource_id(scope_merge_keys, win_l1_read_visits, count),
+		sift_resource_id(scope_merge_keys, win_excl_read_visits, count),
+		sift_resource_id(scope_merge_keys, merge_key_range_visits, count),
+		sift_resource_id(scope_build_merge, merge_with_pools_visits, count),
+		sift_resource_id(scope_build_members, merge_members_visits, count),
+		sift_resource_id(scope_build_members, stitch_members_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_note_coarse_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_note_granule_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_build_layout_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_local_to_global_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, find_coarse_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, encode_member_grans_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_finish_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_mw_push_block_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_collect_pids_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, decode_member_grans_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_check_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_in_part_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_lookup_parts_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mw_copy_part_verbatim_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, decode_part_to_acc_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_merge_sources_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, decode_meta_part_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_refresh_merge_visits, count),
+		sift_resource_id(scope_pair_probe, scope_member_pairmap_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_check_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, stage_flush_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_write_iter_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_find_block_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_lookup_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_fetch_block_bytes_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_iter_next_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_iter_close_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_iter_open_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, spm_iter_next_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, spm_iter_close_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, spm_iter_open_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, route_iter_next_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, ent_route_iter_open_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pair_iter_diff_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_decode_block_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_probe_lower_bound_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_probe_member_at_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_probe_ordinal_at_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_probe_key_at_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_probe_close_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, pck2_pairmap_visits, count),
+		sift_resource_id(scope_refresh_part_local, part_id_in_visits, count),
+		sift_resource_id(scope_refresh_part_local, granule_part_id_visits, count),
+		sift_resource_id(scope_refresh_part_local, u64_in_sorted_visits, count),
+		sift_resource_id(scope_refresh_part_local, u64_sort_dedup_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcw_init_budget_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcw_push_entry_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcw_copy_key_filtered_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcw_merge_group_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcw_finish_visits, count),
+		sift_resource_id(scope_refresh_part_local, sbld_pcontrib_fold_key_visits, count),
+		sift_resource_id(scope_refresh_part_local, sbld_pcontrib_prepare_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcontrib_merge_sources_visits, count),
+		sift_resource_id(scope_refresh_part_local, refresh_all_parts_dirty_visits, count),
+		sift_resource_id(scope_refresh_part_local, plan_drops_part_local_visits, count),
+		sift_resource_id(scope_refresh_part_local, pcontrib_load_cold_visits, count),
+		sift_resource_id(scope_build_merge, scpool_init_entries_visits, count),
+		sift_resource_id(scope_build_merge, pool_write_visits, count),
+		sift_resource_id(scope_build_merge, scpool_copy_blocks_visits, count),
+		sift_resource_id(scope_build_merge, pool_read_owned_visits, count),
+		sift_resource_id(scope_build_windows, sort_batch_visits, count),
+		sift_resource_id(scope_build_windows, sort_grow_visits, count),
+		sift_resource_id(scope_build_windows, scsort_put_visits, count),
+		sift_resource_id(scope_build_windows, sort_merge_visits, count),
+		sift_resource_id(scope_build_windows, scsort_finish_visits, count),
+		sift_resource_id(scope_refresh_part_local, bytes_dup_visits, count),
+		sift_resource_id(scope_refresh_part_local, repair_outputs_keep_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, mpost_hit_cb_visits, count),
+		sift_resource_id(scope_pair_ckpt_v2, granules_hit_visits, count),
+		sift_resource_id(scope_refresh_absorb, held_granules_hit_visits, count),
+		sift_resource_id(scope_refresh_part_local, refresh_dirty_visits, count),
+		sift_resource_id(scope_native_v3, retire_parts_visits, count),
+		sift_resource_id(scope_refresh_part_local, prepare_part_swap_visits, count),
+		sift_resource_id(scope_refresh_absorb, psub_add_many_visits, count),
+		sift_resource_id(scope_refresh_absorb, delta_part_visits, count),
+		sift_resource_id(scope_refresh_absorb, delta_gone_visits, count),
+		sift_resource_id(scope_refresh_absorb, fold_granule_visits, count),
+		sift_resource_id(scope_refresh_absorb, swap_slice_visits, count),
+		sift_resource_id(scope_refresh_absorb, delta_free_visits, count),
+		sift_resource_id(scope_refresh_absorb, keep_moved_visits, count),
+		sift_resource_id(scope_refresh_absorb, take_node_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_keep_l2_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_take_rows_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_free_taken_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_slice_swaps_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_absorbed_add_visits, count),
+		sift_resource_id(scope_refresh_absorb, scope_absorbed_keep_visits, count),
+		sift_resource_id(scope_refresh_absorb, set_cells_visits, count),
+		sift_resource_id(scope_read_overlay, check_part_visits, count),
+		sift_resource_id(scope_read_overlay, read_deltas_visits, count),
+		sift_resource_id(scope_read_overlay, delta_lower_visits, count),
+		sift_resource_id(scope_read_overlay, scope_absorbed_cells_visits, count),
+		sift_resource_id(scope_read_overlay, scope_absorbed_read_visits, count),
+		sift_resource_id(scope_read_overlay, ent_lower_visits, count),
+		sift_resource_id(scope_read_overlay, scope_absorbed_span_rows_visits, count),
+		sift_resource_id(scope_native_v3, crc32c_update_visits, count),
+		sift_resource_id(scope_native_v3, build_part_dir_visits, count),
+		sift_resource_id(scope_native_v3, collect_append_visits, count),
+		sift_resource_id(scope_native_v3, emit_part_dir_visits, count),
+		sift_resource_id(scope_native_v3, emit_part_cubes_visits, count),
+		sift_resource_id(scope_native_v3, meta_open_visits, count),
+		sift_resource_id(scope_native_v3, part_owner_at_visits, count),
+		sift_resource_id(scope_native_v3, copy_parts_visits, count),
+		sift_resource_id(scope_native_v3, find_run_in_part_visits, count),
+		sift_resource_id(scope_native_v3, part_dir_find_visits, count),
+		sift_resource_id(scope_native_v3, resolve_local_visits, count),
+		sift_resource_id(scope_native_v3, gidx_part_visits, count),
+		sift_resource_id(scope_native_v3, granule_part_id_visits, count),
+		sift_resource_id(scope_native_v3, route_key_range_visits, count),
+		sift_resource_id(scope_native_v3, unreachable_bytes_visits, count),
+		sift_resource_id(scope_native_v3, foreach_key_blob_visits, count),
+		sift_resource_id(scope_native_v3, blob_month_cube_visits, count),
+		sift_resource_id(scope_native_v3, key_cube_merge_visits, count),
+		sift_resource_id(scope_native_v3, days_scan_visits, count),
+		sift_resource_id(scope_native_v3, excl_cube_visits, count),
+		sift_resource_id(scope_native_v3, excl_year_cube_visits, count),
+		sift_resource_id(scope_native_v3, excl_months_visits, count),
+		sift_resource_id(scope_pair_probe, route_close_visits, count),
 	};
 	if (id < lengthof(ids))
 		sift_phase_visit(ids[id]);
@@ -249,73 +404,51 @@ SiftStatus sift_pg_cube_opt_dir_read_footer(void *p_0, void *p_1, uint32 n_1, bo
 SiftStatus sift_pg_cube_opt_stream_verify_ranges(void *p_0, void *p_1, uint64 u_0, uint64 *u_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_opt_stream_verify_ranges(p_0, p_1, u_0, u_1)); }
 SiftStatus sift_pg_cube_v3_key_is_part_local(void *p_0, uint32 n_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_v3_key_is_part_local(p_0, n_1)); }
 SiftStatus sift_pg_cube_scope_meta_fit(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_scope_meta_fit(p_0, p_1)); }
+#define CUBE_IN_CONTEXT(...) SIFT_LEAF_TRY( \
+		const SiftScopeGranSource *src = p_0; \
+		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL; \
+		__VA_ARGS__ \
+		if (old != NULL) \
+			MemoryContextSwitchTo(old); \
+	)
 SiftStatus sift_pg_cube_memory_context_switch_to(void *p_0, void *p_1, void *p_2, uint32 n_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		src->head(src->arg, n_1, p_1);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_1(void *p_0, void *p_1, void *p_2, uint32 n_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		src->cube(src->arg, n_1, p_1);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_2(void *p_0, void *p_1, void *p_2, void *p_3, uint32 n_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		src->rows(src->arg, n_1, p_1, p_3);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_3(void *p_0, void *p_1, void *p_2, uint32 n_1, uint32 *n_2, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		if (((*b_0) = (src != NULL && src->runs != NULL)))
 			(*n_2) = src->runs(src->arg, n_1, p_1);
-		else
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_4(void *p_0, void *p_1, void *p_2, uint32 n_1, uint32 *n_2, uint32 n_3, uint32 n_4, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		(*n_2) = src->tail_ring(src->arg, n_1, n_3, n_4, p_1);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_5(void *p_0, void *p_1, void *p_2, void *p_3, uint32 n_1, uint32 n_2, uint32 n_3, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		if (((*b_0) = (src->member_mask != NULL)))
 			src->member_mask(src->arg, p_1, n_1, n_2, n_3, p_3);
-		else
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
 SiftStatus sift_pg_cube_memory_context_switch_to_12_6(void *p_0, void *p_2, void *p_3, uint32 n_1, uint32 n_2, bool *b_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const SiftScopeGranSource *src = p_0;
-		MemoryContext old = p_2 != NULL ? MemoryContextSwitchTo(p_2) : NULL;
+	CUBE_IN_CONTEXT(
 		(*b_0) = src->part_preagg(src->arg, n_1, n_2, sift_f2a_preagg_emit_cell, p_3);
-		if (old != NULL)
-			MemoryContextSwitchTo(old);
 	);
 }
+#undef CUBE_IN_CONTEXT
 SiftStatus sift_pg_cube_added_cube(void *p_0, void *p_1, void *p_2, int64 i_0, bool *b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		const SiftScopeEntity *e = p_0;
@@ -474,7 +607,13 @@ SiftStatus sift_pg_cube_await_ranges(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY
 SiftStatus sift_pg_cube_borrow(void *p_0, void *p_1, uint64 u_0, uint64 u_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = ((SiftScopeWrite *) p_0)->borrow(((SiftScopeWrite *) p_0)->arg, p_1, u_0, u_1)); }
 SiftStatus sift_pg_cube_write(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopePartSource *) p_0)->write(((const SiftScopePartSource *) p_0)->arg, p_1)); }
 SiftStatus sift_pg_cube_write_owners(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(((const SiftScopePartSource *) p_0)->write_owners(((const SiftScopePartSource *) p_0)->arg, p_1)); }
-SiftStatus sift_pg_cube_rebuild_cost(void *p_0, void *p_1, uint64 u_0, uint64 u_1, uint32 n_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = ((const SiftScopeBuildSpec *) p_0)->rebuild_cost != NULL && ((const SiftScopeBuildSpec *) p_0)->rebuild_cost(((const SiftScopeBuildSpec *) p_0)->rebuild_arg, p_1, n_1, u_0, u_1)); }
+SiftStatus
+sift_pg_cube_rebuild_cost(void *p_0, void *p_1, uint64 u_0, uint64 u_1, uint32 n_1, bool *b_0, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY((*b_0) = ((const SiftScopeBuildSpec *) p_0)->rebuild_cost != NULL &&
+						   ((const SiftScopeBuildSpec *) p_0)
+							   ->rebuild_cost(((const SiftScopeBuildSpec *) p_0)->rebuild_arg, p_1, n_1, u_0, u_1));
+}
 SiftStatus sift_pg_cube_scope_par_merge_stitch_hook(void *p_0, uint32 n_1, SiftErrBuf *err) {
 	SiftStatus status;
 	SIFT_HOST_TRY(err, status)
@@ -587,22 +726,29 @@ SiftStatus sift_pg_cube_part_open(void *p_0, void *p_1, void *p_2, uint64 *u_0, 
 SiftStatus sift_pg_cube_scope_specs(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, int64 i_0, uint64 u_0, uint64 u_1, uint64 u_2, bool b_0, bool b_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		ReturnSetInfo *rsi = p_0;
-		Relation	rel = p_1, base = p_2;
+		Relation rel = p_1, base = p_2;
 		const SiftManifestScopeRef *ref = p_3;
-		SiftScopeMeta *m = p_4;
-		if (b_0)
-			tuplestore_putvalues(rsi->setResult, rsi->setDesc, (Datum[]) {Int16GetDatum(ref->scope_ord), Int64GetDatum(m->monthmap.len), Int64GetDatum(u_1), Int64GetDatum(m->entity_month.len), Int64GetDatum(u_2)}, (bool[]) {false, false, b_1, false, false});
-		else
-		{
+		SiftScopeMeta *m = p_4; if (b_0) tuplestore_putvalues(
+			rsi->setResult, rsi->setDesc,
+			(Datum[]){Int16GetDatum(ref->scope_ord), Int64GetDatum(m->monthmap.len), Int64GetDatum(u_1),
+					  Int64GetDatum(m->entity_month.len), Int64GetDatum(u_2)},
+			(bool[]){false, false, b_1, false, false});
+		else {
 			SiftScopeSpecs *specs = sift_scope_specs(rel);
 			bool		no_name = specs == NULL || ref->scope_ord >= specs->n;
 			bool		no_cur = base != NULL ? !sift_scope_am_current(base, rel, m) : !sift_f2_scope_current(rel, ref->scope_ord);
-			tuplestore_putvalues(rsi->setResult, rsi->setDesc,
-								 (Datum[]) {Int16GetDatum((int16) ref->scope_ord), no_name ? 0 : CStringGetTextDatum(specs->s[ref->scope_ord]->key_name), Int64GetDatum((int64) ref->header_blk), Int64GetDatum((int64) ref->meta_gen), Int64GetDatum((int64) m->hdr.nkeys), Int32GetDatum((int32) m->hdr.nl0_slices), Int32GetDatum((int32) m->hdr.nl1_nodes), Int32GetDatum((int32) m->hdr.nkeys), Int32GetDatum((int32) i_0), Int64GetDatum((int64) u_0), Int32GetDatum(0), BoolGetDatum((m->hdr.flags & SIFT_SMETA_CLUSTERED) != 0)},
-								 (bool[]) {false, no_name, false, false, false, false, false, false, false, false, no_cur, false});
-		}
-		sift_scope_meta_close(m);
-	);
+			tuplestore_putvalues(
+				rsi->setResult, rsi->setDesc,
+				(Datum[]){Int16GetDatum((int16) ref->scope_ord),
+						  no_name ? 0 : CStringGetTextDatum(specs->s[ref->scope_ord]->key_name),
+						  Int64GetDatum((int64) ref->header_blk), Int64GetDatum((int64) ref->meta_gen),
+						  Int64GetDatum((int64) m->hdr.nkeys), Int32GetDatum((int32) m->hdr.nl0_slices),
+						  Int32GetDatum((int32) m->hdr.nl1_nodes), Int32GetDatum((int32) m->hdr.nkeys),
+						  Int32GetDatum((int32) i_0), Int64GetDatum((int64) u_0), Int32GetDatum(0),
+						  BoolGetDatum((m->hdr.flags & SIFT_SMETA_CLUSTERED) != 0)},
+				(bool[]){false, no_name, false, false, false, false, false, false, false, false, no_cur, false});
+		} sift_scope_meta_close(m);
+		);
 }
 SiftStatus sift_pg_cube_horizon_vacuum_read_end(void *p_0, void *p_1, void *p_2, bool b_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(

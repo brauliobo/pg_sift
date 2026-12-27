@@ -29,7 +29,7 @@ const DIST_TILE: usize = 256;
 const DIST_FIRST_CAP: u64 = 1024;
 const DIST_PART_MAX: u64 = 16_384;
 
-/// C-ABI mirror of `SiftDuPair` (`src/agg/distinct/u64.h`, size 16).
+/// C-ABI mirror of `SiftDuPair` (`src/agg/distinct/ffi.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDuPair {

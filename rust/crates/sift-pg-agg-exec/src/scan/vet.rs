@@ -18,7 +18,7 @@ const SIFT_VET_NONE: u32 = 0;
 const SIFT_VET_FENCE: u32 = 3;
 const VET_PREFETCH_DIST: i32 = 16;
 
-/// C-ABI mirror of `SiftAggVet` (`src/agg/vet.h`, size 80).
+/// C-ABI mirror of `SiftAggVet` (`src/agg/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggVet {

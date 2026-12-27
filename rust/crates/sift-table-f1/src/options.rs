@@ -37,7 +37,7 @@ pub const SIFT_TBL_KEY_DECAY_PCT: f64 = 5.0;
 /// Number of Format 1 per-table options (`SIFT_TBLOPT_N`).
 pub const F1_OPT_COUNT: usize = 17;
 
-/// All 17 per-table Format 1 options (`SiftTblOptId` in `src/table/f1/table.h`).
+/// All 17 per-table Format 1 options (`SiftTblOptId` in `src/table/f1/ffi.h`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum F1OptId {

@@ -414,7 +414,8 @@ akc_equiv_new(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int
 		{
 			uint64	   *dv = akc_mask(r, n);
 
-			AKC_BOTH(memcpy(o[t_], vm, nw * 8); pc[t_] = k[t_]->key_present_apply(o[t_], m, dv, n, neg));
+			AKC_BOTH(memcpy(o[t_], vm, nw * 8);
+				pc[t_] = k[t_]->key_present_apply(o[t_], m, dv, n, neg));
 			ok = ok && pc[0] == pc[1];
 			AKC_DIFF(ok, o[0], o[1], nw * 8);
 			AKC_FREE(dv);
@@ -430,9 +431,11 @@ akc_equiv_new(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int
 
 		for (int mix = 0; mix < 2; mix++)
 		{
-			AKC_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_i128(h[t_], v128, s, nr, mix));
+			AKC_BOTH(memcpy(h[t_], hin, n * 8);
+				k[t_]->hash_i128(h[t_], v128, s, nr, mix));
 			AKC_DIFF(ok, h[0], h[1], nr * 8);
-			AKC_BOTH(memcpy(h[t_], hin, n * 8); k[t_]->hash_strview(h[t_], sv, s, nr, mix));
+			AKC_BOTH(memcpy(h[t_], hin, n * 8);
+				k[t_]->hash_strview(h[t_], sv, s, nr, mix));
 			AKC_DIFF(ok, h[0], h[1], nr * 8);
 		}
 		bad += !ok;
@@ -499,11 +502,14 @@ akc_equiv_new(const SiftAggKernels *a, const SiftAggKernels *b, uint64 seed, int
 		const int32 ka = (int32) akc_i64(r),
 					kb = (int32) akc_i64(r);
 
-		AKC_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->lin_i64(d[t_], v64, ka, w64, kb, n));
+		AKC_BOTH(memset(d[t_], 0xA5, n * 8);
+			k[t_]->lin_i64(d[t_], v64, ka, w64, kb, n));
 		AKC_DIFF(ok, d[0], d[1], n * 8);
-		AKC_BOTH(memset(d[t_], 0xA5, n * 8); k[t_]->mulw_i64(d[t_], v64, w64, n));
+		AKC_BOTH(memset(d[t_], 0xA5, n * 8);
+			k[t_]->mulw_i64(d[t_], v64, w64, n));
 		AKC_DIFF(ok, d[0], d[1], n * 8);
-		AKC_BOTH(memcpy(d[t_], v64, n * 8); k[t_]->mulw_i64(d[t_], d[t_], w64, n));
+		AKC_BOTH(memcpy(d[t_], v64, n * 8);
+			k[t_]->mulw_i64(d[t_], d[t_], w64, n));
 		AKC_DIFF(ok, d[0], d[1], n * 8);
 		bad += !ok;
 		AKC_FREE(d[0]);

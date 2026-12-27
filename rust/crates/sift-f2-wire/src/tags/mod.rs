@@ -1,6 +1,6 @@
 //! Authoritative section wire registry (`SiftSectionTag`, `SiftSectionWireSpec`)
 //! and part container wire headers (`PHD2`, `SFBS`, `SFPK`) matching
-//! `src/col/f2/part/tags.h` and `src/col/f2/part/format.h`.
+//! `src/col/f2/part/format.h` and `src/col/f2/part/format.h`.
 
 // ---------------------------------------------------------------------------
 // Section directory entry flags (`SiftSecDirEntry.flags`)
@@ -41,7 +41,7 @@ pub struct SiftSectionWireSpec {
 
 macro_rules! define_section_registry {
     ($(($variant:ident, $val:expr, $flags:expr, $minv:expr, $maxv:expr, $codecs:expr)),* $(,)?) => {
-        /// Every active on-disk section tag from `SIFT_SECTION_REGISTRY` (`src/col/f2/part/tags.h`).
+        /// Every active on-disk section tag from `SIFT_SECTION_REGISTRY` (`src/col/f2/part/format.h`).
         /// Retired/reserved tags (`0x020A`, `0x0301..=0x0304`) are intentionally omitted.
         #[repr(u16)]
         #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -794,7 +794,7 @@ pub const fn section_codec_valid(tag: u16, alg: u8) -> bool {
     }
 }
 
-/// Mirrors `sift_section_flags_allowed()` in `src/col/f2/part/tags.h`.
+/// Mirrors `sift_section_flags_allowed()` in `src/col/f2/part/format.h`.
 #[inline]
 pub const fn section_flags_allowed(tag: u16, flags: u16) -> bool {
     if (flags & !SIFT_SEC_FLAG_KNOWN_MASK) != 0 {

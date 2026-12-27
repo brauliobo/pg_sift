@@ -179,7 +179,10 @@ SIFT_PG_LEAF(sift_store_pg_buffer, (void *arg_p0, uint32 arg_n0, int64 arg_i1, i
 	(*arg_p1) = BufferGetPage(b);
 	(*arg_n2) = BufferGetBlockNumber(b);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_store_pg_wal, (uint32 arg_n0, void **arg_p1, void *arg_p0, void **arg_p2, int64 *arg_i0, int64 arg_i1, bool *arg_b0, uint64 arg_u0, uint32 arg_n1, bool arg_b1, int64 arg_i2, uint32 arg_n2, uint64 arg_u1, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_store_pg_wal, (uint32 arg_n0, void **arg_p1, void *arg_p0, void **arg_p2, int64 *arg_i0,
+								 int64 arg_i1, bool *arg_b0, uint64 arg_u0, uint32 arg_n1, bool arg_b1,
+								 int64 arg_i2, uint32 arg_n2, uint64 arg_u1, SiftErrBuf *err))
+{
 	if (arg_n0 == 0)
 		*(SiftXlog *) (*arg_p1) = sift_xlog_start((Relation) arg_p0);
 	else if (arg_n0 == 1)
@@ -252,7 +255,8 @@ SIFT_PG_LEAF(sift_store_pg_wal, (uint32 arg_n0, void **arg_p1, void *arg_p0, voi
 		sift_tomb_edit((const SiftTombAppend *) (*arg_p1), (const SiftTomb *) (*arg_p2), ed);
 		sift_page_edit_end((Relation) arg_p0, ed, 2);
 	}
-} SIFT_PG_END
+}
+SIFT_PG_END
 SIFT_PG_LEAF(sift_store_pg_lock, (uint32 *arg_n0, void *arg_p0, uint32 *arg_n1, bool arg_b0, bool *arg_b1, int64 arg_i0, uint32 arg_n2, uint32 arg_n3, uint64 *arg_u0, void **arg_p1, SiftErrBuf *err)) {
 	if ((*arg_n0) == 0)
 		LockPage((Relation) arg_p0, (*arg_n1), arg_b0 ? ExclusiveLock : ShareLock);
@@ -479,7 +483,10 @@ SIFT_PG_LEAF(sift_store_pg_bitmap, (uint32 arg_n0, bool *arg_b0, void *arg_p0, v
 	else if (arg_n0 == 9)
 		sift_mem_assert_within((SiftMemTracker *) arg_p0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0, int64 *arg_i0, int64 *arg_i1, void **arg_p2, void *arg_p0, void **arg_p1, void **arg_p3, uint64 *arg_u0, uint64 *arg_u1, bool arg_b1, uint32 *arg_n2, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0, int64 *arg_i0, int64 *arg_i1,
+									 void **arg_p2, void *arg_p0, void **arg_p1, void **arg_p3, uint64 *arg_u0,
+									 uint64 *arg_u1, bool arg_b1, uint32 *arg_n2, SiftErrBuf *err))
+{
 	if (arg_n0 == 0)
 	{
 		HeapTuple	tp = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) (*arg_n1)));
@@ -557,8 +564,13 @@ SIFT_PG_LEAF(sift_store_pg_catalog, (uint32 arg_n0, uint32 *arg_n1, bool *arg_b0
 		table_close((Relation) arg_p0, (LOCKMODE) (*arg_i0));
 	else if (arg_n0 == 22)
 		(*arg_n1) = sift_meta_resolve_major((Relation) arg_p0);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_store_pg_column, (uint32 arg_n0, uint64 *arg_u0, void *arg_p0, int64 arg_i0, int64 arg_i1, int64 arg_i2, void **arg_p2, uint32 *arg_n2, bool *arg_b0, void *arg_p1, bool arg_b2, bool *arg_b1, uint32 *arg_n3, void *arg_p3, uint32 arg_n1, uint64 arg_u1, uint64 arg_u2, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_store_pg_column,
+			 (uint32 arg_n0, uint64 *arg_u0, void *arg_p0, int64 arg_i0, int64 arg_i1, int64 arg_i2, void **arg_p2,
+			  uint32 *arg_n2, bool *arg_b0, void *arg_p1, bool arg_b2, bool *arg_b1, uint32 *arg_n3, void *arg_p3,
+			  uint32 arg_n1, uint64 arg_u1, uint64 arg_u2, SiftErrBuf *err))
+{
 	if (arg_n0 == 0)
 		(*arg_u0) = (uint64) CStringGetTextDatum((const char *) arg_p0);
 	else if (arg_n0 == 1)
@@ -640,4 +652,5 @@ SIFT_PG_LEAF(sift_store_pg_column, (uint32 arg_n0, uint64 *arg_u0, void *arg_p0,
 	}
 	else if (arg_n0 == 19)
 		(*arg_b0) = sift_relid_is_sift_table((Oid) arg_n1);
-} SIFT_PG_END
+}
+SIFT_PG_END

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/int.h`, replacing `src/agg/group/dist_dict.c` (112 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/dist_dict.c` (112 LOC).
 //!
 //! Manages the per-(set, slot) epoch-tagged `(group_ext_idx, dict_code)` dedup cache
 //! in Rust and returns only the unseen `(row, slot)` misses to the thin C shell so

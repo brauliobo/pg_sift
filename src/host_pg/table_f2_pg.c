@@ -148,7 +148,10 @@ static void check_diagnostic_c(struct SiftCheck *ck, Relation rel) {
 	static void fn##_in_scope params { SiftErrCtx ctx; sift_errctx_push(&ctx, RelationGetRelid(rel)); fn args; sift_errctx_pop(&ctx); }
 
 SIFT_TBL_F2_SCOPED(TableScanDesc, sift_tbl_f2_scan_begin, (Relation rel, Snapshot snap, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan, uint32 flags), rel, (rel, snap, nkeys, key, pscan, flags))
-SIFT_TBL_F2_SCOPED_VOID(sift_tbl_f2_scan_rescan, (TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat, bool allow_sync, bool allow_pagemode), scan->rs_rd, (scan, key, set_params, allow_strat, allow_sync, allow_pagemode))
+SIFT_TBL_F2_SCOPED_VOID(sift_tbl_f2_scan_rescan,
+						(TableScanDesc scan, struct ScanKeyData *key, bool set_params, bool allow_strat,
+						 bool allow_sync, bool allow_pagemode),
+						scan->rs_rd, (scan, key, set_params, allow_strat, allow_sync, allow_pagemode))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_getnextslot, (TableScanDesc scan, ScanDirection dir, TupleTableSlot *slot), scan->rs_rd, (scan, dir, slot))
 SIFT_TBL_F2_SCOPED_VOID(sift_tbl_f2_scan_set_tidrange, (TableScanDesc scan, ItemPointer mintid, ItemPointer maxtid), scan->rs_rd, (scan, mintid, maxtid))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_getnextslot_tidrange, (TableScanDesc scan, ScanDirection dir, TupleTableSlot *slot), scan->rs_rd, (scan, dir, slot))
@@ -157,9 +160,19 @@ SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_index_fetch_tuple, (IndexFetchTableData *sc
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_fetch_row_scoped, (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot), rel, (rel, tid, snap, slot))
 SIFT_TBL_F2_SCOPED_VOID(sift_tbl_f2_tuple_get_latest_tid, (TableScanDesc scan, ItemPointer tid), scan->rs_rd, (scan, tid))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_tuple_satisfies_snapshot, (Relation rel, TupleTableSlot *slot, Snapshot snap), rel, (rel, slot, snap))
-SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_delete, (Relation rel, ItemPointer tid, CommandId cid, Snapshot snap, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, bool moving), rel, (rel, tid, cid, snap, crosscheck, wait, tmfd, moving))
-SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_update, (Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, Snapshot snap, Snapshot crosscheck, bool wait, TM_FailureData *tmfd, LockTupleMode *lockmode, TU_UpdateIndexes *update_indexes), rel, (rel, otid, slot, cid, snap, crosscheck, wait, tmfd, lockmode, update_indexes))
-SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_lock, (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, CommandId cid, LockTupleMode mode, LockWaitPolicy wait_policy, uint8 flags, TM_FailureData *tmfd), rel, (rel, tid, snap, slot, cid, mode, wait_policy, flags, tmfd))
+SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_delete,
+				   (Relation rel, ItemPointer tid, CommandId cid, Snapshot snap, Snapshot crosscheck, bool wait,
+					TM_FailureData *tmfd, bool moving),
+				   rel, (rel, tid, cid, snap, crosscheck, wait, tmfd, moving))
+SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_update,
+				   (Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, Snapshot snap,
+					Snapshot crosscheck, bool wait, TM_FailureData *tmfd, LockTupleMode *lockmode,
+					TU_UpdateIndexes *update_indexes),
+				   rel, (rel, otid, slot, cid, snap, crosscheck, wait, tmfd, lockmode, update_indexes))
+SIFT_TBL_F2_SCOPED(TM_Result, sift_tbl_f2_tuple_lock,
+				   (Relation rel, ItemPointer tid, Snapshot snap, TupleTableSlot *slot, CommandId cid,
+					LockTupleMode mode, LockWaitPolicy wait_policy, uint8 flags, TM_FailureData *tmfd),
+				   rel, (rel, tid, snap, slot, cid, mode, wait_policy, flags, tmfd))
 SIFT_TBL_F2_SCOPED(TransactionId, sift_tbl_f2_index_delete_tuples, (Relation rel, TM_IndexDeleteOp *delstate), rel, (rel, delstate))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_analyze_next_block, (TableScanDesc scan, ReadStream *stream), scan->rs_rd, (scan, stream))
 SIFT_TBL_F2_SCOPED(bool, sift_tbl_f2_scan_analyze_next_tuple, (TableScanDesc scan, SIFT_TAM_ANALYZE_XMIN double *live, double *dead, TupleTableSlot *slot), scan->rs_rd, (scan, SIFT_TAM_ANALYZE_XMIN_ARG live, dead, slot))
@@ -175,7 +188,14 @@ SIFT_TAM_UPDATE_ADAPTER(sift_tbl_f2_tuple_update_in_scope)
 
 const TupleTableSlotOps *sift_tbl_f2_slot_callbacks(Relation r pg_attribute_unused()) { return sift_f2_slot_ops(); }
 bool sift_tbl_f2_relation_needs_toast_table(Relation r pg_attribute_unused()) { return false; }
-void sift_tbl_f2_relation_copy_for_cluster(Relation o, Relation n, Relation oi pg_attribute_unused(), bool us pg_attribute_unused(), TransactionId ox, SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td) { sift_tbl_f2_copy_for_cluster_rs(o, n, ox, xc, mc, nt, tv, td); }
+void
+sift_tbl_f2_relation_copy_for_cluster(Relation o, Relation n, Relation oi pg_attribute_unused(),
+									  bool us pg_attribute_unused(), TransactionId ox,
+									  SIFT_TAM_CLUSTER_SNAPSHOT TransactionId *xc, MultiXactId *mc, double *nt,
+									  double *tv, double *td)
+{
+	sift_tbl_f2_copy_for_cluster_rs(o, n, ox, xc, mc, nt, tv, td);
+}
 bool sift_tbl_f2_scan_analyze_next_tuple(TableScanDesc sc, SIFT_TAM_ANALYZE_XMIN double *lv, double *dd, TupleTableSlot *sl) { return sift_tbl_f2_scan_analyze_next_tuple_rs(sc, lv, dd, sl); }
 struct IndexFetchTableData *sift_tbl_f2_index_fetch_begin(Relation r SIFT_TAM_FLAGS_PARAM) { return sift_tbl_f2_index_fetch_begin_rs(r); }
 void sift_tbl_f2_relation_vacuum(Relation r, SIFT_TAM_VACUUM_PARAMS, BufferAccessStrategy bs) { sift_rs_f2_vacuum_entry(r, params, bs, false); }
@@ -690,7 +710,11 @@ F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf 
 				io->i0 = GetMultiXactIdMembers(io->b, (MultiXactMember **) io->p1, false, false);
 			else if (io->a == 2) {
 				MultiXactIdSetOldestMember();
-				io->u1 = MultiXactIdIsValid(io->b) ? MultiXactIdExpand(io->b, GetCurrentTransactionId(), (MultiXactStatus) (io->u0 & 0xFF)) : MultiXactIdCreate(io->c, (MultiXactStatus) (io->u0 >> 32), GetCurrentTransactionId(), (MultiXactStatus) (io->u0 & 0xFF));
+				io->u1 =
+					MultiXactIdIsValid(io->b)
+						? MultiXactIdExpand(io->b, GetCurrentTransactionId(), (MultiXactStatus) (io->u0 & 0xFF))
+						: MultiXactIdCreate(io->c, (MultiXactStatus) (io->u0 >> 32), GetCurrentTransactionId(),
+											(MultiXactStatus) (io->u0 & 0xFF));
 			}
 		} else if (op == 11) {
 			ItemPointerData wf;
@@ -810,7 +834,11 @@ F2_LEAF(SiftStatus, sift_r3_cdxl_redo_apply_try, (XLogReaderState *r, bool singl
 	SIFT_HOST_CATCH();
 	return st;
 }
-F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_append_try, (Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec, const SiftXlCddirNewHdr *nh, const SiftColDeltaDirEntry *ents, const SiftCdCoverage *cov, uint32 ncov, uint32 *part_id_out pg_attribute_unused(), SiftErrBuf *err)) {
+F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_append_try,
+		(Relation rel, Buffer dbuf, Buffer tbuf, const SiftXlCddirAppend *rec, const SiftXlCddirNewHdr *nh,
+		 const SiftColDeltaDirEntry *ents, const SiftCdCoverage *cov, uint32 ncov,
+		 uint32 *part_id_out pg_attribute_unused(), SiftErrBuf *err))
+{
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st) {
 		bool is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0, has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0, v2 = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;

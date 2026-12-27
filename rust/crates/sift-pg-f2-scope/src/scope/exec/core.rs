@@ -10,7 +10,7 @@ use sift_f2_agg::scope::exec::{
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 
-/// C-ABI mirror of `SiftScopeDimSet` (`src/col/f2/agg/scope/int.h`).
+/// C-ABI mirror of `SiftScopeDimSet` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeDimSetC {

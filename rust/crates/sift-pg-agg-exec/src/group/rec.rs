@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/int.h`, replacing `src/agg/group/rec.c` (352 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/rec.c` (352 LOC).
 //!
 //! Pure Rust bulk record buffer (`RsAggBulk`), `SiftAggAccIn -> CAggAcc` conversion,
 //! and record-state slot upsert via `agg_exec::ht` and `ht_twolevel`.

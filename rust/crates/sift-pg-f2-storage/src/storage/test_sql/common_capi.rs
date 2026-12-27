@@ -19,10 +19,10 @@ pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_
 
 use super::common::*;
 
-/* ---- C-ABI exports declared in src/col/f2/test_int.h ---- */
+/* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
 
 /// # Safety
-/// C-ABI export of `f2t_spec` (`src/col/f2/test_int.h`).
+/// C-ABI export of `f2t_spec` (`src/col/f2/journal.h`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)

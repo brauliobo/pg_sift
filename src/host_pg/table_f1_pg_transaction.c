@@ -512,7 +512,7 @@ sift_table_pg_phase_wait(int in_number, SiftErrBuf *err)
 	SIFT_HOST_TRY(err, status)
 	{
 #ifdef SIFT_TESTING
-		sift_test_phase_wait((SiftTestPhase)in_number);
+		sift_test_phase_wait_id((SiftTestPhase)in_number);
 #endif
 	}
 	SIFT_HOST_CATCH();

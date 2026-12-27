@@ -62,7 +62,7 @@ fn put_row<const N: usize>(
     host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
 }
 
-/// C-ABI mirror of `SiftIndexStats` (`src/core/explain.h`).
+/// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftIndexStatsC {

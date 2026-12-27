@@ -58,7 +58,7 @@ pub struct CF2CardView {
     pub(super) chosen: [CF2CardPart; SIFT_AGG_CARD_PARTS],
 }
 
-/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
+/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 pub use sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot;

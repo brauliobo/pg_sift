@@ -479,7 +479,7 @@ pub unsafe fn realloc_pg_bytes(
     unsafe { crate::abi::vec::sift_host_realloc_huge(ptr, new_bytes.max(1), err) }
 }
 
-/// Mirrors inline `sift_ht_bytes` (`src/agg/ht/ht.h`).
+/// Mirrors inline `sift_ht_bytes` (`src/agg/ht/ffi.h`).
 #[inline]
 pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
     (ht.capacity as u64) * (core::mem::size_of::<crate::abi::vec::CSiftAggSlot64>() as u64 + 1)

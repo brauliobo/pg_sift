@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 point directories (`src/col/f1/point.h`),
+//! C-ABI FFI exports for Format 1 point directories (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/point.c`.
 
 use core::ffi::{c_char, c_void};

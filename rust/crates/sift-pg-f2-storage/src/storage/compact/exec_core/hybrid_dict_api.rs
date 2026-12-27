@@ -69,7 +69,7 @@ pub(crate) struct CSiftPartCodecs {
     pub rawlen: *mut u32,
 }
 
-/// C-ABI mirror of `SiftChunk` (`src/col/granule/int.h`, 88 bytes).
+/// C-ABI mirror of `SiftChunk` (`src/col/granule/filter.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftChunk {

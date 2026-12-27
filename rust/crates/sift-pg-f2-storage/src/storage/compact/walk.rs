@@ -11,7 +11,7 @@ use crate::abi::consts::FIRST_NORMAL_TRANSACTION_ID;
 use crate::f2::consts::SIFT_LINEAGE_ROW_DEL;
 use crate::f2::storage::abi::consts::FROZEN_TRANSACTION_ID;
 
-/// C-ABI mirror of `SiftXidHorizonCache` prefix (`src/core/xid_cache.h`).
+/// C-ABI mirror of `SiftXidHorizonCache` prefix (`src/core/runtime.h`).
 #[repr(C)]
 struct XidHorizonCachePrefix {
     next: u64,

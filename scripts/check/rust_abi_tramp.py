@@ -37,7 +37,7 @@ def pg_declarations(src_dir):
 def scan_cases(src_dir, h):
     """sig -> (file, line, ret, params, arity, float slots); ret/params are None for a case that never calls `fn`."""
     cases, dups = {}, []
-    for path in sorted((src_dir / "host_pg").glob("*.c")):
+    for path in sorted((src_dir / "host_pg").rglob("*.c")):
         text = h.strip_c(path.read_text(errors="ignore"))
         for fm in re.finditer(r"^(\w*try_fn\w*)\(uint32 sig, void \*fn, const uint64 \*a[^)]*\)\s*\{", text, re.M):
             body = text[fm.end() - 1:h.find_balanced(text, fm.end() - 1)]
@@ -52,16 +52,17 @@ def scan_cases(src_dir, h):
                 slots = [int(a or b) for a, b in ARG_RE.findall(seg)]
                 floats = {int(i) for i in re.findall(r"ap_u64_f64\(a\[(\d+)\]\)", seg)}
                 line = text[:fm.end() - 1 + m.start()].count("\n") + 1
-                if sig in cases: dups.append((f"src/host_pg/{path.name}", line, sig))
-                cases[sig] = (f"src/host_pg/{path.name}", line, ret, params, max(slots, default=-1) + 1, floats)
+                if sig in cases: dups.append((f"src/{path.relative_to(src_dir)}", line, sig))
+                cases[sig] = (f"src/{path.relative_to(src_dir)}", line, ret, params, max(slots, default=-1) + 1, floats)
     return cases, dups
 
 def field_table(src_dir, h):
     """FD_* index -> (struct, field) from the ap_fds[] initializer, taking the first branch of each #if."""
-    for path in sorted((src_dir / "host_pg").glob("*.c")):
+    for path in sorted((src_dir / "host_pg").rglob("*.c")):
         text = h.strip_c(path.read_text(errors="ignore"))
         if not (m := re.search(r"\bap_fds\[\]\s*=\s*\{", text)): continue
         body = text[m.end():h.find_balanced(text, m.end() - 1)]
+        body = re.sub(r'(?m)^#include "([^"]+\.inc)"$', lambda m: h.strip_c((src_dir / m[1]).read_text()), body)
         body = re.sub(r"(?ms)^#else.*?^#endif[^\n]*$", "", body)
         body = re.sub(r"(?m)^#[^\n]*$", "", body)
         return [tuple(p.strip() for p in (e[e.index("(") + 1:-1].split(",", 1))) if "(" in e else None for e in h.split_top(body)]

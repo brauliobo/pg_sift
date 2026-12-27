@@ -26,7 +26,7 @@ pub const SIFT_TIER_SLAB_SHIFT: u32 = 8;
 pub const SIFT_TIER_HANDLE_SHIFT: u32 = 32;
 pub const SIFT_TIER2_MAX_BITS: u64 = 8192;
 
-/// Pure-Rust 32-byte accumulator slot mirroring `AggAcc` (`src/agg/acc_type.h`).
+/// Pure-Rust 32-byte accumulator slot mirroring `AggAcc` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TieredAcc {

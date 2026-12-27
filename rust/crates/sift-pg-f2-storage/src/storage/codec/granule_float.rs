@@ -10,7 +10,7 @@ use crate::c_host::CAbiHost;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 
-/// C-ABI mirror of `SiftAlpRd` in `src/col/granule/int.h`.
+/// C-ABI mirror of `SiftAlpRd` in `src/col/granule/filter.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAlpRd {

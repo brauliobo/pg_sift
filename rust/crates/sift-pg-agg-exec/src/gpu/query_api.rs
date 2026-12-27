@@ -423,7 +423,7 @@ unsafe fn top_order(spec: *const c_void) -> TopOrder {
     order
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_topn_forced` (`src/agg/gpu.h`).
+/// Direct C-ABI export of `sift_agg_gpu_topn_forced`.
 ///
 /// # Safety
 /// `spec` must be a valid `SiftAggTopNSpec *`.

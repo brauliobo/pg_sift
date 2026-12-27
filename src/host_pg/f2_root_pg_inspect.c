@@ -557,11 +557,11 @@ f2e_maint_status(Relation rel, Oid *heap, uint64 *blockers, bool *has_stats, boo
 		*has_stats = tab != NULL;
 		if (tab)
 		{
+			double scaled = (double) autovacuum_vac_scale * Max(tab->live_tuples, 0);
 			*vacuumed = tab->last_vacuum_time || tab->last_autovacuum_time;
 			*last_vacuum = Max(tab->last_vacuum_time, tab->last_autovacuum_time);
 			*changes = Max(tab->dead_tuples, 0) + Max(tab->ins_since_vacuum, 0);
-			*threshold =
-				autovacuum_vac_thresh + (int64) (autovacuum_vac_scale * Max(tab->live_tuples, 0));
+			*threshold = autovacuum_vac_thresh + (int64) scaled;
 		}
 	}
 	SIFT_HOST_CATCH();

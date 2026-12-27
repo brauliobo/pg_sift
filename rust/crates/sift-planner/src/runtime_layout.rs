@@ -140,7 +140,7 @@ const fn ts_finite(t: i64) -> bool {
     t != i64::MIN && t != i64::MAX
 }
 
-/// Pure-Rust mirror of `sift_calendar_date_timestamp` (`src/core/calendar.h`).
+/// Pure-Rust mirror of `sift_calendar_date_timestamp` (`src/core/runtime.h`).
 #[inline]
 pub const fn calendar_date_to_ts(day: i64) -> Option<i64> {
     if day == i32::MIN as i64 {
@@ -156,7 +156,7 @@ pub const fn calendar_date_to_ts(day: i64) -> Option<i64> {
     }
 }
 
-/// Pure-Rust mirror of `sift_calendar_trunc` (`src/core/calendar.h`).
+/// Pure-Rust mirror of `sift_calendar_trunc` (`src/core/runtime.h`).
 #[inline]
 pub const fn calendar_trunc(ts: i64, stride: i64) -> (i64, bool) {
     let out = if !ts_finite(ts) {

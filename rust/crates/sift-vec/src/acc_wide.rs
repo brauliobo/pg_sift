@@ -1,7 +1,7 @@
 //! 192-bit wide numeric accumulator (`AccWide`) and Welford / Youngs-Cramer
 //! variance & stddev accumulator (`WelfordAcc`).
 //!
-//! Mirrors `src/agg/acc_wide.h` and `SiftMom` in `src/agg/group/ext.h`.
+//! Mirrors `src/agg/ffi.h` and `SiftMom` in `src/agg/group/ffi.h`.
 
 use sift_host::SiftError;
 
@@ -13,7 +13,7 @@ use crate::vec::Num256;
 pub const AGGW_NAN: i64 = i64::MIN;
 
 /// Exact 192-bit two's complement signed accumulator for derived numeric products
-/// (`AGGA_SUM_WIDE`, `src/agg/acc_wide.h`).
+/// (`AGGA_SUM_WIDE`, `src/agg/ffi.h`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AccWide {
     pub count: i64,

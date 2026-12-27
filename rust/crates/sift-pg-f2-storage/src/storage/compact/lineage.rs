@@ -17,7 +17,7 @@ use crate::guard::opt_slice;
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
 
-/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/compact/lineage.h`, 16 bytes).
+/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/compact/compact.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactLineageDict {
@@ -30,7 +30,7 @@ pub struct CSiftCompactLineageDict {
 
 const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
 
-/// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/compact/lineage.h`, 120 bytes).
+/// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/compact/compact.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageView {

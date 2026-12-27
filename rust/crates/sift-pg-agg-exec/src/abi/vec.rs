@@ -158,7 +158,7 @@ pub use crate::consts::SIFT_TWOLEVEL_THRESHOLD;
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
-/// C-ABI mirror of `SiftBytes` (`src/agg/bytes.h`).
+/// C-ABI mirror of `SiftBytes` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBytes {
@@ -168,7 +168,7 @@ pub struct CSiftBytes {
     pub cap: u32,
 }
 
-/// C-ABI mirror of `SiftAggSlot64` (`src/agg/ht/ht.h`).
+/// C-ABI mirror of `SiftAggSlot64` (`src/agg/ht/ffi.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggSlot64 {
@@ -179,7 +179,7 @@ pub struct CSiftAggSlot64 {
     pub agg_raw: [u8; 32],
 }
 
-/// C-ABI mirror of `SiftSaltedHT` (`src/agg/ht/ht.h`).
+/// C-ABI mirror of `SiftSaltedHT` (`src/agg/ht/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSaltedHT {

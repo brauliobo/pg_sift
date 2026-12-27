@@ -60,7 +60,7 @@ pub struct CTierListing {
 
 const _: () = assert!(size_of::<CTierListing>() == 20496);
 
-/// C-ABI mirror of `SiftTierBackendOps` in `src/col/f2/tier/tier.h`.
+/// C-ABI mirror of `SiftTierBackendOps` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CTierBackendOps {

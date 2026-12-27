@@ -22,7 +22,7 @@ use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 
 use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 
-/// Full mirror of `SiftParPartRef` (`src/core/f2/par_part.h`, 456 bytes).
+/// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CParPartRefFull {

@@ -32,23 +32,6 @@
 #include "core/quarantine/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "table/ffi.h"
-#ifdef SIFT_HAVE_LZ4
-#include <lz4.h>
-#define SIFT_LZ4_VER LZ4_versionString()
-#else
-#define SIFT_LZ4_VER "no"
-#endif
-#ifdef SIFT_HAVE_ZSTD
-#include <zstd.h>
-#define SIFT_ZSTD_VER ZSTD_versionString()
-#else
-#define SIFT_ZSTD_VER "no"
-#endif
-#ifdef USE_ASSERT_CHECKING
-#define SIFT_ASSERTS_STR "on"
-#else
-#define SIFT_ASSERTS_STR "off"
-#endif
 
 #define RS_SQL_TEXT(fn, rs) Datum fn(PG_FUNCTION_ARGS) { text *_o = NULL; bool _n = false; SIFT_RS_CALL(NULL, rs(fcinfo, &_o, &_n, &_sift_eb)); if (_n) PG_RETURN_NULL(); PG_RETURN_TEXT_P(_o); }
 #define RS_SQL_BOOL(fn, call) Datum fn(PG_FUNCTION_ARGS) { bool _h = false; SIFT_RS_CALL(NULL, call); PG_RETURN_BOOL(_h); }
@@ -200,7 +183,10 @@ TupleTableSlot *bm25a_csc_fill_slot(CScanPg *h, float4 sc, float4 max_sc) {
 		const SiftCol *c = &h->col[i];
 		sl->tts_isnull[i] = false;
 		if (c->kind == COL_VAR)
-			sl->tts_values[i] = c->attno > 0 ? sift_tbl_slot_getattr(h->hd.heap, h->hd.heapslot, c->attno, &sl->tts_isnull[i]) : c->attno == 0 ? ExecFetchSlotHeapTupleDatum(h->hd.heapslot) : slot_getsysattr(h->hd.heapslot, c->attno, &sl->tts_isnull[i]);
+			sl->tts_values[i] =
+				c->attno > 0	? sift_tbl_slot_getattr(h->hd.heap, h->hd.heapslot, c->attno, &sl->tts_isnull[i])
+				: c->attno == 0 ? ExecFetchSlotHeapTupleDatum(h->hd.heapslot)
+								: slot_getsysattr(h->hd.heapslot, c->attno, &sl->tts_isnull[i]);
 		else if (c->kind == COL_SCORE || c->kind == COL_MAX_SCORE)
 			sl->tts_values[i] = sift_f4_datum(c->kind == COL_SCORE ? sc : max_sc);
 	}
@@ -321,11 +307,29 @@ SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err) {
 			Bm25aCScanPlanInfo *o = a->p[2];
 			CScanPg *h = palloc0(sizeof(CScanPg));
 			int grp = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue);
-			List *flat = list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR), *ap = list_length(cs->custom_exprs) > SIFT_EXPR_ATTR_PARAMS ? list_nth_node(List, cs->custom_exprs, SIFT_EXPR_ATTR_PARAMS) : NIL, *keys = lfourth_node(List, cs->custom_exprs), *kops = list_nth_node(List, cs->custom_private, SIFT_PRIV_KEYOPS);
+			List *flat = list_nth_node(List, cs->custom_private, SIFT_PRIV_ATTR),
+				 *ap = list_length(cs->custom_exprs) > SIFT_EXPR_ATTR_PARAMS
+						   ? list_nth_node(List, cs->custom_exprs, SIFT_EXPR_ATTR_PARAMS)
+						   : NIL,
+				 *keys = lfourth_node(List, cs->custom_exprs),
+				 *kops = list_nth_node(List, cs->custom_private, SIFT_PRIV_KEYOPS);
 			h->node = n;
 			h->hd.vis_ptr = &h->vis;
 			h->hd.par_ptr = &h->par;
-			*o = (Bm25aCScanPlanInfo) {.indexoid = DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_INDEX_OID))->constvalue), .heapoid = DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_HEAP_OID))->constvalue), .mode = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_MODE))->constvalue), .k = DatumGetInt64(((Const *) list_nth(cs->custom_private, SIFT_PRIV_K))->constvalue), .late_rows = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_LATE))->constvalue), .gate = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE))->constvalue), .gate_to = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE_TO))->constvalue), .ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0, .group_id = grp, .secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE, .explain_only = (ef & EXEC_FLAG_EXPLAIN_ONLY) != 0};
+			*o = (Bm25aCScanPlanInfo){
+				.indexoid =
+					DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_INDEX_OID))->constvalue),
+				.heapoid =
+					DatumGetObjectId(((Const *) list_nth(cs->custom_private, SIFT_PRIV_HEAP_OID))->constvalue),
+				.mode = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_MODE))->constvalue),
+				.k = DatumGetInt64(((Const *) list_nth(cs->custom_private, SIFT_PRIV_K))->constvalue),
+				.late_rows = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_LATE))->constvalue),
+				.gate = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE))->constvalue),
+				.gate_to = DatumGetFloat8(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GATE_TO))->constvalue),
+				.ties = DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_TIES))->constvalue) != 0,
+				.group_id = grp,
+				.secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE,
+				.explain_only = (ef & EXEC_FLAG_EXPLAIN_ONLY) != 0};
 			h->queries = ExecInitExprList(linitial_node(List, cs->custom_exprs), &n->ss.ps);
 			h->query_any = palloc(Max(list_length(h->queries), 1) * sizeof(bool));
 			foreach_ptr(Node, qn, linitial_node(List, cs->custom_exprs))
@@ -341,7 +345,10 @@ SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err) {
 				for (int na = 0; na < nt; na++) {
 					Const *bl = list_nth_node(Const, flat, 5 * na + 3);
 					int pi = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 4)->constvalue);
-					at[na] = (SiftAttrTest) {.col = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na)->constvalue), .op = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 1)->constvalue), .v = DatumGetInt64(list_nth_node(Const, flat, 5 * na + 2)->constvalue)};
+					at[na] = (SiftAttrTest){
+						.col = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na)->constvalue),
+						.op = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 1)->constvalue),
+						.v = DatumGetInt64(list_nth_node(Const, flat, 5 * na + 2)->constvalue)};
 					if (pi >= 0) {
 						Node *pe = list_nth(ap, pi);
 						Oid pt = exprType(pe);
@@ -424,7 +431,27 @@ SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err) {
 				h->hd.bitmap = linitial(n->custom_ps);
 			if (!o->explain_only)
 				PredicateLockRelation(h->hd.heap, es->es_snapshot);
-			*o = (Bm25aCScanPlanInfo) {.indexoid = o->indexoid, .heapoid = o->heapoid, .mode = o->mode, .k = o->k, .late_rows = o->late_rows, .gate = o->gate, .gate_to = o->gate_to, .ties = o->ties, .group_id = o->group_id, .secure = o->secure, .explain_only = o->explain_only, .nqueries = list_length(h->queries), .nattrs = h->hd.nattr, .nsemi = list_length(h->semi) / 4, .nkeys = h->hd.nkeys, .ncols = h->hd.ncols, .ngcols = h->hd.ngcols, .has_quals = h->hd.quals != NULL, .has_cuts = h->cuts != NULL, .has_bitmap = h->hd.bitmap != NULL, .has_param_attrs = h->hd.has_attr_param};
+			*o = (Bm25aCScanPlanInfo){.indexoid = o->indexoid,
+									  .heapoid = o->heapoid,
+									  .mode = o->mode,
+									  .k = o->k,
+									  .late_rows = o->late_rows,
+									  .gate = o->gate,
+									  .gate_to = o->gate_to,
+									  .ties = o->ties,
+									  .group_id = o->group_id,
+									  .secure = o->secure,
+									  .explain_only = o->explain_only,
+									  .nqueries = list_length(h->queries),
+									  .nattrs = h->hd.nattr,
+									  .nsemi = list_length(h->semi) / 4,
+									  .nkeys = h->hd.nkeys,
+									  .ncols = h->hd.ncols,
+									  .ngcols = h->hd.ngcols,
+									  .has_quals = h->hd.quals != NULL,
+									  .has_cuts = h->cuts != NULL,
+									  .has_bitmap = h->hd.bitmap != NULL,
+									  .has_param_attrs = h->hd.has_attr_param};
 			for (int i = 0; i < Min(h->hd.ncols, (int) a->i[1]); i++)
 				((Bm25aColDesc *) a->p[3])[i] = (Bm25aColDesc) {h->col[i].kind, h->col[i].attno, h->col[i].gidx};
 			a->p[6] = h;
@@ -447,11 +474,19 @@ SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err) {
 					const SortSupportData *k = &h->keysort[i++];
 					ks = lappend(ks, psprintf("%s%s%s", deparse_expression(e, dc, false, false), k->ssup_reverse ? " DESC" : "", k->ssup_nulls_first == k->ssup_reverse ? "" : k->ssup_nulls_first ? " NULLS FIRST" : " NULLS LAST"));
 				}
-			*a = (Bm25aCall) {
-				.p = {h->hd.index, csc_and_text(linitial_node(List, cs->custom_exprs), dc), list_nth_node(List, cs->custom_exprs, 4) != NIL ? csc_and_text(list_nth_node(List, cs->custom_exprs, 4), dc) : NULL, ks, h->hd.plan},
+			*a = (Bm25aCall){
+				.p = {h->hd.index, csc_and_text(linitial_node(List, cs->custom_exprs), dc),
+					  list_nth_node(List, cs->custom_exprs, 4) != NIL
+						  ? csc_and_text(list_nth_node(List, cs->custom_exprs, 4), dc)
+						  : NULL,
+					  ks, h->hd.plan},
 				.u = {RelationGetRelid(h->hd.index)},
-				.i = {0, h->hd.vis_open ? h->vis.heap_checks : 0, h->hd.vis_open ? h->vis.heap_pages : 0, (h->hd.bitmap && h->hd.filter) ? h->hd.filter->nsb : 0, (h->hd.bitmap && h->hd.filter) ? h->hd.filter->exact_pages : 0, (h->hd.bitmap && h->hd.filter) ? h->hd.filter->lossy_pages : 0},
-				.b = {DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue) != 0, h->hd.bitmap != NULL, es->verbose, es->analyze},
+				.i = {0, h->hd.vis_open ? h->vis.heap_checks : 0, h->hd.vis_open ? h->vis.heap_pages : 0,
+					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->nsb : 0,
+					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->exact_pages : 0,
+					  (h->hd.bitmap && h->hd.filter) ? h->hd.filter->lossy_pages : 0},
+				.b = {DatumGetInt32(((Const *) list_nth(cs->custom_private, SIFT_PRIV_GROUP))->constvalue) != 0,
+					  h->hd.bitmap != NULL, es->verbose, es->analyze},
 			};
 		} else if (op == 5)
 			a->p[1] = bm25a_csc_fill_slot(a->p[0], (float4) a->f[0], (float4) a->f[1]);
@@ -560,7 +595,13 @@ SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err) {
 			EState *es = h->node->ss.ps.state;
 			int i = (int) a->i[0];
 			List *qs = list_nth(h->semi, 4 * i + 3);
-			*a = (Bm25aCall) {.p = {h, es, es->es_snapshot, es->es_query_cxt, qs, (!contain_mutable_functions((Node *) qs) && !csc_has_param((Node *) qs, NULL)) ? nodeToString(qs) : NULL}, .u = {DatumGetObjectId(((Const *) list_nth(h->semi, 4 * i))->constvalue)}, .i = {0, DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 1))->constvalue), DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 2))->constvalue)}};
+			*a = (Bm25aCall){.p = {h, es, es->es_snapshot, es->es_query_cxt, qs,
+								   (!contain_mutable_functions((Node *) qs) && !csc_has_param((Node *) qs, NULL))
+									   ? nodeToString(qs)
+									   : NULL},
+							 .u = {DatumGetObjectId(((Const *) list_nth(h->semi, 4 * i))->constvalue)},
+							 .i = {0, DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 1))->constvalue),
+								   DatumGetInt64(((Const *) list_nth(h->semi, 4 * i + 2))->constvalue)}};
 		} else if (op == 31) {
 			a->p[6] = sift_table_beginscan(a->p[0], a->p[5], 0, NULL);
 			a->p[7] = ExecPrepareQual(a->p[1], a->p[2]);
@@ -658,7 +699,20 @@ SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err) {
 				int nc = Max(list_length(ds), 1);
 				bool need_max = false;
 				sift_tupdesc_finalize(a->p[2]);
-				*h = (CScanPg) {.hd = {.heap = n->ss.ss_currentRelation, .quals = ExecInitQual(list_concat_copy(sec, list_nth_node(List, cs->custom_exprs, 3)), &n->ss.ps)}, .node = n, .secure_expr = ExecInitQual(sec, &n->ss.ps), .cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps), .nclause = list_length(ds), .fb_doc = palloc0(nc * sizeof(ExprState *)), .fb_query = palloc0(nc * sizeof(ExprState *)), .fb_any = palloc0(nc * sizeof(bool)), .fb_index = palloc0(nc * sizeof(Oid)), .fb_an = palloc0(nc * sizeof(SiftAnalyzer *)), .fb_q = palloc0(nc * sizeof(SiftQuery *))};
+				*h = (CScanPg){
+					.hd = {.heap = n->ss.ss_currentRelation,
+						   .quals = ExecInitQual(list_concat_copy(sec, list_nth_node(List, cs->custom_exprs, 3)),
+												 &n->ss.ps)},
+					.node = n,
+					.secure_expr = ExecInitQual(sec, &n->ss.ps),
+					.cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps),
+					.nclause = list_length(ds),
+					.fb_doc = palloc0(nc * sizeof(ExprState *)),
+					.fb_query = palloc0(nc * sizeof(ExprState *)),
+					.fb_any = palloc0(nc * sizeof(bool)),
+					.fb_index = palloc0(nc * sizeof(Oid)),
+					.fb_an = palloc0(nc * sizeof(SiftAnalyzer *)),
+					.fb_q = palloc0(nc * sizeof(SiftQuery *))};
 				for (int i = 0; i < h->nclause; i++) {
 					h->fb_doc[i] = list_nth(ds, i);
 					h->fb_query[i] = list_nth(qs, i);
@@ -786,7 +840,13 @@ SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err) {
 			*a = (Bm25aCall) {.p = {0, 0, 0, 0, rel->reltarget->exprs, refs.found}, .i = {rel->relid}};
 		} else if (op == 36) {
 			CustomScan *cs = makeNode(CustomScan);
-			*cs = (CustomScan) {.scan = {.plan = {.type = T_CustomScan, .targetlist = score_outputs(a->p[0], a->p[1], a->p[3])}, .scanrelid = ((RelOptInfo *) a->p[1])->relid}, .flags = ((CustomPath *) a->p[2])->flags, .custom_scan_tlist = a->p[4], .custom_private = list_make2(a->p[5], a->p[6]), .methods = &sift_fallback_plan_methods};
+			*cs = (CustomScan){
+				.scan = {.plan = {.type = T_CustomScan, .targetlist = score_outputs(a->p[0], a->p[1], a->p[3])},
+						 .scanrelid = ((RelOptInfo *) a->p[1])->relid},
+				.flags = ((CustomPath *) a->p[2])->flags,
+				.custom_scan_tlist = a->p[4],
+				.custom_private = list_make2(a->p[5], a->p[6]),
+				.methods = &sift_fallback_plan_methods};
 			a->p[0] = &cs->scan.plan;
 		} else if (op == 37)
 			((CustomScan *) a->p[0])->custom_exprs = list_make5(a->p[1], a->p[2], a->p[3], a->p[4], a->p[5]);
@@ -800,126 +860,17 @@ SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err) {
 		} else if (op == 30) {
 			RelOptInfo *rel = a->p[0];
 			CustomPath *cp = makeNode(CustomPath);
-			*cp = (CustomPath) {.path = {.type = T_CustomPath, .pathtype = T_CustomScan, .parent = rel, .pathtarget = rel->reltarget, .rows = rel->rows, .startup_cost = a->f[0], .total_cost = a->f[1]}, .flags = CUSTOMPATH_SUPPORT_PROJECTION, .methods = &sift_fallback_path_methods};
+			*cp = (CustomPath){.path = {.type = T_CustomPath,
+										.pathtype = T_CustomScan,
+										.parent = rel,
+										.pathtarget = rel->reltarget,
+										.rows = rel->rows,
+										.startup_cost = a->f[0],
+										.total_cost = a->f[1]},
+							   .flags = CUSTOMPATH_SUPPORT_PROJECTION,
+							   .methods = &sift_fallback_path_methods};
 			rel->pathlist = list_make1(cp);
 			rel->partial_pathlist = NIL;
-		}
-	} SIFT_HOST_CATCH();
-	return st;
-}
-
-SiftStatus bm25a_leaf_funcs(int op, Bm25aCall *a, SiftErrBuf *err) {
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) {
-		if (op == 0) {
-			FunctionCallInfo fc = a->p[0];
-			Bm25aFuncArgs *o = a->p[1];
-			*o = (Bm25aFuncArgs) {.nargs = fc->nargs, .arg0_type = get_fn_expr_argtype(fc->flinfo, 0), .collation = fc->fncollation, .fn_mcxt = fc->flinfo->fn_mcxt, .fn_extra = fc->flinfo->fn_extra, .rsinfo = fc->resultinfo, .arg0_is_const = fc->flinfo->fn_expr && IsA(fc->flinfo->fn_expr, FuncExpr) && list_length(((FuncExpr *) fc->flinfo->fn_expr)->args) >= 1 && IsA(linitial(((FuncExpr *) fc->flinfo->fn_expr)->args), Const)};
-			for (int i = 0; i < Min(fc->nargs, 6); i++) {
-				o->isnull[i] = fc->args[i].isnull;
-				o->vals[i] = fc->args[i].value;
-			}
-		} else if (op == 1)
-			((FunctionCallInfo) a->p[0])->flinfo->fn_extra = a->p[1];
-		else if (op == 10) {
-			TypeCacheEntry *tc = lookup_type_cache((Oid) a->u[0], TYPECACHE_EQ_OPR_FINFO);
-			if (!OidIsValid(tc->eq_opr))
-				ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("could not identify an equality operator for type %s", format_type_be((Oid) a->u[0]))));
-			a->b[0] = DatumGetBool(FunctionCall2Coll(&tc->eq_opr_finfo, (Oid) a->u[1], (Datum) a->u[2], (Datum) a->u[3]));
-		} else if (op == 11) {
-			const SiftCatalog *cat = sift_catalog();
-			Oid fid = (Oid) a->u[0];
-			List *args = a->p[0];
-			const Query *q = a->p[1];
-			a->i[0] = 0;
-			if (fid == cat->score_func || fid == cat->max_score_func) {
-				const Var *v = linitial(args);
-				const RangeTblRef *only = (q && q->jointree && q->jointree->quals && list_length(q->jointree->fromlist) == 1 && IsA(v, Var) && v->varlevelsup == 0 && v->varattno == SelfItemPointerAttributeNumber) ? linitial(q->jointree->fromlist) : NULL;
-				const RangeTblEntry *rte = (only && IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && v->varno >= 1 && v->varno <= (Index) list_length(q->rtable)) ? rt_fetch(v->varno, q->rtable) : NULL;
-				if (rte && rte->rtekind == RTE_RELATION && rte->tablesample == NULL)
-					*a = (Bm25aCall) {.p = {0, 0, q->jointree->quals}, .u = {rte->relid, cat->match_func, cat->match_idx_func}, .i = {1, v->varno}, .b = {rte->inh, fid == cat->max_score_func}};
-			} else {
-				const Const *qc = list_length(args) >= 2 ? lsecond(args) : NULL, *ic = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
-				if ((fid == cat->match_func || ic != NULL) && qc && IsA(qc, Const) && qc->consttype == TEXTOID && (!ic || (IsA(ic, Const) && !ic->constisnull && ic->consttype == OIDOID)) && !IsInParallelMode())
-					*a = (Bm25aCall) {.u = {qc->constisnull ? 0 : (uint64) qc->constvalue, ic ? DatumGetObjectId(ic->constvalue) : InvalidOid}, .i = {2}, .b = {qc->constisnull}};
-			}
-		} else if (op == 24) {
-			Node *n = a->p[0];
-			bool is_and = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == AND_EXPR;
-			*a = (is_and || IsA(n, List)) ? (Bm25aCall) {.p = {n, is_and ? ((BoolExpr *) n)->args : (List *) n}, .i = {1}} : IsA(n, OpExpr) ? (Bm25aCall) {.p = {n, ((OpExpr *) n)->args}, .u = {((OpExpr *) n)->opfuncid}, .i = {2, 1}} : IsA(n, FuncExpr) ? (Bm25aCall) {.p = {n, ((FuncExpr *) n)->args}, .u = {((FuncExpr *) n)->funcid}, .i = {2, 0}} : (Bm25aCall) {.i = {0}};
-		} else if (op == 25)
-			a->u[0] = list_nth_oid(a->p[0], (int) a->i[0]);
-		else if (op == 12) {
-			RelOptInfo *rel = a->p[1];
-			int n = 0;
-			a->f[0] = rel->tuples;
-			if (rel->rtekind == RTE_RELATION && planner_rt_fetch(rel->relid, (PlannerInfo *) a->p[0])->securityQuals == NIL && !rel_secured(a->p[0], rel))
-				foreach_node(IndexOptInfo, ii, rel->indexlist)
-					if (ii->indpred == NIL && !ii->hypothetical && sift_index_matches_key(ii, a->p[2]) && n < (int) a->i[0])
-						((Oid *) a->p[3])[n++] = ii->indexoid;
-			a->i[1] = n;
-		} else if (op == 13) {
-			VariableStatData *vd = palloc0(sizeof(VariableStatData));
-			Node *other = NULL;
-			bool left = false, ok = get_restriction_variable(a->p[0], a->p[1], (int) a->i[0], vd, &other, &left);
-			*a = (Bm25aCall) {.p = {0, 0, (ok && left && vd->rel && IsA(other, Const) && !((Const *) other)->constisnull) ? vd->rel : NULL, (ok && left && vd->rel && IsA(other, Const) && !((Const *) other)->constisnull) ? vd->var : NULL, (ok && left && vd->rel && IsA(other, Const) && !((Const *) other)->constisnull) ? DatumGetTextPP(((Const *) other)->constvalue) : NULL, vd}, .b = {ok}};
-		} else if (op == 14 && a->p[0]) {
-			ReleaseVariableStats(*(VariableStatData *) a->p[0]);
-			pfree(a->p[0]);
-		} else if (op == 15) {
-			Node *req = a->p[0];
-			const SiftCatalog *cat = sift_catalog();
-			if (IsA(req, SupportRequestSimplify)) {
-				SupportRequestSimplify *r = (SupportRequestSimplify *) req;
-				*(Bm25aSupportInfo *) a->p[1] = (Bm25aSupportInfo) {.kind = 1, .funcid = r->fcall->funcid, .is_match_func = r->fcall->funcid == cat->match_func, .has_root = r->root != NULL, .root = r->root, .arg0 = list_length(r->fcall->args) >= 1 ? linitial(r->fcall->args) : NULL};
-			} else if (IsA(req, SupportRequestIndexCondition)) {
-				SupportRequestIndexCondition *r = (SupportRequestIndexCondition *) req;
-				List *args = ((FuncExpr *) r->node)->args;
-				bool c2 = list_length(args) >= 3 && IsA(lthird(args), Const);
-				*(Bm25aSupportInfo *) a->p[1] = (Bm25aSupportInfo) {.kind = 2, .funcid = r->funcid, .is_match_func = r->funcid == cat->match_func, .is_match_idx_func = r->funcid == cat->match_idx_func, .idx_matches_am_single = r->index->relam == cat->am && r->index->nkeycolumns == 1 && r->indexarg == 0, .idx_oid = r->index->indexoid, .idx_collation = r->indexcollation, .arg2_is_const = c2, .arg2_oid = c2 ? DatumGetObjectId(((Const *) lthird(args))->constvalue) : InvalidOid};
-			} else if (IsA(req, SupportRequestSelectivity)) {
-				SupportRequestSelectivity *r = (SupportRequestSelectivity *) req;
-				Node *q = list_length(r->args) >= 2 ? lsecond(r->args) : NULL, *i3 = list_length(r->args) >= 3 ? lthird(r->args) : NULL;
-				bool c2 = i3 && IsA(i3, Const);
-				*(Bm25aSupportInfo *) a->p[1] = (Bm25aSupportInfo) {.kind = 3, .funcid = r->funcid, .is_match_idx_func = r->funcid == cat->match_idx_func, .is_join = r->is_join, .root = r->root, .var_relid = r->varRelid, .arg1_is_nonnull_const = q && IsA(q, Const) && !((Const *) q)->constisnull, .arg2_is_const = c2, .arg2_oid = c2 ? DatumGetObjectId(((Const *) i3)->constvalue) : InvalidOid};
-			} else
-				memset(a->p[1], 0, sizeof(Bm25aSupportInfo));
-		} else if (op == 16) {
-			PlannerInfo *root = a->p[0];
-			int relid;
-			a->b[0] = bms_get_singleton_member(pull_varnos(root, a->p[1]), &relid) && rt_fetch(relid, root->parse->rtable)->rtekind == RTE_RELATION;
-			if (a->b[0])
-				*a = (Bm25aCall) {.u = {rt_fetch(relid, root->parse->rtable)->relid, sift_catalog()->am}, .i = {relid}, .b = {true}};
-		} else if (op == 17) {
-			SupportRequestSimplify *r = a->p[0];
-			*a = (Bm25aCall) {.p = {r, r->fcall->args}, .u = {sift_catalog()->match_idx_func, r->fcall->inputcollid}};
-		} else if (op == 18) {
-			SupportRequestIndexCondition *r = a->p[0];
-			List *args = ((FuncExpr *) r->node)->args;
-			r->lossy = false;
-			*a = (Bm25aCall) {.p = {r, linitial(args), lsecond(args)}, .u = {sift_catalog()->match_op, r->indexcollation}};
-		} else if (op == 19) {
-			SupportRequestSelectivity *r = a->p[0];
-			VariableStatData *vd = palloc0(sizeof(VariableStatData));
-			examine_variable(r->root, linitial(r->args), r->varRelid, vd);
-			*a = (Bm25aCall) {.p = {r, vd->rel, vd->var, DatumGetTextPP(((Const *) lsecond(r->args))->constvalue), vd}};
-		} else if (op == 20)
-			((SupportRequestSelectivity *) a->p[0])->selectivity = a->f[0];
-		else if (op == 21) {
-			ReturnSetInfo *rs = (ReturnSetInfo *) ((FunctionCallInfo) a->p[0])->resultinfo;
-			InitMaterializedSRF(a->p[0], 0);
-			*a = (Bm25aCall) {.p = {a->p[0], rs->setResult, rs->setDesc, (void *) SIFT_MODULE_VERSION, (void *) PG_VERSION, (void *) SIFT_LZ4_VER, (void *) SIFT_ZSTD_VER, (void *) SIFT_ASSERTS_STR}};
-		} else if (op == 22) {
-			int n = 0;
-			foreach_oid(oid, RelationGetIndexList((Relation) a->p[0]))
-				if (n < (int) a->i[0])
-					((Oid *) a->p[1])[n++] = oid;
-			a->i[1] = n;
-		} else if (op == 23) {
-			Relation idx = a->p[0];
-			for (int k = 0; k < idx->rd_index->indnkeyatts; k++)
-				((int *) a->p[1])[k] = idx->rd_index->indkey.values[k];
-			a->p[2] = RelationGetIndexExpressions(idx);
 		}
 	} SIFT_HOST_CATCH();
 	return st;

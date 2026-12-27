@@ -1,5 +1,5 @@
 //! Pure cohort execution decision & outcome state machine for two-level
-//! aggregates (`src/agg/two/exec_int.h`), `#![forbid(unsafe_code)]`.
+//! aggregates (`src/agg/two/ffi.h`), `#![forbid(unsafe_code)]`.
 
 /// Action on the main shared `TwoFold` after a non-streaming cohort run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

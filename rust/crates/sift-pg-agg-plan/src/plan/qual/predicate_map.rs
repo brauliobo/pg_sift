@@ -8,7 +8,7 @@ use sift_abi::pg::{
     TIMESTAMPTZOID, VARCHAROID,
 };
 
-// `SiftPredOp` discriminants (`src/agg/filter/eval.h`).
+// `SiftPredOp` discriminants (`src/agg/filter/ffi.h`).
 use crate::abi::consts::SPO_GT;
 use crate::abi::consts::SPO_IN;
 use crate::abi::consts::SPO_NE;
@@ -18,7 +18,7 @@ use sift_pg_f2_storage::consts::SPO_GE;
 use sift_pg_f2_storage::consts::SPO_LE;
 use sift_pg_f2_storage::consts::SPO_LT;
 
-// `SiftPredKind` discriminants (`src/agg/filter/eval.h`).
+// `SiftPredKind` discriminants (`src/agg/filter/ffi.h`).
 use crate::abi::consts::SPK_F64;
 use crate::abi::consts::SPK_INT;
 use crate::abi::consts::SPK_STR;

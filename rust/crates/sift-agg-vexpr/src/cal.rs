@@ -109,7 +109,7 @@ pub struct ZonePiece {
     pub offset_us: i64,
 }
 
-/// Piecewise constant-offset timezone table (`ZoneOff` in `src/core/zoneoff.h`).
+/// Piecewise constant-offset timezone table (`ZoneOff` in `src/core/ffi.h`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ZoneOff {
     pieces: Vec<ZonePiece>,

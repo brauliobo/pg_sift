@@ -246,15 +246,26 @@ const SiftMaintOps maint_col_ops = {
 	.relocated = sift_rs_b2_mops_relocated, .rewrite_due = sift_rs_b2_mops_rewrite_due, .rewrite_all = sift_rs_b2_mops_rewrite_all, .vacuum_done = sift_rs_b2_mops_vac_done,
 };
 SiftStatus sift_pg_f1_dir_parts_read(void *ptr, void *snap, uint64 *out_result, void **out_ptr, void **out_snap, SiftErrBuf *err) {
-	CF_TRY(err, *out_ptr = ptr; *out_snap = snap;
+	CF_TRY(err, *out_ptr = ptr;
+	*out_snap = snap;
 	SiftSegEntry *e = NULL;
 	SiftDirPart *p = NULL;
-	int			n = sift_dir_parts_read(*out_ptr, *out_snap, &e, &p);
-	*out_result = (*out_ptr = e, *out_snap = p, (uint64) n));
+		   int n = sift_dir_parts_read(*out_ptr, *out_snap, &e, &p);
+		   *out_result = (*out_ptr = e, *out_snap = p, (uint64) n));
 }
 SiftStatus sift_pg_f1_dir_part_replace(void *ptr, int64 num, void *ptr2, int64 num2, void *ptr3, SiftErrBuf *err) { CF_TRY(err, sift_dir_part_replace(ptr, (int) num, ptr2, (int) num2, ptr3)); }
 SiftStatus sift_pg_f1_dir_alloc(int64 ansegs, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_dir_alloc((int) ansegs)); }
-SiftStatus sift_pg_f1_directory_change(void *ptr, void *ma, void *ic, int64 num, int64 num2, bool flag, SiftErrBuf *err) { CF_TRY(err, sift_dir_update(ptr, &(SiftDirChange){.fn = ma ? r3_dir_mut_cb : NULL, .arg = ma, .release = ic, .nrelease = (int) num, .nadd = (int) num2, .immediate = flag, .extra = InvalidBuffer})); }
+SiftStatus
+sift_pg_f1_directory_change(void *ptr, void *ma, void *ic, int64 num, int64 num2, bool flag, SiftErrBuf *err)
+{
+	CF_TRY(err, sift_dir_update(ptr, &(SiftDirChange){.fn = ma ? r3_dir_mut_cb : NULL,
+													  .arg = ma,
+													  .release = ic,
+													  .nrelease = (int) num,
+													  .nadd = (int) num2,
+													  .immediate = flag,
+													  .extra = InvalidBuffer}));
+}
 SiftStatus sift_pg_f1_col_log_header(bool flag, void *ptr, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) (flag ? sift_col_log_header(ptr) : sift_col_log(ptr))); }
 SiftStatus sift_pg_f1_col_log_create(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_col_log_create(ptr)); }
 SiftStatus sift_pg_f1_tomb_sync_all(void *ptr, void *log, SiftErrBuf *err) { CF_TRY(err, sift_tomb_sync_all(ptr, log)); }
@@ -288,19 +299,32 @@ SiftStatus sift_pg_f1_set_locktag_advisory(bool flag, uint64 *out_result, SiftEr
 	*out_result = LockAcquire(&r3_worker_tag, ExclusiveLock, true, flag) != LOCKACQUIRE_NOT_AVAIL);
 }
 SiftStatus sift_pg_f1_lock_release(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = LockRelease(&r3_worker_tag, ExclusiveLock, true)); }
-SiftStatus sift_pg_f1_wal_snapshot_conflict(void *ptr, uint64 newest, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_wal_snapshot_conflict(ptr, InvalidBlockNumber, FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), (TransactionId) newest))); }
+SiftStatus
+sift_pg_f1_wal_snapshot_conflict(void *ptr, uint64 newest, uint64 *out_result, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result = (uint64) sift_wal_snapshot_conflict(
+					ptr, InvalidBlockNumber,
+					FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), (TransactionId) newest)));
+}
 SiftStatus sift_pg_f1_get_oldest_non_removable_transaction_id(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = GetOldestNonRemovableTransactionId(NULL)); }
 SiftStatus sift_pg_f1_get_top_transaction_id(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = GetTopTransactionId()); }
 SiftStatus sift_pg_f1_col_stmt_cid(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_col_stmt_cid()); }
-SiftStatus sift_pg_f1_maint_promote_n(void *ps, uint64 value, uint64 value2, void *ptr, int64 num, void *pages, int64 npages, int64 num2, uint64 value3, SiftErrBuf *err) { CF_TRY(err, sift_maint_promote_n(ps, value, (uint32) value2, ptr, (int) num, pages, (int) npages, "promoted a sealed column segment of", (TimestampTz) num2, value3)); }
+SiftStatus
+sift_pg_f1_maint_promote_n(void *ps, uint64 value, uint64 value2, void *ptr, int64 num, void *pages, int64 npages,
+						   int64 num2, uint64 value3, SiftErrBuf *err)
+{
+	CF_TRY(err, sift_maint_promote_n(ps, value, (uint32) value2, ptr, (int) num, pages, (int) npages,
+									 "promoted a sealed column segment of", (TimestampTz) num2, value3));
+}
 SiftStatus sift_pg_f1_maint_inputs(void *ptr, void *ptr2, int64 num, void *ptr3, int64 num2, int64 num3, uint64 value, int64 num4, int64 num5, void *ptr4, SiftErrBuf *err) {
 	CF_TRY(err, SiftMaintInputs mi = sift_maint_inputs(ptr, ptr2, (int) num);
 	sift_maint_replace_partitions(ptr, mi.gens, (int) num, ptr3, (int) num2, mi.release, mi.nrelease, psprintf("merged %d column segments into %d of", (int) num, (int) num2), (TimestampTz) num3, (int64) value, (int) num4, (int) num5, ptr4));
 }
 SiftStatus sift_pg_f1_maint_inputs_read(void *ptr, void *ptr2, int64 num, uint64 *out_result, void **out_ptr, void **out_ptr2, int64 *out_num2, SiftErrBuf *err) {
-	CF_TRY(err, *out_ptr = ptr; *out_ptr2 = ptr2;
-	SiftMaintInputs mi = sift_maint_inputs(*out_ptr, *out_ptr2, (int) num);
-	*out_result = (*out_ptr = mi.gens, *out_ptr2 = mi.release, *out_num2 = mi.nrelease, mi.bytes));
+	CF_TRY(err, *out_ptr = ptr;
+	*out_ptr2 = ptr2;
+		   SiftMaintInputs mi = sift_maint_inputs(*out_ptr, *out_ptr2, (int) num);
+		   *out_result = (*out_ptr = mi.gens, *out_ptr2 = mi.release, *out_num2 = mi.nrelease, mi.bytes));
 }
 SiftStatus sift_pg_f1_maint_request_worker(void *ptr, int64 work_kind, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_maint_request_worker(ptr, (SiftWorkerKind) work_kind)); }
 SiftStatus sift_pg_f1_maint_register_worker(void *ptr, int64 num, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_maint_register_worker(ptr, (SiftWorkerKind) num)); }
@@ -308,7 +332,16 @@ SiftStatus sift_pg_f1_maint_worker_connect(uint64 value, void *errctx, uint64 *o
 SiftStatus sift_pg_f1_maint_stay_begin(uint64 indexoid, int64 num, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_maint_stay_begin((Oid) indexoid, (SiftWorkerKind) num)); }
 SiftStatus sift_pg_f1_maint_worker_stay(uint64 indexoid, int64 start, SiftErrBuf *err) { CF_TRY(err, sift_maint_worker_stay((Oid) indexoid, (TimestampTz) start, r3_worker_step_cb)); }
 SiftStatus sift_pg_f1_maint_orphan_sweep(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_maint_orphan_sweep(ptr)); }
-SiftStatus sift_pg_f1_col_options(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (sift_col_options(ptr)->vacuum_truncate) ? (sift_maint_space_rounds(ptr, NULL, DEBUG1, (uint64) RelationGetNumberOfBlocks((Relation) ptr) * BLCKSZ), 0) : 0); }
+SiftStatus
+sift_pg_f1_col_options(void *ptr, uint64 *out_result, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result =
+					(sift_col_options(ptr)->vacuum_truncate)
+						? (sift_maint_space_rounds(ptr, NULL, DEBUG1,
+												   (uint64) RelationGetNumberOfBlocks((Relation) ptr) * BLCKSZ),
+						   0)
+						: 0);
+}
 SiftStatus sift_pg_f1_maint_shrink_target(void *ptr, uint64 *out_result, int64 *out_num, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_maint_shrink_target(ptr, out_num)); }
 SiftStatus sift_pg_f1_maintenance_busy(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_maintenance_busy(ptr)); }
 SiftStatus sift_pg_f1_recycle(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_recycle(ptr)); }
@@ -326,7 +359,12 @@ SiftStatus sift_pg_f1_mops_open(uint64 indexoid, int64 lock, void **out_result, 
 SiftStatus sift_pg_f1_mops_open_maintain(uint64 value, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open_maintain(&maint_col_ops, (Oid) value)); }
 SiftStatus sift_pg_f1_mops_after_seal(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mops_after_seal(&maint_col_ops, ptr, true)); }
 SiftStatus sift_pg_f1_rs_f1_set_made_ring_fn(SiftErrBuf *err) { CF_TRY(err, sift_rs_f1_set_made_ring_fn(sift_r3_f1_made_ring_slot), sift_mops_register(&maint_col_ops)); }
-SiftStatus sift_pg_f1_mops_bulkdelete(void *info, void *stats, void *cb, void *st, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_bulkdelete(&maint_col_ops, info, stats, (IndexBulkDeleteCallback) cb, st)); }
+SiftStatus
+sift_pg_f1_mops_bulkdelete(void *info, void *stats, void *cb, void *st, void **out_result, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result =
+					(void *) sift_mops_bulkdelete(&maint_col_ops, info, stats, (IndexBulkDeleteCallback) cb, st));
+}
 SiftStatus sift_pg_f1_mops_vacuumcleanup(void *info, void *stats, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_vacuumcleanup(&maint_col_ops, info, stats)); }
 SiftStatus sift_pg_f1_mops_promote(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_mops_promote(&maint_col_ops, ptr, false, INT_MAX)); }
 SiftStatus sift_pg_f1_mops_merge_step(void *idx, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_mops_merge_step(&maint_col_ops, idx, false)); }
@@ -353,7 +391,9 @@ SiftStatus sift_pg_f1_merge_transaction(int64 workers, void *ptr, uint64 *out_re
 		}
 		PG_END_TRY();
 		*out_result = merged;
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_set_current_statement_start_timestamp(SiftErrBuf *err) {
 	CF_TRY(err, SetCurrentStatementStartTimestamp();
@@ -362,11 +402,14 @@ SiftStatus sift_pg_f1_set_current_statement_start_timestamp(SiftErrBuf *err) {
 SiftStatus sift_pg_f1_commit_transaction_command(SiftErrBuf *err) { CF_TRY(err, CommitTransactionCommand()); }
 SiftStatus sift_pg_f1_command_counter_increment(SiftErrBuf *err) { CF_TRY(err, CommandCounterIncrement()); }
 SiftStatus sift_pg_f1_active_snapshot_set(bool flag, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, if (flag && ActiveSnapshotSet())
-	{ *out_result = 0; goto done; }
-	PushActiveSnapshot(GetTransactionSnapshot());
-	*out_result = 1;
-	done: );
+	CF_TRY(
+		err,
+		if (flag && ActiveSnapshotSet()) {
+			*out_result = 0;
+			goto done;
+		} PushActiveSnapshot(GetTransactionSnapshot());
+		*out_result = 1;
+		done:);
 }
 SiftStatus sift_pg_f1_pop_active_snapshot(SiftErrBuf *err) { CF_TRY(err, PopActiveSnapshot()); }
 SiftStatus sift_pg_f1_prevent_command_if_read_only(void *ptr, SiftErrBuf *err) {
@@ -390,7 +433,9 @@ SiftStatus sift_pg_f1_worker_transaction(uint64 indexoid, void *ptr, void *name,
 		}
 		PG_END_TRY();
 		*out_result = failed;
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_try_open_index(uint64 oid, int64 lockmode, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_try_open_index((Oid) oid, (LOCKMODE) lockmode)); }
 SiftStatus sift_pg_f1_try_index_open(uint64 indexoid, int64 num, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) try_index_open((Oid) indexoid, (LOCKMODE) num)); }
@@ -417,7 +462,12 @@ SiftStatus sift_pg_f1_store_free_stats(void *ptr, uint64 *out_result, int64 *out
 }
 SiftStatus sift_pg_f1_store_extent_map(void *ptr, bool flag, void *rs, SiftErrBuf *err) { CF_TRY(err, sift_store_extent_map(ptr, flag ? sift_rs_b2_tally_cb : sift_rs_b2_ext_cb, rs)); }
 void sift_pg_f1_shrink_block_name(int64 sb_blk, void **out_result) { *out_result = (void *) sift_shrink_block_name((SiftShrinkBlock) sb_blk); }
-SiftStatus sift_pg_f1_col_leaf_path(void *ptr2, void *ptr3, void **out_ptr, void **out_ptr4, SiftErrBuf *err) { CF_TRY(err, *out_ptr = (void *) sift_col_leaf_path(RelationGetDescr((Relation) ptr2), ptr3), *out_ptr4 = (void *) sift_col_leaf_type(RelationGetDescr((Relation) ptr2), ptr3)); }
+SiftStatus
+sift_pg_f1_col_leaf_path(void *ptr2, void *ptr3, void **out_ptr, void **out_ptr4, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_ptr = (void *) sift_col_leaf_path(RelationGetDescr((Relation) ptr2), ptr3),
+		   *out_ptr4 = (void *) sift_col_leaf_type(RelationGetDescr((Relation) ptr2), ptr3));
+}
 SiftStatus sift_pg_f1_col_leaf_stats(void *ptr, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, const SiftColLeafStats *ls = sift_col_leaf_stats(ptr, false);
 	bool		fl = false;
@@ -462,7 +512,10 @@ SiftStatus sift_pg_f1_merge_policy(void *ptr, void **out_result, SiftErrBuf *err
 	{
 		SiftMergePolicy *hp = palloc(sizeof(SiftMergePolicy));
 		*hp = pol;
-		{ *out_result = (void *) hp; goto done; }
+		{
+			*out_result = (void *) hp;
+			goto done;
+		}
 	}
 	done: );
 }
@@ -471,7 +524,13 @@ SiftStatus sift_pg_f1_cwbuf_decoded(void *idx, void *meta, uint64 seg_gen, uint6
 SiftStatus sift_pg_f1_scans_paid(void *ptr, void *ptr2, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_scans_paid(ptr, ptr2)); }
 SiftStatus sift_pg_f1_scans_note(void *ptr, void *src, SiftErrBuf *err) { CF_TRY(err, sift_scans_note(ptr, sift_col_source_meta(src))); }
 SiftStatus sift_pg_f1_reads_flush(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_reads_flush(ptr, r3_reads_wbuf_due, r3_reads_fold_due, NULL)); }
-SiftStatus sift_pg_f1_colp_merge(void *ptr, void *ptr2, int64 num, int64 num2, int64 num3, bool flag, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_colp_merge(ptr, ptr2, (int) num, (int) num2, (int) num3, GetCurrentTimestamp(), flag)); }
+SiftStatus
+sift_pg_f1_colp_merge(void *ptr, void *ptr2, int64 num, int64 num2, int64 num3, bool flag, uint64 *out_result,
+					  SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result =
+					sift_colp_merge(ptr, ptr2, (int) num, (int) num2, (int) num3, GetCurrentTimestamp(), flag));
+}
 void sift_pg_f1_cseg_dir_units(void *plain, uint64 *out_result) { *out_result = sift_cseg_dir_units(plain); }
 SiftStatus sift_pg_f1_cseg_mirror_for(void *seg, int64 nlist, void **out_result, uint64 *out_value, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cseg_mirror_for(seg, (int) nlist, (uint32 *) out_value)); }
 SiftStatus sift_pg_f1_maint_segment_cx(void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) maint_segment_cx()); }
@@ -502,7 +561,10 @@ SiftStatus sift_pg_f1_run_in_subxact(void *ptr, void *heap, uint64 *out_result, 
 	if (e != NULL) {
 		ereport(LOG, (errmsg("sift_col index \"%s\": the string roots of its documents could not be looked for: %s", RelationGetRelationName((Relation) ptr), e->message)));
 		FreeErrorData(e);
-		{ *out_result = 1; goto done; }
+		{
+			*out_result = 1;
+			goto done;
+		}
 	}
 	*out_result = ctx.found;
 	done: );
@@ -515,28 +577,36 @@ SiftStatus sift_pg_f1_repair_gate(int64 num, SiftErrBuf *err) {
 #ifdef SIFT_TESTING
 		SIFT_TEST_GATE(sift_test_repair_gate, (int) num);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_fill_wait(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		sift_test_phase_wait(SIFT_TEST_PHASE_COL_FILL);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_test_inval(void *ptr, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		sift_col_test_inval(ptr);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_merge_panic(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		elog(PANIC, "sift test: the merge stops before the segments replace the old ones");
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_refresh_gate(bool flag, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -548,7 +618,9 @@ SiftStatus sift_pg_f1_refresh_gate(bool flag, SiftErrBuf *err) {
 			CHECK_FOR_INTERRUPTS();
 		}
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_rollup_gate(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -562,28 +634,36 @@ SiftStatus sift_pg_f1_rollup_gate(SiftErrBuf *err) {
 			pg_usleep(sift_test_col_refresh_sleep_armed * 1000L);
 		}
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_clear_point(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		SIFT_CLEAR_TEST_POINT();
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_track_gate(int64 gate_kind, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		sift_test_hold(gate_kind == 0 ? sift_test_col_track_gate : sift_test_col_track_decided_gate);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_delete_wait(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		sift_test_phase_wait(SIFT_TEST_PHASE_COL_DELETE);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_orphan_gate(uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -594,26 +674,42 @@ SiftStatus sift_pg_f1_orphan_gate(uint64 *out_result, SiftErrBuf *err) {
 			SIFT_TEST_MUTANT(2, *out_result = 1);
 		}
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_track_wait(SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 #ifdef SIFT_TESTING
 		SIFT_TEST_GATE(sift_test_cleanup_gate, 11);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 void sift_pg_f1_test_mutant(bool *armed) {
 	*armed = false;
 	SIFT_TEST_MUTANT(3, *armed = true);
 }
-SiftStatus sift_pg_f1_private_relation(void *ptr, bool flag, void *cx, uint64 *out_result, void **out_ptr, void **out_cx, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, int64 *out_num, int64 *out_num2, int64 *out_num3, bool *out_flag, bool *out_flag2, SiftErrBuf *err) {
+SiftStatus
+sift_pg_f1_private_relation(void *ptr, bool flag, void *cx, uint64 *out_result, void **out_ptr, void **out_cx,
+							void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, int64 *out_num,
+							int64 *out_num2, int64 *out_num3, bool *out_flag, bool *out_flag2, SiftErrBuf *err)
+{
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
-		*out_ptr = ptr; *out_flag = flag; *out_cx = cx;
+		*out_ptr = ptr;
+		*out_flag = flag;
+		*out_cx = cx;
 		Relation	idx = *out_ptr;
 		const SiftColRel *r = *out_flag ? sift_col_rel_private(idx, *out_cx) : sift_col_rel(idx); /* check-memory: allow no lock or catalog read before last use */
-		*out_result = (*out_ptr = (void *) r, *out_cx = (void *) r->schema, *out_ptr2 = (void *) r->f1->policy, *out_ptr3 = (void *) &r->f1->pagg, *out_ptr4 = (void *) r->f1->cut, *out_ptr5 = (void *) r->scope_leaf, *out_num = r->f1->ncut, *out_num2 = r->nscope, *out_num3 = r->f1->nconn, *out_flag = sift_col_key_cut(r), *out_flag2 = r->track, (uint64) (uintptr_t) r->scope_cols);
-	} SIFT_HOST_CATCH(); return status;
+		*out_result =
+			(*out_ptr = (void *) r, *out_cx = (void *) r->schema, *out_ptr2 = (void *) r->f1->policy,
+			 *out_ptr3 = (void *) &r->f1->pagg, *out_ptr4 = (void *) r->f1->cut, *out_ptr5 = (void *) r->scope_leaf,
+			 *out_num = r->f1->ncut, *out_num2 = r->nscope, *out_num3 = r->f1->nconn,
+			 *out_flag = sift_col_key_cut(r), *out_flag2 = r->track, (uint64) (uintptr_t) r->scope_cols);
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, void **out_ptr2, bool *out_flag, int64 *out_num2, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -624,19 +720,30 @@ SiftStatus sift_pg_f1_relation_info(void *ptr, void *old_rel, int64 *out_num, vo
 			const SiftColDef *d = &r->schema->cols[cl];
 			*out_ptr2 = (void *) d, *out_flag = r->name[d->attno], *out_num2 = sift_col_index_attno_in(ptr, d->attno, old_rel);
 		}
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_track_info(void *ptr, void *heap, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		Relation	idx = ptr;
 		SiftColRel *r = sift_col_rel(idx); /* check-memory: allow no lock or catalog read before last use */
 		*out_result = !r->rowkey || (sift_col_row_key_notnull(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1]) && OidIsValid(sift_col_row_key_unique(heap, idx->rd_index->indkey.values[r->rowkey_attno - 1])));
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_col_ric_origin(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_col_ric_origin(ptr)); }
 SiftStatus sift_pg_f1_quote_literal_cstr(void *ptr, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) quote_literal_cstr(sift_col_options_row_key(ptr))); }
 SiftStatus sift_pg_f1_list_free_deep(void *trigs, SiftErrBuf *err) { CF_TRY(err, list_free_deep(trigs)); }
-SiftStatus sift_pg_f1_col_track_made_before(void *snap, bool own, uint64 indexoid, uint64 base_xid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = ((Snapshot) snap)->snapshot_type == SNAPSHOT_MVCC && (own ? sift_col_track_made_before((Oid) indexoid, snap) : !XidInMVCCSnapshot((TransactionId) base_xid, snap))); }
+SiftStatus
+sift_pg_f1_col_track_made_before(void *snap, bool own, uint64 indexoid, uint64 base_xid, uint64 *out_result,
+								 SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result = ((Snapshot) snap)->snapshot_type == SNAPSHOT_MVCC &&
+							  (own ? sift_col_track_made_before((Oid) indexoid, snap)
+								   : !XidInMVCCSnapshot((TransactionId) base_xid, snap)));
+}
 SiftStatus sift_pg_f1_slot_getsomeattrs(void *slot, int64 upto, int64 cut_att, void *cut_def, bool cut_name, bool *out_flag, int64 *out_num, SiftErrBuf *err) {
 	CF_TRY(err, TupleTableSlot *sl = slot;
 	bool		nl = false;
@@ -659,7 +766,14 @@ SiftStatus sift_pg_f1_maint_memory_context_switch_to(void *mcxt, void *keys, uin
 	MemoryContextSwitchTo(old);
 	*out_result = (void *) res);
 }
-SiftStatus sift_pg_f1_track_hash(uint64 idx, uint64 *out_result, uint64 *out_value, uint64 *out_value2, SiftErrBuf *err) { CF_TRY(err, *out_result = (sift_xact_touch(), (*out_value = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum((Oid) idx)), *out_value2 = GetSysCacheHashValue1(INDEXRELID, ObjectIdGetDatum((Oid) idx)), sift_col_track_index_live((Oid) idx)))); }
+SiftStatus
+sift_pg_f1_track_hash(uint64 idx, uint64 *out_result, uint64 *out_value, uint64 *out_value2, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_result = (sift_xact_touch(),
+							   (*out_value = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum((Oid) idx)),
+								*out_value2 = GetSysCacheHashValue1(INDEXRELID, ObjectIdGetDatum((Oid) idx)),
+								sift_col_track_index_live((Oid) idx))));
+}
 SiftStatus sift_pg_f1_col_track_index_live(uint64 indexoid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_col_track_index_live((Oid) indexoid)); }
 SiftStatus sift_pg_f1_item_pointer_set(void *ptr, void *tg_rel, bool hot, uint64 blk, uint64 off, bool trig_is_heap_only, void *tg_tuple, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -676,59 +790,27 @@ SiftStatus sift_pg_f1_item_pointer_set(void *ptr, void *tg_rel, bool hot, uint64
 			sift_col_tomb_hold_tid(idx, &tid);
 		}
 		*out_result = ((!hot || RelationGetIndexPredicate(idx) == NIL) && sift_conn_journal_on(idx)) ? (sift_conn_ended_row(idx, tg, tg_tuple, hot), 0) : 0;
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_col_row_key_attno(void *ptr, void *ptr2, void *old_rel, void *updatedcols, bool fired_by_update, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, Relation	idx = ptr, heap = ptr2, oldr = old_rel;
+	CF_TRY(err, Relation idx = ptr, heap = ptr2, oldr = old_rel;
 	const Bitmapset *upd = updatedcols;
-	AttrNumber	oatt = sift_col_row_key_attno(idx, oldr);
-	*out_result = fired_by_update && upd != NULL && !bms_is_member(oatt - FirstLowInvalidHeapAttributeNumber, upd) && (heap->trigdesc == NULL || !heap->trigdesc->trig_update_before_row) && RelationGetIndexPredicate(idx) == NIL && sift_col_updates_supersede() && !r3_update_may_move_rows(oldr, upd));
+		   AttrNumber oatt = sift_col_row_key_attno(idx, oldr);
+		   *out_result = fired_by_update && upd != NULL &&
+						 !bms_is_member(oatt - FirstLowInvalidHeapAttributeNumber, upd) &&
+						 (heap->trigdesc == NULL || !heap->trigdesc->trig_update_before_row) &&
+						 RelationGetIndexPredicate(idx) == NIL && sift_col_updates_supersede() &&
+						 !r3_update_may_move_rows(oldr, upd));
 }
 SiftStatus sift_pg_f1_col_track_old_keys(void *ptr, void *heap, void *old_rel, void *old_rows, bool tombstone, SiftErrBuf *err) { CF_TRY(err, sift_col_track_old_keys(ptr, heap, old_rel, old_rows, tombstone)); }
-SiftStatus sift_pg_f1_check_for_interrupts(void *ptr, int64 num, uint64 value, void *offs, uint64 *out_result, int64 *out_num, SiftErrBuf *err) {
-	CF_TRY(err, *out_num = num;
-	Relation	heap = ptr;
-	Buffer		vmbuf = (Buffer) *out_num;
-	BlockNumber blk = (BlockNumber) value;
-	OffsetNumber *out = offs;
-	int			nout = 0;
-	CHECK_FOR_INTERRUPTS();
-	if (!VM_ALL_VISIBLE(heap, blk, &vmbuf)) {
-		Buffer		buf = ReadBuffer(heap, blk);
-		Page		page;
-		SnapshotData dirty;
-		InitDirtySnapshot(dirty);
-		LockBuffer(buf, BUFFER_LOCK_SHARE);
-		page = BufferGetPage(buf);
-		for (OffsetNumber off = FirstOffsetNumber, mx = PageGetMaxOffsetNumber(page); off <= mx; off++) {
-			ItemId		lp = PageGetItemId(page, off);
-			ItemPointerData tid;
-			HeapTupleData tup;
-			bool		ad;
-			if (!ItemIdIsUsed(lp) || (ItemIdIsNormal(lp) && HeapTupleHeaderIsHeapOnly((HeapTupleHeader) PageGetItem(page, lp))))
-			continue;
-			ItemPointerSet(&tid, blk, off);
-			if (ItemIdIsDead(lp) || !heap_hot_search_buffer(&tid, heap, buf, &dirty, &tup, &ad, true))
-			out[nout++] = off;
-		}
-		UnlockReleaseBuffer(buf);
-	}
-	*out_result = (*out_num = vmbuf, (uint64) nout));
-}
-SiftStatus sift_pg_f1_maint_relation_get_index_list(bool flag, void *heap, uint64 relid, void *tbls, int64 num, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, List	   *l = flag ? RelationGetIndexList((Relation) heap) : find_all_inheritors((Oid) relid, NoLock, NULL);
-	Oid		   *out = tbls;
-	int			n = 0;
-	foreach_oid(oid, l)
-	if (n < (int) num)
-	out[n++] = oid;
-	*out_result = (uint64) n);
-}
-SiftStatus sift_pg_f1_rowmemo_reset(SiftErrBuf *err) { CF_TRY(err, sift_xact_touch(), sift_xact_callback(r3_rowmemo_reset, NULL), sift_syscache_register(RELOID, r3_rowmemo_inval, (Datum) 0), sift_syscache_register(INDEXRELID, r3_rowmemo_inval, (Datum) 0)); }
-SiftStatus sift_pg_f1_object_address_set(uint64 trigger, SiftErrBuf *err) {
-	CF_TRY(err, ObjectAddress obj;
-	ObjectAddressSet(obj, TriggerRelationId, (Oid) trigger);
-	sift_drop_object(&obj));
+SiftStatus
+sift_pg_f1_rowmemo_reset(SiftErrBuf *err)
+{
+	CF_TRY(err, sift_xact_touch(), sift_xact_callback(r3_rowmemo_reset, NULL),
+		   sift_syscache_register(RELOID, r3_rowmemo_inval, (Datum) 0),
+		   sift_syscache_register(INDEXRELID, r3_rowmemo_inval, (Datum) 0));
 }
 SiftStatus sift_pg_f1_phase_visit(bool concurrent, uint64 heapoid, SiftErrBuf *err) {
 	CF_TRY(err, sift_phase_visit(sift_resource_id(col_index_retire, col_track_dropping_visits, count));
@@ -740,76 +822,48 @@ SiftStatus sift_pg_f1_phase_visit(bool concurrent, uint64 heapoid, SiftErrBuf *e
 		sift_xact_keep_for_statement(r3_gone_xact_cb);
 	});
 }
-SiftStatus sift_pg_f1_search_sys_cache_exists1(uint64 oid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = SearchSysCacheExists1(RELOID, ObjectIdGetDatum((Oid) oid))); }
-SiftStatus sift_pg_f1_note_drop(uint64 heapoid, SiftErrBuf *err) { CF_TRY(err, sift_xact_touch(), sift_keystore_note_drop((Oid) heapoid)); }
-SiftStatus sift_pg_f1_keystore_finish_drops(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_keystore_finish_drops()); }
 SiftStatus sift_pg_f1_xact_callback(uint64 *out_result, int64 *out_num, SiftErrBuf *err) {
 	CF_TRY(err, sift_xact_callback(r3_gone_xact_cb, NULL);
 	*out_result = (IsTransactionState()) ? (*out_num = (int64) GetCurrentStatementStartTimestamp(), sift_xact_keep_for_statement(r3_gone_xact_cb), 1) : (*out_num = 0, 0));
 }
-SiftStatus sift_pg_f1_worker_register(uint64 xid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), TransactionIdGetDatum((TransactionId) xid))); }
-SiftStatus sift_pg_f1_worker_nap(int64 nap_ms, SiftErrBuf *err) { CF_TRY(err, sift_worker_nap((int) nap_ms)); }
 SiftStatus sift_pg_f1_shm_register_before_exit(SiftErrBuf *err) { CF_TRY(err, sift_shm_register_before_exit(r3_orphan_worker_exit, (Datum) 0)); }
-SiftStatus sift_pg_f1_shm_wake(int64 wake_procno, SiftErrBuf *err) { CF_TRY(err, sift_shm_wake((int) wake_procno)); }
-SiftStatus sift_pg_f1_xact_lock_table_wait(uint64 value, SiftErrBuf *err) { CF_TRY(err, XactLockTableWait((TransactionId) value, NULL, NULL, XLTW_None)); }
-SiftStatus sift_pg_f1_reset_latch(SiftErrBuf *err) {
-	CF_TRY(err, ResetLatch(MyLatch);
-	CHECK_FOR_INTERRUPTS());
-}
 SiftStatus sift_pg_f1_drop_worker_drop_one_inner(uint64 trig_oid, uint64 relid, uint64 funcoid, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = r3_drop_worker_drop_one_inner((Oid) trig_oid, (Oid) relid, (Oid) funcoid)); }
 SiftStatus sift_pg_f1_host_oid_scan_begin(uint64 value, uint64 heapoid_filter, bool flag, void *wcx, uint64 *out_result, void **out_ptr, SiftErrBuf *err) {
-	CF_TRY(err, Oid			funcoid = (Oid) value, hf = (Oid) heapoid_filter;
-	Relation	trel;
-	SysScanDesc sc = OidIsValid(hf) ? sift_host_oid_scan_begin(TriggerRelationId, TriggerRelidNameIndexId, Anum_pg_trigger_tgrelid, hf, &trel) : (trel = table_open(TriggerRelationId, AccessShareLock), systable_beginscan(trel, InvalidOid, false, NULL, 0, NULL));
-	HeapTuple	tp;
-	List	   *l = NIL;
-	while (HeapTupleIsValid(tp = systable_getnext(sc))) {
-		Form_pg_trigger tg = (Form_pg_trigger) GETSTRUCT(tp);
-		if (tg->tgfoid == funcoid && (!flag || !OidIsValid(sift_col_track_trigger_index(tg->oid)))) {
-			TrackTriggerC *t = palloc(sizeof(TrackTriggerC));
-			*t = (TrackTriggerC){tg->oid, tg->tgrelid};
-			l = lappend(l, t);
-		}
-	}
-	systable_endscan(sc), table_close(trel, AccessShareLock);
-	{
-		int			n = list_length(l), i = 0;
-		TrackTriggerC *arr = n > 0 ? MemoryContextAlloc(wcx ? (MemoryContext) wcx : CurrentMemoryContext, (size_t) n * sizeof(TrackTriggerC)) : NULL;
-		foreach_ptr(TrackTriggerC, t, l)
-		arr[i++] = *t;
-		{ *out_result = (*out_ptr = arr, (uint64) n); goto done; }
-	}
-	done: );
+	CF_TRY(
+		err, Oid funcoid = (Oid) value, hf = (Oid) heapoid_filter;
+		Relation trel;
+		SysScanDesc sc = OidIsValid(hf) ? sift_host_oid_scan_begin(TriggerRelationId, TriggerRelidNameIndexId,
+																   Anum_pg_trigger_tgrelid, hf, &trel)
+										: (trel = table_open(TriggerRelationId, AccessShareLock),
+										   systable_beginscan(trel, InvalidOid, false, NULL, 0, NULL));
+		HeapTuple tp;
+		List *l = NIL;
+		while (HeapTupleIsValid(tp = systable_getnext(sc))) {
+			Form_pg_trigger tg = (Form_pg_trigger) GETSTRUCT(tp);
+			if (tg->tgfoid == funcoid && (!flag || !OidIsValid(sift_col_track_trigger_index(tg->oid))))
+			{
+				TrackTriggerC *t = palloc(sizeof(TrackTriggerC));
+				*t = (TrackTriggerC){tg->oid, tg->tgrelid};
+				l = lappend(l, t);
+			}
+		} systable_endscan(sc),
+									 table_close(trel, AccessShareLock);
+		{
+			int n = list_length(l), i = 0;
+			TrackTriggerC *arr = n > 0 ? MemoryContextAlloc(wcx ? (MemoryContext) wcx : CurrentMemoryContext,
+															(size_t) n * sizeof(TrackTriggerC))
+									   : NULL;
+			foreach_ptr(TrackTriggerC, t, l) arr[i++] = *t;
+			{
+				*out_result = (*out_ptr = arr, (uint64) n);
+				goto done;
+			}
+		} done:);
 }
-SiftStatus sift_pg_f1_undepend(uint64 value, uint64 idx, SiftErrBuf *err) {
-	CF_TRY(err, ObjectAddress trig, idxa;
-	sift_undepend(TriggerRelationId, (Oid) value, DEPENDENCY_AUTO, RelationRelationId, (Oid) idx);
-	ObjectAddressSet(trig, TriggerRelationId, (Oid) value);
-	ObjectAddressSet(idxa, RelationRelationId, (Oid) idx);
-	sift_depend(&idxa, &trig, DEPENDENCY_NORMAL));
-}
-SiftStatus sift_pg_f1_superuser(uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = superuser()); }
-SiftStatus sift_pg_f1_report(int64 elevel, int64 num, void *msg, void *ptr, void *ptr2, SiftErrBuf *err) { CF_TRY(err, ereport((int) elevel, (errcode((int) num), errmsg("%s", (const char *) msg), ptr ? errdetail("%s", (const char *) ptr) : 0, ptr2 ? errhint("%s", (const char *) ptr2) : 0))); }
-SiftStatus sift_pg_f1_report_invariant(uint64 value, SiftErrBuf *err) { CF_TRY(err, SIFT_INVARIANT(false, "segment %llu left the directory while its partitions were recorded", (unsigned long long) value)); }
-void sift_pg_f1_recovery_in_progress(uint64 *out_result) { *out_result = RecoveryInProgress(); }
-void sift_pg_f1_relam(void *rel, uint64 *out_result) { *out_result = ((Relation) rel)->rd_rel->relam == HEAP_TABLE_AM_OID; }
-void sift_pg_f1_relpersistence(void *ptr, uint64 *out_result) { *out_result = ((Relation) ptr)->rd_rel->relpersistence == RELPERSISTENCE_TEMP; }
-void sift_pg_f1_indisvalid(void *ptr, uint64 *out_result) { *out_result = ((Relation) ptr)->rd_index->indisvalid; }
-void sift_pg_f1_index_ready(void *ptr, uint64 *out_result) { *out_result = sift_index_ready((Relation) ptr); }
-void sift_pg_f1_trk_naptime_ms(uint64 *out_result) { *out_result = (uint64) (int64) sift_maintenance_naptime; }
-void sift_pg_f1_is_parallel_worker(void *ptr, uint64 *out_result) { *out_result = (sift_async_maintenance && IsUnderPostmaster && !IsParallelWorker() && !RecoveryInProgress() && ((Relation) ptr)->rd_rel->relpersistence != RELPERSISTENCE_TEMP && sift_col_track_on(ptr)); }
-void sift_pg_f1_transaction_id_is_current_transaction_id(uint64 xid, uint64 *out_result) { *out_result = TransactionIdIsCurrentTransactionId((TransactionId) xid); }
 void sift_pg_f1_catmemo_begin(uint64 *out_result) { *out_result = sift_catmemo_begin(&track_memo_ring); }
 void sift_pg_f1_catmemo_valid(uint64 memo_gen, uint64 *out_result) { *out_result = sift_catmemo_valid(&track_memo_ring, memo_gen); }
 void sift_pg_f1_catmemo_slot(uint64 *out_result) { *out_result = (uint64) SIFT_CATMEMO_SLOT(track_memo_ring, 8); }
-void sift_pg_f1_quarantine_skips(void *ptr, uint64 *out_result) { *out_result = sift_quarantine_skips((Relation) ptr, SIFT_SKIP_WRITE); }
-void sift_pg_f1_get_top_transaction_id_if_any(uint64 *out_result) { *out_result = GetTopTransactionIdIfAny(); }
-void sift_pg_f1_get_current_statement_start_timestamp(uint64 *out_result) { *out_result = (uint64) GetCurrentStatementStartTimestamp(); }
-void sift_pg_f1_xact_is_pre_end(int64 event, uint64 *out_result) { *out_result = sift_xact_is_pre_end((XactEvent) event); }
 void sift_pg_f1_orphan_shm_get(void **out_result) { *out_result = (void *) orphan_shm_get(); }
-void sift_pg_f1_spin_acquire(void *lock) { SpinLockAcquire((slock_t *) lock); }
-void sift_pg_f1_spin_release(void *lock) { SpinLockRelease((slock_t *) lock); }
-void sift_pg_f1_worker_env(uint64 *out_result, int64 *out_num, int64 *out_num2, bool *out_flag, bool *out_flag2, bool *out_flag3, bool *out_flag4) { *out_result = (*out_num = MyProcPid, *out_num2 = MyProcNumber, *out_flag = IsUnderPostmaster, *out_flag2 = IsParallelWorker(), *out_flag3 = sift_async_maintenance, *out_flag4 = IsInParallelMode(), MyDatabaseId); }
 void sift_pg_f1_worker_slot(bool flag, int64 idx) {
 	{
 		r3_orphan_worker_owns_slot = flag;
@@ -823,39 +877,6 @@ void sift_pg_f1_worker_cleanup(void **out_result) {
 	r3_orphan_worker_exit(0, (Datum) 0);
 	*out_result = (void *) r3_worker_cx;
 }
-void sift_pg_f1_index_state(void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, void **out_ptr2) {
-	Relation	idx = ptr;
-	*out_flag = sift_col_is_index(idx) && sift_maint_worker_options(idx) && !sift_index_quarantined(idx) && sift_meta_peek_format(idx).major == SIFT_FORMAT_MAJOR;
-	*out_flag2 = idx->rd_rel->relkind == RELKIND_INDEX && sift_col_is_index(idx) && !sift_index_quarantined(idx) && sift_col_format_major(idx) == SIFT_FORMAT_MAJOR && sift_col_track_on(idx);
-	*out_result = (*out_ptr2 = (void *) RelationGetRelationName(idx), idx->rd_rel->relkind);
-}
-void sift_pg_f1_maintenance_settings(void *ptr, int64 num5, int64 num6, uint64 *out_result, uint64 *out_value, uint64 *out_value2, uint64 *out_value3, int64 *out_num, int64 *out_num2, int64 *out_num3, int64 *out_num4, bool *out_flag, bool *out_flag2) {
-	Relation	idx = ptr;
-	*out_value = sift_vacuum_rewrite_cap(), *out_value2 = sift_limit(merge_fanin, MERGE_MAX_FANIN);
-	*out_value3 = sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS);
-	*out_result = (*out_num = sift_vacuum_rewrite_limit, *out_num2 = max_wal_size_mb, *out_num3 = max_parallel_maintenance_workers, *out_num4 = idx ? sift_col_options(idx)->dead_rewrite_pct : 0, *out_flag = idx ? sift_col_is_index(idx) : false, *out_flag2 = idx && *out_flag ? sift_col_key_cut(sift_col_rel(idx)) : false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, num5 > 0 ? (int) num5 : 1, num6 > 0 ? (int) num6 : 1));
-}
-void sift_pg_f1_dvecs(void *log, void *ch, uint64 *out_result, void **out_ch, uint64 *out_value, uint64 *out_value2, uint64 *out_value3, bool *out_flag) {
-	*out_ch = ch;
-	SiftTombLog *l = log;
-	*out_result = (*(SiftTombChan *) *out_ch = l->chan, *out_value = l->gen, *out_value2 = l->foldable, *out_value3 = l->foldable_dv, *out_flag = l->fold_due, l->dvecs);
-}
-void sift_pg_f1_fold_due(void *log_p, uint64 value, uint64 value2, bool due) {
-	((SiftTombLog *) log_p)->foldable = value;
-	((SiftTombLog *) log_p)->foldable_dv = value2;
-	((SiftTombLog *) log_p)->fold_due = due;
-}
-void sift_pg_f1_maint_atttypid(void *ptr, uint64 *out_result) {
-	Relation	idx = ptr;
-	for (int i = 0; i < RelationGetDescr(idx)->natts; i++)
-	if (TupleDescAttr(RelationGetDescr(idx), i)->atttypid == JSONBOID)
-	{ *out_result = 1; goto done; }
-	*out_result = 0;
-	done: ;
-}
-void sift_pg_f1_isnull(void *ptr) {
-	((FunctionCallInfo) ptr)->isnull = true;
-}
 void sift_pg_f1_rows_test_no_track(uint64 *out_result, bool *out_flag, bool *out_flag2, bool *out_flag3, bool *out_flag4) {
 #ifdef SIFT_TESTING
 	*out_flag = sift_test_no_track, *out_flag2 = sift_test_no_supersede, *out_flag3 = sift_test_col_record_partitions, *out_flag4 = sift_test_col_net;
@@ -864,36 +885,26 @@ void sift_pg_f1_rows_test_no_track(uint64 *out_result, bool *out_flag, bool *out
 #endif
 	*out_result = 0;
 }
-void sift_pg_f1_maint_requested_at(void *snap, uint64 *out_result, uint64 *out_value, uint64 *out_value2, int64 *out_num, int64 *out_num2) {
-	const SiftMetaPageData *m = snap;
-	*out_result = (*out_value = m->high_water, *out_value2 = m->shrink_blocked, *out_num = m->last_shrink, *out_num2 = m->maint_requested_at, 0);
-}
-void sift_pg_f1_parent(void *m2, void *m1) {
-	((SiftMemTracker *) m2)->parent = m1;
-}
 
 bool sift_col_maint_make_room(Relation index) { return sift_mops_make_room(&maint_col_ops, index); }
-bool sift_r3_trk_index_ready(void *index) { return sift_index_ready((Relation) index); }
 PGDLLEXPORT Datum sift_col_repair(PG_FUNCTION_ARGS) { CF_RET(NULL, Datum, (Datum) 0, sift_rs_col_maint_sql(3, fcinfo, &_cf_o, &_sift_eb)); }
 PGDLLEXPORT Datum sift_col_promote(PG_FUNCTION_ARGS) { return sift_mops_sql_promote(&maint_col_ops, fcinfo); }
 PGDLLEXPORT Datum sift_col_merge(PG_FUNCTION_ARGS) { return sift_mops_sql_merge(&maint_col_ops, fcinfo); }
-PG_FUNCTION_INFO_V1(sift_col_stamps);
-Datum sift_col_stamps(PG_FUNCTION_ARGS) {
-	SIFT_RS_CALL(NULL, sift_rs_col_stamps_sql(fcinfo, &_sift_eb));
-	return (Datum) 0;
-}
-PG_FUNCTION_INFO_V1(sift_col_track_convert);
-Datum sift_col_track_convert(PG_FUNCTION_ARGS) {
-	int			n = 0;
-	SIFT_RS_CALL(NULL, sift_rs_col_track_convert(&n, &_sift_eb));
-	PG_RETURN_INT32(n);
-}
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_drop_stats);
 Datum sift_test_col_drop_stats(PG_FUNCTION_ARGS) {
 	const SiftDropStats *s = &sift_drop_stats;
 	TupleDesc	desc;
-	Datum		v[] = {Int64GetDatum(s->events), Int64GetDatum(s->owners), Int64GetDatum(s->deferred), Int64GetDatum(s->unique_heaps), Int64GetDatum(s->cleanups), Int64GetDatum(s->runs), Int64GetDatum(s->temp_read), Int64GetDatum(s->temp_written), Int64GetDatum(s->queued + sift_rs_col_track_concurrent_valid()), Int64GetDatum(s->peak_bytes)};
+	Datum v[] = {Int64GetDatum(s->events),
+				 Int64GetDatum(s->owners),
+				 Int64GetDatum(s->deferred),
+				 Int64GetDatum(s->unique_heaps),
+				 Int64GetDatum(s->cleanups),
+				 Int64GetDatum(s->runs),
+				 Int64GetDatum(s->temp_read),
+				 Int64GetDatum(s->temp_written),
+				 Int64GetDatum(s->queued + sift_rs_col_track_concurrent_valid()),
+				 Int64GetDatum(s->peak_bytes)};
 	bool		nl[lengthof(v)] = {false};
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &desc) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	if (PG_GETARG_BOOL(0))
@@ -905,7 +916,23 @@ Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS) {
 	TriggerData *td = CALLED_AS_TRIGGER(fcinfo) ? (TriggerData *) fcinfo->context : NULL;
 	TrackTriggerEventC ev = {0};
 	if (td != NULL) {
-		ev = (TrackTriggerEventC){.called_as_trigger = true, .fired_after = TRIGGER_FIRED_AFTER(td->tg_event), .fired_for_row = TRIGGER_FIRED_FOR_ROW(td->tg_event), .fired_by_insert = TRIGGER_FIRED_BY_INSERT(td->tg_event), .fired_by_update = TRIGGER_FIRED_BY_UPDATE(td->tg_event), .has_oldtable = td->tg_oldtable != NULL, .hot_new = TRIGGER_FIRED_FOR_ROW(td->tg_event) && TRIGGER_FIRED_BY_UPDATE(td->tg_event) && td->tg_newtuple != NULL && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data), .trig_is_heap_only = TRIGGER_FIRED_FOR_ROW(td->tg_event) && td->tg_trigtuple != NULL && HeapTupleHeaderIsHeapOnly(td->tg_trigtuple->t_data), .tg_oid = td->tg_trigger->tgoid, .tg_relid = RelationGetRelid(td->tg_relation), .tg_relation = td->tg_relation, .tg_trigtuple = td->tg_trigtuple, .tg_oldtable = td->tg_oldtable, .tg_updatedcols = td->tg_updatedcols};
+		ev = (TrackTriggerEventC){
+			.called_as_trigger = true,
+			.fired_after = TRIGGER_FIRED_AFTER(td->tg_event),
+			.fired_for_row = TRIGGER_FIRED_FOR_ROW(td->tg_event),
+			.fired_by_insert = TRIGGER_FIRED_BY_INSERT(td->tg_event),
+			.fired_by_update = TRIGGER_FIRED_BY_UPDATE(td->tg_event),
+			.has_oldtable = td->tg_oldtable != NULL,
+			.hot_new = TRIGGER_FIRED_FOR_ROW(td->tg_event) && TRIGGER_FIRED_BY_UPDATE(td->tg_event) &&
+					   td->tg_newtuple != NULL && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data),
+			.trig_is_heap_only = TRIGGER_FIRED_FOR_ROW(td->tg_event) && td->tg_trigtuple != NULL &&
+								 HeapTupleHeaderIsHeapOnly(td->tg_trigtuple->t_data),
+			.tg_oid = td->tg_trigger->tgoid,
+			.tg_relid = RelationGetRelid(td->tg_relation),
+			.tg_relation = td->tg_relation,
+			.tg_trigtuple = td->tg_trigtuple,
+			.tg_oldtable = td->tg_oldtable,
+			.tg_updatedcols = td->tg_updatedcols};
 		if (ev.fired_for_row && td->tg_trigtuple != NULL && ItemPointerIsValid(&td->tg_trigtuple->t_self)) {
 			ev.trig_blk = ItemPointerGetBlockNumber(&td->tg_trigtuple->t_self);
 			ev.trig_off = ItemPointerGetOffsetNumber(&td->tg_trigtuple->t_self);

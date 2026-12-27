@@ -1,4 +1,4 @@
-//! Core data types and constants for the quarantine registry (`src/core/quarantine/int.h`).
+//! Core data types and constants for the quarantine registry (`src/core/quarantine/ffi.h`).
 
 use sift_shm::{Oid, RelFileLocator};
 

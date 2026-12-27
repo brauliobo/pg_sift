@@ -23,7 +23,7 @@ const PREFIX_GAIN_PCT: usize = 90;
 const COLTAG_UNKNOWN: u8 = 0;
 const COLTAG_STRING: u8 = 1;
 
-/// C-ABI mirror of `SiftPromoPrefix` in `src/col/granule/int.h`.
+/// C-ABI mirror of `SiftPromoPrefix` in `src/col/granule/filter.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPromoPrefix {

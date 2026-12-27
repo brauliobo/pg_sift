@@ -33,7 +33,7 @@ use super::{
     my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
 
-/// Mirror of `SiftParPace` (`src/core/maint/pace.h`).
+/// Mirror of `SiftParPace` (`src/core/maint/maint.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParPace {

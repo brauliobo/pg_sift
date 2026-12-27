@@ -1,0 +1,131 @@
+#include "host_pg/ffi_pg.h"
+#include "core/ffi.h"
+#include "executor/spi.h"
+#include "executor/instrument.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+#include "utils/acl.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+#include "access/heapam.h"
+#include "access/xlogutils.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_authid_d.h"
+#include "catalog/pg_proc.h"
+#include "commands/defrem.h"
+#include "commands/progress.h"
+#include "nodes/makefuncs.h"
+#include "utils/datum.h"
+#include "utils/fmgroids.h"
+#include "utils/json.h"
+#include "utils/jsonfuncs.h"
+#include "agg/ffi.h"
+#include "agg/hybrid/hybrid.h"
+#include "agg/planning.h"
+#include "agg/topn/ffi.h"
+#include "bm25/ffi.h"
+#include "bm25/runs.h"
+#include "col/f2/cube/int.h"
+#include "col/f2/scope/int.h"
+#include "core/runtime.h"
+#include "core/scan_types.h"
+#include "core/f1/store/int.h"
+#include "core/f2/ffi.h"
+#include "core/quarantine/ffi.h"
+#include "core/shm/ffi.h"
+#include "core/sql/inspect_ops.h"
+#include "core/steps.h"
+#include "table/ffi.h"
+#include "agg/filter/ffi.h"
+#include "agg/first/ffi.h"
+#include "agg/par/ffi.h"
+#include "agg/plan/ffi.h"
+#include "agg/vexpr/vexpr.h"
+#include "bm25/eval/int.h"
+#include "col/f1/ffi.h"
+#include "col/f2/build/stage_int.h"
+#include "col/f2/compact/compact.h"
+#include "col/f2/ffi.h"
+#include "col/f2/prefetch/prefetch.h"
+#include "col/f2/proj/proj.h"
+#include "col/f2/tier/ffi.h"
+#include "col/ffi.h"
+#include "col/shred/shred.h"
+#include "col/skip/skip.h"
+#include "table/f1/ffi.h"
+#include "table/f2/col_delta/ffi.h"
+#include "table/f2/lock/ffi.h"
+#define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
+#define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
+#define CRT_FINISH } SIFT_HOST_CATCH(); return status;
+#define CRT_END CRT_FINISH }
+
+CRT_BEGIN(SiftStatus sift_crt_pg_owner_sql(void *p0, uint64 u0, SiftErrBuf *err))
+	const SiftOwnerSql *q = p0;
+	Oid rel = (Oid) u0, owner, uid;
+	HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum(rel));
+	int sec, nest;
+	bool pushed = !ActiveSnapshotSet();
+	volatile bool spi = false;
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for relation %u", rel);
+	owner = ((Form_pg_class) GETSTRUCT(tup))->relowner;
+	ReleaseSysCache(tup);
+	GetUserIdAndSecContext(&uid, &sec);
+	SetUserIdAndSecContext(owner, sec | SECURITY_LOCAL_USERID_CHANGE | SECURITY_RESTRICTED_OPERATION);
+	nest = NewGUCNestLevel();
+	RestrictSearchPath();
+	if (pushed)
+		PushActiveSnapshot(GetTransactionSnapshot());
+	PG_TRY(); {
+		SPI_connect();
+		spi = true;
+		SIFT_INVARIANT(SPI_execute_with_args(q->sql, q->nargs, (Oid *) q->types, (Datum *) q->values, q->nulls, q->read_only, q->limit) == q->expect, "sift: could not run a statement as the owner of a relation: %s", q->sql);
+		if (q->rows)
+			q->rows(q->out);
+	} PG_FINALLY(); {
+		if (spi)
+			SPI_finish();
+		if (pushed)
+			PopActiveSnapshot();
+		AtEOXact_GUC(false, nest);
+		SetUserIdAndSecContext(uid, sec);
+	} PG_END_TRY();
+CRT_END
+CRT_BEGIN(SiftStatus sift_crt_pg_first_attr(uint64 u0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
+	bool nl = false;
+	Datum d = GetAttributeByNum(DatumGetHeapTupleHeader((Datum) u0), 1, &nl);
+	*out_u1 = nl;
+	*out_ret = (uint64) d;
+CRT_END
+extern SiftStatus sift_crt_pg_invalidations(void **out_p0, uint64 *out_ret, SiftErrBuf *err);
+SiftStatus sift_crt_pg_invalidations(void **out_p0, uint64 *out_ret, SiftErrBuf *err)
+{
+	CRT_TRY SharedInvalidationMessage *ms = NULL;
+		bool init_f = false;
+		int nm = xactGetCommittedInvalidationMessages(&ms, &init_f), k = 0;
+		Oid *out = nm > 0 ? palloc(sizeof(Oid) * (size_t) nm) : NULL;
+		for (int j = 0; j < nm; j++)
+			if (ms[j].id == SHAREDINVALRELCACHE_ID && ms[j].rc.dbId == MyDatabaseId && OidIsValid(ms[j].rc.relId))
+				out[k++] = ms[j].rc.relId;
+		if (ms)
+			pfree(ms);
+		*out_ret = (*out_p0 = out, (uint64) k); CRT_FINISH
+}
+extern SiftStatus sift_crt_pg_scan_indexes(Relation p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err);
+SiftStatus sift_crt_pg_scan_indexes(Relation p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err)
+{
+	CRT_TRY ScanKeyData k;
+		SysScanDesc sc;
+		HeapTuple t;
+		uint64 *out = p1;
+		int n = 0;
+		ScanKeyInit(&k, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) u0));
+		sc = systable_beginscan(p0, IndexIndrelidIndexId, true, SnapshotSelf, 1, &k);
+		while (HeapTupleIsValid(t = systable_getnext(sc)) && n < (int) i1) {
+			Form_pg_index ix = (Form_pg_index) GETSTRUCT(t);
+			out[n * 2] = ((uint64) ix->indislive << 32) | ix->indexrelid;
+			out[n * 2 + 1] = HeapTupleHeaderGetXmin(t->t_data);
+			n++;
+		}
+		*out_ret = (systable_endscan(sc), (uint64) n); CRT_FINISH
+}

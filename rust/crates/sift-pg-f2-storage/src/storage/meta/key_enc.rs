@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for order-preserving sort key encoding (`src/col/f2/key/enc.h`),
+//! C-ABI FFI exports for order-preserving sort key encoding (`src/col/f2/key/marks.h`),
 //! backed by `sift_f2_wire::key_marks::enc` and replacing `src/col/f2/key/enc.c`.
 
 use core::cmp::Ordering;
@@ -9,7 +9,7 @@ use sift_f2_wire::key_marks::enc::{
     encode_key_val, key_tuple_cmp, key_val_cmp, key_val_encodable,
 };
 
-/// C-ABI mirror of `SiftKeyVal` in `src/col/f2/key/enc.h`.
+/// C-ABI mirror of `SiftKeyVal` in `src/col/f2/key/marks.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeyValC {

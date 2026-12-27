@@ -3,7 +3,7 @@
 //! All argument validation, DSM display-name stripping, projection SQL assembly,
 //! and index-only scan state transitions live in Rust; PG catalog, parser, lock,
 //! tuplestore, and visibility-map operations go through `SIFT_HOST_TRY`-guarded
-//! hooks in `src/col/col_pg.c`.
+//! hooks.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -46,7 +46,7 @@ pub struct CR3ShmNote {
     pub reason: [u8; NOTE_REASON_LEN],
 }
 
-/// C-ABI mirror of `SiftIxScan` in `src/col/ixscan.h`.
+/// C-ABI mirror of `SiftIxScan` in `src/col/pg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftIxScan {

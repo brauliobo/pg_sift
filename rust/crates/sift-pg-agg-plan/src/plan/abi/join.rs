@@ -33,7 +33,7 @@ pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAgg
     }
 }
 
-/// C-ABI mirror of `SiftAggElemRte` (`src/agg/unnest/jsonb.h`).
+/// C-ABI mirror of `SiftAggElemRte` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggElemRte {

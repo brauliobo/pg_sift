@@ -35,7 +35,7 @@ const TBL_HDR_SLOT_OFF: usize = 16;
 const TBL_REC_ALIGN: usize = 4;
 const TBL_REC_INLINE_LEN_OFF: usize = 14;
 
-/// Format 1 `SiftTblDelState` discriminants matching `src/table/f1/table.h`.
+/// Format 1 `SiftTblDelState` discriminants matching `src/table/f1/ffi.h`.
 pub const SIFT_TBL_DEL_NONE: i32 = 0;
 pub const SIFT_TBL_DEL_SELF: i32 = 1;
 pub const SIFT_TBL_DEL_INPROGRESS: i32 = 2;

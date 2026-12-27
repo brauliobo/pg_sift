@@ -116,7 +116,7 @@ pub(super) const DERIVED_ROW_SLACK: u64 = 2u64 << 20;
 pub(super) use crate::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::f2::storage::abi::consts::SIFT_DERIVED_LIST_BYPASS_ONLY;
 
-/// C-ABI mirror of `SiftDerivedLookupEntry` (`src/col/f2/lookup/cache.h`, 80 bytes).
+/// C-ABI mirror of `SiftDerivedLookupEntry` (`src/col/f2/lookup/ffi.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedLookupEntry {

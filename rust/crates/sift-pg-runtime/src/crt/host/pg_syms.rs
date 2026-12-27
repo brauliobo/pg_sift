@@ -363,7 +363,7 @@ pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_am::{
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_am_oid_is_derived;
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::lookup_core::sift_list_lookup_reset;
 
-/// Rust mirror of `static inline bool sift_db_has_extension(void)` (`src/core/catalog.h`).
+/// Rust mirror of `static inline bool sift_db_has_extension(void)` (`src/core/runtime.h`).
 #[inline]
 pub unsafe fn sift_db_has_extension() -> bool {
     // SAFETY: reads/primes `sift_catalog_state` on the PostgreSQL backend thread.

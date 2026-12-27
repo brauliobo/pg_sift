@@ -76,7 +76,7 @@ use sift_pg_base::abi::consts_shared::SIFT_SCOPE_MAX;
 // 2. `col/api/ident.c` -> `sift_rs_ident_take`
 // ============================================================================
 
-/// Non-longjmping Rust backing for `sift_ident_take` (`src/col/api/ident.h`).
+/// Non-longjmping Rust backing for `sift_ident_take` (`src/col/api/predicate.h`).
 ///
 /// Advances `*pp` to the stop delimiter (or NUL) and returns a `palloc`'d
 /// NUL-terminated identifier. On syntax error (unclosed quote or trailing tokens),
@@ -459,7 +459,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
     s
 }
 
-/// Non-longjmping Rust backing for `sift_cschema_create` (`src/col/api/schema.h`).
+/// Non-longjmping Rust backing for `sift_cschema_create` (`src/col/api/predicate.h`).
 ///
 /// # Safety
 /// `mcxt` must be null or a valid host `MemoryContext`; when `n > 0`, `defs` must

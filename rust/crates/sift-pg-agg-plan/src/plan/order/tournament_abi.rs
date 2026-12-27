@@ -1,4 +1,4 @@
-//! C-ABI FFI entrypoints for `SiftRsTournament` (`src/agg/topn/tourn.h`).
+//! C-ABI FFI entrypoints for `SiftRsTournament` (`src/agg/topn/ffi.h`).
 
 use core::ffi::c_void;
 use core::mem::size_of;

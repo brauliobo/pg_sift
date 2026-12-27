@@ -5,7 +5,7 @@
 
 use sift_col_api::{ColKind, ColSchema, ColStore, ColType};
 
-/// Retention/addition thresholds matching `src/col/api/rel.h`.
+/// Retention/addition thresholds matching `src/col/ffi.h`.
 pub const SIFT_COL_AUTO_KEEP_PCT: u32 = 50;
 pub const SIFT_COL_AUTO_ADD_PCT: u32 = 40;
 pub const SIFT_AUTO_CUBE_MAX_DIMS: usize = 8;

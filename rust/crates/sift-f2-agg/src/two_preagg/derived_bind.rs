@@ -31,12 +31,12 @@ pub const SIFT_PMEAS_F4: u8 = 3;
 /// `SVEC_I64` (`2`) and `SVEC_STRVIEW` (`7`) from `src/agg/vec.h`.
 pub use sift_abi::agg::{SVEC_I64, SVEC_STRVIEW};
 
-/// `SAGG_C_F64` (`3`) from `src/agg/vclass.h`.
+/// `SAGG_C_F64` (`3`) from `src/agg/planning.h`.
 pub use sift_abi::agg::SAGG_C_F64;
 /// `SAGG_SUM` (`2`) from `src/agg/engine.h`.
 pub use sift_abi::agg::SAGG_SUM;
 
-/// `SiftTwoAggSrc` discriminants from `src/agg/unnest/cells.h`.
+/// `SiftTwoAggSrc` discriminants from `src/agg/unnest/ffi.h`.
 pub const STWO_AGG_FACT_COUNT: u8 = sift_abi::agg::FACT_COUNT as u8;
 pub const STWO_AGG_DIM_COUNT: u8 = 2;
 pub const STWO_AGG_FACT_NONNULL: u8 = 3;

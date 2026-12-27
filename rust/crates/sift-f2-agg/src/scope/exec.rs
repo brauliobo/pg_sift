@@ -12,14 +12,14 @@ use sift_f2_cube::shape::{
 
 use crate::two_scope::USECS_PER_DAY;
 
-/// `ScopeTimeGrain` C enum values (`src/agg/scope/ext.h`).
+/// `ScopeTimeGrain` C enum values (`src/agg/scope/ffi.h`).
 pub const GRAIN_MONTH: u32 = 0;
 pub const GRAIN_YEAR: u32 = 1;
 pub const GRAIN_DAY: u32 = 2;
 pub const GRAIN_QUARTER: u32 = 3;
 pub const GRAIN_WEEK: u32 = 4;
 
-/// `ScopeListCubeFilter.op` values (`src/agg/scope/scope.h`).
+/// `ScopeListCubeFilter.op` values (`src/agg/scope/ffi.h`).
 pub const SLC_FLT_EQ: u8 = 0;
 pub const SLC_FLT_NE: u8 = 1;
 pub const SLC_FLT_IS_NULL: u8 = 2;

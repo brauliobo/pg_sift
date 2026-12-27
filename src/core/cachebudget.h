@@ -57,7 +57,12 @@ typedef struct SiftScanCacheStats
 } SiftScanCacheStats;
 
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-static inline void sift_cache_stats_note(SiftCacheClass cls, bool hit) { (void) cls; (void) hit; }
+static inline void
+sift_cache_stats_note(SiftCacheClass cls, bool hit)
+{
+	(void) cls;
+	(void) hit;
+}
 #else
 extern PGDLLIMPORT SiftScanCacheStats *sift_active_cache_stats;
 static inline void

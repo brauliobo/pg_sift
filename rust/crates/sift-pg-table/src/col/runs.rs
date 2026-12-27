@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 per-unit sorted runs (`src/col/f1/runs.h`),
+//! C-ABI FFI exports for Format 1 per-unit sorted runs (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/runs.c`.
 
 use crate::col::setsum::bit_test;
@@ -36,7 +36,7 @@ pub struct SiftCPaggColC {
     pub hi: i64,
 }
 
-/// C-ABI mirror of `SiftCRun` in `src/col/f1/runs.h`.
+/// C-ABI mirror of `SiftCRun` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCRunC {

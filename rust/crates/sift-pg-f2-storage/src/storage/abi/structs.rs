@@ -138,7 +138,7 @@ pub struct CSiftL0Flush {
     pub _pad1: u32,
 }
 
-/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/lookup/sec.h`, 168 bytes).
+/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedListHdr {
@@ -237,7 +237,7 @@ const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 
 pub use sift_pg_table::types::CSiftCompactCut;
 
-/// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/compact/epoch.h`, 104 bytes).
+/// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/compact/compact.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftEpochSinkSlot {
@@ -250,7 +250,7 @@ pub struct CSiftEpochSinkSlot {
     pub join_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftEpochSink` (`src/col/f2/compact/epoch.h`, 48 bytes).
+/// C-ABI mirror of `SiftEpochSink` (`src/col/f2/compact/compact.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftEpochSink {
@@ -266,7 +266,7 @@ pub struct CSiftEpochSink {
 
 pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactIn;
 
-/// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/compact/hybrid.h`, 344 bytes).
+/// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/compact/transform_log.h`, 344 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridOutGran {
@@ -309,7 +309,7 @@ pub struct CSiftHybridOutGran {
     pub derived_len: u64,
 }
 
-/// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/compact/hybrid.h`, 120 bytes).
+/// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/compact/transform_log.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybClassItem {
@@ -330,7 +330,7 @@ pub struct CSiftHybClassItem {
     pub hi: [u8; 40],
 }
 
-/// C-ABI mirror of `SiftHybridCtx` (`src/col/f2/compact/hybrid.h`, 13776 bytes).
+/// C-ABI mirror of `SiftHybridCtx` (`src/col/f2/compact/transform_log.h`, 13776 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridCtx {
@@ -432,7 +432,7 @@ pub struct CSiftTransformEventView {
     pub corr_backing: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/compact/lineage.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/compact/compact.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageSrc {
@@ -445,7 +445,7 @@ pub struct CSiftCompactLineageSrc {
     pub reserved: u32,
 }
 
-/// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/compact/lineage.h`, 16 bytes).
+/// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/compact/compact.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageGran {

@@ -455,6 +455,17 @@ unsafe fn base_settling(v: &CMaintShmemView, slots: &[CMaintSlot], idx: usize, n
     }
 }
 
+#[cfg(feature = "testing")]
+thread_local! {
+    static PICK_CANDIDATES: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_maint_test_candidates() -> u64 {
+    PICK_CANDIDATES.get()
+}
+
 pub(crate) unsafe fn slot_free(
     v: &CMaintShmemView,
     slots: &[CMaintSlot],
@@ -465,6 +476,8 @@ pub(crate) unsafe fn slot_free(
     allow_cold: bool,
     now: i64,
 ) -> bool {
+    #[cfg(feature = "testing")]
+    PICK_CANDIDATES.set(PICK_CANDIDATES.get() + 1);
     let s = &slots[idx];
     // SAFETY: caller holds `m->lock`.
     unsafe {

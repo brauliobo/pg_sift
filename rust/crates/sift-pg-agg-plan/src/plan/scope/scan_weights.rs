@@ -51,7 +51,7 @@ pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_scale_acc` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_scale_acc` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// `a` and `acc` must be valid pointers.
@@ -148,7 +148,7 @@ pub unsafe fn sift_agg_scope_weight_i64(w: *const CSiftScopeWeights, key: i64) -
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_emit` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_emit` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid PG execution batch pointers.
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_fold` (`src/agg/scope/scope.h`).
+/// Direct C-ABI export of `sift_agg_scope_fold` (`src/agg/scope/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid PG execution batch pointers.

@@ -66,7 +66,7 @@ pub struct CSiftWinSpillOut {
     pub peer: *mut *mut i64,
 }
 
-/// C-ABI mirror of `SiftAggBatch` (`src/agg/batch_source.h`, size 48).
+/// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggBatch {

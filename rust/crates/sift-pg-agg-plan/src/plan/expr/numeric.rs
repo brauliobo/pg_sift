@@ -1,4 +1,4 @@
-//! Thin C-ABI shim for `src/agg/expr/num.h`, backed by safe `sift_agg_vexpr::num_affine`.
+//! Thin C-ABI shim for `src/agg/expr/pg.h`, backed by safe `sift_agg_vexpr::num_affine`.
 
 use core::ffi::{c_char, c_int};
 use core::ptr;

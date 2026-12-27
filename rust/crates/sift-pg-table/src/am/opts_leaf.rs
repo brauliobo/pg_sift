@@ -124,7 +124,7 @@ pub struct SiftTblOptsRs {
     pub text: [*mut c_char; SIFT_TBLOPT_N],
 }
 
-/// C-ABI `SiftKeyOrderItem` layout (`src/col/am.h`).
+/// C-ABI `SiftKeyOrderItem` layout (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CKeyOrderItem {

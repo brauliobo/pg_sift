@@ -6,6 +6,8 @@
  * under `#[cfg(feature = "testing")]`).
  */
 #include "postgres.h"
+#include "table/f2/ffi.h"
+#include "core/pg/resource_test.h"
 
 #ifdef SIFT_TESTING
 
@@ -193,7 +195,6 @@ static void ct_cp_assign(const char *nv pg_attribute_unused(), void *ex) { sift_
 static void ct_exit_leak(int code, Datum arg) { sift_rs_core_test_cb(1, NULL, NULL, code, (uint64) arg); }
 static void ct_exit_marks(int code, Datum arg) { sift_rs_core_test_cb(2, NULL, NULL, code, (uint64) arg); }
 static void ct_serial_rel(void *arg) { sift_rs_core_test_cb(4, arg, NULL, 0, 0); }
-static void ct_burn_inval(Datum arg pg_attribute_unused(), Oid relid pg_attribute_unused()) {}
 static uint64 ct_dummy_oldest(void *c pg_attribute_unused()) { return UINT64_MAX; }
 static bool ct_dummy_evict(void *c pg_attribute_unused()) { return false; }
 static const SiftCacheKind ct_dummy_kind = {.name = "test_dummy", .oldest = ct_dummy_oldest, .evict_one = ct_dummy_evict};
@@ -232,7 +233,11 @@ ct_try_alloc(SiftMemTracker *t, Size bytes)
 	return ok;
 }
 
-SIFT_PG_LEAF(sift_test_pg_memory, (uint32 arg_n0, uint32 arg_n1, void *arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, bool *arg_b0, uint64 *arg_u0, bool *arg_b1, void **arg_p4, uint32 arg_n2, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, int64 *arg_i0, int64 arg_i1, int64 arg_i2, uint32 arg_n3, SiftErrBuf *err)) {
+SIFT_PG_LEAF(sift_test_pg_memory,
+			 (uint32 arg_n0, uint32 arg_n1, void *arg_p0, void **arg_p1, void **arg_p2, void **arg_p3, bool *arg_b0,
+			  uint64 *arg_u0, bool *arg_b1, void **arg_p4, uint32 arg_n2, uint64 *arg_u1, uint64 *arg_u2,
+			  uint64 *arg_u3, int64 *arg_i0, int64 arg_i1, int64 arg_i2, uint32 arg_n3, SiftErrBuf *err))
+{
 	/* Leak, RSS, Memtrack, and GUC registration leaves. */
 	if (arg_n0 == 0)
 		on_proc_exit(arg_n1 == 0 ? ct_exit_leak : ct_exit_marks, 0);
@@ -293,9 +298,7 @@ SIFT_PG_LEAF(sift_test_pg_memory, (uint32 arg_n0, uint32 arg_n1, void *arg_p0, v
 		}
 		else if (arg_n1 == 11)
 		{
-			for (int i = 0; i < 256; i++)
-				leak_sink = malloc(1000 + i);
-			leak_sink = NULL;
+			sift_test_leak_allocations();
 		}
 	}
 	else if (arg_n0 == 3)
@@ -422,8 +425,13 @@ SIFT_PG_LEAF(sift_test_pg_memory, (uint32 arg_n0, uint32 arg_n1, void *arg_p0, v
 		else if (arg_n1 == 3)
 			DefineCustomStringVariable(name, desc, NULL, (char **) var, "", PGC_USERSET, GUC_NOT_IN_SAMPLE, ct_cp_check, ct_cp_assign, NULL);
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_test_pg_root, (uint32 arg_n0, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint32 *arg_n1, bool *arg_b0, int64 *arg_i0, int64 arg_i1, void *arg_p1, void *arg_p0, void **arg_p2, int64 arg_i2, uint32 arg_n2, uint32 arg_n3, SiftErrBuf *err)) {
+}
+SIFT_PG_END
+SIFT_PG_LEAF(sift_test_pg_root,
+			 (uint32 arg_n0, uint64 *arg_u0, uint64 *arg_u1, uint64 *arg_u2, uint64 *arg_u3, uint32 *arg_n1,
+			  bool *arg_b0, int64 *arg_i0, int64 arg_i1, void *arg_p1, void *arg_p0, void **arg_p2, int64 arg_i2,
+			  uint32 arg_n2, uint32 arg_n3, SiftErrBuf *err))
+{
 	/* Root tests: cache, filter, phase, part_lock, restrict, wal_conflict, errctx, extlock. */
 	if (arg_n0 == 0)
 	{
@@ -591,7 +599,7 @@ SIFT_PG_LEAF(sift_test_pg_root, (uint32 arg_n0, uint64 *arg_u0, uint64 *arg_u1, 
 		else if ((*arg_n1) == 8)
 			sift_extension_release((Relation) arg_p0);
 		else if ((*arg_n1) == 9)
-			CacheRegisterRelcacheCallback(ct_burn_inval, (Datum) 0);
+			sift_test_consume_relcache_slot();
 		else if ((*arg_n1) == 10)
 		{
 			const char *m = (const char *) arg_p1;
@@ -606,8 +614,8 @@ SIFT_PG_LEAF(sift_test_pg_root, (uint32 arg_n0, uint64 *arg_u0, uint64 *arg_u1, 
 				SIFT_DAMAGE_OTHER_INDEX(errmsg("%s", m));
 		}
 	}
-} SIFT_PG_END
-
+}
+SIFT_PG_END
 
 /* ---- Worker entrypoints, sift_store_test IndexAmRoutine, and 121 SQL trampolines ---- */
 
@@ -639,8 +647,20 @@ static void ct_ambuildempty(Relation i)
 {
 	SIFT_RS_CALL(i, sift_rs_core_test_am_buildempty(i, &_sift_eb));
 }
-static bool ct_aminsert(Relation i pg_attribute_unused(), Datum *v pg_attribute_unused(), bool *n pg_attribute_unused(), ItemPointer t pg_attribute_unused(), Relation h pg_attribute_unused(), IndexUniqueCheck c pg_attribute_unused(), bool u pg_attribute_unused(), IndexInfo *in pg_attribute_unused()) { return false; }
-static IndexBulkDeleteResult *ct_ambulkdelete(IndexVacuumInfo *i pg_attribute_unused(), IndexBulkDeleteResult *s, IndexBulkDeleteCallback cb pg_attribute_unused(), void *st pg_attribute_unused()) { return s ? s : palloc0(sizeof(IndexBulkDeleteResult)); }
+static bool
+ct_aminsert(Relation i pg_attribute_unused(), Datum *v pg_attribute_unused(), bool *n pg_attribute_unused(),
+			ItemPointer t pg_attribute_unused(), Relation h pg_attribute_unused(),
+			IndexUniqueCheck c pg_attribute_unused(), bool u pg_attribute_unused(),
+			IndexInfo *in pg_attribute_unused())
+{
+	return false;
+}
+static IndexBulkDeleteResult *
+ct_ambulkdelete(IndexVacuumInfo *i pg_attribute_unused(), IndexBulkDeleteResult *s,
+				IndexBulkDeleteCallback cb pg_attribute_unused(), void *st pg_attribute_unused())
+{
+	return s ? s : palloc0(sizeof(IndexBulkDeleteResult));
+}
 static IndexBulkDeleteResult *ct_amvacuumcleanup(IndexVacuumInfo *i pg_attribute_unused(), IndexBulkDeleteResult *s) { return s; }
 static void ct_amcostestimate(struct PlannerInfo *r pg_attribute_unused(), struct IndexPath *p pg_attribute_unused(), double l pg_attribute_unused(), Cost *s, Cost *t, Selectivity *sel, double *c, double *pg)
 {

@@ -44,7 +44,7 @@ use crate::f2::storage::abi::consts::{
 const SIFT_L2_TARGET_PARTS: c_int = 2;
 use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
 
-/// C-ABI mirror of `SiftParCommon` (`src/core/parbuild.h`, 44 bytes).
+/// C-ABI mirror of `SiftParCommon` (`src/core/scan_types.h`, 44 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftParCommon {
@@ -53,7 +53,7 @@ struct CSiftParCommon {
     _rest: [u8; 36],
 }
 
-/// C-ABI mirror of `SiftParLeader` (`src/core/parbuild.h`, 56 bytes).
+/// C-ABI mirror of `SiftParLeader` (`src/core/scan_types.h`, 56 bytes).
 use crate::host::CSiftParLeader;
 
 /// C-ABI mirror of `CompactParShared` (aligned to 8; followed by `nin` `CSiftPartDesc`

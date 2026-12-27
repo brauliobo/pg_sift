@@ -105,7 +105,12 @@ make_data(void)
 static ColView
 text_view(bool coded)
 {
-	return (ColView) {.kind = SIFT_CELL_STR,.s = coded ? NULL : (const char *const *) D->text,.slen = coded ? NULL : D->slen,.isnull = D->isnull,.dcode = coded ? D->dcode : NULL,.dict = coded ? &D->dict : NULL};
+	return (ColView){.kind = SIFT_CELL_STR,
+					 .s = coded ? NULL : (const char *const *) D->text,
+					 .slen = coded ? NULL : D->slen,
+					 .isnull = D->isnull,
+					 .dcode = coded ? D->dcode : NULL,
+					 .dict = coded ? &D->dict : NULL};
 }
 
 typedef struct Case
@@ -334,7 +339,12 @@ make_mask(uint64 *mask, int pattern)
 	for (uint32 r = 0; r < ROWS; r++)
 	{
 		const uint64 h = mix(r, 50 + pattern);
-		const bool	on = pattern == 0 ? true : pattern == 1 ? h % 2 == 0 : pattern == 2 ? h % 53 == 0 : pattern == 3 ? r == 5 : pattern == 4 ? r != 7 && r != ROWS - 1 : r < 64;
+		const bool on = pattern == 0   ? true
+						: pattern == 1 ? h % 2 == 0
+						: pattern == 2 ? h % 53 == 0
+						: pattern == 3 ? r == 5
+						: pattern == 4 ? r != 7 && r != ROWS - 1
+									   : r < 64;
 
 		mask[r / 64] |= (uint64) on << (r % 64);
 	}

@@ -226,7 +226,7 @@ pub fn point_cost_finish(
     (startup, total)
 }
 
-/// Mirror of `SiftPlanPartStats` (`src/col/f2/cache.h`).
+/// Mirror of `SiftPlanPartStats` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CostPartStats {

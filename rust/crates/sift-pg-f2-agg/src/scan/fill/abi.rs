@@ -47,7 +47,7 @@ pub struct CAggMember {
     pub length: bool,
 }
 
-/// C-ABI mirror of `SiftAggDocCacheEntry` (`src/col/f2/agg/late_stats.h`, 24 bytes).
+/// C-ABI mirror of `SiftAggDocCacheEntry` (`src/col/f2/agg/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDocCacheEntry {
@@ -132,7 +132,7 @@ pub struct CAggRaises {
     pub r#where: [u64; VEC_WORDS],
 }
 
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/sink.h`, 88 bytes).
+/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/ext.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ScanBatch {
@@ -151,7 +151,7 @@ pub struct F2ScanBatch {
     pub load_ctx: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/str.h`, 2696 bytes).
+/// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/pg.h`, 2696 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDerived {

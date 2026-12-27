@@ -27,7 +27,7 @@ pub struct CSiftWinZone {
     pub all_null: bool,
 }
 
-/// C-ABI mirror of `SiftTournBound` (`src/agg/topn/tourn.h`).
+/// C-ABI mirror of `SiftTournBound` (`src/agg/topn/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTournBound {
@@ -38,7 +38,7 @@ pub struct CSiftTournBound {
     pub max: i64,
 }
 
-/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/topn/tourn.h`).
+/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/topn/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTopNWinRow {

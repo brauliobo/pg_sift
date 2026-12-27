@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 2.4 shared reverse dependency postings builder & varint helpers
-//! (`src/col/f2/rdep.h`), replacing the write side of `src/col/f2/rdep.c` together with `rdep_read.rs`
+//! (`src/col/f2/ffi.h`), replacing the write side of `src/col/f2/rdep.c` together with `rdep_read.rs`
 //! and backed by `sift_f2_part::rdep`.
 
 use core::cmp::Ordering;
@@ -19,7 +19,7 @@ use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
 const RDEP_BITMAP_MAX_BITS: u32 = 1u32 << 24;
 
-/// C-ABI mirror of `SiftRdepRec` in `src/col/f2/rdep.h`.
+/// C-ABI mirror of `SiftRdepRec` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRdepRec {
@@ -32,7 +32,7 @@ pub struct SiftRdepRec {
     pub pad: u8,
 }
 
-/// C-ABI mirror of `SiftRdepBuilder` in `src/col/f2/rdep.h`.
+/// C-ABI mirror of `SiftRdepBuilder` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRdepBuilder {

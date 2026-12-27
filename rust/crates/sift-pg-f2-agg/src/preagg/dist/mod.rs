@@ -67,7 +67,7 @@ const SIFT_PDIM_DATE_HOUR: u8 = 15;
 const SIFT_PDIM_DATE_WEEK: u8 = 16;
 const SIFT_PDIM_DATE_QUARTER: u8 = 17;
 
-/// C-ABI mirror of `SiftPreaggFilterDim` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggFilterDim` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggFilterDim {
@@ -77,7 +77,7 @@ pub struct CSiftPreaggFilterDim {
 
 pub use crate::leaf::ops::preagg_metadata::CSiftPreaggDictPred;
 
-/// C-ABI mirror of `SiftPreaggDictMask` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggDictMask` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggDictMask {
@@ -89,7 +89,7 @@ pub struct CSiftPreaggDictMask {
 
 pub use sift_pg_f2_scope::shared::CSiftPreaggVqual;
 
-/// C-ABI mirror of `SiftPreaggElemBind` (`src/col/f2/agg/preagg_elem.h`).
+/// C-ABI mirror of `SiftPreaggElemBind` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggElemBind {

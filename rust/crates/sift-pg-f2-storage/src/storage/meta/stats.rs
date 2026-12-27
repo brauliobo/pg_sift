@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SEC_COL_STATS` (`src/col/f2/stats.h`),
+//! C-ABI FFI exports for `SEC_COL_STATS` (`src/col/f2/portable.h`),
 //! replacing `src/col/f2/stats.c`.
 
 use core::ffi::{c_char, c_void};
@@ -21,7 +21,7 @@ pub const SIFT_COLSTAT_NDV_EXACT: u16 = 1 << 1;
 pub const SIFT_NDV_REGISTERS: usize = 1024;
 const ENC_TRACK: usize = 16;
 
-/// C-ABI mirror of `SiftColStatsHdr` in `src/col/f2/stats.h` (16 bytes).
+/// C-ABI mirror of `SiftColStatsHdr` in `src/col/f2/portable.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftColStatsHdr {
@@ -32,7 +32,7 @@ pub struct SiftColStatsHdr {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftPartColStat` in `src/col/f2/stats.h` (40 bytes).
+/// C-ABI mirror of `SiftPartColStat` in `src/col/f2/portable.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPartColStat {
@@ -44,7 +44,7 @@ pub struct SiftPartColStat {
     pub pad: u32,
 }
 
-/// C-ABI mirror of `SiftColStats` in `src/col/f2/stats.h`.
+/// C-ABI mirror of `SiftColStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColStatsC {
@@ -53,7 +53,7 @@ pub struct SiftColStatsC {
     pub nulls: *const u8,
 }
 
-/// C-ABI mirror of `SiftNdvSketch` in `src/col/f2/stats.h`.
+/// C-ABI mirror of `SiftNdvSketch` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftNdvSketch {

@@ -32,7 +32,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::scope::common::{SIFT_SDIM_INT, SIFT_SDIM_KEY_EXISTS};
 
-/// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/build/p1_summary.h`).
+/// Exact C ABI mirror of `SiftP1ScopeCol` (`src/col/f2/build/stage_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftP1ScopeCol {

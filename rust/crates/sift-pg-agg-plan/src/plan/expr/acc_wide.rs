@@ -1,4 +1,4 @@
-//! C-ABI FFI bridge for 192-bit wide numeric accumulator (`src/agg/acc_wide.h`),
+//! C-ABI FFI bridge for 192-bit wide numeric accumulator (`src/agg/ffi.h`),
 //! replacing `src/agg/acc_wide.c` and backed by `sift_vec::acc_wide::AccWide`.
 
 use sift_abi::{SiftErrBuf, SiftStatus};

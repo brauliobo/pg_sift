@@ -97,40 +97,7 @@ typedef struct SiftPlanStats
 extern bool sift_plan_recheck(SiftPlan *plan, text *doc);
 extern bool sift_plan_recheck_needed(const SiftPlan *plan);
 
-/*
- * Unordered matches in heap order, one page per call: offmask holds matched
- * live offsets (bit off-1); recheck when some of them need the text (a phrase
- * the stored positions do not decide: segments without them, write buffer matches,
- * a negated phrase), all but those in sure, which the index decides alone. Pages of different segments sharing a block are
- * merged (disjoint by invariant I1). Holds no buffer between calls.
- */
-typedef struct SiftPageMatch
-{
-	BlockNumber blk;
-	uint64		offmask[SIFT_OFFMASK_WORDS];
-	uint64		sure[SIFT_OFFMASK_WORDS];	/* subset of offmask, only with recheck */
-	uint64		attr_sure[SIFT_OFFMASK_WORDS];
-	bool		recheck;
-} SiftPageMatch;
-
-typedef struct SiftMatchIter SiftMatchIter;
-
-/* The matches of an unranked iteration of a text plan as keys, in heap order: a SiftHybridHitFn (hybrid.h) over a SiftMatchKeys that sift_iter_begin filled in */
-typedef struct SiftMatchKeys
-{
-	SiftMatchIter *it;
-	SiftPageMatch pm;
-	int			word;
-} SiftMatchKeys;
-
-/* The next match of a page in heap order, taken off the page from *word on (the next page starts at word 0) */
-extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
-
-static inline bool
-sift_page_sure(const SiftPageMatch *pm, int off)
-{
-	return pm->sure[(off - 1) / 64] >> ((off - 1) % 64) & 1;
-}
+#include "bm25/eval/match.h"
 
 /*
  * A parallel scan visits the superblock ranges [lo, hi) that next hands out,

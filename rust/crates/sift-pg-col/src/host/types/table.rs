@@ -8,7 +8,7 @@ use sift_f1_store::f1_preagg::SIFT_PAGG_MAX_MEAS;
 use sift_shm::RelFileLocator;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI layout matching `SiftKeyOrderItem` (`src/col/api/rel.h`).
+/// C-ABI layout matching `SiftKeyOrderItem` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyOrderItem {
@@ -16,7 +16,7 @@ pub struct CSiftKeyOrderItem {
     pub flags: u8,
 }
 
-/// C-ABI mirror of `SiftColSchema` in `src/col/api/schema.h`.
+/// C-ABI mirror of `SiftColSchema` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColSchema {
@@ -409,7 +409,7 @@ pub const DICT_BLOCK_RAW_MAX: usize = DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1)
 
 pub const DICT_BLOCK_HEAD: usize = 4;
 
-/// C-ABI mirror of `SiftCPackPar` in `src/col/f1/point.h` (32 bytes).
+/// C-ABI mirror of `SiftCPackPar` in `src/col/f1/portable.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCPackParC {

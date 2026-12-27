@@ -10,6 +10,7 @@
 #include "miscadmin.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
+#include "bm25/eval/match.h"
 #include "core/visibility/visibility.h"
 
 #define SIFT_GSEL_SPARSE_MAX	64
@@ -228,6 +229,17 @@ sift_rank_verify_doc(SiftVis *vis, TupleTableSlot *slot, ItemPointer tid, bool w
 	*doc = read_doc(arg);
 	return *doc != NULL;
 }
+
+/* The matches of an unranked iteration of a text plan as keys, in heap order: a SiftHybridHitFn (hybrid.h) over a SiftMatchKeys that sift_iter_begin filled in */
+typedef struct SiftMatchKeys
+{
+	SiftMatchIter *it;
+	SiftPageMatch pm;
+	int			word;
+} SiftMatchKeys;
+
+/* The next match of a page in heap order, taken off the page from *word on (the next page starts at word 0) */
+extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
 
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;

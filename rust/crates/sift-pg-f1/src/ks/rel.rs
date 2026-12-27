@@ -20,7 +20,7 @@ use crate::ffi_guard;
 
 const SIFT_DROP_PAGE_EVENTS: usize = 1024;
 
-/// C-ABI `SiftDropStats` matching `src/col/keystore/keystore.h` (80 bytes).
+/// C-ABI `SiftDropStats` matching `src/col/ffi.h` (80 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct KeystoreDropStats {

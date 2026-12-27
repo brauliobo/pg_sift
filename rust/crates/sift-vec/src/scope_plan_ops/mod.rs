@@ -65,7 +65,7 @@ pub const OP_STRATEGY_NE: i32 = 6;
 /// Bound strategy flag requiring UTC session timezone.
 pub const BOUND_FLAG_UTC_ONLY: i32 = 0x100;
 
-/// Scope layout & spec capacity limits matching `src/agg/scope/scope.h` & `ops.h`.
+/// Scope layout & spec capacity limits matching `src/agg/scope/ffi.h` & `ops.h`.
 pub const LAYOUT_MEAS_CAP: usize = 128;
 pub const LAYOUT_LC_STR_CAP: usize = 3;
 pub const MAX_BIN_BANDS: usize = 6;
@@ -74,7 +74,7 @@ pub const MAX_LC_COLS: usize = 32;
 pub const LOOKUP_MAX_KEYS: usize = 8;
 pub const TOPK_MAX_KEYS: i32 = 64;
 
-/// Scope negative column kinds matching `ScopeColKind` in `src/agg/scope/scope.h`.
+/// Scope negative column kinds matching `ScopeColKind` in `src/agg/scope/ffi.h`.
 pub const COL_KEY: i32 = -1;
 pub const COL_MONTH: i32 = -2;
 pub const COL_KEYS: i32 = -3;
@@ -88,7 +88,7 @@ pub const fn scope_col_slot(kind: i32, idx: i32) -> i32 {
     -6 - kind - idx * COL_KIND_COUNT
 }
 
-/// Filter clause flags matching `src/agg/scope/scope.h`.
+/// Filter clause flags matching `src/agg/scope/ffi.h`.
 pub const FCLAUSE_DIST_DIM: i32 = 0x0400;
 pub const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 

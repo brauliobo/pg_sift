@@ -17,7 +17,7 @@ pub struct DListNode {
     pub next: *mut DListNode,
 }
 
-/// Keyed LRU backend cache (`src/core/cache_lru.h` `SiftCacheLru`).
+/// Keyed LRU backend cache (`src/core/runtime.h` `SiftCacheLru`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftCacheLru {

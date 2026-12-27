@@ -414,7 +414,15 @@ StaticAssertDecl(sizeof(SiftPreaggBins) == 24, "SiftPreaggBins must be 24 bytes"
 static inline int
 sift_pag_bin_f8(const double *cut, double v)
 {
-	return isnan(v) || v > cut[1] ? 4 : v == cut[1] ? 3 : v > cut[0] ? 2 : v == cut[0] ? 1 : 0;
+	if (isnan(v) || v > cut[1])
+		return 4;
+	if (v == cut[1])
+		return 3;
+	if (v > cut[0])
+		return 2;
+	if (v == cut[0])
+		return 1;
+	return 0;
 }
 
 static inline int
@@ -423,7 +431,15 @@ sift_pag_bin_i64(const double *cut, int64 v)
 	const int64 c0 = (int64) cut[0],
 				c1 = (int64) cut[1];
 
-	return v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
+	if (v > c1)
+		return 4;
+	if (v == c1)
+		return 3;
+	if (v > c0)
+		return 2;
+	if (v == c0)
+		return 1;
+	return 0;
 }
 
 /* The midpoint of the cuts, strictly between them for cuts that are not adjacent doubles */
@@ -437,7 +453,15 @@ sift_pag_bin_mid(const double *cut)
 static inline double
 sift_pag_bin_rep_f8(const double *cut, int b)
 {
-	return b == 0 ? -INFINITY : b == 1 ? cut[0] : b == 2 ? sift_pag_bin_mid(cut) : b == 3 ? cut[1] : INFINITY;
+	if (b == 0)
+		return -INFINITY;
+	if (b == 1)
+		return cut[0];
+	if (b == 2)
+		return sift_pag_bin_mid(cut);
+	if (b == 3)
+		return cut[1];
+	return INFINITY;
 }
 
 /* Of an integer measure: bin 2 holds no value when the cuts are adjacent integers */
@@ -447,7 +471,15 @@ sift_pag_bin_rep_i64(const double *cut, int b)
 	const int64 c0 = (int64) cut[0],
 				c1 = (int64) cut[1];
 
-	return b == 0 ? c0 - 1 : b == 1 ? c0 : b == 2 ? c0 + 1 : b == 3 ? c1 : c1 + 1;
+	if (b == 0)
+		return c0 - 1;
+	if (b == 1)
+		return c0;
+	if (b == 2)
+		return c0 + 1;
+	if (b == 3)
+		return c1;
+	return c1 + 1;
 }
 
 static inline uint32

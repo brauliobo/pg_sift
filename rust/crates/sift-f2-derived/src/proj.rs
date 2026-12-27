@@ -299,7 +299,7 @@ impl ProjOverlay {
         link.src_dv_gen == dv_gen && (link.src_ndead as u64) == base.ndead && !open_to_tail
     }
 
-    /// Mirrors `sift_proj_sort_sparse()` in `src/col/f2/proj/overlay.h`.
+    /// Mirrors `sift_proj_sort_sparse()` in `src/col/f2/proj/proj.h`.
     pub const fn sort_sparse(base: &PartDesc, baseline: u32) -> bool {
         if base.ndead < baseline as u64 {
             return false;

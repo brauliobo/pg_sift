@@ -1,6 +1,6 @@
 //! Partition pruning, rescan tracking, and fused cohort arm routing (`source.rs`).
 //!
-//! Mirrors `src/agg/exec/scan.c`, `src/agg/rescan.h`, and `src/agg/ffi.h`.
+//! Mirrors `src/agg/exec/scan.c`, `src/agg/ffi.h`, and `src/agg/ffi.h`.
 
 use sift_agg_group::GroupSpec;
 use sift_vec::{FilterClause, VecTag};

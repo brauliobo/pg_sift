@@ -147,7 +147,7 @@ pub struct CSiftColRemap {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColRemap>() == 40);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/schema.h`, 48 bytes).
+/// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColSchema<Col = crate::types::CColDef> {
@@ -171,7 +171,7 @@ pub struct CSiftColSchema<Col = crate::types::CColDef> {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColSchema>() == 48);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftCompactCut` (`src/col/f2/compact/epoch.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactCut` (`src/col/f2/compact/compact.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactCut {
@@ -346,7 +346,7 @@ pub struct CSiftKeyPlan {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftKeyPlan>() == 1368);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/manifest/tail.h`, 120 bytes).
+/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/manifest/manifest.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftL0Bounds {

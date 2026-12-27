@@ -2,7 +2,7 @@
 //! (`SIFT_PT_COL_DELTA_DIR = 47`, `"CDDR"` ver 1/2), pruned reads, snapshot overlay
 //! (`ColDeltaPartMap`), and compaction record remap.
 //!
-//! Mirrors `src/core/f2/col_delta/*` and `src/table/f2/col_delta/dir.h`.
+//! Mirrors `src/core/f2/col_delta/*` and `src/table/f2/col_delta/ffi.h`.
 
 mod chain;
 

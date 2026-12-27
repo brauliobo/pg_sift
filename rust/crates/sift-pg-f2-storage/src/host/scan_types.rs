@@ -52,7 +52,7 @@ pub struct CSiftPreaggPart {
     pub _pad13504: [u8; 8],
 }
 
-/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/sink/sink.h`, 168 bytes).
+/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/sink/ext.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranOffer {
@@ -90,7 +90,7 @@ pub struct CSiftPartDescHead {
     pub nrows: u64,
 }
 
-/// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/preagg_internal.h`).
+/// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggQual {

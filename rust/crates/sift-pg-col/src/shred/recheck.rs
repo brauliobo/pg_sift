@@ -3,7 +3,7 @@
 //! Handles recheck routing, JSON cast/text-IO dispatch, recordset poisoning, and
 //! error capture in Rust; delegates PG `InputFunctionCallSafe`, `fmgr_info`,
 //! `errsave`, `format_type_be`, and `JsonbToCString` to tiny `SIFT_HOST_TRY`
-//! hooks in `src/col/shred/shred_pg.c`.
+//! hooks.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};

@@ -1,6 +1,6 @@
 //! Deterministic hashing, bit-slicing, and key canonicalization primitives.
 //!
-//! Matches `src/agg/kern/hash.c`, `src/agg/kern/kern.h`, and `src/agg/distinct/u64.h`:
+//! Matches `src/agg/kern/hash.c`, `src/agg/kern/kern.h`, and `src/agg/distinct/ffi.h`:
 //! - Hash bits `0..31`: initial probe group index
 //! - Hash bits `48..54`: 7-bit SwissTable salt (`0x80 | ((h >> 48) & 0x7F)`)
 //! - Hash bits `56..63`: 8-bit radix partition (`h >> (64 - bits)`)
@@ -48,7 +48,7 @@ pub const fn hash_radix(h: u64, bits: u32) -> usize {
     (h >> shift) as usize
 }
 
-/// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/distinct/u64.h`.
+/// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/distinct/ffi.h`.
 #[inline]
 pub const fn du64_mix(mut x: u64) -> u64 {
     x ^= x >> 32;

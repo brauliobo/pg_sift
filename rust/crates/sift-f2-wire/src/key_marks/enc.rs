@@ -26,7 +26,7 @@ pub const SIFT_KEYCOL_DESC: u8 = 1;
 pub const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 pub const SIFT_KEY_VALUE_TAG: u8 = 0x01;
 
-/// Key column kind mirroring `enum SiftKeyKind` in `src/col/f2/key/enc.h`.
+/// Key column kind mirroring `enum SiftKeyKind` in `src/col/f2/key/marks.h`.
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum SiftKeyKind {

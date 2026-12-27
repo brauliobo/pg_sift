@@ -51,7 +51,7 @@ use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 
 pub use sift_pg_table::types::CSiftTransformPrepared;
 
-/// Prefix mirror of `SiftU64Set` (`src/core/u64set.h`).
+/// Prefix mirror of `SiftU64Set` (`src/core/runtime.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftU64SetPrefix {

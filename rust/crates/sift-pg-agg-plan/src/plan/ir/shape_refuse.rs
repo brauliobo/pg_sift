@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/agg/plan/ffi.h` and `src/agg/refuse.h`
+//! C-ABI FFI exports for `src/agg/plan/ffi.h` and `src/agg/planning.h`
 //! (`src/agg/plan/shape.c`, `src/agg/refuse/emit.c`), backed by
 //! `sift_plan_ir::{shape, refusal}`.
 

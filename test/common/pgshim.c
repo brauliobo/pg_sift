@@ -803,7 +803,11 @@ __attribute__((weak)) ResourceOwner ResourceOwnerCreate(ResourceOwner parent, co
 __attribute__((weak)) void ResourceOwnerRelease(ResourceOwner owner, ResourceReleasePhase phase, bool isCommit, bool isTopLevel) {}
 __attribute__((weak)) void ResourceOwnerDelete(ResourceOwner owner) {}
 
-typedef struct PgShimNamedDsm { char name[64]; void *addr; } PgShimNamedDsm;
+typedef struct PgShimNamedDsm
+{
+	char name[64];
+	void *addr;
+} PgShimNamedDsm;
 static PgShimNamedDsm pgshim_named_dsm[8];
 
 static void *
@@ -854,7 +858,11 @@ GetNamedDSMSegment(const char *name, size_t size, void (*init_callback) (void *)
 	return p;
 }
 
-typedef struct PgShimDsmSeg { dsm_handle handle; void *addr; } PgShimDsmSeg;
+typedef struct PgShimDsmSeg
+{
+	dsm_handle handle;
+	void *addr;
+} PgShimDsmSeg;
 static PgShimDsmSeg pgshim_dsm_segs[32];
 
 __attribute__((weak)) dsm_segment *

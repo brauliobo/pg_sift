@@ -1,4 +1,4 @@
-//! Thin C-ABI exports for two-level cohort execution (`src/agg/two/exec_int.h`),
+//! Thin C-ABI exports for two-level cohort execution (`src/agg/two/ffi.h`),
 //! backed by `#![forbid(unsafe_code)]` `sift_agg_two::cohort_exec`.
 
 use core::ffi::c_int;

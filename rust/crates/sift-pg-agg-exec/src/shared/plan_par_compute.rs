@@ -2,7 +2,7 @@
 
 use sift_vec::par_compute::ParArenaSizes;
 
-/// C-ABI mirror of `ParSizes` (`src/agg/par/run_int.h`).
+/// C-ABI mirror of `ParSizes` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParSizes {

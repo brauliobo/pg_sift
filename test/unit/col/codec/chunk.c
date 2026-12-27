@@ -6,9 +6,7 @@
  * of trapshim.h is armed on every worker.
  */
 #include "postgres.h"
-
 #include <stdatomic.h>
-
 #include "col/codec/codec.h"
 #include "col/ffi.h"
 #include "col/fsst.h"
@@ -264,7 +262,11 @@ case_probes(SiftRng *r, Case *k, const int64 *v)
 	k->lo[5] = a, k->hi[5] = INT64_MAX;
 	for (int g = 0; g < NSEL; g++)
 	{
-		uint32		m = n == 0 ? 0 : g == 0 ? Min(n - n / 4, 600) : g == 1 ? Min(n, 7) : g == 2 ? Min(n, 300) : Max(n / 2, 1);
+		uint32 m = n == 0	? 0
+				   : g == 0 ? Min(n - n / 4, 600)
+				   : g == 1 ? Min(n, 7)
+				   : g == 2 ? Min(n, 300)
+							: Max(n / 2, 1);
 
 		k->nsel[g] = m;
 		k->sel[g] = xalloc(sizeof(uint32) * (m + 1));

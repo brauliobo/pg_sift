@@ -43,7 +43,7 @@ const WHY_UNBOUNDED: &CStr =
 const WHY_NO_COMBINE: &CStr = c"its partial states cannot be carried and combined";
 const WHY_UNSAFE: &CStr = c"a function of it is not parallel safe";
 
-/// C-ABI mirror of `AggAcc` (`src/agg/acc.h`).
+/// C-ABI mirror of `AggAcc` (`src/agg/accumulator.h`).
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 

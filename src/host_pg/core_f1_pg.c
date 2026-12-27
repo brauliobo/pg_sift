@@ -298,7 +298,23 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_snapshot, (void *arg_p0, bool arg_b0, uint32 *a
 		(*arg_n0) = s->curcid;
 	}
 }
-SIFT_PG_ACCESSOR(sift_inspect_pg_runtime, (uint32 arg_n0, void **arg_p0, void **arg_p1, int64 *arg_i0, bool *arg_b0, uint32 *arg_n1, uint64 *arg_u0, uint64 *arg_u1, int64 *arg_i1, bool *arg_b1, bool *arg_b2, void **arg_p2, uint32 *arg_n2, uint32 *arg_n3))
+
+static const SiftResourceId journal_phases[] = {
+	[0] = sift_resource_id(col_journal_prune, journal_summary_visits, count),
+	[1] = sift_resource_id(col_journal_prune, journal_begin_visits, count),
+	[2] = sift_resource_id(col_journal_prune, journal_pages_visits, count),
+	[3] = sift_resource_id(col_journal_dir, journal_dir_sync_visits, count),
+	[4] = sift_resource_id(col_journal_prune, journal_next_visits, count),
+	[5] = sift_resource_id(col_journal_dir, tomb_journal_dir_append_visits, count),
+	[6] = sift_resource_id(col_journal_dir, rewrite_dir_push_visits, count),
+	[7] = sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count),
+	[8] = sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count)
+};
+
+SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
+				 (uint32 arg_n0, void **arg_p0, void **arg_p1, int64 *arg_i0, bool *arg_b0, uint32 *arg_n1,
+				  uint64 *arg_u0, uint64 *arg_u1, int64 *arg_i1, bool *arg_b1, bool *arg_b2, void **arg_p2,
+				  uint32 *arg_n2, uint32 *arg_n3))
 {
 	if (arg_n0 == 0)
 		HOLD_INTERRUPTS();
@@ -341,20 +357,8 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime, (uint32 arg_n0, void **arg_p0, void **
 	}
 	else if (arg_n0 == 8)
 	{
-		static const SiftResourceId ph[] = {
-			sift_resource_id(col_journal_prune, journal_summary_visits, count),
-			sift_resource_id(col_journal_prune, journal_begin_visits, count),
-			sift_resource_id(col_journal_prune, journal_pages_visits, count),
-			sift_resource_id(col_journal_dir, journal_dir_sync_visits, count),
-			sift_resource_id(col_journal_prune, journal_next_visits, count),
-			sift_resource_id(col_journal_dir, tomb_journal_dir_append_visits, count),
-			sift_resource_id(col_journal_dir, rewrite_dir_push_visits, count),
-			sift_resource_id(col_journal_dir, tomb_collect_dir_extents_visits, count),
-			sift_resource_id(col_journal_dir, relocate_pjdir_page_visits, count)
-		};
-
-		if ((*arg_n1) < lengthof(ph))
-			sift_phase_visit(ph[(*arg_n1)]);
+		if ((*arg_n1) < lengthof(journal_phases))
+			sift_phase_visit(journal_phases[(*arg_n1)]);
 	}
 	else if (arg_n0 == 9)
 	{

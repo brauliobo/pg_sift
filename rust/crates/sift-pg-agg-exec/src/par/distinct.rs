@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/distinct.h`, replacing `src/agg/par/distinct.c` (551 LOC).
+//! Live C-ABI exports for `src/agg/par/ffi.h`, replacing `src/agg/par/distinct.c` (551 LOC).
 //!
 //! 100% pure Rust compute-thread parallel radix `COUNT(DISTINCT)` (phase 1, prepare, seal,
 //! finish, and input/output iteration): zero PG allocations, zero `ereport`, zero C shell.
@@ -47,7 +47,7 @@ type DistOverflowFn = unsafe extern "C" fn(*mut c_void, *const c_void, u32);
 pub type EachRowFn = unsafe extern "C" fn(*mut c_void, *const CSiftParDistinctRow);
 pub type EachValueFn = unsafe extern "C" fn(*mut c_void, *const u64, CSiftStrRef, u64, CSiftStrRef);
 
-/// C-ABI mirror of `SiftDistCache` (`src/agg/distinct/cache.h`, size 80).
+/// C-ABI mirror of `SiftDistCache` (`src/agg/distinct/ffi.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistCache {
@@ -57,7 +57,7 @@ pub struct CSiftDistCache {
     pub bytes: [u8; SIFT_DIST_CACHE_BYTES],
 }
 
-/// C-ABI mirror of `SiftParDistinctSpec` (`src/agg/par/distinct.h`, size 24).
+/// C-ABI mirror of `SiftParDistinctSpec` (`src/agg/par/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParDistinctSpec {
@@ -74,7 +74,7 @@ pub struct CSiftParDistinctSpec {
     pub direct_lo: i64,
 }
 
-/// C-ABI mirror of `SiftParDistinctHooks` (`src/agg/par/distinct.h`, size 24).
+/// C-ABI mirror of `SiftParDistinctHooks` (`src/agg/par/ffi.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParDistinctHooks {
@@ -83,7 +83,7 @@ pub struct CSiftParDistinctHooks {
     pub arg: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftParDistinctBatch` (`src/agg/par/distinct.h`, size 848).
+/// C-ABI mirror of `SiftParDistinctBatch` (`src/agg/par/ffi.h`, size 848).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParDistinctBatch {
@@ -98,7 +98,7 @@ pub struct CSiftParDistinctBatch {
     pub mm: [*const CSiftStrRef; SIFT_PAR_DISTINCT_MM_MAX],
 }
 
-/// C-ABI mirror of `SiftParDistinctRow` (`src/agg/par/distinct.h`, size 872).
+/// C-ABI mirror of `SiftParDistinctRow` (`src/agg/par/ffi.h`, size 872).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParDistinctRow {

@@ -35,7 +35,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 use crate::consts::SIFT_GVIS_HEAP;
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 
-/// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
+/// C-ABI mirror of `AggAcc` (`src/agg/ffi.h`, 32 bytes).
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 
 /// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/ffi.h`, 64 bytes).

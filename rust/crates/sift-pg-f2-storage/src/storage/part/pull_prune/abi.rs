@@ -93,7 +93,7 @@ pub struct CSiftCfiltPred {
 }
 const _: () = assert!(core::mem::size_of::<CSiftCfiltPred>() == 192);
 
-/// C-ABI mirror of `SiftDaymask` (`src/col/f2/daymask.h`, 32 bytes).
+/// C-ABI mirror of `SiftDaymask` (`src/col/f2/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDaymask {
@@ -148,7 +148,7 @@ pub struct CSiftLazyGranule {
     pub nchunks: u32,
 }
 
-/// C-ABI mirror of `SiftF2PullPrune` (`src/col/f2/pull_prune.h`, 3616 bytes).
+/// C-ABI mirror of `SiftF2PullPrune` (`src/col/f2/ffi.h`, 3616 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullPrune {

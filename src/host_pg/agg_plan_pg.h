@@ -44,21 +44,110 @@ typedef struct S1Io
 } S1Io;
 
 extern SiftStatus sift_rs_s1_call(uint32 entry, S1Io *io, SiftErrBuf *err);
-typedef struct ApPlannerSettings { void * current_context; void * transaction_context; uint64 flags; uint64 work_budget; uint64 cache_bytes; uint64 parallel_cost_bits; uint64 block_size; uint64 version; int64 work_mem; int64 max_workers; int64 cache_pages; int64 min_rows; double operator_cost; double tuple_cost; double index_cost; double seq_cost; double random_cost; double setup_cost; } ApPlannerSettings;
+typedef struct ApPlannerSettings
+{
+	void *current_context;
+	void *transaction_context;
+	uint64 flags;
+	uint64 work_budget;
+	uint64 cache_bytes;
+	uint64 parallel_cost_bits;
+	uint64 block_size;
+	uint64 version;
+	int64 work_mem;
+	int64 max_workers;
+	int64 cache_pages;
+	int64 min_rows;
+	double operator_cost;
+	double tuple_cost;
+	double index_cost;
+	double seq_cost;
+	double random_cost;
+	double setup_cost;
+} ApPlannerSettings;
 extern void sift_ap_planner_settings(ApPlannerSettings *out);
-typedef struct ApExpressionLimits { uint64 case_conds; uint64 arith_tokens; uint64 arith_stack; uint64 topk_items; uint64 topk_k; uint64 lock_k; uint64 union_arms; uint64 union_distinct; } ApExpressionLimits;
+typedef struct ApExpressionLimits
+{
+	uint64 case_conds;
+	uint64 arith_tokens;
+	uint64 arith_stack;
+	uint64 topk_items;
+	uint64 topk_k;
+	uint64 lock_k;
+	uint64 union_arms;
+	uint64 union_distinct;
+} ApExpressionLimits;
 extern void sift_ap_expression_limits(ApExpressionLimits *out);
-typedef struct ApPlanLimits { uint64 cte_steps; uint64 derived; uint64 in_elems; uint64 memo_entries; uint64 scope_members; uint64 first_oid; uint64 join_vars; uint64 index_vars; } ApPlanLimits;
+typedef struct ApPlanLimits
+{
+	uint64 cte_steps;
+	uint64 derived;
+	uint64 in_elems;
+	uint64 memo_entries;
+	uint64 scope_members;
+	uint64 first_oid;
+	uint64 join_vars;
+	uint64 index_vars;
+} ApPlanLimits;
 extern void sift_ap_plan_limits(ApPlanLimits *out);
-typedef struct ApPlannerConstants { uint64 group_agg; uint64 distinct; uint64 ordered; uint64 final_stage; uint64 encoding; uint64 plan_sizes; uint64 store_sizes; } ApPlannerConstants;
+typedef struct ApPlannerConstants
+{
+	uint64 group_agg;
+	uint64 distinct;
+	uint64 ordered;
+	uint64 final_stage;
+	uint64 encoding;
+	uint64 plan_sizes;
+	uint64 store_sizes;
+} ApPlannerConstants;
 extern void sift_ap_planner_constants(ApPlannerConstants *out);
-typedef struct ApPlanMethods { void * group; void * scan; void * ordered; void * push; } ApPlanMethods;
+typedef struct ApPlanMethods
+{
+	void *group;
+	void *scan;
+	void *ordered;
+	void *push;
+} ApPlanMethods;
 extern void sift_ap_plan_methods(ApPlanMethods *out);
-typedef struct ApPathSettings { uint64 distinct_expr; uint64 custom_scan; uint64 null_if; uint64 seq_scan; uint64 values_scan; uint64 index_only; uint64 flags; double disable_cost; double parallel_cost; double granule_rows; } ApPathSettings;
+typedef struct ApPathSettings
+{
+	uint64 distinct_expr;
+	uint64 custom_scan;
+	uint64 null_if;
+	uint64 seq_scan;
+	uint64 values_scan;
+	uint64 index_only;
+	uint64 flags;
+	double disable_cost;
+	double parallel_cost;
+	double granule_rows;
+} ApPathSettings;
 extern void sift_ap_path_settings(ApPathSettings *out);
-typedef struct ApStoreSettings { uint64 block_limits; uint64 slot_sizes; uint64 match_op; uint64 match_func; uint64 match_index; uint64 format_version; uint64 semi_planning; uint64 array_size; } ApStoreSettings;
+typedef struct ApStoreSettings
+{
+	uint64 block_limits;
+	uint64 slot_sizes;
+	uint64 match_op;
+	uint64 match_func;
+	uint64 match_index;
+	uint64 format_version;
+	uint64 semi_planning;
+	uint64 array_size;
+} ApStoreSettings;
 extern void sift_ap_store_settings(ApStoreSettings *out);
-typedef struct ApScanSettings { uint64 col_am; uint64 scope_am; uint64 table_am; uint64 preagg_am; uint64 proj_am; uint64 score; uint64 max_score; uint64 flags; int64 buffers; double hash_multiplier; } ApScanSettings;
+typedef struct ApScanSettings
+{
+	uint64 col_am;
+	uint64 scope_am;
+	uint64 table_am;
+	uint64 preagg_am;
+	uint64 proj_am;
+	uint64 score;
+	uint64 max_score;
+	uint64 flags;
+	int64 buffers;
+	double hash_multiplier;
+} ApScanSettings;
 extern void sift_ap_scan_settings(ApScanSettings *out);
 extern void sift_ap_set_without_agg(bool value);
 extern SiftStatus sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftErrBuf *err);
@@ -69,9 +158,15 @@ extern uint64 sift_ap_disabled(const Path *p);
 extern uint64 sift_ap_descending(const PathKey *p);
 extern uint64 sift_ap_scan_flags(const CustomScan *p);
 extern uint64 sift_ap_part_count(const RelOptInfo *p);
-typedef struct ApPartKey { uint64 exprs, family, collation; } ApPartKey;
+typedef struct ApPartKey
+{
+	uint64 exprs, family, collation;
+} ApPartKey;
 extern ApPartKey sift_ap_part_key(const RelOptInfo *p, int64 idx);
-typedef struct ApRelation { uint64 natts, generated, options, size, oid; } ApRelation;
+typedef struct ApRelation
+{
+	uint64 natts, generated, options, size, oid;
+} ApRelation;
 typedef struct ApIndexRelation
 {
 	uint32 oid, am, index_relid;
@@ -80,9 +175,15 @@ typedef struct ApIndexRelation
 } ApIndexRelation;
 extern ApIndexRelation sift_ap_index_metadata(const RelationData *rel);
 extern ApRelation sift_ap_relation_info(const RelationData *p);
-typedef struct ApStoreFeatures { uint64 zone, order, json, scope; } ApStoreFeatures;
+typedef struct ApStoreFeatures
+{
+	uint64 zone, order, json, scope;
+} ApStoreFeatures;
 extern ApStoreFeatures sift_ap_features(const SiftStoreOps *p);
-typedef struct ApInterval { uint64 infinite, month, day, time; } ApInterval;
+typedef struct ApInterval
+{
+	uint64 infinite, month, day, time;
+} ApInterval;
 extern ApInterval sift_ap_interval(const Const *p);
 struct SiftAggRelSource;
 extern uint64 sift_ap_source(const struct SiftAggRelSource *p, int64 idx);
@@ -125,7 +226,11 @@ extern SiftStatus sift_ap_relid_is_sift_table(Oid relid, bool *out, SiftErrBuf *
 extern bool sift_ap_is_parallel_worker(void);
 extern uint64 sift_ap_merge_outer_presorted(const MergePath * m);
 extern SiftStatus sift_ap_make_or_copy(uint64 kind, const void *src, void **out, SiftErrBuf *err);
-typedef struct ApExpandedRte { List *names; List *columns; } ApExpandedRte;
+typedef struct ApExpandedRte
+{
+	List *names;
+	List *columns;
+} ApExpandedRte;
 extern SiftStatus sift_ap_ast_equal(Node *n, void *other, uint64 *out, SiftErrBuf *err);
 extern uint64 sift_ap_ast_is_and(Node *n);
 extern uint64 sift_ap_ast_is_or(Node *n);
@@ -291,7 +396,14 @@ typedef struct ApExpressionInfo
 	int64 typmod;
 } ApExpressionInfo;
 extern SiftStatus sift_ap_expression_info(const Node *node, ApExpressionInfo *out, SiftErrBuf *err);
-typedef struct ApTypeLayout { uint64 byval; uint64 align; uint64 collation; int64 len; int64 width; } ApTypeLayout;
+typedef struct ApTypeLayout
+{
+	uint64 byval;
+	uint64 align;
+	uint64 collation;
+	int64 len;
+	int64 width;
+} ApTypeLayout;
 extern SiftStatus sift_ap_type_layout(Oid oid, ApTypeLayout *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_type_base(Oid oid, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_type_element(Oid oid, uint64 *out, SiftErrBuf *err);
@@ -307,17 +419,53 @@ extern SiftStatus sift_ap_deterministic(Oid oid, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_btree_class(Oid oid, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_btree_family(Oid oid, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_opclass_family(Oid oid, uint64 *out, SiftErrBuf *err);
-typedef struct ApSortOperators { uint64 sort; uint64 eq; uint64 hashable; } ApSortOperators;
+typedef struct ApSortOperators
+{
+	uint64 sort;
+	uint64 eq;
+	uint64 hashable;
+} ApSortOperators;
 extern SiftStatus sift_ap_sort_operators(uint64 ty, uint64 ordering, uint64 equality, ApSortOperators *out, SiftErrBuf *err);
-typedef struct ApEqualityOperator { uint64 eq; uint64 reverse; } ApEqualityOperator;
+typedef struct ApEqualityOperator
+{
+	uint64 eq;
+	uint64 reverse;
+} ApEqualityOperator;
 extern SiftStatus sift_ap_equality_operator(uint64 ordering, ApEqualityOperator *out, SiftErrBuf *err);
-typedef struct ApJoinSupport { uint64 flags; uint64 lhs; uint64 rhs; } ApJoinSupport;
+typedef struct ApJoinSupport
+{
+	uint64 flags;
+	uint64 lhs;
+	uint64 rhs;
+} ApJoinSupport;
 extern SiftStatus sift_ap_join_support(uint64 op, uint64 ty, ApJoinSupport *out, SiftErrBuf *err);
-typedef struct ApHashOperators { uint64 compatible; uint64 lhs; uint64 rhs; } ApHashOperators;
+typedef struct ApHashOperators
+{
+	uint64 compatible;
+	uint64 lhs;
+	uint64 rhs;
+} ApHashOperators;
 extern SiftStatus sift_ap_hash_operators(uint64 op, ApHashOperators *out, SiftErrBuf *err);
-typedef struct ApOperatorInfo { char *name; uint64 function; uint64 strict; uint64 commutator; uint64 negator; uint64 restriction; uint64 volatility; } ApOperatorInfo;
+typedef struct ApOperatorInfo
+{
+	char *name;
+	uint64 function;
+	uint64 strict;
+	uint64 commutator;
+	uint64 negator;
+	uint64 restriction;
+	uint64 volatility;
+} ApOperatorInfo;
 extern SiftStatus sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err);
-typedef struct ApFunctionInfo { char *name; uint64 namespace; uint64 result_type; uint64 strict; uint64 volatility; uint64 parallel; } ApFunctionInfo;
+typedef struct ApFunctionInfo
+{
+	char *name;
+	uint64 namespace;
+	uint64 result_type;
+	uint64 strict;
+	uint64 volatility;
+	uint64 parallel;
+} ApFunctionInfo;
 extern SiftStatus sift_ap_function_info(uint64 oid, ApFunctionInfo *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_lookup_function(uint64 ty, char *name, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_lookup_operator(uint64 lhs, uint64 rhs, uint64 catalog, char *name, uint64 *out, SiftErrBuf *err);
@@ -326,11 +474,33 @@ extern SiftStatus sift_ap_in_family(uint64 left, uint64 right, uint64 *out, Sift
 extern SiftStatus sift_ap_compatible_equality(uint64 left, uint64 right, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_family_member(uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_family_proc(uint64 family, uint64 lhs, uint64 rhs, int64 number, uint64 *out, SiftErrBuf *err);
-typedef struct ApAttrType { uint64 ty; uint64 collation; int64 typmod; } ApAttrType;
+typedef struct ApAttrType
+{
+	uint64 ty;
+	uint64 collation;
+	int64 typmod;
+} ApAttrType;
 extern SiftStatus sift_ap_attribute_layout(uint64 oid, int64 attno, ApAttrType *out, SiftErrBuf *err);
-typedef struct ApTypeCache { void *cache; void *element; uint64 eq; uint64 lt; uint64 gt; uint64 btree_family; uint64 hash_proc; uint64 collation; uint64 element_type; uint64 input_type; } ApTypeCache;
+typedef struct ApTypeCache
+{
+	void *cache;
+	void *element;
+	uint64 eq;
+	uint64 lt;
+	uint64 gt;
+	uint64 btree_family;
+	uint64 hash_proc;
+	uint64 collation;
+	uint64 element_type;
+	uint64 input_type;
+} ApTypeCache;
 extern SiftStatus sift_ap_type_cache(uint64 oid, int64 flags, ApTypeCache *out, SiftErrBuf *err);
-typedef struct ApConstraint { uint64 ok; uint64 family; uint64 collation; } ApConstraint;
+typedef struct ApConstraint
+{
+	uint64 ok;
+	uint64 family;
+	uint64 collation;
+} ApConstraint;
 extern SiftStatus sift_ap_constraint_info(int64 foreign_key, uint64 oid, int64 attno, uint64 ref_oid, int64 ref_attno, uint64 op, uint64 family, uint64 collation, ApConstraint *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_attribute_statistics(void *entry, void *data, int64 attno, SiftErrBuf *err);
 extern SiftStatus sift_ap_attribute_type(uint64 oid, int64 attno, uint64 *out, SiftErrBuf *err);
@@ -351,16 +521,51 @@ extern SiftStatus sift_ap_relation_indexes(void *rel, void **out, SiftErrBuf *er
 extern SiftStatus sift_ap_index_predicate(void *rel, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_column_default(void *rel, int64 attno, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_attribute_number(uint64 oid, void *name, uint64 *out, SiftErrBuf *err);
-typedef struct ApProcedure { uint64 found; uint64 flags; uint64 namespace; uint64 json_builder; uint64 series; } ApProcedure;
+typedef struct ApProcedure
+{
+	uint64 found;
+	uint64 flags;
+	uint64 namespace;
+	uint64 json_builder;
+	uint64 series;
+} ApProcedure;
 extern SiftStatus sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err);
-typedef struct ApAggregate { uint64 found; uint64 transition; uint64 internal; double cost; } ApAggregate;
+typedef struct ApAggregate
+{
+	uint64 found;
+	uint64 transition;
+	uint64 internal;
+	double cost;
+} ApAggregate;
 extern SiftStatus sift_ap_lookup_aggregate(uint64 oid, void *root, ApAggregate *out, SiftErrBuf *err);
-typedef struct ApClass { uint64 found; uint64 am; uint64 tablespace; double pages; double tuples; } ApClass;
+typedef struct ApClass
+{
+	uint64 found;
+	uint64 am;
+	uint64 tablespace;
+	double pages;
+	double tuples;
+} ApClass;
 extern SiftStatus sift_ap_lookup_class(uint64 oid, ApClass *out, SiftErrBuf *err);
-typedef struct ApIndex { uint64 found; uint64 flags; uint64 relation; int64 keys; int64 attributes; int64 first; int64 key; } ApIndex;
+typedef struct ApIndex
+{
+	uint64 found;
+	uint64 flags;
+	uint64 relation;
+	int64 keys;
+	int64 attributes;
+	int64 first;
+	int64 key;
+} ApIndex;
 extern SiftStatus sift_ap_lookup_index(uint64 oid, int64 att, ApIndex *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_lookup_not_null(uint64 oid, int64 att, uint64 *out, SiftErrBuf *err);
-typedef struct ApColumnStats { uint64 found; uint64 nan; double distinct_count; double width; } ApColumnStats;
+typedef struct ApColumnStats
+{
+	uint64 found;
+	uint64 nan;
+	double distinct_count;
+	double width;
+} ApColumnStats;
 extern SiftStatus sift_ap_lookup_column_stats(uint64 oid, int64 att, uint64 ty, ApColumnStats *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_index_am(void *name, uint64 len, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_qualified_name(uint64 oid, void **out, SiftErrBuf *err);
@@ -371,20 +576,63 @@ extern SiftStatus sift_ap_clauselist_selectivity(void *root, void *clauses, int6
 extern SiftStatus sift_ap_clause_selectivity(void *root, void *clauses, int64 rel, int64 join_type, void *join_info, double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_clamp_rows(double rows, double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_estimate_groups(void *root, void *expressions, double rows, double *out, SiftErrBuf *err);
-typedef struct ApQualCost { double startup; double per_tuple; } ApQualCost;
+typedef struct ApQualCost
+{
+	double startup;
+	double per_tuple;
+} ApQualCost;
 extern SiftStatus sift_ap_qual_cost(void *qual, void *root, int64 is_list, ApQualCost *out, SiftErrBuf *err);
-typedef struct ApPageCosts { double random; double sequential; } ApPageCosts;
+typedef struct ApPageCosts
+{
+	double random;
+	double sequential;
+} ApPageCosts;
 extern SiftStatus sift_ap_page_costs(uint64 oid, ApPageCosts *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_free_stats_slot(void *slot, SiftErrBuf *err);
-typedef struct ApVariableStats { void *numbers; void *slot; int64 count; uint64 found; uint64 default_estimate; uint64 unique; double distinct_count; double value; } ApVariableStats;
+typedef struct ApVariableStats
+{
+	void *numbers;
+	void *slot;
+	int64 count;
+	uint64 found;
+	uint64 default_estimate;
+	uint64 unique;
+	double distinct_count;
+	double value;
+} ApVariableStats;
 extern SiftStatus sift_ap_variable_stats(void *root, void *node, int64 kind, double initial, ApVariableStats *out, SiftErrBuf *err);
-typedef struct ApRestrictionStats { uint64 found; uint64 has_stats; } ApRestrictionStats;
+typedef struct ApRestrictionStats
+{
+	uint64 found;
+	uint64 has_stats;
+} ApRestrictionStats;
 extern SiftStatus sift_ap_restriction_stats(void *root, void *node, int64 rel, ApRestrictionStats *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mcv_hit(void *root, void *node, int64 rel, uint64 *out, SiftErrBuf *err);
-typedef struct ApVariableRange { uint64 found; uint64 default_estimate; int64 lo; int64 hi; double distinct_count; } ApVariableRange;
+typedef struct ApVariableRange
+{
+	uint64 found;
+	uint64 default_estimate;
+	int64 lo;
+	int64 hi;
+	double distinct_count;
+} ApVariableRange;
 extern SiftStatus sift_ap_variable_range(void *root, void *node, uint64 unique_only, ApVariableRange *out, SiftErrBuf *err);
-typedef struct ApConstant { uint64 is_null; uint64 ty; uint64 value; uint64 finite; uint64 date_or_sign; uint64 months_days; uint64 time; } ApConstant;
-typedef struct ApPacked { void *data; void *packed; uint64 len; } ApPacked;
+typedef struct ApConstant
+{
+	uint64 is_null;
+	uint64 ty;
+	uint64 value;
+	uint64 finite;
+	uint64 date_or_sign;
+	uint64 months_days;
+	uint64 time;
+} ApConstant;
+typedef struct ApPacked
+{
+	void *data;
+	void *packed;
+	uint64 len;
+} ApPacked;
 extern SiftStatus sift_ap_constant_value(void *node, int64 mode, ApConstant *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_copy_datum(uint64 value, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_datum_equal(uint64 lhs, uint64 rhs, int64 byval, int64 len, uint64 *out, SiftErrBuf *err);
@@ -408,17 +656,61 @@ extern SiftStatus sift_ap_expanded(uint64 value, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_float4(double value, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_float8(double value, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_numeric(int64 value, uint64 *out, SiftErrBuf *err);
-typedef struct ApArrayInfo { void *array; uint64 element; int64 dimensions; int64 count; int64 has_nulls; } ApArrayInfo;
+typedef struct ApArrayInfo
+{
+	void *array;
+	uint64 element;
+	int64 dimensions;
+	int64 count;
+	int64 has_nulls;
+} ApArrayInfo;
 extern SiftStatus sift_ap_array_info(uint64 value, ApArrayInfo *out, SiftErrBuf *err);
-typedef struct ApArrayValues { void *values; void *nulls; int64 count; } ApArrayValues;
+typedef struct ApArrayValues
+{
+	void *values;
+	void *nulls;
+	int64 count;
+} ApArrayValues;
 extern SiftStatus sift_ap_array_values(void *array, uint64 ty, int64 len, int64 byval, int64 align, ApArrayValues *out, SiftErrBuf *err);
-typedef struct ApInteger { uint64 exact; int64 integer; } ApInteger;
-typedef struct ApDouble { uint64 finite; double value; } ApDouble;
-typedef struct ApTimestampBounds { uint64 lo; uint64 hi; uint64 next; } ApTimestampBounds;
-typedef struct ApEvaluation { uint64 ok; void *node; } ApEvaluation;
-typedef struct ApStep { uint64 ok; uint64 comparison; void *node; uint64 next; } ApStep;
-typedef struct ApIntervalBounds { uint64 ok; int64 lo; int64 hi; } ApIntervalBounds;
-typedef struct ApNumericKey { uint64 key; int64 lo; } ApNumericKey;
+typedef struct ApInteger
+{
+	uint64 exact;
+	int64 integer;
+} ApInteger;
+typedef struct ApDouble
+{
+	uint64 finite;
+	double value;
+} ApDouble;
+typedef struct ApTimestampBounds
+{
+	uint64 lo;
+	uint64 hi;
+	uint64 next;
+} ApTimestampBounds;
+typedef struct ApEvaluation
+{
+	uint64 ok;
+	void *node;
+} ApEvaluation;
+typedef struct ApStep
+{
+	uint64 ok;
+	uint64 comparison;
+	void *node;
+	uint64 next;
+} ApStep;
+typedef struct ApIntervalBounds
+{
+	uint64 ok;
+	int64 lo;
+	int64 hi;
+} ApIntervalBounds;
+typedef struct ApNumericKey
+{
+	uint64 key;
+	int64 lo;
+} ApNumericKey;
 extern SiftStatus sift_ap_construct_array(void *values, void *nulls, uint64 ty, uint64 layout, int64 count, int64 len, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_exact_integer(void *value, ApInteger *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_finite_double(void *value, ApDouble *out, SiftErrBuf *err);
@@ -430,9 +722,25 @@ extern SiftStatus sift_ap_evaluate_node(int64 kind, void *node, ApEvaluation *ou
 extern SiftStatus sift_ap_evaluate_step(uint64 flags, int64 temporal, void *start, void *end, void *step, ApStep *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_interval_bounds(void *node, ApIntervalBounds *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_numeric_key(uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err);
-typedef struct ApRangeBounds { uint64 flags; uint64 lo; uint64 hi; } ApRangeBounds;
-typedef struct ApRangeDates { uint64 valid; double lo; double hi; } ApRangeDates;
-typedef struct ApTransaction { uint64 subclass; uint64 user_id; uint64 finite; uint64 timestamp; } ApTransaction;
+typedef struct ApRangeBounds
+{
+	uint64 flags;
+	uint64 lo;
+	uint64 hi;
+} ApRangeBounds;
+typedef struct ApRangeDates
+{
+	uint64 valid;
+	double lo;
+	double hi;
+} ApRangeDates;
+typedef struct ApTransaction
+{
+	uint64 subclass;
+	uint64 user_id;
+	uint64 finite;
+	uint64 timestamp;
+} ApTransaction;
 extern SiftStatus sift_ap_range_empty(uint64 value, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_make_range(void *cache, uint64 lower, uint64 upper, uint64 flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_range_bounds(uint64 ty, uint64 value, ApRangeBounds *out, SiftErrBuf *err);
@@ -441,33 +749,87 @@ extern SiftStatus sift_ap_range_value(uint64 value, void **out, SiftErrBuf *err)
 extern SiftStatus sift_ap_transaction_info(uint64 oid, ApTransaction *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_range_compare(void *cache, void *lhs, void *rhs, int64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_range_overlap(void *cache, void *lhs, void *rhs, uint64 *out, SiftErrBuf *err);
-typedef struct ApJsonRoot { void *root; void *numeric; uint64 flags; int64 count; int64 kind; } ApJsonRoot;
+typedef struct ApJsonRoot
+{
+	void *root;
+	void *numeric;
+	uint64 flags;
+	int64 count;
+	int64 kind;
+} ApJsonRoot;
 extern SiftStatus sift_ap_json_root(uint64 datum, void *scalar, ApJsonRoot *out, SiftErrBuf *err);
-typedef struct ApJsonNext { void *iterator; void *data; uint64 flags; int64 token; int64 kind; int64 len; } ApJsonNext;
+typedef struct ApJsonNext
+{
+	void *iterator;
+	void *data;
+	uint64 flags;
+	int64 token;
+	int64 kind;
+	int64 len;
+} ApJsonNext;
 extern SiftStatus sift_ap_json_next(void *iterator, void *value, int64 skip, ApJsonNext *out, SiftErrBuf *err);
-typedef struct ApJsonKey { void *data; int64 kind; int64 len; } ApJsonKey;
+typedef struct ApJsonKey
+{
+	void *data;
+	int64 kind;
+	int64 len;
+} ApJsonKey;
 extern SiftStatus sift_ap_json_key(void *json, void *key, int64 len, ApJsonKey *out, SiftErrBuf *err);
-typedef struct ApJsonPush { void *value; int64 pairs; } ApJsonPush;
+typedef struct ApJsonPush
+{
+	void *value;
+	int64 pairs;
+} ApJsonPush;
 extern SiftStatus sift_ap_json_push(void *build, int64 token, void *value, ApJsonPush *out, SiftErrBuf *err);
-typedef struct ApJsonSizes { uint64 value; uint64 build; uint64 item; } ApJsonSizes;
+typedef struct ApJsonSizes
+{
+	uint64 value;
+	uint64 build;
+	uint64 item;
+} ApJsonSizes;
 extern SiftStatus sift_ap_json_sizes(ApJsonSizes *out, SiftErrBuf *err);
-typedef struct ApJsonPath { void *path; uint64 header; } ApJsonPath;
+typedef struct ApJsonPath
+{
+	void *path;
+	uint64 header;
+} ApJsonPath;
 extern SiftStatus sift_ap_json_path(uint64 datum, ApJsonPath *out, SiftErrBuf *err);
-typedef struct ApJsonFind { void *value; uint64 size; } ApJsonFind;
+typedef struct ApJsonFind
+{
+	void *value;
+	uint64 size;
+} ApJsonFind;
 extern SiftStatus sift_ap_json_find(void *json, void *name, ApJsonFind *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_json_iter(void *root, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_json_datum(void *value, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_json_literal(void *value, void *lit, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_path_init(void *path, void *item, int64 *out, SiftErrBuf *err);
-typedef struct ApPathNext { int64 current; uint64 found; int64 kind; } ApPathNext;
+typedef struct ApPathNext
+{
+	int64 current;
+	uint64 found;
+	int64 kind;
+} ApPathNext;
 extern SiftStatus sift_ap_path_next(void *item, void *next, ApPathNext *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_path_arg(void *item, void *arg, int64 *out, SiftErrBuf *err);
-typedef struct ApPathArgs { int64 lhs; int64 rhs; } ApPathArgs;
+typedef struct ApPathArgs
+{
+	int64 lhs;
+	int64 rhs;
+} ApPathArgs;
 extern SiftStatus sift_ap_path_args(void *item, void *lhs, void *rhs, ApPathArgs *out, SiftErrBuf *err);
-typedef struct ApPathString { void *data; int64 len; } ApPathString;
+typedef struct ApPathString
+{
+	void *data;
+	int64 len;
+} ApPathString;
 extern SiftStatus sift_ap_path_string(void *item, ApPathString *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_path_key(void *item, void **out, SiftErrBuf *err);
-typedef struct ApPathVars { void *vars; uint64 ok; } ApPathVars;
+typedef struct ApPathVars
+{
+	void *vars;
+	uint64 ok;
+} ApPathVars;
 extern SiftStatus sift_ap_path_vars(void *node, ApPathVars *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_path_has_next(void *item, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_path_compare(void *item, uint64 *out, SiftErrBuf *err);
@@ -502,7 +864,11 @@ extern SiftStatus sift_ap_index_operand(void *index, void *expr, int64 column, u
 extern SiftStatus sift_ap_parallel_inner(void *paths, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_compare_total(void *lhs, void *rhs, int64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_compare_startup(void *lhs, void *rhs, uint64 fractional, double fraction, int64 *out, SiftErrBuf *err);
-typedef struct ApSortCost { double startup; double total; } ApSortCost;
+typedef struct ApSortCost
+{
+	double startup;
+	double total;
+} ApSortCost;
 extern SiftStatus sift_ap_sort_cost(void *root, double input, double rows, int64 width, double comparison, int64 memory, double limit, ApSortCost *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_disabled_sort_cost(double *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_unique_path(void *root, void *rel, void *path, void *info, void **out, SiftErrBuf *err);
@@ -526,7 +892,11 @@ extern SiftStatus sift_ap_nonjunk_count(void *targets, uint64 *out, SiftErrBuf *
 extern SiftStatus sift_ap_group_sets(void *sets, uint64 distinct, int64 limit, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_group_clause(uint64 refno, void *clauses, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_deparse(void *expr, uint64 oid, uint64 prefix, uint64 implicit, void **out, SiftErrBuf *err);
-typedef struct ApPathPrefix { uint64 contained; int64 prefix; } ApPathPrefix;
+typedef struct ApPathPrefix
+{
+	uint64 contained;
+	int64 prefix;
+} ApPathPrefix;
 extern SiftStatus sift_ap_pathkeys_prefix(void *keys, void *other, ApPathPrefix *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_equivalent_members(void *group, int64 relid, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_explain_text(void *state, void *key, void *value, SiftErrBuf *err);
@@ -535,7 +905,11 @@ extern SiftStatus sift_ap_explain_list(void *state, void *key, void *value, Sift
 extern SiftStatus sift_ap_join_callback(uint64 index, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_left_join_paths(void *planner, void *left_rel, void *right_rel, void *info, void *ids, SiftErrBuf *err);
 extern SiftStatus sift_ap_materialize_paths(void *planner, void *join_rel, void *inner_rel, void *extra, uint64 kind, void *paths, int64 count, SiftErrBuf *err);
-typedef struct ApDisabled { uint64 more; uint64 less; } ApDisabled;
+typedef struct ApDisabled
+{
+	uint64 more;
+	uint64 less;
+} ApDisabled;
 extern SiftStatus sift_ap_count_join(SiftErrBuf *err);
 extern SiftStatus sift_ap_disabled_nodes(void *path, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_compare_disabled(void *lhs, void *rhs, ApDisabled *out, SiftErrBuf *err);
@@ -558,9 +932,18 @@ extern SiftStatus sift_ap_star_plan(SiftApArgs *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_plan_hooks(SiftApArgs *a, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_open(void *record, uint64 value, void *context, int64 ordinal, void *error, SiftErrBuf *err);
 extern SiftStatus sift_ap_record_check(void *record, uint64 value, void *context, void **out, SiftErrBuf *err);
-typedef struct ApRecordInput { void *error; uint64 ok; uint64 value; } ApRecordInput;
+typedef struct ApRecordInput
+{
+	void *error;
+	uint64 ok;
+	uint64 value;
+} ApRecordInput;
 extern SiftStatus sift_ap_record_input(void *record, void *text, int64 index, ApRecordInput *out, SiftErrBuf *err);
-typedef struct ApRecordValue { uint64 valid; uint64 value; } ApRecordValue;
+typedef struct ApRecordValue
+{
+	uint64 valid;
+	uint64 value;
+} ApRecordValue;
 extern SiftStatus sift_ap_record_value(void *record, uint64 value, ApRecordValue *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_pipe_filter(void *pipe, void *callback, void *context, void **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raise_error(void *error, SiftErrBuf *err);
@@ -588,413 +971,12 @@ extern SiftStatus sift_ap_drop_slot(void *slot, SiftErrBuf *err);
 extern SiftStatus sift_ap_store_minimal(void *tuple, void *slot, SiftErrBuf *err);
 extern SiftStatus sift_ap_init_attribute(void *desc, int64 att, uint64 ty, SiftErrBuf *err);
 extern SiftStatus sift_ap_free_estate(void *estate, SiftErrBuf *err);
-typedef struct ApProcNode { void *slot; uint64 is_null; } ApProcNode;
+typedef struct ApProcNode
+{
+	void *slot;
+	uint64 is_null;
+} ApProcNode;
 extern SiftStatus sift_ap_proc_node(void *state, ApProcNode *out, SiftErrBuf *err);
-typedef struct ApEvalValue { uint64 value; uint64 is_null; uint64 ty; } ApEvalValue;
-extern SiftStatus sift_ap_eval_switch(void *expr, void *context, ApEvalValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_eval_expr(void *expr, void *context, ApEvalValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_exec_qual(void *expr, void *context, void *slot, uint64 *out, SiftErrBuf *err);
-typedef struct ApSlotInfo { void *values; void *nulls; void *desc; uint64 is_null; uint64 natts; } ApSlotInfo;
-extern SiftStatus sift_ap_slot_info(void *slot, int64 all, ApSlotInfo *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_slot_attr(void *slot, int64 att, ApEvalValue *out, SiftErrBuf *err);
-typedef struct ApMinimalTuple { void *tuple; uint64 len; } ApMinimalTuple;
-extern SiftStatus sift_ap_minimal_tuple(void *slot, ApMinimalTuple *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_result_count(void *state, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_shell(void *shell, void *state, int64 write, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_scope_exec(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_join_exec(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_star_build(SiftApArgs *a, SiftErrBuf *err);
-extern SiftStatus sift_ap_star_exec(SiftApArgs *a, SiftErrBuf *err);
-typedef struct ApJsonScalar { void *data; uint64 length; uint32 kind; bool scalar; bool boolean; } ApJsonScalar;
-extern SiftStatus sift_ap_json_scalar(void *data, uint64 length, bool render, ApJsonScalar *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_parse_input(void *input, void *text, ApRecordValue *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_session_zone(void *name, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_window_run(void *context, void *spec, void *source, void *carry, void *emit, void *arg, void **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_datebin_check(uint64 status, SiftErrBuf *err);
-extern SiftStatus sift_ap_bigint_overflow(SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_bool_ptr(void * fn_ptr, void * v0, void * v1, bool v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool(void * fn_ptr, uint32 v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_int(void * fn_ptr, uint32 v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32(void * fn_ptr, void * v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_f64(void * fn_ptr, void * v0, double v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_f64(void * fn_ptr, void * v0, void * v1, double v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_bool(void * fn_ptr, void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_bool(void * fn_ptr, uint32 v0, uint32 v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_ptr_ptr_ptr(void * fn_ptr, uint32 v0, uint32 v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_ptr_int(void * fn_ptr, uint32 v0, bool v1, void * v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_int_ptr_bool(void * fn_ptr, uint32 v0, int v1, void * v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_bool(void * fn_ptr, void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_int(void * fn_ptr, void * v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32_bool(void * fn_ptr, uint32 v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_i32_bool(void * fn_ptr, void * v0, int32 v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u32_bool_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, bool v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_u32_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint32 v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_f64_ptr_ptr(void * fn_ptr, void * v0, double v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32(void * fn_ptr, void * v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_f64(void * fn_ptr, void * v0, double v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_f64(void * fn_ptr, void * v0, void * v1, double v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_int(void * fn_ptr, void * v0, void * v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_i16(void * fn_ptr, void * v0, void * v1, int16 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_f64_bool(void * fn_ptr, void * v0, void * v1, double v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_f64_ptr(void * fn_ptr, void * v0, void * v1, double v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_f64_f64_ptr(void * fn_ptr, void * v0, double v1, double v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_f64(void * fn_ptr, double v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_f64_f64_f64(void * fn_ptr, double v0, double v1, double v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_u32_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr_u32_bool(void * fn_ptr, void * v0, void * v1, void * v2, uint32 v3, bool v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_int(void * fn_ptr, void * v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_int(void * fn_ptr, void * v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_ptr_ptr(void * fn_ptr, void * v0, int v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_bool_ptr(void * fn_ptr, void * v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool(void * fn_ptr, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr(void * fn_ptr, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_int_ptr(void * fn_ptr, int v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_bool(void * fn_ptr, uint32 v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_i16_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, int16 v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_i16_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, int16 v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_int_ptr(void * fn_ptr, uint32 v0, uint32 v1, int v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_ptr_ptr(void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_u32_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_ptr_f64(void * fn_ptr, void * v0, uint32 v1, void * v2, double v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_ptr_f64_f64(void * fn_ptr, void * v0, uint32 v1, void * v2, double v3, double v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_f64_f64(void * fn_ptr, void * v0, void * v1, double v2, double v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_f64_f64_f64_f64_ptr(void * fn_ptr, void * v0, double v1, double v2, double v3, double v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, double v8, double v9, double v10, void * v11, double v12, bool v13, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, double v6, double v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_u32_ptr_ptr_f64_f64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, void * v4, double v5, double v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_f64_f64_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, double v4, double v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_i64_bool_bool(void * fn_ptr, void * v0, void * v1, int64 v2, bool v3, bool v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_u32_datum_ptr_ptr(void * fn_ptr, uint32 v0, uint32 v1, Datum v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_source_open(uint32 v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_source_close(void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_compile_snapshot(void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_date_shift_key(void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_mutate_expression(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_clause_stage(void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_plan_stage(void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_stable_vector(void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_plan_ok(void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-typedef struct ApRegistration { uint64 ok; uint64 id; } ApRegistration;
-extern SiftStatus sift_ap_invoke_register_qual(void * v0, void * v1, ApRegistration *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_scope_layout(void * v0, void * v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_column_resolver(uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_new_registry(uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_u32_u32_ptr_int_f64_f64_f64_u64(void * fn_ptr, uint32 v0, uint32 v1, void * v2, int v3, double v4, double v5, double v6, uint64 v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_u32_int_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint32 v3, int v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_u32_ptr_int(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint32 v4, void * v5, int v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_bool_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, int v1, bool v2, void * v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_u32_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, int v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_ptr_ptr_ptr_u32_bool_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint32 v4, bool v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_f64_f64_f64_ptr_f64_f64(void * fn_ptr, void * v0, uint32 v1, double v2, double v3, double v4, void * v5, double v6, double v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_f64_f64_f64(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, double v4, double v5, double v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u32_bool_ptr_u32(void * fn_ptr, void * v0, void * v1, uint32 v2, bool v3, void * v4, uint32 v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_u32_bool_ptr_u32(void * fn_ptr, void * v0, void * v1, uint32 v2, bool v3, void * v4, uint32 v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_u64(void * fn_ptr, void * v0, void * v1, void * v2, uint64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u32_u64_u64(void * fn_ptr, void * v0, uint32 v1, uint64 v2, uint64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_ptr_u16_u64(void * fn_ptr, uint32 v0, void * v1, uint16 v2, uint64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr_ptr_int_f64(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, double v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, bool v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_i16_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, int16 v2, void * v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u32_ptr_f64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, double v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_i16_ptr(void * fn_ptr, void * v0, void * v1, int16 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_u64_int(void * fn_ptr, uint64 v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u64_int(void * fn_ptr, void * v0, uint64 v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_int(void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64(void * fn_ptr, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_u32_u64(void * fn_ptr, uint32 v0, uint64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_i64(void * fn_ptr, void * v0, void * v1, int64 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_bool(void * fn_ptr, void * v0, uint32 v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_ptr_u32_u32(void * fn_ptr, void * v0, uint32 v1, void * v2, uint32 v3, uint32 v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint32 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_f64(void * fn_ptr, void * v0, double v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_f64_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, double v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int(void * fn_ptr, void * v0, void * v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_i16_ptr(void * fn_ptr, void * v0, void * v1, int16 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * v0, int v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_u32_ptr(void * fn_ptr, void * v0, uint32 v1, uint32 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_bool_ptr(void * fn_ptr, void * v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_ptr_ptr_ptr(void * fn_ptr, void * v0, int v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_bool_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, bool v2, void * v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_u32_bool_ptr(void * fn_ptr, uint32 v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i64_ptr_u32_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_u32_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_ptr_ptr_ptr_f64_f64_f64(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, void * v4, double v5, double v6, double v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_int_int_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, int v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_u32_int_ptr_u32_u64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, int v3, void * v4, uint32 v5, uint64 v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_f64_f64_f64_ptr(void * fn_ptr, void * v0, void * v1, double v2, double v3, double v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_u16(void * fn_ptr, void * v0, void * v1, void * v2, uint16 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_u64(void * fn_ptr, void * v0, uint32 v1, uint64 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_u32(void * fn_ptr, void * v0, void * v1, void * v2, uint32 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_int_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, int v1, int v2, void * v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_ptr_u32_ptr_ptr(void * fn_ptr, void * v0, int v1, void * v2, uint32 v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_int_ptr_int(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, void * v5, int v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_u64_ptr(void * fn_ptr, void * v0, int v1, uint64 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_ptr_ptr_bool_ptr(void * fn_ptr, void * v0, int v1, void * v2, void * v3, bool v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, bool v2, void * v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_bool(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_ptr_ptr_u32_bool_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, uint32 v4, bool v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_ptr_ptr_bool_bool_bool_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, void * v3, bool v4, bool v5, bool v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_found_column(void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u64_ptr(void * fn_ptr, void * v0, uint64 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_bool_u32_u32_u32(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, uint32 v4, uint32 v5, uint32 v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void(void * fn_ptr, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u64(void * fn_ptr, uint64 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u64(void * fn_ptr, void * v0, uint64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u16_u32_int_ptr(void * fn_ptr, void * v0, uint16 v1, uint32 v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u16_u32_int(void * fn_ptr, void * v0, uint16 v1, uint32 v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u64_ptr_u32(void * fn_ptr, void * v0, uint64 v1, void * v2, uint32 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i64(void * fn_ptr, void * v0, int64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_bool_ptr(void * fn_ptr, void * v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_u32_ptr_i16(void * fn_ptr, void * v0, uint32 v1, void * v2, int16 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_bool_bool_i64_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, bool v2, bool v3, int64 v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_int_bool_bool(void * fn_ptr, int v0, bool v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_int(void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_bool_bool(void * fn_ptr, void * v0, bool v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_hybrid_stats_flags(void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_worker_count(void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_u32(void * fn_ptr, void * v0, void * v1, uint32 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_int_ptr(void * fn_ptr, void * v0, void * v1, int v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_int(void * fn_ptr, void * v0, void * v1, int v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_u32(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint32 v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_index_attributes(void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u32_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_u32_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_hybrid_stats(void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u32(void * fn_ptr, void * v0, void * v1, uint32 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_int(void * fn_ptr, uint32 v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_f64_f64_int(void * fn_ptr, void * v0, double v1, double v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_i32_i32_bool_ptr_ptr(void * fn_ptr, void * v0, int32 v1, int32 v2, bool v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_i16(void * fn_ptr, void * v0, int16 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u32(void * fn_ptr, void * v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr_f64(void * fn_ptr, void * v0, void * v1, void * v2, double v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_int_bool_ptr(void * fn_ptr, void * v0, void * v1, int v2, bool v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_bool_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, bool v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_u32_int_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint32 v4, int v5, void * v6, void * v7, bool v8, void * v9, void * v10, void * v11, void * v12, void * v13, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_bool_bool(void * fn_ptr, void * v0, void * v1, bool v2, bool v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_ptr_i64_ptr(void * fn_ptr, uint32 v0, void * v1, int64 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32_bool_int_ptr(void * fn_ptr, uint32 v0, bool v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_bool_int(void * fn_ptr, void * v0, bool v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_u32_ptr_ptr_ptr_int_ptr(void * fn_ptr, uint32 v0, void * v1, void * v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_u32_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_ptr(void * fn_ptr, uint32 v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_bool_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, void * v4, void * v5, void * v6, void * v7, void * v8, void * v9, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_int_ptr(void * fn_ptr, uint32 v0, int v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_bool_int_ptr(void * fn_ptr, uint32 v0, bool v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_i32_ptr(void * fn_ptr, uint32 v0, int32 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i64_ptr_bool(void * fn_ptr, void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, double v2, double v3, double v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_f64_f64(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, double v4, double v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, double v2, double v3, double v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_f64_f64_f64_int_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, double v2, double v3, double v4, int v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_hybrid_plan(void * fn_ptr, void * v0, void * v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u64(void * fn_ptr, void * v0, uint64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u64(void * fn_ptr, uint64 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u32(void * fn_ptr, void * v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_bool(void * fn_ptr, void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_bool_ptr_ptr(void * fn_ptr, void * v0, bool v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_bool_ptr(void * fn_ptr, void * v0, bool v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_int_ptr_ptr_ptr(void * fn_ptr, int v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_f64_ptr_ptr_f64(void * fn_ptr, double v0, void * v1, void * v2, double v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_ptr_int_ptr(void * fn_ptr, void * v0, int v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_u32_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_int(void * fn_ptr, uint32 v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_bool(void * fn_ptr, void * v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_ptr(void * fn_ptr, void * v0, int v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int(void * fn_ptr, void * v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_size_size(void * fn_ptr, void * v0, size_t v1, size_t v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32_bool(void * fn_ptr, uint32 v0, bool v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u32_u64(void * fn_ptr, void * v0, uint32 v1, uint64 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u32_u64_u64(void * fn_ptr, void * v0, uint32 v1, uint64 v2, uint64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_ptr_ptr_u32_i16(void * fn_ptr, void * v0, void * v1, uint32 v2, int16 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_i16_i16(void * fn_ptr, void * v0, void * v1, int16 v2, int16 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_ptr_ptr_f64(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, double v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_int_ptr(void * fn_ptr, void * v0, int v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_u32(void * fn_ptr, void * v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_int_int(void * fn_ptr, uint32 v0, bool v1, int v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_bool_int_ptr(void * fn_ptr, uint32 v0, bool v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_u32_i16_bool(void * fn_ptr, uint32 v0, int16 v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_char_u32(void * fn_ptr, uint32 v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_int(void * fn_ptr, void * v0, void * v1, int v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_bool_ptr_ptr(void * fn_ptr, void * v0, void * v1, bool v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, bool v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_u32_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint32 v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u32_int_ptr(void * fn_ptr, void * v0, uint32 v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u32_int_ptr(void * fn_ptr, void * v0, uint32 v1, int v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_ptr_bool_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, bool v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i16_ptr_u32_i32_int(void * fn_ptr, void * v0, int16 v1, void * v2, uint32 v3, int32 v4, int v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i16_u32(void * fn_ptr, void * v0, int16 v1, uint32 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_bool_bool_ptr(void * fn_ptr, void * v0, bool v1, bool v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int(void * fn_ptr, void * v0, void * v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_int(void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_ptr_bool_ptr(void * fn_ptr, void * v0, int v1, void * v2, bool v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i16_u16_u32_u64(void * fn_ptr, void * v0, int16 v1, uint16 v2, uint32 v3, uint64 v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_ptr_int(void * fn_ptr, void * v0, void * v1, int v2, void * v3, int v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_int_ptr_ptr(void * fn_ptr, void * v0, int v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_ptr_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, int v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_ptr_int_ptr(void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_int_ptr_int_ptr(void * fn_ptr, uint32 v0, int v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_ptr_ptr_i16_i16_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, int16 v4, int16 v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_i64_ptr_int(void * fn_ptr, uint32 v0, uint32 v1, int v2, int64 v3, void * v4, int v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_ptr_int_i64_int(void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, int64 v5, int v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_u32_u32_int_ptr_int_ptr_ptr_ptr(void * fn_ptr, uint32 v0, uint32 v1, int v2, void * v3, int v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, void * v8, void * v9, void * v10, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, int v5, void * v6, void * v7, void * v8, void * v9, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_ptr_u32_ptr_int_u32_ptr_int_ptr_bool_ptr_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, uint32 v4, void * v5, int v6, uint32 v7, void * v8, int v9, void * v10, bool v11, void * v12, void * v13, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_int_ptr_ptr_ptr_ptr_int_ptr_int(void * fn_ptr, void * v0, int v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, int v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_bool_bool_ptr_ptr(void * fn_ptr, void * v0, bool v1, bool v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_i64_ptr(void * fn_ptr, void * v0, void * v1, int64 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u64_ptr(void * fn_ptr, void * v0, void * v1, uint64 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr_i16_u32_i16_ptr(void * fn_ptr, void * v0, void * v1, int16 v2, uint32 v3, int16 v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr_int_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, int v5, void * v6, void * v7, int v8, void * v9, void * v10, void * v11, void * v12, void * v13, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_u64(void * fn_ptr, void * v0, int v1, uint64 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_bool(void * fn_ptr, bool v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_int_offset_int(void * fn_ptr, void * v0, int v1, off_t v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_size(void * fn_ptr, void * v0, void * v1, size_t v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_ptr_ptr(void * fn_ptr, uint32 v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_int_ptr_ptr_ptr_ptr_u64_i64_bool(void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, void * v5, void * v6, uint64 v7, int64 v8, bool v9, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u64_i64_bool_bool_ptr_ptr(void * fn_ptr, void * v0, uint64 v1, int64 v2, bool v3, bool v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u32_u64_i64(void * fn_ptr, void * v0, uint32 v1, uint64 v2, int64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_int_ptr_ptr_int_ptr_int_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, int v5, void * v6, int v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_u64_ptr_int_ptr(void * fn_ptr, uint32 v0, uint64 v1, void * v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_ptr_int_i64_ptr(void * fn_ptr, void * v0, void * v1, int v2, int64 v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_u32(void * fn_ptr, void * v0, void * v1, int v2, uint32 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_u32(void * fn_ptr, void * v0, int v1, uint32 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_size(void * fn_ptr, void * v0, void * v1, void * v2, size_t v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_i64_ptr_ptr(void * fn_ptr, void * v0, int64 v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_u32_ptr_size_ptr_ptr(void * fn_ptr, void * v0, uint32 v1, void * v2, size_t v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u64_u64_i64(void * fn_ptr, void * v0, uint64 v1, uint64 v2, int64 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_ptr_ptr_bool_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, bool v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, int v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_u32_int_int_size_int_int_f64_u64(void * fn_ptr, void * v0, void * v1, uint32 v2, int v3, int v4, size_t v5, int v6, int v7, double v8, uint64 v9, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_bool_bool_int(void * fn_ptr, bool v0, bool v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i16_ptr_i16(void * fn_ptr, void * v0, int16 v1, void * v2, int16 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32_int(void * fn_ptr, uint32 v0, int v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_i16_u16_u32_u32_u32_u64(void * fn_ptr, void * v0, int v1, int16 v2, uint16 v3, uint32 v4, uint32 v5, uint32 v6, uint64 v7, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_f64_f64_ptr(void * fn_ptr, double v0, double v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_size_size_int(void * fn_ptr, size_t v0, size_t v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_u32_ptr(void * fn_ptr, uint32 v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_u32_bool_ptr_ptr(void * fn_ptr, uint32 v0, bool v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i64_i64(void * fn_ptr, void * v0, int64 v1, int64 v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i64_ptr_i64(void * fn_ptr, void * v0, int64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_i16_ptr(void * fn_ptr, void * v0, int16 v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr_ptr_i16_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, int16 v3, void * v4, void * v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_int(void * fn_ptr, int v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_size_int(void * fn_ptr, void * v0, size_t v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_u32_u32_u32(void * fn_ptr, uint32 v0, uint32 v1, uint32 v2, uint32 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_int_int_ptr(void * fn_ptr, int v0, int v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32_u32_ptr_int(void * fn_ptr, uint32 v0, uint32 v1, void * v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr(void * fn_ptr, void * v0, int v1, int v2, bool v3, uint32 v4, uint32 v5, uint32 v6, uint32 v7, void * v8, void * v9, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_int_u32_u32_u32_u32_ptr(void * fn_ptr, void * v0, int v1, uint32 v2, uint32 v3, uint32 v4, uint32 v5, void * v6, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_ptr(void * fn_ptr, uint32 v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_u32_ptr_u32_i32(void * fn_ptr, uint32 v0, void * v1, uint32 v2, int32 v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_size_u64_bool_bool_int(void * fn_ptr, uint64 v0, bool v1, bool v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u64_bool_bool_int_ptr(void * fn_ptr, uint64 v0, bool v1, bool v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32_u32_bool_ptr_u32_ptr_ptr(void * fn_ptr, uint32 v0, bool v1, void * v2, uint32 v3, void * v4, void * v5, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_wide_int(void * fn_ptr, uint64 v0, int64 v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_u16(void * fn_ptr, void * v0, uint16 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_u32_i32_u64_ptr(void * fn_ptr, uint32 v0, int32 v1, uint64 v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u64_ptr_int_bool_int(void * fn_ptr, void * v0, int v1, bool v2, int v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_u64_bool_bool_bool_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, uint64 v1, bool v2, bool v3, bool v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_u32_u32_bool(void * fn_ptr, uint32 v0, uint32 v1, bool v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_int_u64(void * fn_ptr, int v0, uint64 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, void * v4, void * v5, void * v6, void * v7, void * v8, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_ptr_ptr_int_ptr(void * fn_ptr, void * v0, int v1, void * v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_f64_ptr_ptr_int_int_ptr(void * fn_ptr, void * v0, void * v1, int v2, int v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_cut_ptr(void * fn_ptr, void * v0, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_u8(void * fn_ptr, void * v0, uint8 v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_int_int(void * fn_ptr, void * v0, int v1, int v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_i16_ptr_ptr(void * fn_ptr, void * v0, void * v1, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_f64_f64(void * fn_ptr, void * v0, double v1, double v2, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_u32(void * fn_ptr, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * v0, void * v1, void * v2, void * v3, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * v0, void * v1, int v2, void * v3, void * v4, uint64 *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_invoke_bool_ptr_i16(void * fn_ptr, void * v0, int16 v1, uint64 *out, SiftErrBuf *err);
-
-/* Shared S1 & PlanBridge callback/method accessors */
-extern void *sift_ap_s1_cb(uint32 idx);
-extern bool sift_ap_semi_planning(void);
-extern void sift_ap_s1_call(uint32 entry, S1Io *io);
-extern void *sift_ap_pb_cb(uint32 idx);
-extern SiftStatus sift_rs_ap_forget_cx(void * arg, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_forget_arms(SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_assign_notice(bool v, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_assign_count(bool v, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_normal_reset(void * arg, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_mark_cte(void * q, void * c, void * r, void * w, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_scope_rw(uint32 op, uint64 a, uint64 b, int c, uint64 * out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_agg_explain_why(void * fcinfo, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_agg_refusal_slugs(void * fcinfo, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_agg_price(void * root, void * rel, const void * ix, const void * spec, void * out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_may_union(const void * a, const void * b, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_star_fit(const void * x, const void * d, int k, const void * ps, void * result, bool *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_query(void * parse, const char * query_string, int cursor_options, void * bound_params, void * *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_plain_in(void * parse, const char * query_string, int cursor_options, void * bound_params, void * ca, void * pcx, void * w, void * pg, bool si, bool iso, void * *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_cte_alternative(void * parse, const char * query_string, int cursor_options, void * bound_params, void * ao, void * w, void * ca, void * cx, void * po, void * pcx, void * bcx, void * pg, void * *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_dimension_alternative(void * parse, const char * query_string, int cursor_options, void * bound_params, const void * op, void * w, bool md, void * cx, void * pl, void * po, void * pcx, void * *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_lateral_share_alternative(void * parse, const char * query_string, int cursor_options, void * bound_params, void * lt, void * lcx, void * mm, const void * jo, void * ca, void * bt, void * bcx, const void * pl, void * *out, SiftErrBuf *err);
-extern SiftStatus sift_rs_ap_plan_union_buckets_alternative(void * parse, const char * query_string, int cursor_options, void * bound_params, void * ca, void * *out, SiftErrBuf *err);
+#include "host_pg/agg_plan_pg_calls.h"
 
 #endif							/* SIFT_HOST_PG_AGG_PLAN_PG_H */

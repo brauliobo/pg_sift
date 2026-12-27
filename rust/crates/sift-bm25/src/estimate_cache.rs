@@ -1,6 +1,6 @@
 //! Bounded per-backend LRU cache for BM25 query selectivity estimates (`src/bm25/estimate.c`).
 
-/// Cached BM25 planner estimate values (`SiftEstimate` in `src/bm25/eval/eval.h`).
+/// Cached BM25 planner estimate values (`SiftEstimate` in `src/bm25/eval/int.h`).
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct EstimateVal {
     pub docs: f64,

@@ -74,3 +74,5 @@ unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	fe09c5ae3a253310	Plann
 unclassified-walk	src/host_pg/bm25_plan_path.c	scan_tlist	96bd2d2aa0422674	Planner-time pass over scan target list.
 unclassified-walk	src/host_pg/bm25_plan_path.c	score_outputs	e54141bc377b7644	Planner-time pass over score expressions.
 unclassified-walk	src/host_pg/bm25_plan_path.c	sift_plan_scan	56e72254f0c11cc0	Planner-time pass over custom scan plan lists.
+unclassified-walk	src/host_pg/core_rt_pg/runtime.c	sift_crt_pg_lock_held	2bab4d10baf8b39e	Each PROCLOCK belongs to one of MyProc's disjoint lock partitions and is inspected at most once.
+lookup-walk	src/host_pg/f2_pdl_pg_access.c	sift_pdl_pg_find_base	e3b0c44298fc1c14	DependDependerIndexId restricts the cursor by classid and objid to dependencies of this index.

@@ -20,14 +20,14 @@ const FN_NUMERIC_JSONB: u32 = 3449;
 const FN_FLOAT8_JSONB: u32 = 2580;
 const FN_INT8_JSONB: u32 = 3452;
 
-/// `SiftColStore` ordinals (`src/col/api/rel.h`).
+/// `SiftColStore` ordinals (`src/col/ffi.h`).
 const COLS_INT: u32 = 1;
 const COLS_F4: u32 = 2;
 const COLS_F8: u32 = 3;
 
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_SUM};
 
-/// `ScopeTimeGrain` ordinals (`src/agg/scope/ext.h`).
+/// `ScopeTimeGrain` ordinals (`src/agg/scope/ffi.h`).
 const GRAIN_DAY: u8 = 2;
 const GRAIN_WEEK: u8 = 4;
 
@@ -35,7 +35,7 @@ const GRAIN_WEEK: u8 = 4;
 const FCLAUSE_DIST_DIM: i32 = 0x0400;
 const FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 
-/// `SCOPE_TOPK_MAX` (`src/agg/scope/scope.h`).
+/// `SCOPE_TOPK_MAX` (`src/agg/scope/ffi.h`).
 pub const SCOPE_TOPK_MAX: i64 = 1000;
 
 /// Strategy numbers (`access/stratnum.h`).

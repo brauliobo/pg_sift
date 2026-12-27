@@ -192,7 +192,7 @@ pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 
 pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 
-/// C-ABI mirror of `AggPlan` (`src/agg/plan/int.h`).
+/// C-ABI mirror of `AggPlan` (`src/agg/plan/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggPlan {
@@ -338,7 +338,7 @@ pub struct CSiftAggCompileSnap {
     pub heap_rows: bool,
 }
 
-/// C-ABI mirror of `SiftAggResolver` (`src/agg/plan/rewrite.h`).
+/// C-ABI mirror of `SiftAggResolver` (`src/agg/plan/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggResolver {

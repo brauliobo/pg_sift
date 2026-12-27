@@ -298,7 +298,7 @@ impl From<sift_f2_fsm::FsmStats> for crate::types::CSiftFsmStats {
     }
 }
 
-/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/tail.h`).
+/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/manifest.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartTailView {

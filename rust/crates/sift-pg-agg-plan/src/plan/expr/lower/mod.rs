@@ -675,7 +675,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     ok
 }
 
-/// C-ABI mirror of `SiftAggBatch` (`src/agg/batch_source.h`, 48 bytes).
+/// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggBatchFull {

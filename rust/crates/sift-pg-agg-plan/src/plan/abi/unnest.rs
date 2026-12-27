@@ -262,7 +262,7 @@ pub const UN_JPI_OR: i32 = 7;
 
 /* ---- Sift C-ABI mirrors not yet in other modules ---- */
 
-/// C-ABI mirror of `SiftUnColumn` (`src/agg/unnest/pairs.h`).
+/// C-ABI mirror of `SiftUnColumn` (`src/agg/unnest/cells_two.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnColumn {
@@ -271,7 +271,7 @@ pub struct CSiftUnColumn {
     pub nan_refused: bool,
 }
 
-/// C-ABI mirror of `SiftUnLayout` (`src/agg/unnest/pairs.h`).
+/// C-ABI mirror of `SiftUnLayout` (`src/agg/unnest/cells_two.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnLayout {
@@ -282,7 +282,7 @@ pub struct CSiftUnLayout {
     pub arg: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftUnArith` (`src/agg/unnest/pairs.h`).
+/// C-ABI mirror of `SiftUnArith` (`src/agg/unnest/cells_two.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftUnArith {
@@ -291,7 +291,7 @@ pub struct CSiftUnArith {
     pub f64: [bool; SIFT_AGG_MAX_CASE + 1],
 }
 
-/// C-ABI mirror of `SiftUnPairBuf` (`src/agg/unnest/pairs.h`).
+/// C-ABI mirror of `SiftUnPairBuf` (`src/agg/unnest/cells_two.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnPairBuf {
@@ -305,7 +305,7 @@ pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
 
 pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 
-/// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/cells.h`).
+/// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTwoBinPred {
@@ -317,7 +317,7 @@ pub struct CSiftTwoBinPred {
     pub val: [f64; SIFT_TWO_BIN_MAX_CLAUSES],
 }
 
-/// C-ABI mirror of `SiftTwoAggMap` (`src/agg/unnest/cells.h`).
+/// C-ABI mirror of `SiftTwoAggMap` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTwoAggMap {
@@ -329,7 +329,7 @@ pub struct CSiftTwoAggMap {
     pub bin: CSiftTwoBinPred,
 }
 
-/// C-ABI mirror of `SiftTwoCellsPlan` (`src/agg/unnest/cells.h`).
+/// C-ABI mirror of `SiftTwoCellsPlan` (`src/agg/unnest/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoCellsPlan {

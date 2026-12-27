@@ -4,6 +4,7 @@
  * directly from Rust; only throwing PG calls and PG macros live here.
  */
 #include "core/host.h"
+#include "table/f2/ffi.h"
 #include "datatype/timestamp.h"
 #include "executor/instrument.h"
 #include "storage/proc.h"
@@ -121,7 +122,19 @@ emit_part_row(Relation rel, uint64 part_id, const SiftPartDesc *d, void *arg)
 	const char *kind = sift_part_section(part, SEC_SCOPE_COW_EM) != NULL ? "scope_entity_month"
 		: sift_part_section(part, SEC_SCOPE_COW_MM) != NULL ? "scope_monthmap" : sift_part_section(part, SEC_SCOPE_COW_CHUNK) != NULL ? "scope_chunk" : "immutable";
 	static const int cols[] = {PC_PART_ID, PC_PART_GEN, PC_LEVEL, PC_ROWS, PC_DEAD_ROWS, PC_BYTES, PC_GRANULES, PC_EXTENTS, PC_HAS_DV, PC_UNFROZEN, PC_MIN_XID, PC_MAX_XID, PC_PREAGG_BYTES};
-	Datum		vals[] = {Int64GetDatum((int64) part_id), Int64GetDatum((int64) d->part_gen), Int16GetDatum((int16) d->level), Int64GetDatum((int64) d->nrows), Int64GetDatum((int64) sift_dv_part_ndead(rel, d)), Int64GetDatum((int64) d->nbytes), Int32GetDatum((int32) part->hdr.ngranules), Int32GetDatum((int32) part->hdr.total_extents), BoolGetDatum(d->dv_blk != InvalidBlockNumber), BoolGetDatum((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0), TransactionIdGetDatum(XidFromFullTransactionId(d->min_xid)), TransactionIdGetDatum(XidFromFullTransactionId(d->max_xid)), Int64GetDatum((int64) sift_rs_f2_preagg_bytes(part->secdir, (int32) part->hdr.nsec))};
+	Datum vals[] = {Int64GetDatum((int64) part_id),
+					Int64GetDatum((int64) d->part_gen),
+					Int16GetDatum((int16) d->level),
+					Int64GetDatum((int64) d->nrows),
+					Int64GetDatum((int64) sift_dv_part_ndead(rel, d)),
+					Int64GetDatum((int64) d->nbytes),
+					Int32GetDatum((int32) part->hdr.ngranules),
+					Int32GetDatum((int32) part->hdr.total_extents),
+					BoolGetDatum(d->dv_blk != InvalidBlockNumber),
+					BoolGetDatum((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0),
+					TransactionIdGetDatum(XidFromFullTransactionId(d->min_xid)),
+					TransactionIdGetDatum(XidFromFullTransactionId(d->max_xid)),
+					Int64GetDatum((int64) sift_rs_f2_preagg_bytes(part->secdir, (int32) part->hdr.nsec))};
 	part_row_begin(row, kind);
 	for (int i = 0; i < (int) lengthof(cols); i++)
 		part_row_set(row, cols[i], vals[i]);
@@ -232,7 +245,7 @@ SIFT_PG_LEAF(sift_cf2_pg_gate, (uint32 arg_n0, SiftErrBuf *err)) {
 #ifdef SIFT_TESTING
 	static const int gates[] = {SIFT_F2_GATE_TAIL_SHRINK, SIFT_F2_GATE_MANIFEST, SIFT_F2_GATE_MANIFEST_BUILT, SIFT_F2_GATE_MANIFEST_CHECK_OWNERS, SIFT_F2_GATE_TRUNCATE};
 	if (arg_n0 < lengthof(gates))
-		SIFT_F2_GATE(gates[arg_n0]);
+		sift_test_phase_wait_id(gates[arg_n0]);
 #endif
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_horizon, (uint64 *arg_u0, bool arg_b0, void *arg_p0, SiftErrBuf *err)) {
@@ -681,7 +694,17 @@ SIFT_PG_LEAF(sift_cf2_pg_vacuum, (bool arg_b0, void *arg_p0, bool arg_b1, uint32
 		(*arg_n0) = (uint32) step;
 	}
 	else
-		sift_tbl_f2_vacuum(arg_p0, &(VacuumParams) {.options = VACOPT_VACUUM | (arg_b1 ? VACOPT_FREEZE | VACOPT_DISABLE_PAGE_SKIPPING : 0), .freeze_min_age = arg_b1 ? 0 : -1, .freeze_table_age = arg_b1 ? 0 : -1, .multixact_freeze_min_age = arg_b1 ? 0 : -1, .multixact_freeze_table_age = arg_b1 ? 0 : -1, .SIFT_VACPARAM_LOG_MIN_DURATION = -1, .index_cleanup = VACOPTVALUE_ENABLED, .truncate = VACOPTVALUE_ENABLED}, GetAccessStrategy(BAS_VACUUM), true);
+		sift_tbl_f2_vacuum(
+			arg_p0,
+			&(VacuumParams){.options = VACOPT_VACUUM | (arg_b1 ? VACOPT_FREEZE | VACOPT_DISABLE_PAGE_SKIPPING : 0),
+							.freeze_min_age = arg_b1 ? 0 : -1,
+							.freeze_table_age = arg_b1 ? 0 : -1,
+							.multixact_freeze_min_age = arg_b1 ? 0 : -1,
+							.multixact_freeze_table_age = arg_b1 ? 0 : -1,
+							.SIFT_VACPARAM_LOG_MIN_DURATION = -1,
+							.index_cleanup = VACOPTVALUE_ENABLED,
+							.truncate = VACOPTVALUE_ENABLED},
+			GetAccessStrategy(BAS_VACUUM), true);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_open_relation, (void **arg_p0, bool arg_b0, uint32 arg_n0, SiftErrBuf *err)) {
 	(*arg_p0) = arg_b0 ? index_open(sift_rel_must_exist(arg_n0), AccessShareLock) : relation_open(sift_rel_must_exist(arg_n0), AccessShareLock);
@@ -717,18 +740,79 @@ SiftStatus sift_cf2_pg_register_unref(void *arg_p0, void *arg_p1, SiftErrBuf *er
 	return sift_host_mcxt_register_cb(arg_p0, pm_unref_cb, arg_p1, err);
 }
 
+#ifdef SIFT_TESTING
+static const SiftResourceId fsm_phases[] = {
+	[0] = sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count),
+	[1] = sift_resource_id(core_fsm_reclaim, fsm_xlog_release_own_visits, count),
+	[2] = sift_resource_id(core_fsm_directory, reclaim_head_visits, count),
+	[3] = sift_resource_id(core_fsm_directory, fsm_reclaim_batch_visits, count),
+	[4] = sift_resource_id(core_fsm_directory, queue_head_record_visits, count),
+	[5] = sift_resource_id(core_manifest_retire, fsm_stage_batch_visits, count),
+	[6] = sift_resource_id(core_manifest_retire, fence_batch_visits, count),
+	[7] = sift_resource_id(core_manifest_retire, fsm_attach_batches_visits, count),
+	[8] = sift_resource_id(core_fsm_reclaim, orphan_runs_visits, count),
+	[9] = sift_resource_id(core_fsm_reclaim, release_orphans_visits, count),
+	[10] = sift_resource_id(col_tail_rehome, fsm_rehome_cut_visits, count),
+	[11] = sift_resource_id(core_fsm_reclaim, note_page_visits, count),
+	[12] = sift_resource_id(core_fsm_directory, read_tree_visits, count),
+	[13] = sift_resource_id(core_fsm_directory, fsm_queue_load_visits, count),
+	[14] = sift_resource_id(core_fsm_directory, fsm_queue_select_visits, count),
+	[15] = sift_resource_id(core_fsm_reclaim, queue_summary_visits, count),
+	[16] = sift_resource_id(core_fsm_reclaim, fsm_quarantine_refresh_visits, count),
+	[17] = sift_resource_id(core_fsm_directory, repair_path_visits, count),
+	[18] = sift_resource_id(core_fsm_directory, write_tree_visits, count),
+	[19] = sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count),
+	[20] = sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count),
+};
+
+static const SiftResourceId manifest_phases[] = {
+	[0] = sift_resource_id(core_manifest_inspect, mf_read_image_visits, count),
+	[1] = sift_resource_id(core_manifest_inspect, mf_read_page_visits, count),
+	[2] = sift_resource_id(core_manifest_publish, mf_publish_visits, count),
+	[3] = sift_resource_id(core_manifest_retire, discard_staged_visits, count),
+	[4] = sift_resource_id(core_manifest_retire, mf_retire_init_visits, count),
+	[5] = sift_resource_id(core_manifest_retire, mf_prepare_retire_visits, count),
+	[6] = sift_resource_id(core_manifest_publish, edit_parts_visits, count),
+	[7] = sift_resource_id(core_manifest_publish, manifest_batch_begin_visits, count),
+	[8] = sift_resource_id(core_manifest_publish, batch_current_visits, count),
+	[9] = sift_resource_id(core_manifest_publish, retire_list_visits, count),
+	[10] = sift_resource_id(core_manifest_publish, manifest_batch_end_visits, count),
+	[11] = sift_resource_id(core_manifest_inspect, manifest_check_visits, count),
+	[12] = sift_resource_id(core_manifest_ownership, walk_root_visits, count),
+	[13] = sift_resource_id(core_manifest_ownership, walk_node_visits, count),
+	[14] = sift_resource_id(core_manifest_inspect, check_owner_slots_visits, count),
+	[15] = sift_resource_id(core_manifest_stream, source_delta_visits, count),
+	[16] = sift_resource_id(core_manifest_stream, source_edit_visits, count),
+	[17] = sift_resource_id(core_manifest_stream, source_next_visits, count),
+	[18] = sift_resource_id(core_manifest_ownership, append_edit_visits, count),
+	[19] = sift_resource_id(core_manifest_publish, mf_batch_owners_visits, count),
+	[20] = sift_resource_id(core_manifest_ownership, prepare_owners_visits, count),
+	[21] = sift_resource_id(core_manifest_ownership, sort_edits_visits, count),
+	[22] = sift_resource_id(core_manifest_ownership, apply_page_visits, count),
+	[23] = sift_resource_id(core_manifest_ownership, rewrite_node_visits, count),
+	[24] = sift_resource_id(col_derived_inputs, ensure_inputs_visits, count),
+};
+
+static const SiftResourceId repack_phases[] = {
+	[0] = sift_resource_id(core_fsm_reclaim, repack_lists_visits, count),
+	[1] = sift_resource_id(core_fsm_reclaim, plan_slab_move_visits, count),
+	[2] = sift_resource_id(core_fsm_reclaim, finish_run_visits, count),
+	[3] = sift_resource_id(core_fsm_reclaim, fsm_sort_begin_visits, count),
+	[4] = sift_resource_id(core_fsm_reclaim, split_runs_visits, count),
+	[5] = sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count),
+	[6] = sift_resource_id(core_fsm_reclaim, fsm_repack_lists_newlog_try_visits, count),
+	[7] = sift_resource_id(core_fsm_reclaim, fsm_repack_write_try_visits, count),
+};
+#endif
+
 static void
 cf2_phase_visit(uint32 group, uint32 id)
 {
 #ifdef SIFT_TESTING
 	if (group == 0)
 	{
-		static const SiftResourceId f[] = {
-			sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count), sift_resource_id(core_fsm_reclaim, fsm_xlog_release_own_visits, count), sift_resource_id(core_fsm_directory, reclaim_head_visits, count), sift_resource_id(core_fsm_directory, fsm_reclaim_batch_visits, count), sift_resource_id(core_fsm_directory, queue_head_record_visits, count), sift_resource_id(core_manifest_retire, fsm_stage_batch_visits, count), sift_resource_id(core_manifest_retire, fence_batch_visits, count), sift_resource_id(core_manifest_retire, fsm_attach_batches_visits, count), sift_resource_id(core_fsm_reclaim, orphan_runs_visits, count), sift_resource_id(core_fsm_reclaim, release_orphans_visits, count), sift_resource_id(col_tail_rehome, fsm_rehome_cut_visits, count), sift_resource_id(core_fsm_reclaim, note_page_visits, count),
-			sift_resource_id(core_fsm_directory, read_tree_visits, count), sift_resource_id(core_fsm_directory, fsm_queue_load_visits, count), sift_resource_id(core_fsm_directory, fsm_queue_select_visits, count), sift_resource_id(core_fsm_reclaim, queue_summary_visits, count), sift_resource_id(core_fsm_reclaim, fsm_quarantine_refresh_visits, count), sift_resource_id(core_fsm_directory, repair_path_visits, count), sift_resource_id(core_fsm_directory, write_tree_visits, count), sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count), sift_resource_id(core_fsm_reclaim, fsm_coalesce_classes_visits, count),
-		};
-		if (id >= 1 && id <= lengthof(f))
-			sift_phase_visit(f[id - 1]);
+		if (id >= 1 && id <= lengthof(fsm_phases))
+			sift_phase_visit(fsm_phases[id - 1]);
 		if (id == 9)
 			sift_phase_visit(sift_resource_id(core_fsm_reclaim, add_orphans_visits, count));
 		if (id == 20 || id == 21)
@@ -738,12 +822,8 @@ cf2_phase_visit(uint32 group, uint32 id)
 	}
 	else if (group == 1)
 	{
-		static const SiftResourceId m[] = {
-			sift_resource_id(core_manifest_inspect, mf_read_image_visits, count), sift_resource_id(core_manifest_inspect, mf_read_page_visits, count), sift_resource_id(core_manifest_publish, mf_publish_visits, count), sift_resource_id(core_manifest_retire, discard_staged_visits, count), sift_resource_id(core_manifest_retire, mf_retire_init_visits, count), sift_resource_id(core_manifest_retire, mf_prepare_retire_visits, count), sift_resource_id(core_manifest_publish, edit_parts_visits, count), sift_resource_id(core_manifest_publish, manifest_batch_begin_visits, count), sift_resource_id(core_manifest_publish, batch_current_visits, count), sift_resource_id(core_manifest_publish, retire_list_visits, count), sift_resource_id(core_manifest_publish, manifest_batch_end_visits, count), sift_resource_id(core_manifest_inspect, manifest_check_visits, count), sift_resource_id(core_manifest_ownership, walk_root_visits, count),
-			sift_resource_id(core_manifest_ownership, walk_node_visits, count), sift_resource_id(core_manifest_inspect, check_owner_slots_visits, count), sift_resource_id(core_manifest_stream, source_delta_visits, count), sift_resource_id(core_manifest_stream, source_edit_visits, count), sift_resource_id(core_manifest_stream, source_next_visits, count), sift_resource_id(core_manifest_ownership, append_edit_visits, count), sift_resource_id(core_manifest_publish, mf_batch_owners_visits, count), sift_resource_id(core_manifest_ownership, prepare_owners_visits, count), sift_resource_id(core_manifest_ownership, sort_edits_visits, count), sift_resource_id(core_manifest_ownership, apply_page_visits, count), sift_resource_id(core_manifest_ownership, rewrite_node_visits, count), sift_resource_id(col_derived_inputs, ensure_inputs_visits, count),
-		};
-		if (id >= 1 && id <= lengthof(m))
-			sift_phase_visit(m[id - 1]);
+		if (id >= 1 && id <= lengthof(manifest_phases))
+			sift_phase_visit(manifest_phases[id - 1]);
 		if (id == 22)
 		{
 			sift_phase_visit(sift_resource_id(core_manifest_ownership, flush_run_visits, count));
@@ -753,9 +833,8 @@ cf2_phase_visit(uint32 group, uint32 id)
 	}
 	else if (group == 2)
 	{
-		static const SiftResourceId r[] = {sift_resource_id(core_fsm_reclaim, repack_lists_visits, count), sift_resource_id(core_fsm_reclaim, plan_slab_move_visits, count), sift_resource_id(core_fsm_reclaim, finish_run_visits, count), sift_resource_id(core_fsm_reclaim, fsm_sort_begin_visits, count), sift_resource_id(core_fsm_reclaim, split_runs_visits, count), sift_resource_id(core_fsm_reclaim, fsm_queue_summarize_visits, count), sift_resource_id(core_fsm_reclaim, fsm_repack_lists_newlog_try_visits, count), sift_resource_id(core_fsm_reclaim, fsm_repack_write_try_visits, count)};
-		if (id < lengthof(r))
-			sift_phase_visit(r[id]);
+		if (id < lengthof(repack_phases))
+			sift_phase_visit(repack_phases[id]);
 		if (id == 3)
 			sift_phase_visit(sift_resource_id(core_fsm_reclaim, merge_runs_visits, count));
 	}
@@ -784,15 +863,32 @@ SIFT_PG_ACCESSOR(sift_peek_pg_relation, (void *arg_p0, void **arg_p1, void **arg
 	bool		has_rel = rel != NULL && rel->rd_rel != NULL;
 	(*arg_p1) = rel != NULL ? &rel->rd_locator : NULL;
 	(*arg_p2) = has_rel ? (void *) RelationGetRelationName(rel) : (void *) "";
-	(*arg_n0) = !has_rel ? 0U
-		: ((rel->rd_rel->relkind == RELKIND_INDEX ? 1U : 0U) | (RelationNeedsWAL(rel) ? 2U : 0U)
-		   | ((rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) ? 4U : 0U)
-		   | ((rel->rd_createSubid != InvalidSubTransactionId || rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId) ? 8U : 0U)
-		   | ((!RecoveryInProgress() && rel->rd_createSubid == InvalidSubTransactionId && rel->rd_firstRelfilelocatorSubid == InvalidSubTransactionId && (rel->rd_rel->relkind != RELKIND_INDEX || (rel->rd_index != NULL && rel->rd_index->indisready))) ? 16U : 0U)
-		   | ((rel->rd_createSubid != InvalidSubTransactionId || (rel->rd_index != NULL && !rel->rd_index->indisready)) ? 32U : 0U)
-		   | (RelationUsesLocalBuffers(rel) ? 64U : 0U) | ((sift_maint_file_is_new(rel) || (rel->rd_rel->relkind == RELKIND_INDEX && rel->rd_index != NULL && !sift_index_ready(rel))) ? 128U : 0U)
-		   | (rel->rd_rel->relispartition ? 256U : 0U) | ((rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) ? 512U : 0U)
-		   | (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1024U : 0U));
+	(*arg_n0) =
+		!has_rel
+			? 0U
+			: ((rel->rd_rel->relkind == RELKIND_INDEX ? 1U : 0U) | (RelationNeedsWAL(rel) ? 2U : 0U) |
+			   ((rel->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(rel->rd_rel->relam)) ? 4U : 0U) |
+			   ((rel->rd_createSubid != InvalidSubTransactionId ||
+				 rel->rd_newRelfilelocatorSubid != InvalidSubTransactionId)
+					? 8U
+					: 0U) |
+			   ((!RecoveryInProgress() && rel->rd_createSubid == InvalidSubTransactionId &&
+				 rel->rd_firstRelfilelocatorSubid == InvalidSubTransactionId &&
+				 (rel->rd_rel->relkind != RELKIND_INDEX || (rel->rd_index != NULL && rel->rd_index->indisready)))
+					? 16U
+					: 0U) |
+			   ((rel->rd_createSubid != InvalidSubTransactionId ||
+				 (rel->rd_index != NULL && !rel->rd_index->indisready))
+					? 32U
+					: 0U) |
+			   (RelationUsesLocalBuffers(rel) ? 64U : 0U) |
+			   ((sift_maint_file_is_new(rel) ||
+				 (rel->rd_rel->relkind == RELKIND_INDEX && rel->rd_index != NULL && !sift_index_ready(rel)))
+					? 128U
+					: 0U) |
+			   (rel->rd_rel->relispartition ? 256U : 0U) |
+			   ((rel->rd_rel->relkind == RELKIND_RELATION || rel->rd_rel->relkind == RELKIND_MATVIEW) ? 512U : 0U) |
+			   (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP ? 1024U : 0U));
 	(*arg_n1) = rel != NULL ? RelationGetRelid(rel) : InvalidOid;
 	(*arg_i0) = has_rel ? (int64) rel->rd_rel->reltuples : 0;
 	(*arg_n2) = (rel != NULL && rel->rd_index != NULL) ? rel->rd_index->indrelid : (*arg_n1);
@@ -810,14 +906,30 @@ SIFT_PG_ACCESSOR(sift_peek_pg_runtime, (uint32 arg_n0, int64 arg_i0, void *arg_p
 {
 	switch (arg_n0)
 	{
-		case 0: HOLD_INTERRUPTS(); break;
-		case 1: RESUME_INTERRUPTS(); break;
-		case 2: SIFT_NOTE_BLOCK0_X((int) arg_i0); break;
-		case 3: sift_struct_epoch_stats.reader_blocked++; break;
-		case 4: sift_struct_epoch_stats.replay_blocked++; break;
-		case 5: sift_struct_epoch_stats.meta_locks++; break;
-		case 6: sift_lru_hold(arg_p0); break;
-		case 7: sift_lru_release(arg_p0); break;
+		case 0:
+			HOLD_INTERRUPTS();
+			break;
+		case 1:
+			RESUME_INTERRUPTS();
+			break;
+		case 2:
+			SIFT_NOTE_BLOCK0_X((int) arg_i0);
+			break;
+		case 3:
+			sift_struct_epoch_stats.reader_blocked++;
+			break;
+		case 4:
+			sift_struct_epoch_stats.replay_blocked++;
+			break;
+		case 5:
+			sift_struct_epoch_stats.meta_locks++;
+			break;
+		case 6:
+			sift_lru_hold(arg_p0);
+			break;
+		case 7:
+			sift_lru_release(arg_p0);
+			break;
 	}
 }
 SIFT_PG_ACCESSOR(sift_peek_pg_usage, (uint64 *arg_u0, uint64 *arg_u1))
@@ -837,7 +949,11 @@ SIFT_PG_ACCESSOR(sift_peek_pg_limit, (int64 *arg_i1, int64 arg_i0, int64 arg_i2)
 }
 SIFT_PG_ACCESSOR(sift_peek_pg_report, (uint32 arg_n0, void *arg_p0, void *arg_p1, void *arg_p2))
 {
-	int			lvl = arg_n0 == 0 ? DEBUG1 : arg_n0 == 1 ? LOG : arg_n0 == 2 ? LOG_SERVER_ONLY : arg_n0 == 3 ? INFO : NOTICE;
+	int lvl = arg_n0 == 0	? DEBUG1
+			  : arg_n0 == 1 ? LOG
+			  : arg_n0 == 2 ? LOG_SERVER_ONLY
+			  : arg_n0 == 3 ? INFO
+							: NOTICE;
 	ereport(lvl, (errmsg("%s", (const char *) arg_p0), arg_p1 != NULL ? errdetail("%s", (const char *) arg_p1) : 0, arg_p2 != NULL ? errhint("%s", (const char *) arg_p2) : 0));
 }
 SIFT_PG_ACCESSOR(sift_peek_pg_phase_log, (bool arg_b0))

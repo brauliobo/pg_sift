@@ -26,6 +26,7 @@ agg/join/
 agg/order/
 agg/osa/
 agg/par/
+agg/pg/
 agg/plan/
 agg/planning.h
 agg/qual/
@@ -61,6 +62,7 @@ col/f1/order/bound.h
 col/f1/scan/
 col/f1/scan/int.h
 col/f1/store_ops.h
+col/f1/test/
 col/f1/track/index_retire.bounds.def
 col/f1_engine/store_ops_unnest.h
 col/f2/agg/card_int.h
@@ -252,6 +254,7 @@ core/maint/sched.h
 core/maint/sched_step.h
 core/par/ffi.h
 core/pg.h
+core/pg/
 core/progress_publish.bounds.def
 core/progress_read.bounds.def
 core/quarantine/ffi.h

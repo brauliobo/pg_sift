@@ -1,6 +1,6 @@
 //! PostgreSQL `float8` total-order parity, NaN folding, and base-10000 wire numeric encoding.
 //!
-//! Mirrors `src/core/cmp.h` (`sift_f8_*`), `src/core/nan_fold.h`, and `src/agg/acc.h`
+//! Mirrors `src/core/cmp.h` (`sift_f8_*`), `src/core/ffi.h`, and `src/agg/accumulator.h`
 //! (`sift_agg_i128_digits`).
 
 use sift_host::SiftError;
@@ -40,7 +40,7 @@ impl NanOp {
     }
 }
 
-/// Host NaN-selection rule table matching `sift_nan_next[4]` (`src/core/nan_fold.h`).
+/// Host NaN-selection rule table matching `sift_nan_next[4]` (`src/core/ffi.h`).
 ///
 /// Bit `2 * prev_signaling + next_signaling` is `1` when the host's `prev + next`
 /// keeps `next` instead of `prev`. Default `[0; 4]` matches standard x86-64/AArch64
@@ -189,7 +189,7 @@ impl PgWireDigits {
 
 /// Extracts PostgreSQL base-10000 wire digits from a scaled `i128` (`v * 10^-scale`).
 ///
-/// Exact port of `sift_agg_i128_digits` in `src/agg/acc.h`.
+/// Exact port of `sift_agg_i128_digits` in `src/agg/accumulator.h`.
 /// Returns `None` only when padding `|v|` to a multiple-of-4 decimal scale overflows `u128`.
 pub fn i128_to_pg_digits(v: i128, scale: u16) -> Option<PgWireDigits> {
     const POW10: [u128; 4] = [1, 10, 100, 1000];

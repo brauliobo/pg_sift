@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 2.4 reverse dependency postings validation, iteration,
-//! and binary-search lookup (`src/col/f2/rdep.h`), replacing the read side of `src/col/f2/rdep.c`.
+//! and binary-search lookup (`src/col/f2/ffi.h`), replacing the read side of `src/col/f2/rdep.c`.
 
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
@@ -27,7 +27,7 @@ fn note_dep_posting_decoded() {
     }
 }
 
-/// C-ABI mirror of `SiftRdepBmCtx` in `src/col/f2/rdep.h`.
+/// C-ABI mirror of `SiftRdepBmCtx` in `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRdepBmCtx {

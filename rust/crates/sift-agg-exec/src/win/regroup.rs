@@ -11,7 +11,7 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use sift_simd::agg::f8_cmp;
 
-/// Cell state constants matching `src/agg/batch.h`.
+/// Cell state constants matching `src/agg/planning.h`.
 pub const CELL_NULL: u8 = 0;
 pub const CELL_VALUE: u8 = 1;
 pub const CELL_NAN: u8 = 2;

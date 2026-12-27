@@ -47,7 +47,12 @@ typedef enum SiftCteReaders
 
 /* top is the statement, owner holds cte, and max_copies caps the expanded reader count (0 omits the cap). On success copies_out receives the expanded count when capped.
  * True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader). */
-extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, struct HTAB *folded_cache, SiftCteReaders proof, int max_copies, int *copies_out, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, bool *full_join_order_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
+extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte,
+										 struct HTAB *folded_cache, SiftCteReaders proof, int max_copies,
+										 int *copies_out, const List *safe_queries, bool force_where_raises,
+										 bool *serial_append_needed, bool *full_join_order_needed,
+										 List **mat_barriers_out, List **fence_rtes_out,
+										 List **deferred_fence_rtes_out);
 
 /* in place, at every level: collapse contiguous runs of homogeneous same-key constant OR equalities into = ANY(...) (agg/plan/prednorm.c) */
 extern void sift_agg_normalize_or_membership(Query *q);

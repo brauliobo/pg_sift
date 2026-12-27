@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ext.h`, replacing `src/agg/group/ext.c` (349 LOC).
+//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/ext.c` (349 LOC).
 //!
 //! Covers `sift_agg_ext_kind`, `group_sum_f64_batch`, `group_ext_fold_row`, `group_ext_plain`,
 //! `group_ext_merge_text`, `group_ext_merge`, and `sift_rs_group_ext_datum` (moments, bool_or/and,

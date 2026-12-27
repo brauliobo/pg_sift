@@ -190,15 +190,19 @@ SiftStatus sift_pg_f1_invalidate(void *idx, bool *out_flag, SiftErrBuf *err) {
 #ifdef SIFT_TESTING
 		(sift_col_test_inval(idx));
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_wait_phase(int32 phase, bool *out_flag, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		*out_flag = false;
 #ifdef SIFT_TESTING
-		(sift_test_phase_wait(phase));
+		(sift_test_phase_wait_id(phase));
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_scan_begin(void *ptr, int32 nkeys, int32 norderbys, void **out_ptr2, SiftErrBuf *err) {
 	CF_TRY(err, IndexScanDesc sc = ptr;
@@ -361,42 +365,47 @@ SiftStatus sift_pg_f1_xtime_pair(uint32 ltype, uint32 rtype, bool flag2, uint64 
 	*out_num = xtime_bound(ltype, rtype, (Datum) cval, out_strat, out_num2));
 }
 SiftStatus sift_pg_f1_inspect_node(void *ptr, int32 *out_num, uint32 *out_value, uint32 *out_value2, void **out_ptr2, bool *out_flag, bool *out_flag2, uint64 *out_value3, int32 *out_num2, int32 *out_num3, int32 *out_num4, SiftErrBuf *err) {
-	CF_TRY(err, Node	   *n = ptr;
-	*out_num = !n ? 0 : IsA(n, OpExpr) ? 1 : IsA(n, ScalarArrayOpExpr) ? 2 : IsA(n, NullTest) ? 3 : IsA(n, Const) ? 4 : IsA(n, Var) ? 5 : IsA(n, RelabelType) ? 6 : IsA(n, BoolExpr) ? 7 : IsA(n, List) ? 8 : IsA(n, IndexPath) ? 9 : IsA(n, RestrictInfo) ? 10 : IsA(n, Param) ? 11 : -1;
-	if (n && (IsA(n, OpExpr) || IsA(n, ScalarArrayOpExpr)))
-	{
-		*out_value = IsA(n, OpExpr) ? ((OpExpr *) n)->opno : ((ScalarArrayOpExpr *) n)->opno;
-		*out_value2 = IsA(n, OpExpr) ? ((OpExpr *) n)->inputcollid : ((ScalarArrayOpExpr *) n)->inputcollid;
-		*out_ptr2 = IsA(n, OpExpr) ? ((OpExpr *) n)->args : ((ScalarArrayOpExpr *) n)->args;
-		*out_flag = IsA(n, ScalarArrayOpExpr) && ((ScalarArrayOpExpr *) n)->useOr;
-		*out_flag2 = OidIsValid(*out_value2) && get_collation_isdeterministic(*out_value2);
-	}
-	else if (n && IsA(n, NullTest))
-	{
-		*out_ptr2 = (void *) ((NullTest *) n)->arg;
-		*out_flag = ((NullTest *) n)->argisrow;
-		*out_flag2 = ((NullTest *) n)->nulltesttype == IS_NULL;
-	}
-	else if (n && IsA(n, Const))
-	{
-		*out_value = ((Const *) n)->consttype;
-		*out_value3 = (uint64) ((Const *) n)->constvalue;
-		*out_flag = ((Const *) n)->constisnull;
-	}
-	else if (n && IsA(n, Var))
-	{
-		*out_num2 = ((Var *) n)->varno;
-		*out_num3 = ((Var *) n)->varattno;
-		*out_num4 = ((Var *) n)->varlevelsup;
-		*out_value = ((Var *) n)->vartype;
-	}
-	else if (n && (IsA(n, RelabelType) || IsA(n, BoolExpr) || IsA(n, RestrictInfo)))
-	{
-		*out_ptr2 = IsA(n, RelabelType) ? (void *) ((RelabelType *) n)->arg : IsA(n, BoolExpr) ? (void *) ((BoolExpr *) n)->args : (void *) ((RestrictInfo *) n)->clause;
-		*out_value = IsA(n, RelabelType) ? ((RelabelType *) n)->resulttype : InvalidOid;
-		*out_flag = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == AND_EXPR;
-		*out_flag2 = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == OR_EXPR;
-	});
+	CF_TRY(
+		err, Node *n = ptr; *out_num = !n						   ? 0
+									   : IsA(n, OpExpr)			   ? 1
+									   : IsA(n, ScalarArrayOpExpr) ? 2
+									   : IsA(n, NullTest)		   ? 3
+									   : IsA(n, Const)			   ? 4
+									   : IsA(n, Var)			   ? 5
+									   : IsA(n, RelabelType)	   ? 6
+									   : IsA(n, BoolExpr)		   ? 7
+									   : IsA(n, List)			   ? 8
+									   : IsA(n, IndexPath)		   ? 9
+									   : IsA(n, RestrictInfo)	   ? 10
+									   : IsA(n, Param)			   ? 11
+																   : -1;
+		if (n && (IsA(n, OpExpr) || IsA(n, ScalarArrayOpExpr))) {
+			*out_value = IsA(n, OpExpr) ? ((OpExpr *) n)->opno : ((ScalarArrayOpExpr *) n)->opno;
+			*out_value2 = IsA(n, OpExpr) ? ((OpExpr *) n)->inputcollid : ((ScalarArrayOpExpr *) n)->inputcollid;
+			*out_ptr2 = IsA(n, OpExpr) ? ((OpExpr *) n)->args : ((ScalarArrayOpExpr *) n)->args;
+			*out_flag = IsA(n, ScalarArrayOpExpr) && ((ScalarArrayOpExpr *) n)->useOr;
+			*out_flag2 = OidIsValid(*out_value2) && get_collation_isdeterministic(*out_value2);
+		} else if (n && IsA(n, NullTest)) {
+			*out_ptr2 = (void *) ((NullTest *) n)->arg;
+			*out_flag = ((NullTest *) n)->argisrow;
+			*out_flag2 = ((NullTest *) n)->nulltesttype == IS_NULL;
+		} else if (n && IsA(n, Const)) {
+			*out_value = ((Const *) n)->consttype;
+			*out_value3 = (uint64) ((Const *) n)->constvalue;
+			*out_flag = ((Const *) n)->constisnull;
+		} else if (n && IsA(n, Var)) {
+			*out_num2 = ((Var *) n)->varno;
+			*out_num3 = ((Var *) n)->varattno;
+			*out_num4 = ((Var *) n)->varlevelsup;
+			*out_value = ((Var *) n)->vartype;
+		} else if (n && (IsA(n, RelabelType) || IsA(n, BoolExpr) || IsA(n, RestrictInfo))) {
+			*out_ptr2 = IsA(n, RelabelType) ? (void *) ((RelabelType *) n)->arg
+						: IsA(n, BoolExpr)	? (void *) ((BoolExpr *) n)->args
+											: (void *) ((RestrictInfo *) n)->clause;
+			*out_value = IsA(n, RelabelType) ? ((RelabelType *) n)->resulttype : InvalidOid;
+			*out_flag = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == AND_EXPR;
+			*out_flag2 = IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop == OR_EXPR;
+		});
 }
 void sift_pg_f1_path_info(void *ptr, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, void **out_ptr6, void **out_ptr7, bool *out_flag, bool *out_flag2, int32 *out_num, double *out_value) {
 	IndexPath  *ip = ptr;
@@ -412,7 +421,12 @@ void sift_pg_f1_path_info(void *ptr, void **out_ptr2, void **out_ptr3, void **ou
 	*out_num = (int32) ip->indexscandir;
 	*out_value = path->total_cost;
 }
-void sift_pg_f1_index_info(void *ptr, bool flag3, bool flag4, void **out_ptr2, void **out_ptr3, void **out_ptr4, int **out_ptr5, void **out_ptr6, void **out_ptr7, void **out_ptr8, uint32 *out_value, uint32 *out_value2, int32 *out_num, int32 *out_num2, double *out_value3, bool *out_flag, bool *out_flag2) {
+void
+sift_pg_f1_index_info(void *ptr, bool flag3, bool flag4, void **out_ptr2, void **out_ptr3, void **out_ptr4,
+					  int **out_ptr5, void **out_ptr6, void **out_ptr7, void **out_ptr8, uint32 *out_value,
+					  uint32 *out_value2, int32 *out_num, int32 *out_num2, double *out_value3, bool *out_flag,
+					  bool *out_flag2)
+{
 	IndexOptInfo *ii = ptr;
 	*out_ptr2 = ii->rel;
 	*out_ptr3 = ii->indextlist;
@@ -433,7 +447,11 @@ void sift_pg_f1_index_info(void *ptr, bool flag3, bool flag4, void **out_ptr2, v
 	if (flag4)
 	ii->amhasgettuple = false;
 }
-void sift_pg_f1_scan_relation_info(void *ptr, bool flag, void *list, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, void **out_ptr6, void **out_ptr7, uint32 *out_value, int32 *out_num, double *out_value2, double *out_value3, double *out_value4) {
+void
+sift_pg_f1_scan_relation_info(void *ptr, bool flag, void *list, void **out_ptr2, void **out_ptr3, void **out_ptr4,
+							  void **out_ptr5, void **out_ptr6, void **out_ptr7, uint32 *out_value, int32 *out_num,
+							  double *out_value2, double *out_value3, double *out_value4)
+{
 	RelOptInfo *rel = ptr;
 	if (flag)
 	rel->indexlist = list;
@@ -449,7 +467,11 @@ void sift_pg_f1_scan_relation_info(void *ptr, bool flag, void *list, void **out_
 	*out_value3 = rel->tuples;
 	*out_value4 = rel->rows;
 }
-void sift_pg_f1_query_info(void *ptr, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, void **out_ptr6, void **out_ptr7, void **out_ptr8, bool *out_flag, bool *out_flag2, bool *out_flag3, bool *out_flag4, bool *out_flag5) {
+void
+sift_pg_f1_query_info(void *ptr, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5,
+					  void **out_ptr6, void **out_ptr7, void **out_ptr8, bool *out_flag, bool *out_flag2,
+					  bool *out_flag3, bool *out_flag4, bool *out_flag5)
+{
 	PlannerInfo *root = ptr;
 	Query	   *q = root->parse;
 	*out_ptr2 = root->parent_root;
@@ -559,11 +581,22 @@ SiftStatus sift_pg_f1_create_path(void *eq, void **out_ptr, SiftErrBuf *err) {
 }
 SiftStatus sift_pg_f1_build_expression_pathkey(void *root, void *expr, uint32 operator_oid, void *relids, void **out, SiftErrBuf *err) { CF_TRY(err, *out = build_expression_pathkey(root, expr, operator_oid, relids, false)); }
 SiftStatus sift_pg_f1_truncate_pathkeys(void *root, void *rel, void *keys, void **out, SiftErrBuf *err) { CF_TRY(err, *out = truncate_useless_pathkeys(root, rel, keys)); }
-SiftStatus sift_pg_f1_index_path(void *root, void *idx, void *clauses, void *order, void *cols, void *keys, int32 dir, bool only, void *outer, double loops, void **out, SiftErrBuf *err) { CF_TRY(err, *out = create_index_path(root, idx, clauses, order, cols, keys, (ScanDirection) dir, only, outer, loops, false)); }
+SiftStatus
+sift_pg_f1_index_path(void *root, void *idx, void *clauses, void *order, void *cols, void *keys, int32 dir,
+					  bool only, void *outer, double loops, void **out, SiftErrBuf *err)
+{
+	CF_TRY(err, *out = create_index_path(root, idx, clauses, order, cols, keys, (ScanDirection) dir, only, outer,
+										 loops, false));
+}
 SiftStatus sift_pg_f1_bitmap_heap_path(void *root, void *rel, void *path, void *outer, void **out, SiftErrBuf *err) { CF_TRY(err, *out = create_bitmap_heap_path(root, rel, path, outer, 1.0, 0)); }
 SiftStatus sift_pg_f1_add_path(void *rel, void *ptr, SiftErrBuf *err) { CF_TRY(err, add_path(rel, ptr)); }
 SiftStatus sift_pg_f1_wt_begin(void *ptr2, int32 mode, void **out_ptr, SiftErrBuf *err) { CF_TRY(err, *out_ptr = (void *) sift_wt_begin(ptr2, (SiftWriteMode) mode)); }
-SiftStatus sift_pg_f1_col_merge_from(void *ptr2, void *ptr3, void *in_arr, int32 nin, int32 n_base, void **out_ptr, int32 *out_num, SiftErrBuf *err) { CF_TRY(err, *out_ptr = (void *) sift_col_merge_from(ptr2, ptr3, in_arr, nin, n_base, out_num)); }
+SiftStatus
+sift_pg_f1_col_merge_from(void *ptr2, void *ptr3, void *in_arr, int32 nin, int32 n_base, void **out_ptr,
+						  int32 *out_num, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_ptr = (void *) sift_col_merge_from(ptr2, ptr3, in_arr, nin, n_base, out_num));
+}
 SiftStatus sift_pg_f1_conn_fill_begin(void *ptr2, void *cx, uint64 br, void **out_ptr, SiftErrBuf *err) { CF_TRY(err, *out_ptr = (void *) sift_conn_fill_begin(ptr2, cx, br)); }
 SiftStatus sift_pg_f1_scan_scope_specs(void *rel, void **out_ptr, SiftErrBuf *err) { CF_TRY(err, *out_ptr = (void *) sift_scope_specs(rel)); }
 SiftStatus sift_pg_f1_wt_finish(void *wt, SiftErrBuf *err) { CF_TRY(err, (sift_wt_finish(wt))); }
@@ -578,7 +611,12 @@ SiftStatus sift_pg_f1_publish_segments(void *segs, int32 nsegs, void *ptr, SiftE
 	CF_TRY(err, F1A1Publish pub = {segs, nsegs};
 	sift_dir_update(ptr, &(SiftDirChange) {.fn = f1a1_publish_cb, .arg = &pub, .nadd = nsegs, .extra = InvalidBuffer}));
 }
-SiftStatus sift_pg_f1_col_merge_slice(void *idx, void *inputs, int32 n, uint32 slice, int32 nslices, int32 npart, int32 nmax, void *dst, SiftErrBuf *err) { CF_TRY(err, sift_col_merge_slice(idx, inputs, n, slice, nslices, npart, nmax, dst)); }
+SiftStatus
+sift_pg_f1_col_merge_slice(void *idx, void *inputs, int32 n, uint32 slice, int32 nslices, int32 npart, int32 nmax,
+						   void *dst, SiftErrBuf *err)
+{
+	CF_TRY(err, sift_col_merge_slice(idx, inputs, n, slice, nslices, npart, nmax, dst));
+}
 SiftStatus sift_pg_f1_col_merge_switch(void *idx, void *inputs, int32 n, void *dst, int32 nout, int64 start, int32 npart, SiftErrBuf *err) { CF_TRY(err, sift_col_merge_switch(idx, inputs, n, dst, nout, start, 0, npart, NULL, NULL)); }
 SiftStatus sift_pg_f1_col_merge_writer_budget(int32 workers, uint64 *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_col_merge_writer_budget(workers)); }
 SiftStatus sift_pg_f1_maint_budget(int32 parts, int32 divisor, uint64 *out, SiftErrBuf *err) { CF_TRY(err, *out = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, parts, divisor)); }
@@ -588,9 +626,27 @@ SiftStatus sift_pg_f1_scope_multiplicity(void *ptr, int32 num, void **out_ptr2, 
 	*out_value = sp && num >= 0 && num < sp->n ? sp->s[num]->max_multiplicity : 0.0);
 }
 SiftStatus sift_pg_f1_build_scan(void *heap, void *idx, void *info, void *state, double *out, SiftErrBuf *err) { CF_TRY(err, *out = table_index_build_scan(heap, idx, info, false, true, f1a1_build_cb, state, NULL)); }
-SiftStatus sift_pg_f1_build_range(void *heap, void *idx, void *info, void *state, void *scan, uint32 first, uint32 count, double *out, SiftErrBuf *err) { CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, true, false, false, first, count, f1a1_build_cb, state, scan)); }
-SiftStatus sift_pg_f1_price_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out, SiftErrBuf *err) { CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count, f1a1_price_cb, state, NULL)); }
-SiftStatus sift_pg_f1_sample_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out, SiftErrBuf *err) { CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count, f1a1_sample_cb, state, NULL)); }
+SiftStatus
+sift_pg_f1_build_range(void *heap, void *idx, void *info, void *state, void *scan, uint32 first, uint32 count,
+					   double *out, SiftErrBuf *err)
+{
+	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, true, false, false, first, count,
+													f1a1_build_cb, state, scan));
+}
+SiftStatus
+sift_pg_f1_price_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out,
+					  SiftErrBuf *err)
+{
+	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count,
+													f1a1_price_cb, state, NULL));
+}
+SiftStatus
+sift_pg_f1_sample_scan(void *heap, void *idx, void *info, void *state, uint32 first, uint32 count, double *out,
+					   SiftErrBuf *err)
+{
+	CF_TRY(err, *out = table_index_build_range_scan(heap, idx, info, false, false, false, first, count,
+													f1a1_sample_cb, state, NULL));
+}
 SiftStatus sift_pg_f1_table_beginscan_strat(void *heap, void *snapshot, uint32 st, uint32 cnt, void **out_ptr, SiftErrBuf *err) {
 	CF_TRY(err, TableScanDesc sc = table_beginscan_strat(heap, snapshot, 0, NULL, true, false);
 	heap_setscanlimits(sc, st, cnt);
@@ -693,7 +749,9 @@ SiftStatus sift_pg_f1_define_custom_enum_variable(SiftErrBuf *err) {
 		static const struct config_enum_entry opts[] = {{"auto", SIFT_BUILD_SOURCE_AUTO, false}, {"heap", SIFT_BUILD_SOURCE_HEAP, false}, {NULL, 0, false}};
 		DefineCustomEnumVariable("sift.col_build_source", "Where CREATE INDEX and REINDEX of a sift_col index take their rows from: auto or heap.", "auto prices the paths and says its choice in a NOTICE; heap always scans the heap.", &sift_col_build_source, SIFT_BUILD_SOURCE_AUTO, opts, PGC_USERSET, 0, NULL, NULL, NULL);
 #endif
-	} SIFT_HOST_CATCH(); return status;
+	}
+	SIFT_HOST_CATCH();
+	return status;
 }
 SiftStatus sift_pg_f1_scan_get_access_strategy(bool flag, void *rel, bool flag2, void *feed, uint64 btrun_sz, void **out_ptr, void **out_ptr2, SiftErrBuf *err) {
 	CF_TRY(err, BufferAccessStrategy strat = flag ? GetAccessStrategy(BAS_BULKREAD) : NULL;

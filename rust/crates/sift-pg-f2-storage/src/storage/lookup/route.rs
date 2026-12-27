@@ -42,7 +42,7 @@ use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of}
 
 use crate::f2::consts::SEC_LOOKUP_ROUTE;
 
-/// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/lookup/build.h`, 280 bytes).
+/// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/lookup/ffi.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedListBuildView {

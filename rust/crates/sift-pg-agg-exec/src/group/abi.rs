@@ -1,4 +1,4 @@
-//! C-ABI struct mirrors for `src/agg/group/int.h` (`SiftAggGroup`, `AggSet`,
+//! C-ABI struct mirrors for `src/agg/group/ffi.h` (`SiftAggGroup`, `AggSet`,
 //! `AggDistState`, `AggDictSlot`, `AggFusedGroup`, `AggDistBatch`) and their
 //! embedded C structs.
 //!
@@ -58,7 +58,7 @@ pub use crate::abi::vec::CSiftBytes;
 
 pub use crate::abi::agg::CSiftTextArena;
 
-/// C-ABI mirror of `AggDictSlot` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggDictSlot` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDictSlot {
@@ -71,7 +71,7 @@ pub struct CAggDictSlot {
     pub direct_n: u64,
 }
 
-/// C-ABI mirror of `AggCodeSlot` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggCodeSlot` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggCodeSlot {
@@ -79,7 +79,7 @@ pub struct CAggCodeSlot {
     pub hash: u64,
 }
 
-/// C-ABI mirror of `AggDistState` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggDistState` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDistState {
@@ -97,7 +97,7 @@ pub struct CAggDistState {
     pub fused_moved: *mut bool,
 }
 
-/// C-ABI mirror of `AggSet` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggSet` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggSet {
@@ -129,7 +129,7 @@ pub struct CAggSet {
     pub gid_skip: u8,
 }
 
-/// C-ABI mirror of `AggDistBatch` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggDistBatch` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDistBatch {
@@ -138,7 +138,7 @@ pub struct CAggDistBatch {
     pub row: [u16; VEC_LEN],
 }
 
-/// C-ABI mirror of `AggFusedGroup` (`src/agg/group/int.h`).
+/// C-ABI mirror of `AggFusedGroup` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggFusedGroup {
@@ -151,7 +151,7 @@ pub struct CAggFusedGroup {
     pub multi_vec: bool,
 }
 
-/// C-ABI mirror of `SiftAggGroup` (`src/agg/group/int.h`).
+/// C-ABI mirror of `SiftAggGroup` (`src/agg/group/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggGroup {

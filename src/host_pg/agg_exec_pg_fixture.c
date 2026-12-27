@@ -140,7 +140,7 @@ sift_check_record(FunctionCallInfo fc, Datum *values, bool *nulls, Datum *result
 	{
 		TupleDesc td;
 		if (get_call_result_type((FunctionCallInfo)fc, NULL, &td) != TYPEFUNC_COMPOSITE)
-			elog(ERROR, "return type must be a row type");
+			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("return type must be a row type")));
 		*result =
 			(uint64)HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(td), (Datum *)values, (bool *)nulls));
 	}
@@ -377,14 +377,6 @@ sift_check_delete(MemoryContext ctx, SiftErrBuf *err)
 	return st;
 }
 
-extern SiftStatus sift_check_switch(MemoryContext ctx, MemoryContext *old);
-SiftStatus
-sift_check_switch(MemoryContext ctx, MemoryContext *old)
-{
-	*old = MemoryContextSwitchTo(ctx);
-	return SIFT_STATUS_OK;
-}
-
 extern SiftStatus sift_check_memory(int64 *size);
 SiftStatus
 sift_check_memory(int64 *size)
@@ -522,7 +514,7 @@ sift_check_launch(int workers, uint64 coord_size, uint64 bytes, uint64 chunks, i
 		shm_toc_estimate_keys(&pcxt->estimator, 2);
 		InitializeParallelDSM(pcxt);
 		if (pcxt->seg == NULL)
-			elog(ERROR, "no shared memory for the parallel test");
+			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("no shared memory for the parallel test")));
 		sh_p = (void *)TYPEALIGN(SIFT_PAR_SHM_ALIGN,
 								 (uintptr_t)shm_toc_allocate(pcxt->toc, (Size)bytes + SIFT_PAR_SHM_ALIGN));
 		memcpy(sh_p, data, (Size)bytes);

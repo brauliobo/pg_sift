@@ -1,7 +1,7 @@
 //! Safe aggregate planning, distinct-row proof, grouping-set compilation,
 //! native aggregate validation, and path costing/dispatch (`src/agg/plan/plan.c`).
 
-/// Aggregate kinds mirrored from `src/agg/agg.h` (passed as opaque `u8` codes
+/// Aggregate kinds mirrored from `src/agg/ffi.h` (passed as opaque `u8` codes
 /// by C; only specific checked constants are compared via parameters).
 pub const NATIVE_OK: u8 = 1;
 pub const NATIVE_FAIL: u8 = 0;

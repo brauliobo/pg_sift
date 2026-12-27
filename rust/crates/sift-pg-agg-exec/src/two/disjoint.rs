@@ -444,7 +444,7 @@ pub unsafe fn two_arm_read_inner(
     Ok(arm_kind as u32)
 }
 
-/// Direct C-ABI export of `sift_two_arm_read` (`src/agg/two/plan_int.h`).
+/// Direct C-ABI export of `sift_two_arm_read` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `group` and `ispec` must be valid writable pointers.

@@ -101,7 +101,7 @@ pub use wire::{
     TierRefTail, TierRefV2, key_ok, object_key, parse_object_key, ref_key, refs_check, refs_find,
 };
 
-/// Status codes matching `enum SiftTierStatus` in `src/col/f2/tier/tier.h`.
+/// Status codes matching `enum SiftTierStatus` in `src/col/f2/tier/ffi.h`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum TierStatus {
     Arg,

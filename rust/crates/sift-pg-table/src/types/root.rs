@@ -44,7 +44,7 @@ pub struct CShmIndexMeta {
     pub vm_total_vblocks: u64,
 }
 
-/// Exact C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`).
+/// Exact C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPlanSnapshot {

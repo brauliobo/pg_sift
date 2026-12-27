@@ -26,7 +26,7 @@ use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 use sift_pg_agg_exec::abi::vec::CSiftUuid16;
 
-/// C-ABI mirror of `SiftBatchIter` (`src/agg/batch.h`).
+/// C-ABI mirror of `SiftBatchIter` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchIter {

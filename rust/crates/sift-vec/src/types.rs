@@ -301,7 +301,7 @@ impl<'a> NanMask<'a> {
     }
 }
 
-/// Per-cell tri-state matching `SIFT_CELL_STATE_*` in `src/agg/batch.h`.
+/// Per-cell tri-state matching `SIFT_CELL_STATE_*` in `src/agg/planning.h`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum CellState {

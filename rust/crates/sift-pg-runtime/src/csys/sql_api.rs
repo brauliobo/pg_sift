@@ -69,7 +69,7 @@ static AM_NAMES: [&[u8]; 6] = [
 pub use crate::crt::meta_peek::CMetaPeek;
 pub use sift_pg_f2_storage::manifest::rt_inspect::CMaintainResult;
 
-/// Exact C-ABI mirror of `SiftApiRel` in `src/core/sql/api.h`.
+/// Exact C-ABI mirror of `SiftApiRel` in `src/core/sql/inspect_ops.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CApiRel {

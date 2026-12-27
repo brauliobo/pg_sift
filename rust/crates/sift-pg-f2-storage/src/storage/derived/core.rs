@@ -82,7 +82,7 @@ pub struct SiftProjSpec {
 
 const _: () = assert!(core::mem::size_of::<SiftProjSpec>() == 268);
 
-/// C-ABI mirror of `SiftProjVisIn` in `src/col/f2/proj/overlay.h` (7 bytes).
+/// C-ABI mirror of `SiftProjVisIn` in `src/col/f2/proj/proj.h` (7 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftProjVisIn {

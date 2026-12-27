@@ -4,7 +4,7 @@
 use sift_simd::agg::f8_cmp;
 use sift_vec::VEC_WORDS;
 
-/// Predicate operator constants matching `SiftPredOp` (`src/agg/filter/eval.h`).
+/// Predicate operator constants matching `SiftPredOp` (`src/agg/filter/ffi.h`).
 pub const SPO_EQ: u32 = 0;
 pub const SPO_NE: u32 = 1;
 pub const SPO_LT: u32 = 2;

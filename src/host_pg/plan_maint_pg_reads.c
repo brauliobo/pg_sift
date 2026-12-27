@@ -33,7 +33,15 @@
 uint64 sift_pg_plan_read_datum_get_bool(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	const Const *c = p0;
-	uint64		v = c->constisnull ? 0 : c->consttype == BOOLOID ? (uint64) DatumGetBool(c->constvalue) : c->consttype == INT2OID ? (uint64) (int64) DatumGetInt16(c->constvalue) : (c->consttype == INT4OID || c->consttype == DATEOID) ? (uint64) (int64) DatumGetInt32(c->constvalue) : (c->consttype == INT8OID || c->consttype == TIMESTAMPOID || c->consttype == TIMESTAMPTZOID) ? (uint64) DatumGetInt64(c->constvalue) : c->consttype == FLOAT8OID ? (uint64) c->constvalue : 0;
+	uint64 v = c->constisnull			 ? 0
+			   : c->consttype == BOOLOID ? (uint64) DatumGetBool(c->constvalue)
+			   : c->consttype == INT2OID ? (uint64) (int64) DatumGetInt16(c->constvalue)
+			   : (c->consttype == INT4OID || c->consttype == DATEOID)
+				   ? (uint64) (int64) DatumGetInt32(c->constvalue)
+			   : (c->consttype == INT8OID || c->consttype == TIMESTAMPOID || c->consttype == TIMESTAMPTZOID)
+				   ? (uint64) DatumGetInt64(c->constvalue)
+			   : c->consttype == FLOAT8OID ? (uint64) c->constvalue
+										   : 0;
 	memcpy(o, (uint64[4]) {c->constisnull, c->consttype, (uint64) c->constvalue, v}, 32);
 	return 1;
 }
@@ -49,7 +57,11 @@ uint64 sift_pg_plan_read_opno(const void *p0, const void *p1) {
 }
 uint64 sift_pg_plan_read_varno(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[6]) {((const Var *) p0)->varno, (uint64) (int64) ((const Var *) p0)->varattno, ((const Var *) p0)->varlevelsup, ((const Var *) p0)->vartype, (uint64) (int64) ((const Var *) p0)->vartypmod, ((const Var *) p0)->varcollid}, 48);
+	memcpy(o,
+		   (uint64[6]){((const Var *) p0)->varno, (uint64) (int64) ((const Var *) p0)->varattno,
+					   ((const Var *) p0)->varlevelsup, ((const Var *) p0)->vartype,
+					   (uint64) (int64) ((const Var *) p0)->vartypmod, ((const Var *) p0)->varcollid},
+		   48);
 	return 1;
 }
 uint64 sift_pg_plan_read_paramtype(const void *p0, const void *p1) {
@@ -119,7 +131,12 @@ uint64 sift_pg_plan_read_pg_read_barrier(const void *p0) {
 uint64 sift_pg_plan_read_maxalign_3_6(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	SiftJoinParDsm *dsm = (SiftJoinParDsm *) p0;
-	memcpy(o, (uint64[10]) {dsm->nparticipants, dsm->buf_cap, dsm->buf_used, dsm->rec_count, (uintptr_t) &dsm->buf_used, (uintptr_t) &dsm->rec_count, (uintptr_t) &dsm->build_rows.value, (uintptr_t) &dsm->peak_bytes.value, (uintptr_t) &dsm->partitions.value, MAXALIGN(sizeof(SiftJoinParDsm))}, 80);
+	memcpy(o,
+		   (uint64[10]){dsm->nparticipants, dsm->buf_cap, dsm->buf_used, dsm->rec_count, (uintptr_t) &dsm->buf_used,
+						(uintptr_t) &dsm->rec_count, (uintptr_t) &dsm->build_rows.value,
+						(uintptr_t) &dsm->peak_bytes.value, (uintptr_t) &dsm->partitions.value,
+						MAXALIGN(sizeof(SiftJoinParDsm))},
+		   80);
 	return IsParallelWorker();
 }
 uint64 sift_pg_plan_read_pg_atomic_fetch_add_u32(const void *p0, const void *p1) {
@@ -131,7 +148,11 @@ uint64 sift_pg_plan_read_pg_atomic_fetch_add_u32(const void *p0, const void *p1)
 }
 uint64 sift_pg_plan_read_pg_atomic_read_u64(const void *p0, const void *p1) {
 	SiftJoinParDsm *dsm = (SiftJoinParDsm *) p0;
-	*(SiftGraceStats *) p1 = (SiftGraceStats) {.build_rows = pg_atomic_read_u64(&dsm->build_rows), .probe_rows = pg_atomic_read_u64(&dsm->probe_rows), .spilled_bytes = pg_atomic_read_u64(&dsm->spilled_bytes), .peak_bytes = pg_atomic_read_u64(&dsm->peak_bytes), .partitions = pg_atomic_read_u32(&dsm->partitions)};
+	*(SiftGraceStats *) p1 = (SiftGraceStats){.build_rows = pg_atomic_read_u64(&dsm->build_rows),
+											  .probe_rows = pg_atomic_read_u64(&dsm->probe_rows),
+											  .spilled_bytes = pg_atomic_read_u64(&dsm->spilled_bytes),
+											  .peak_bytes = pg_atomic_read_u64(&dsm->peak_bytes),
+											  .partitions = pg_atomic_read_u32(&dsm->partitions)};
 	return pg_atomic_read_u32(&dsm->workers);
 }
 uint64 sift_pg_plan_read_pg_atomic_fetch_add_u32_3_9(const void *p0) {

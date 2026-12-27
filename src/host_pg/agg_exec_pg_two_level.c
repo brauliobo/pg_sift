@@ -684,6 +684,7 @@ sift_two_pg_scan(void **arg0, List *arg1, List *arg2, void *arg3, void *arg4, Li
 		CustomPath *best = (CustomPath *)(*arg0);
 		CustomScan *cs = makeNode(CustomScan);
 		List *rest = (List *)arg5;
+		SIFT_INVARIANT(list_length(best->custom_private) >= 3, "incomplete two-level path");
 		{
 			cs->scan.plan.targetlist = (List *)arg1;
 			cs->flags = best->flags;
@@ -731,10 +732,12 @@ sift_two_pg_notnull(bool *flag0, PlannerInfo *arg0, Node *arg1, SiftErrBuf *err)
 	{
 		PlannerInfo *sub = (PlannerInfo *)arg0;
 		const Var *v = tgv_row_col((Node *)arg1);
-		const RelOptInfo *rel = (v && v->varno >= 1 && v->varno < sub->simple_rel_array_size)
-									? sub->simple_rel_array[v->varno]
-									: NULL;
-		(*flag0) = rel && rel->reloptkind == RELOPT_BASEREL && tgv_var_notnull(rel, v);
+		*flag0 = false;
+		if (v && v->varno >= 1 && v->varno < sub->simple_rel_array_size)
+		{
+			const RelOptInfo *rel = sub->simple_rel_array[v->varno];
+			*flag0 = rel != NULL && rel->reloptkind == RELOPT_BASEREL && tgv_var_notnull(rel, v);
+		}
 	}
 	SIFT_HOST_CATCH();
 	return st;

@@ -26,6 +26,12 @@ typedef struct SiftScopeDeltaStats
 	bool		clean;			/* no part has a deletion vector: the cube of the key was returned as it is */
 } SiftScopeDeltaStats;
 
-typedef struct SiftScopeNewPart { uint64 part_gen; uint32 ngranules; uint64 part_id; uint32 phys_first; } SiftScopeNewPart;
+typedef struct SiftScopeNewPart
+{
+	uint64 part_gen;
+	uint32 ngranules;
+	uint64 part_id;
+	uint32 phys_first;
+} SiftScopeNewPart;
 
 #endif							/* SIFT_COL_SCOPE_META_REFRESH_H */

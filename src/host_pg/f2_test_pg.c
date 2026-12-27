@@ -321,7 +321,17 @@ f2t_host_exec(int32 op, F2tCall *c)
 		sift_col_meta_set_probed(rel, c->u[0], (TransactionId) c->u[1]);
 	else if (op == 45)
 	{
-		SiftManifestEdit ed = {.part_id = c->u[0], .key_lo = (const uint8 *) c->p[1], .drop_gens = (const uint64 *) c->p[2], .ndrop = (int) c->i[0], .add_parts = (const SiftPartDesc *) c->p[3], .nadd = (int) c->i[1], .key_sig = (uint32) c->u[1], .release = (const SiftExtent *) c->p[4], .nrelease = (int) c->i[2], .update_scopes = (const SiftManifestScopeRef *) c->p[5], .nupdate_scopes = (int) c->i[3]};
+		SiftManifestEdit ed = {.part_id = c->u[0],
+							   .key_lo = (const uint8 *) c->p[1],
+							   .drop_gens = (const uint64 *) c->p[2],
+							   .ndrop = (int) c->i[0],
+							   .add_parts = (const SiftPartDesc *) c->p[3],
+							   .nadd = (int) c->i[1],
+							   .key_sig = (uint32) c->u[1],
+							   .release = (const SiftExtent *) c->p[4],
+							   .nrelease = (int) c->i[2],
+							   .update_scopes = (const SiftManifestScopeRef *) c->p[5],
+							   .nupdate_scopes = (int) c->i[3]};
 		c->u[0] = sift_manifest_commit(rel, &ed);
 	}
 	else if (op == 46)

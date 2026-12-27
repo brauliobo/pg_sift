@@ -14,6 +14,7 @@ bm25/bridge/host_try.h
 bm25/bridge/int.h
 bm25/dict/dict.h
 bm25/eval/int.h
+bm25/eval/match.h
 bm25/hitspill.h
 bm25/kernels/kernels.h
 bm25/merge/merge.h

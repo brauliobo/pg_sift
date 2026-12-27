@@ -26,7 +26,7 @@ use super::host_err_from_buf;
 use super::ops::SiftCompactLineageGranC;
 use super::soa_pack::SiftPreaggSketchSpec;
 
-/// C-ABI mirror of `SiftPreaggMergeDicts` in `src/col/f2/preagg/merge.h`.
+/// C-ABI mirror of `SiftPreaggMergeDicts` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggMergeDictsC {
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     Ok(())
 }
 
-/// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/compact/lineage.h` (40 bytes).
+/// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/compact/compact.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCompactLineageSrcC {

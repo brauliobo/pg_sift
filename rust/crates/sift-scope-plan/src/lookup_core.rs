@@ -3,13 +3,13 @@
 
 use crate::dim_core::{LayoutDimDesc, SLDIM_DICT, SLDIM_INT, find_layout_dim};
 
-/// `ScopeLookupKeyKind` ordinals (`src/agg/scope/lookup.h`).
+/// `ScopeLookupKeyKind` ordinals (`src/agg/scope/ffi.h`).
 pub const LKEY_DIM_INT: u8 = 0;
 pub const LKEY_DIM_DICT: u8 = 1;
 pub const LKEY_MAP_KEY: u8 = 2;
 pub const LKEY_MEMBER: u8 = 3;
 
-/// `SCOPE_LOOKUP_MAX_KEYS` (`src/agg/scope/lookup.h`).
+/// `SCOPE_LOOKUP_MAX_KEYS` (`src/agg/scope/ffi.h`).
 pub const LOOKUP_MAX_KEYS: usize = 8;
 
 /// PG type OIDs (`catalog/pg_type_d.h`).
@@ -21,9 +21,9 @@ const OID_TEXT: u32 = 25;
 const OID_VARCHAR: u32 = 1043;
 
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
-/// `SCOPE_FCLAUSE_DIST_DIM` (`src/agg/scope/scope.h`).
+/// `SCOPE_FCLAUSE_DIST_DIM` (`src/agg/scope/ffi.h`).
 const FCLAUSE_DIST_DIM: i32 = 0x0400;
-/// `SCOPE_GRAIN_MONTH` (`src/agg/scope/ext.h`).
+/// `SCOPE_GRAIN_MONTH` (`src/agg/scope/ffi.h`).
 const GRAIN_MONTH: u8 = 0;
 
 #[inline]

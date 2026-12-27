@@ -108,10 +108,10 @@ pub struct CCdScanInfo {
     pub _pad1: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
+/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
-/// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`).
+/// C-ABI prefix mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPlanSnapshotPrefix {

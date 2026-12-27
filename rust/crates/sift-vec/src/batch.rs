@@ -1,6 +1,6 @@
 //! Batch selection vectors, `BatchCol::ElidedByZoneProof` safety, and RAII filter-proof guards.
 //!
-//! Mirrors `src/agg/batch.h` and `SiftBatchSel` in `src/agg/vec.h`, plus the
+//! Mirrors `src/agg/planning.h` and `SiftBatchSel` in `src/agg/vec.h`, plus the
 //! structural safety upgrades eliminating `arms_sink()` NULL derefs on zone-elided
 //! `FILTER` columns (`d0c3b6e4a4`).
 

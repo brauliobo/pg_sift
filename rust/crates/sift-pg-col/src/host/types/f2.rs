@@ -86,7 +86,7 @@ pub struct CPairBtreeCand {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftDynConfig` in `src/col/shred/dyn.h`.
+/// C-ABI mirror of `SiftDynConfig` in `src/col/shred/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDynConfig {

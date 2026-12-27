@@ -7,7 +7,7 @@ use sift_abi::pg::INT2OID;
 use sift_abi::pg::INT4OID;
 pub const VEC_I32: u32 = 1;
 
-/// Order-preserving `f64 -> i64` bijection matching `sift_f64_order_i64` (`src/agg/topn/tourn.h`).
+/// Order-preserving `f64 -> i64` bijection matching `sift_f64_order_i64` (`src/agg/topn/ffi.h`).
 #[inline]
 #[must_use]
 pub fn f64_order_i64(d: f64) -> i64 {

@@ -5,7 +5,7 @@ use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 const AGGGEN_GROUP_BYTES: f64 = 128.0;
 const GEN_TMP_ROW_BYTES: usize = 1 << 20;
 
-/// C-ABI mirror of `PctF8Rec` (`src/agg/gen/sort.h`).
+/// C-ABI mirror of `PctF8Rec` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPctF8Rec {

@@ -47,7 +47,7 @@ pub use crate::plan::join::pg_leaf::CSiftAggFoundStats;
 #[allow(unused_imports)]
 pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
 
-/// C-ABI mirror of `SiftAggStarRun` (`src/agg/star/run_int.h`).
+/// C-ABI mirror of `SiftAggStarRun` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggStarRun {

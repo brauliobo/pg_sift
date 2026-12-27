@@ -421,7 +421,7 @@ fn read_chunk_table(
 }
 
 // ============================================================================
-// F1 Table `DLTA` Write Buffer (`src/table/f1/table.h`) & `WBUFKEY` (minor 55)
+// F1 Table `DLTA` Write Buffer (`src/table/f1/ffi.h`) & `WBUFKEY` (minor 55)
 // ============================================================================
 
 /// `DLTA` magic for Format 1 `sift_table` write buffers (`0x444C5441`).

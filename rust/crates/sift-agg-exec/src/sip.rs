@@ -1,6 +1,6 @@
 //! Sideways Information Passing (`SipFilter`, `SipProbeState`, `SipExecEngine`).
 //!
-//! Mirrors `src/agg/sip.h`, `src/agg/sip.c`, and `src/agg/sip_exec.c`:
+//! Mirrors `src/agg/planning.h`, `src/agg/sip.c`, and `src/agg/sip_exec.c`:
 //! - Exact sorted key set up to `SIP_EXACT_MAX = 64` (0% false positives, bisected on zones)
 //! - Min/max integer key range pruning on granules (`probe_granule`)
 //! - Runtime Split-Block Bloom Filter (`sift_sketches::Sbbf`) with FPR cap (`0.30`)

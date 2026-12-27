@@ -74,7 +74,7 @@ pub struct CSiftAggParWorkerStats {
     pub pad: [u64; 9],
 }
 
-/// C-ABI mirror of `SiftAggParSummary` (`src/agg/par/node.h`).
+/// C-ABI mirror of `SiftAggParSummary` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggParSummary {

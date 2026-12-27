@@ -7,7 +7,7 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, NUMERICOID};
 
-/// `TwoArmRead` discriminants matching `src/agg/two/plan_int.h`.
+/// `TwoArmRead` discriminants matching `src/agg/two/ffi.h`.
 pub const ARM_READ_PG: u32 = 0;
 pub const ARM_READ_SCOPE: u32 = 1;
 pub const ARM_READ_STORED: u32 = 2;

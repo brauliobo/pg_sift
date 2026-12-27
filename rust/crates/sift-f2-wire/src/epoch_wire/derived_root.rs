@@ -12,7 +12,7 @@ use crate::epoch_wire::{
 };
 
 // ---------------------------------------------------------------------------
-// Derived Directory V0..V4 Headers (`src/col/f2/derived/ledger_dir_int.h`)
+// Derived Directory V0..V4 Headers (`src/col/f2/derived/ffi.h`)
 // ---------------------------------------------------------------------------
 
 /// 64-byte derived granule directory page header (`GranuleDirPage` prefix before `entries[]`).

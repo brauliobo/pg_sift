@@ -2,7 +2,7 @@
 
 use core::ffi::c_void;
 
-/// C-ABI mirror of `SiftSourceParState` (`src/agg/batch_source.h`, 40 bytes).
+/// C-ABI mirror of `SiftSourceParState` (`src/agg/planning.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSourceParState {

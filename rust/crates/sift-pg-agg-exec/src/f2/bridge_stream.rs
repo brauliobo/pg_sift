@@ -1,7 +1,7 @@
 //! Live C-ABI exports for:
 //! - `src/col/f2/scan/bridge_core.h`, replacing `src/col/f2/scan/bridge_core.c` (60 LOC)
-//! - `src/col/f2/scan/stream.h`, replacing `src/col/f2/scan/stream.c` (98 LOC)
-//! - `src/col/f2/sink/ext_int.h` NaN helpers, replacing `src/col/f2/sink/ext_nan.c` (31 LOC)
+//! - `src/col/f2/scan/int.h`, replacing `src/col/f2/scan/stream.c` (98 LOC)
+//! - `src/col/f2/ffi.h` NaN helpers, replacing `src/col/f2/sink/ext_nan.c` (31 LOC)
 
 use crate::pg::externs::work_mem;
 use core::ffi::{c_int, c_void};
@@ -50,7 +50,7 @@ struct CF2Scan {
     _pad2: [u8; 3192],
 }
 
-/// C-ABI mirror of `struct SiftF2Pull` (`src/col/f2/sink/ext_int.h`, size 6048).
+/// C-ABI mirror of `struct SiftF2Pull` (`src/col/f2/ffi.h`, size 6048).
 #[repr(C)]
 struct CSiftF2Pull {
     _pad0: [u8; 5880],

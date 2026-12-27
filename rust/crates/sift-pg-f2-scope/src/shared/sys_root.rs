@@ -4,7 +4,7 @@ pub use sift_pg_f2_storage::host::DListNode;
 
 pub use sift_pg_f2_storage::host::DListHead;
 
-/// Two-queue pinned/eligible LRU (`src/core/cache_lru.h` `SiftPinLru`).
+/// Two-queue pinned/eligible LRU (`src/core/runtime.h` `SiftPinLru`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftPinLru {

@@ -1,7 +1,7 @@
 //! Format 2.0–2.5 on-disk wire structures, constants, little-endian codecs,
 //! and compile-time size/offset parity assertions matching C `StaticAssertDecl`
-//! in `src/col/f2/meta.h`, `src/core/f2/manifest/*.h`, `src/core/f2/tier.h`,
-//! and `src/core/f2/col_delta_anchor.h`.
+//! in `src/col/f2/meta.h`, `src/core/f2/manifest/*.h`, `src/core/f2/meta.h`,
+//! and `src/core/f2/meta.h`.
 
 use core::mem::{offset_of, size_of};
 pub use sift_abi::format::{

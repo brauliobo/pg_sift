@@ -48,7 +48,7 @@ pub use crate::f2::consts::{SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES};
 pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
-/// C-ABI mirror of `TailItem` (`src/col/f2/tail_int.h`).
+/// C-ABI mirror of `TailItem` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailItem {
@@ -79,7 +79,7 @@ impl Default for CTailItem {
     }
 }
 
-/// C-ABI mirror of `SiftTailPart` (`src/col/f2/tail_plan.h`).
+/// C-ABI mirror of `SiftTailPart` (`src/col/f2/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailPart {
@@ -117,7 +117,7 @@ impl CTailPart {
     }
 }
 
-/// C-ABI mirror of `TailResume` (`src/col/f2/tail_int.h`).
+/// C-ABI mirror of `TailResume` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailResume {
@@ -135,7 +135,7 @@ pub struct CTailResume {
     pub prepared: u64,
 }
 
-/// C-ABI mirror of `TailList` (`src/col/f2/tail_int.h`).
+/// C-ABI mirror of `TailList` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTailList {
@@ -146,7 +146,7 @@ pub struct CTailList {
     pub nparts: c_int,
 }
 
-/// C-ABI mirror of `Tail` (`src/col/f2/tail_int.h`).
+/// C-ABI mirror of `Tail` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTail {

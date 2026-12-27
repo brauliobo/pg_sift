@@ -97,7 +97,7 @@ pub(crate) const PG_INFO: c_int = 17;
 
 pub use sift_pg_table::types::CSiftTailShrinkResult;
 
-/// C-ABI mirror of `SiftColDeltaAnchor` (`src/core/f2/col_delta_anchor.h`, 32 bytes).
+/// C-ABI mirror of `SiftColDeltaAnchor` (`src/core/f2/meta.h`, 32 bytes).
 pub use crate::host::CSiftColDeltaAnchor;
 
 pub(crate) use crate::host::CSiftColDeltaGc;

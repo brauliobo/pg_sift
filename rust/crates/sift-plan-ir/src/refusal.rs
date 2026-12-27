@@ -1,9 +1,9 @@
-//! Refusal registry (all 25 slugs from `src/agg/refuse.h`), priority-ranked
+//! Refusal registry (all 25 slugs from `src/agg/planning.h`), priority-ranked
 //! refusal tracking, and `EXPLAIN (SIFT)` report rendering.
 
 use std::fmt::Write as _;
 
-/// All 25 refusal slugs matching `SIFT_AGG_REFUSALS` in `src/agg/refuse.h`.
+/// All 25 refusal slugs matching `SIFT_AGG_REFUSALS` in `src/agg/planning.h`.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub enum RefusalSlug {
     Other,

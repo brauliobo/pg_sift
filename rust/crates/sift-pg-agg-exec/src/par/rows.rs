@@ -44,7 +44,7 @@ type EmitFn = unsafe extern "C" fn(arg: *mut c_void, row: *const CSiftParRowsRow
 type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftParTopK) -> bool;
 
-/// C-ABI mirror of `SiftParTopK` (`src/core/par/topk.h`, size 80).
+/// C-ABI mirror of `SiftParTopK` (`src/core/par/portable.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParTopK {
@@ -101,7 +101,7 @@ pub struct CSiftParRowsRow {
     pub isnull: [bool; SIFT_PAR_ROWS_MAX_KEYS],
 }
 
-/// C-ABI mirror of `SiftParOps` (`src/core/par/morsel.h`, size 88).
+/// C-ABI mirror of `SiftParOps` (`src/core/par/ffi.h`, size 88).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParOps {

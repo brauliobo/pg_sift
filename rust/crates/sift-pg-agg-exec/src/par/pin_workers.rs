@@ -72,7 +72,7 @@ pub struct CSiftTsShapeFull {
     pub gs: CSiftParGroupSpec,
 }
 
-/// C-ABI mirror of `SiftUnSlot` (`src/agg/par/unnest.h`).
+/// C-ABI mirror of `SiftUnSlot` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftUnSlot {
@@ -112,7 +112,7 @@ unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
 
 #[inline]
 pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    // SAFETY: mirrors `sift_arena_alloc` in `src/core/par/arena.h`.
+    // SAFETY: mirrors `sift_arena_alloc` in `src/core/par/portable.h`.
     unsafe {
         let ar = &mut *a;
         let addr = (ar.base as usize).wrapping_add(ar.used);
@@ -132,7 +132,7 @@ pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8
 
 /* ---- 1. Direct exports for star & unnest shapes / pair expansion ---- */
 
-/// Direct C-ABI export of `sift_par_star_shape` (`src/agg/par/star.h`).
+/// Direct C-ABI export of `sift_par_star_shape` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `sp` and `sh` must point to valid structs.
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_par_star_shape(
     }
 }
 
-/// Direct C-ABI export of `sift_par_unnest_shape` (`src/agg/par/unnest.h`).
+/// Direct C-ABI export of `sift_par_unnest_shape` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `spec` and `sh` must point to valid structs.
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
     }
 }
 
-/// Direct C-ABI export of `sift_un_slot_pairs` (`src/agg/par/unnest.h`).
+/// Direct C-ABI export of `sift_un_slot_pairs` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `p` and `sl` must be valid; `halt` may be null.

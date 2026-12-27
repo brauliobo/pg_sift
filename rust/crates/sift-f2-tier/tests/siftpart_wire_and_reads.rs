@@ -64,7 +64,7 @@ fn synthetic_stream_and_ranges(nranges: usize, range_len: u32) -> (Vec<u8>, Vec<
 
 #[test]
 fn wire_sizes_and_trdr_page_roundtrip() -> TierResult<()> {
-    // Exact C ABI wire sizes matching src/core/f2/tier.h and src/col/f2/tier/tier.h.
+    // Exact C ABI wire sizes matching src/core/f2/meta.h and src/col/f2/tier/tier.h.
     assert_eq!(TierRefV2::WIRE_SIZE, 24);
     assert_eq!(TierPartRef::WIRE_SIZE, 96);
     assert_eq!(SIFT_TIERDIR_CAP, 84);

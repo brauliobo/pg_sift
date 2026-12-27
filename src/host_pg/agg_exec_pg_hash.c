@@ -1,5 +1,6 @@
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
 #include "postgres.h"
+#include "core/pg/memory.h"
 #ifdef SIFT_TESTING
 #include "core/test_phase.h"
 #endif
@@ -259,7 +260,7 @@ sift_pg_th_spill_row(void *ptr0, void *ptr1, SiftErrBuf *err)
 			sz = add_size(sz, datumEstimateSpace(r->key[k], r->isnull[k], h->key_byval[k], h->key_len[k]));
 		if (sz > h->record_cap)
 		{
-			h->record = h->record ? repalloc_huge(h->record, sz) : MemoryContextAllocHuge(h->cx, sz);
+			h->record = sift_pg_resize_huge(h->cx, h->record, sz);
 			h->record_cap = sz;
 		}
 		{

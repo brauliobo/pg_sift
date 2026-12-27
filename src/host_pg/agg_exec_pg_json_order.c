@@ -31,8 +31,22 @@
 #include "core/shm/budget.h"
 #include "host_pg/ffi_pg.h"
 
-static int jcol_read_c(const AggPlan *p, const SiftAggCol *c) { return sift_agg_json_check_safe(p, c) ? -1 : c->jmember > 0 ? SIFT_AGG_JVIRT_SPAN + sift_agg_col_input_attno(c) - SIFT_AGG_JMEMBER_VATT : (c->jleaf > 0 && !c->jtype && (c->jint || c->jsonb_cast || c->typid == FLOAT8OID) ? c->jleaf : -1); }
-static int jvatt_read_c(const AggPlan *p, int att) { return sift_agg_vatt_is_member(att) ? (sift_agg_json_check_vatt_safe(p, att) ? -1 : SIFT_AGG_JVIRT_SPAN + att - SIFT_AGG_JMEMBER_VATT) : sift_agg_vatt_raises(att) ? (sift_agg_json_check_vatt_safe(p, att) ? -1 : sift_agg_vatt_leaf(att)) : -1; }
+static int
+jcol_read_c(const AggPlan *p, const SiftAggCol *c)
+{
+	return sift_agg_json_check_safe(p, c) ? -1
+		   : c->jmember > 0
+			   ? SIFT_AGG_JVIRT_SPAN + sift_agg_col_input_attno(c) - SIFT_AGG_JMEMBER_VATT
+			   : (c->jleaf > 0 && !c->jtype && (c->jint || c->jsonb_cast || c->typid == FLOAT8OID) ? c->jleaf : -1);
+}
+static int
+jvatt_read_c(const AggPlan *p, int att)
+{
+	return sift_agg_vatt_is_member(att)
+			   ? (sift_agg_json_check_vatt_safe(p, att) ? -1 : SIFT_AGG_JVIRT_SPAN + att - SIFT_AGG_JMEMBER_VATT)
+		   : sift_agg_vatt_raises(att) ? (sift_agg_json_check_vatt_safe(p, att) ? -1 : sift_agg_vatt_leaf(att))
+									   : -1;
+}
 
 extern uint64 sift_json_order_spec(const AggPlan *p);
 

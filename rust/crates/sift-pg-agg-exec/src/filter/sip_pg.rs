@@ -29,7 +29,7 @@ use sift_abi::pg::VARCHAROID;
 
 use crate::filter::sip::{CSiftSipProbeState, CSiftSipStats};
 
-/// C-ABI mirror of `SiftAggBatch` (`src/agg/batch_source.h`, 48 bytes).
+/// C-ABI mirror of `SiftAggBatch` (`src/agg/planning.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SipBatch {

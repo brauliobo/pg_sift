@@ -11,7 +11,7 @@ pub const SIFT_AT_IN: i32 = 6;
 /// `SIFT_AT_NOT_IN` (`src/bm25/attr.h`).
 pub const SIFT_AT_NOT_IN: i32 = 7;
 
-/// `SIFT_MODE_UNORDERED` / `RANKED` / `COUNT` (`src/bm25/planner/planner.h`).
+/// `SIFT_MODE_UNORDERED` / `RANKED` / `COUNT` (`src/bm25/ffi.h`).
 pub const SIFT_MODE_UNORDERED: i32 = 0;
 pub const SIFT_MODE_RANKED: i32 = 1;
 pub const SIFT_MODE_COUNT: i32 = 2;
@@ -19,7 +19,7 @@ pub const SIFT_MODE_COUNT: i32 = 2;
 /// `SIFT_HYB_BM25_TO_COL` (`src/agg/hybrid/hybrid.h`).
 pub const SIFT_HYB_BM25_TO_COL: i32 = 2;
 
-/// `SIFT_RETURNING_SCORE` prefix (`src/bm25/planner/planner.h`).
+/// `SIFT_RETURNING_SCORE` prefix (`src/bm25/ffi.h`).
 pub const SIFT_RETURNING_SCORE_PREFIX: &[u8] = b"sift_returning_score_";
 
 /// `KEYED_INITIAL_ROWS` (`src/bm25/cscan/cscan.c`).

@@ -53,7 +53,7 @@ pub use crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS;
 pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 
-/// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/scope/int.h`).
+/// C-ABI mirror of `SiftScopeJoinKeys` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeJoinKeys {
@@ -61,7 +61,7 @@ pub struct CSiftScopeJoinKeys {
     pub keys: *mut i64,
 }
 
-/// C-ABI mirror of `SiftScopeFilterExec` (`src/col/f2/agg/scope/int.h`).
+/// C-ABI mirror of `SiftScopeFilterExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeFilterExec {
@@ -70,7 +70,7 @@ pub struct CSiftScopeFilterExec {
     pub set: SiftScopeDimSetC,
 }
 
-/// C-ABI mirror of `SiftScopeDimExec` (`src/col/f2/agg/scope/int.h`).
+/// C-ABI mirror of `SiftScopeDimExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeDimExec {
@@ -78,7 +78,7 @@ pub struct CSiftScopeDimExec {
     pub filters: *mut CSiftScopeFilterExec,
 }
 
-/// C-ABI mirror of `SiftScopeJoinExt` (`src/col/f2/agg/scope/topn_ext.h`).
+/// C-ABI mirror of `SiftScopeJoinExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeJoinExt {
@@ -95,7 +95,7 @@ pub struct CSiftScopeJoinExt {
     pub filter_nulls: *mut bool,
 }
 
-/// C-ABI mirror of `SiftScopeDimGroupExec` (`src/col/f2/agg/scope/topn_ext.h`).
+/// C-ABI mirror of `SiftScopeDimGroupExec` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeDimGroupExec {
@@ -108,7 +108,7 @@ pub struct CSiftScopeDimGroupExec {
     pub null_isnull: bool,
 }
 
-/// C-ABI mirror of `SiftScopeDerivedInput` (`src/col/f2/agg/scope/topn_ext.h`).
+/// C-ABI mirror of `SiftScopeDerivedInput` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct CSiftScopeDerivedInput {
@@ -118,7 +118,7 @@ pub struct CSiftScopeDerivedInput {
     pub in_collid: Oid,
 }
 
-/// C-ABI mirror of `SiftScopeDerivedDim` (`src/col/f2/agg/scope/topn_ext.h`).
+/// C-ABI mirror of `SiftScopeDerivedDim` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeDerivedDim {
@@ -129,7 +129,7 @@ pub struct CSiftScopeDerivedDim {
     pub inputs: *mut CSiftScopeDerivedInput,
 }
 
-/// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/scope/topn_ext.h`).
+/// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftScopeDimExt {

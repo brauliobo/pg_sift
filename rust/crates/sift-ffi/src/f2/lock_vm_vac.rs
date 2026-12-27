@@ -182,7 +182,7 @@ pub struct CVmPartial {
 
 const _: () = assert!(size_of::<CVmPartial>() == 12);
 
-/// C-ABI `SiftVmClearRange` matching `src/table/f2/vm/vm.h` (8 bytes).
+/// C-ABI `SiftVmClearRange` matching `src/table/f2/ffi.h` (8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftVmClearRange {

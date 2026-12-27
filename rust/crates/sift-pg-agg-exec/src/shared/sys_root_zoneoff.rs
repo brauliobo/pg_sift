@@ -4,7 +4,7 @@ use core::ffi::c_int;
 use core::ffi::c_void;
 use sift_abi::HostMemCtx;
 
-/// Piecewise-constant timezone offset cache (`src/core/zoneoff.h` `ZoneOff`).
+/// Piecewise-constant timezone offset cache (`src/core/ffi.h` `ZoneOff`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct ZoneOff {

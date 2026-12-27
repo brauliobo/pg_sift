@@ -1,5 +1,5 @@
 //! Execution statistics and telemetry counters shared across `sift-agg-exec`
-//! operators and `EXPLAIN (ANALYZE)` formatting (`src/agg/stats.h`, `src/agg/engine.h`).
+//! operators and `EXPLAIN (ANALYZE)` formatting (`src/agg/ffi.h`, `src/agg/engine.h`).
 
 /// Reason a batch required heap visibility vetting (`SiftVetWhy`).
 #[repr(u8)]

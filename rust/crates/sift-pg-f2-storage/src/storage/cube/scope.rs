@@ -60,7 +60,7 @@ pub unsafe fn sift_scope_spans_valid(
 // 2. scope/route_part.c (`sift_scope_router_*`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftScopeReadMask` in `src/col/f2/cube/mask.h` (24 bytes).
+/// C-ABI mirror of `SiftScopeReadMask` in `src/col/f2/cube/list_cube.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeReadMask {

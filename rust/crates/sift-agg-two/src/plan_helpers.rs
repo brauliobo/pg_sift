@@ -9,7 +9,7 @@ use sift_abi::agg::SIFT_VEC_LEN;
 const SIFT_AGG_SLOT64_SIZE: f64 = 64.0;
 const AGG_ACC_SIZE: f64 = 24.0;
 
-// SiftTwoBinOp codes (`src/agg/unnest/cells.h`)
+// SiftTwoBinOp codes (`src/agg/unnest/ffi.h`)
 const STWO_BOP_LT: u8 = 2;
 const STWO_BOP_LE: u8 = 3;
 const STWO_BOP_EQ: u8 = 4;

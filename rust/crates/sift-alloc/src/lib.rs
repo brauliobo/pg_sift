@@ -1,7 +1,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-//! Tier 1 scratch arena and memory budget primitives mirroring `src/core/par/arena.h`
+//! Tier 1 scratch arena and memory budget primitives mirroring `src/core/par/portable.h`
 //! and `src/core/memtrack.h`.
 
 use core::fmt;

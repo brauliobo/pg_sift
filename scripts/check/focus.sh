@@ -126,7 +126,7 @@ def check(root, tables, pins, moved):
             path, _, fn = token.partition(":")
             orig_path = path
             path = renamed.get(path, path)
-            if orig_path in retired or path in retired:
+            if orig_path.endswith(".c") and (orig_path in retired or path in retired):
                 continue
             got = parse(path)
             if not fn and got or got and fn in got[0] or fn and in_split(path, fn):
@@ -189,11 +189,15 @@ if mode == "--selftest":
         os.makedirs(d + "/test/sql")
         open(d + "/test/sql/t7.sql", "w").write("CREATE INDEX i ON t USING sift_col (a);\n")
         open(d + "/test/sql/t8.sql", "w").write("SELECT 1;\n")
+        os.makedirs(d + "/scripts/check")
+        open(d + "/scripts/check/retired-c-sources.list", "w").write("src/a/retired.c\nsrc/a/old.h\n")
+        open(d + "/scripts/focus/t9.tsv", "w").write("t9\tsrc/a/old.h:deleted src/a/retired.c:kept\n")
         found = run(d)
         got = {(t, w) for (_, t, w) in found}
         assert {f for (f, t, _) in found if t == "row"} == {"t3.tsv", "t4.tsv", "a/t6.tsv"}, "the rows to write differently are t3 (unsorted), t4 (no LF) and t6 (not named after its folder)"
         assert {f for (f, t, _) in found if t == "empty"} == {"t7.tsv"}, "the empty row told is t7's (it builds a sift index), not t8's"
-        want = {("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"),
+        want = {("src/a/old.h:deleted", "is not a file of src/"),
+                ("src/a/one.c:moved_here", "is defined in src/a/two.c"), ("src/a/missing.c:kept", "is not a file of src/"), ("src/a/gone.c", "is not a file of src/"),
                 ("empty", "names no function: `affected --focus` never runs the test"), ("row", "is not one LF-ended line NAME<TAB>tokens, sorted and unique, as scripts/ci/focus-merge.py writes it")}
         if got != want:
             print("check-focus: selftest: got %s, want %s" % (sorted(got), sorted(want)), file=sys.stderr)

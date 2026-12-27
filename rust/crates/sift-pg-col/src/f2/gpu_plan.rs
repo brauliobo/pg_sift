@@ -4,7 +4,7 @@
 //! mask combination, zone range folding, width estimation, descriptor-table
 //! signature folding (`SiftVkTabKey`), granule chunk loading/unloading, and
 //! plan lifecycle live in Rust; PG pin/part/VM/col-delta/lazy-granule calls
-//! go through `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/gpu/gpu_pg.c`.
+//! go through `SIFT_HOST_TRY`-guarded hooks.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};

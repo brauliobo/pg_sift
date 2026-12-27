@@ -1,5 +1,5 @@
 //! Verified `#[repr(C)]` ABI mirrors for Sift's own scope planner & executor structs
-//! (`src/agg/scope/scope.h`, `src/agg/scope/lookup.h`, `src/col/scope/scope.h`,
+//! (`src/agg/scope/ffi.h`, `src/agg/scope/ffi.h`, `src/col/scope/ffi.h`,
 //! `src/core/store/ops.h`).
 //!
 //! Every struct size, alignment, and field offset is verified by `scripts/check/rust-abi.py`.
@@ -86,7 +86,7 @@ pub struct CSiftScopeLayout {
     pub list_cubes: [CSiftScopeLayoutListCube; SCOPE_LAYOUT_LIST_CUBES],
 }
 
-/// C-ABI mirror of `SiftScopeLeg` (`src/col/scope/scope.h`).
+/// C-ABI mirror of `SiftScopeLeg` (`src/col/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeLeg {
@@ -102,7 +102,7 @@ pub struct CSiftScopeLeg {
     pub via_pred: *mut c_void,
 }
 
-/// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeListCubeFilter` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeListCubeFilter {
@@ -112,7 +112,7 @@ pub struct CScopeListCubeFilter {
     pub val_idx: i16,
 }
 
-/// C-ABI mirror of `ScopeDimFilter` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeDimFilter` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeDimFilter {
@@ -125,7 +125,7 @@ pub struct CScopeDimFilter {
     pub collid: u32,
 }
 
-/// C-ABI mirror of `ScopeDimGroup` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeDimGroup` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeDimGroup {
@@ -137,7 +137,7 @@ pub struct CScopeDimGroup {
     pub attr: c_int,
 }
 
-/// C-ABI mirror of `ScopeDimJoin` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeDimJoin` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeDimJoin {
@@ -150,7 +150,7 @@ pub struct CScopeDimJoin {
     pub filter_exprs: *mut c_void,
 }
 
-/// C-ABI mirror of `ScopeLookupKey` (`src/agg/scope/lookup.h`).
+/// C-ABI mirror of `ScopeLookupKey` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeLookupKey {
@@ -164,7 +164,7 @@ pub struct CScopeLookupKey {
     pub ec: *const c_void,
 }
 
-/// C-ABI mirror of `ScopeLookupJoin` (`src/agg/scope/lookup.h`).
+/// C-ABI mirror of `ScopeLookupJoin` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeLookupJoin {
@@ -175,7 +175,7 @@ pub struct CScopeLookupJoin {
     pub out_exprs: *mut c_void,
 }
 
-/// C-ABI mirror of `ScopeLookupGroup` (`src/agg/scope/lookup.h`).
+/// C-ABI mirror of `ScopeLookupGroup` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeLookupGroup {
@@ -188,7 +188,7 @@ pub struct CScopeLookupGroup {
     pub has_map_key: bool,
 }
 
-/// C-ABI mirror of `ScopeLookupRel` (`src/agg/scope/lookup.h`).
+/// C-ABI mirror of `ScopeLookupRel` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeLookupRel {
@@ -198,7 +198,7 @@ pub struct CScopeLookupRel {
     pub keys: [CScopeLookupKey; SCOPE_LOOKUP_MAX_KEYS_C],
 }
 
-/// C-ABI mirror of `ScopeKeyGroup` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeKeyGroup` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeKeyGroup {
@@ -206,7 +206,7 @@ pub struct CScopeKeyGroup {
     pub coll: u32,
 }
 
-/// C-ABI mirror of `ScopeDimRel` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeDimRel` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeDimRel {
@@ -219,7 +219,7 @@ pub struct CScopeDimRel {
     pub check_dup: bool,
 }
 
-/// C-ABI mirror of `ScopeSpec` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopeSpec` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CScopeSpec {
@@ -326,7 +326,7 @@ pub struct CScopeSpec {
     pub lc_filter_vals: *mut c_void,
 }
 
-/// C-ABI mirror of `ScopePlan` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `ScopePlan` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 pub struct CScopePlan {
     pub scope: *const c_void,
@@ -412,7 +412,7 @@ pub use sift_pg_agg_exec::abi::win_topn::CSiftScopeMemberWeight;
 
 pub type CSiftScopeWeights = sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights<CSiftAggCol>;
 
-/// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `SiftScopeUnionProbe` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeUnionProbe {
@@ -437,7 +437,7 @@ pub struct CSiftScopeUnionProbe {
     pub leg1_ok: bool,
 }
 
-/// C-ABI mirror of `SiftScopeSemi` (`src/agg/scope/scope.h`).
+/// C-ABI mirror of `SiftScopeSemi` (`src/agg/scope/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeSemi {

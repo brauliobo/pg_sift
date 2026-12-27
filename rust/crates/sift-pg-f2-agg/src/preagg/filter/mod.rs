@@ -63,7 +63,7 @@ use sift_pg_f2_storage::consts::SPO_GE;
 
 use sift_pg_base::abi::consts::{SPK_F64, SPK_INT};
 
-/// Opaque C struct `SiftPreaggFcols` (`src/col/f2/agg/preagg_internal.h`).
+/// Opaque C struct `SiftPreaggFcols` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftPreaggFcols {

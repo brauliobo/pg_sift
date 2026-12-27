@@ -28,7 +28,7 @@ pub const C_QUAR_REASON_LEN: usize = 192;
 const WARN_INTERVAL_US: i64 = 60 * 1_000_000;
 
 // ============================================================================
-// 1. C-ABI Mirrors (`src/core/quarantine/int.h`)
+// 1. C-ABI Mirrors (`src/core/quarantine/ffi.h`)
 // ============================================================================
 
 #[repr(C)]

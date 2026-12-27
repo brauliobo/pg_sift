@@ -1,5 +1,5 @@
 //! Always-available `sift.gpu*` GUC configuration and once-per-session NOTICE
-//! throttling mirroring `src/agg/gpu/cfg.h` and `src/agg/gpu.c`.
+//! throttling mirroring `src/agg/gpu/scan.h` and `src/agg/gpu.c`.
 
 /// Execution mode for `sift.gpu` (`off`, `auto`, `on`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
@@ -49,7 +49,7 @@ pub const SIFT_GPU_DEFAULT_CACHE_MB: u32 = 512;
 /// Cooldown after a failed Vulkan open before retrying (`SIFT_VK_RETRY_MS`).
 pub const SIFT_VK_RETRY_MS: u64 = 30_000;
 
-/// Snapshot of the four `sift.gpu*` GUC settings (`src/agg/gpu/cfg.h`).
+/// Snapshot of the four `sift.gpu*` GUC settings (`src/agg/gpu/scan.h`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GpuGucConfig {
     pub mode: GpuMode,

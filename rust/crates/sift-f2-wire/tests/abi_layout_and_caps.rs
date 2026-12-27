@@ -95,7 +95,7 @@ fn c_abi_struct_sizes_and_offsets_match_headers() {
     assert_eq!(offset_of!(SiftScopePlanSynopsisHdr, derived_link_gen), 16);
     assert_eq!(size_of::<SiftScopePlanSynopsisKey>(), 24);
 
-    // Derived ledger V0..V4 & EpochTree (`src/col/f2/derived/ledger_dir_int.h`)
+    // Derived ledger V0..V4 & EpochTree (`src/col/f2/derived/ffi.h`)
     assert_eq!(size_of::<SiftConnStamp>(), 16);
     assert_eq!(size_of::<SiftDerivedWatermark>(), 16);
     assert_eq!(offset_of!(SiftDerivedWatermark, head), 8);
@@ -261,7 +261,7 @@ fn meta_common_validation_and_seal_roundtrip() {
 
 #[test]
 fn section_tag_registry_completeness_and_rules() {
-    // Verify exact count from `src/col/f2/part/tags.h` and strict ascending tag order.
+    // Verify exact count from `src/col/f2/part/format.h` and strict ascending tag order.
     assert_eq!(SECTION_REGISTRY.len(), 82);
     for pair in SECTION_REGISTRY.windows(2) {
         assert!(

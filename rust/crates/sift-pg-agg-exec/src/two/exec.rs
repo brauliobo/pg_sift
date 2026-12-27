@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_agg_two_input_states(node: *const c_void) -> *mut 
     unsafe { state_tail(node.cast_mut()).arms }
 }
 
-/// Direct C-ABI export of `sift_two_note_inner_group` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_note_inner_group` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `st_ptr` must be valid; `g` may be null.
@@ -68,7 +68,7 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: *mut c_void, g: *const c_void) {
     }
 }
 
-/// Direct C-ABI export of `sift_two_drop_fold` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_drop_fold` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `st_ptr` must be a valid `TwoState *`.
@@ -101,7 +101,7 @@ pub unsafe fn two_open_fold_inner(
     Ok(fold)
 }
 
-/// Direct C-ABI export of `sift_two_open_fold` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_open_fold` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `st_ptr` must be a valid `TwoState *`.
@@ -149,7 +149,7 @@ unsafe fn drain_inner_group_inner(
     Ok(())
 }
 
-/// Direct C-ABI export of `sift_two_drain_inner_group` (`src/agg/two/exec_int.h`).
+/// Direct C-ABI export of `sift_two_drain_inner_group` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// All PostgreSQL pointers must be valid.

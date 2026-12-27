@@ -576,7 +576,7 @@ pub struct SiftCZoneC {
 
 pub const SIFT_CGORD_CAP: usize = 1032;
 
-/// C-ABI `SiftDvDesc` matching `src/core/f1/tomb/dv.h` (16 bytes).
+/// C-ABI `SiftDvDesc` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftDvDesc {
@@ -586,7 +586,7 @@ pub struct CSiftDvDesc {
     pub span: u32,
 }
 
-/// C-ABI `SiftDvRec` matching `src/core/f1/tomb/dv.h` (4072 bytes).
+/// C-ABI `SiftDvRec` matching `src/core/f1/tomb/tomb.h` (4072 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDvRec {

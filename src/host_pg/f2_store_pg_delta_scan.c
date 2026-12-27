@@ -46,7 +46,10 @@ extern bool sift_rs_scope_readable(Relation rel);
 extern bool sift_rs_scope_layout(Relation rel, int ord, SiftScopeLayout *out);
 extern bool sift_rs_scope_derived_layout(Relation base, Relation summary, SiftScopeLayout *out);
 extern bool sift_rs_scope_key_codes(Oid key_type, Oid typid);
-extern void sift_rs_scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type, const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals, int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out, const struct SiftScopeRouter **router);
+extern void sift_rs_scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type,
+									  const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals,
+									  int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
+									  const struct SiftScopeRouter **router);
 extern void sift_rs_scope_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_rs_scope_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern bool sift_rs_scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
@@ -67,17 +70,82 @@ extern int sift_rs_cd_host_key_leaf(const SiftF2Store *s, int attno, const char 
 extern void sift_rs_cd_remap_builds_take(int64 *misses_out, int64 *builds_out);
 
 const SiftOrderOps sift_f2_order_ops = {.sorted_by = sift_f2_ops_sorted_by, .lead_att = sift_rs_order_lead_att, .scan_rows = sift_agg_scan_rows, .rows_serves = SIFT_ROWS_ALL | SIFT_ROWS_MORSELS, .topn_open = sift_f2_agg_topn_open};
-const SiftPreaggOps sift_f2_preagg_ops = {.keeps_cubes = sift_rs_preagg_keeps_cubes, .answered = sift_rs_preagg_answered, .stored_share = sift_rs_preagg_stored_share, .stored_read_cost = sift_rs_preagg_stored_read_cost, .cohort_worth_stored = sift_f2_preagg_cohort_worth_stored};
+const SiftPreaggOps sift_f2_preagg_ops = {.keeps_cubes = sift_rs_preagg_keeps_cubes,
+										  .answered = sift_rs_preagg_answered,
+										  .stored_share = sift_rs_preagg_stored_share,
+										  .stored_read_cost = sift_rs_preagg_stored_read_cost,
+										  .cohort_worth_stored = sift_f2_preagg_cohort_worth_stored};
 const SiftDictOps sift_f2_dict_ops = {.has_dict32 = sift_rs_dict_has_dict32};
-const SiftJsonbOps sift_f2_jsonb_ops = {
-	.key_leaf = sift_rs_jsonb_key_leaf, .member_leaf = sift_f2_jsonb_member_leaf, .path_declared = sift_f2_jsonb_path_declared, .key_exists = true, .key_presence = true, .exact_values = true, .array_length = true, .unnest_keys = true, .paths_plan_cheap = sift_f2_jsonb_paths_plan_cheap, .paths_exact = sift_f2_jsonb_paths_exact, .recordset_exact = sift_f2_jsonb_recordset_exact, .float8_paths_bounded = sift_f2_jsonb_float8_paths_bounded, .int_casts = true, .path_casts = true, .doc_presence = true, .row_quals = true, .raise_after_quals = true, .raise_after_filter = true, .raise_in_groups = true, .unnest_raise_rows = true, .tests_raise_in_groups = true, .streams = true, .where_flags = true, .table_elems = true, .unnest_run = sift_agg_unnest_run, .unnest_arms = sift_agg_unnest_run_arms, .unnest_two_level = sift_agg_unnest_two_level, .unnest_two_level_multi = sift_agg_unnest_two_level_multi, .two_lookup_distinct_ok = two_preagg_lookup_distinct_ok, .two_gran_set_new = two_preagg_gran_set_new, .two_scope_eligible = sift_agg_two_scope_eligible, .two_stream_specs = sift_two_stream_specs, .two_scope_level = sift_agg_two_scope_level, .unnest_par = &sift_f2_unnest_par_ops
-};
-const SiftScopeOps sift_f2_scope_ops = {
-	.readable = sift_rs_scope_readable, .readiness = sift_f2s_readiness, .derived_readiness = sift_f2s_derived_readiness, .nscopes = sift_f2_nscopes, .layout = sift_rs_scope_layout, .derived_layout = sift_rs_scope_derived_layout, .excl_ok = sift_f2_scope_excl_ok, .ring_col = sift_f2_scope_ring_eligible, .key_codes = sift_rs_scope_key_codes, .exec = &sift_agg_scope_plan_methods, .key_members = sift_rs_scope_key_members, .upper_paths = sift_rs_scope_upper_paths, .topk_paths = sift_rs_scope_topk_paths, .route_key = sift_rs_scope_route_key, .route_member = sift_rs_scope_route_member, .key_rows = sift_rs_scope_key_rows, .topk_window_in_reach = sift_rs_scope_topk_window_in_reach, .members_covered = sift_f2_scope_members_covered, .key_summary_state = sift_rs_scope_key_summary_state, .route_share_est = sift_rs_scope_route_share_est, .build_router = sift_rs_scope_build_router, .build_member_router = sift_rs_scope_build_member_router, .router_nparts = sift_scope_router_nparts, .router_counts = sift_rs_scope_router_counts, .router_equal = sift_scope_router_equal, .router_intersect = sift_scope_router_intersect, .probe_members = sift_rs_scope_probe_members
-};
-const SiftF2HostOps sift_col_host_ops = {
-	.host_kind = SIFT_F2_HOST_INDEX, .am_kind = SIFT_AM_COL, .base_compat_flags = 0, .hot_tier = true, .filter_granule_vis = sift_rs_cd_host_filter_vis, .needs_heap_vet = sift_rs_cd_host_needs_vet, .load_options = sift_rs_cd_host_load_options, .reset_shred_keys = sift_rs_cd_host_reset_shred, .key_leaf = sift_rs_cd_host_key_leaf
-};
+const SiftJsonbOps sift_f2_jsonb_ops = {.key_leaf = sift_rs_jsonb_key_leaf,
+										.member_leaf = sift_f2_jsonb_member_leaf,
+										.path_declared = sift_f2_jsonb_path_declared,
+										.key_exists = true,
+										.key_presence = true,
+										.exact_values = true,
+										.array_length = true,
+										.unnest_keys = true,
+										.paths_plan_cheap = sift_f2_jsonb_paths_plan_cheap,
+										.paths_exact = sift_f2_jsonb_paths_exact,
+										.recordset_exact = sift_f2_jsonb_recordset_exact,
+										.float8_paths_bounded = sift_f2_jsonb_float8_paths_bounded,
+										.int_casts = true,
+										.path_casts = true,
+										.doc_presence = true,
+										.row_quals = true,
+										.raise_after_quals = true,
+										.raise_after_filter = true,
+										.raise_in_groups = true,
+										.unnest_raise_rows = true,
+										.tests_raise_in_groups = true,
+										.streams = true,
+										.where_flags = true,
+										.table_elems = true,
+										.unnest_run = sift_agg_unnest_run,
+										.unnest_arms = sift_agg_unnest_run_arms,
+										.unnest_two_level = sift_agg_unnest_two_level,
+										.unnest_two_level_multi = sift_agg_unnest_two_level_multi,
+										.two_lookup_distinct_ok = two_preagg_lookup_distinct_ok,
+										.two_gran_set_new = two_preagg_gran_set_new,
+										.two_scope_eligible = sift_agg_two_scope_eligible,
+										.two_stream_specs = sift_two_stream_specs,
+										.two_scope_level = sift_agg_two_scope_level,
+										.unnest_par = &sift_f2_unnest_par_ops};
+const SiftScopeOps sift_f2_scope_ops = {.readable = sift_rs_scope_readable,
+										.readiness = sift_f2s_readiness,
+										.derived_readiness = sift_f2s_derived_readiness,
+										.nscopes = sift_f2_nscopes,
+										.layout = sift_rs_scope_layout,
+										.derived_layout = sift_rs_scope_derived_layout,
+										.excl_ok = sift_f2_scope_excl_ok,
+										.ring_col = sift_f2_scope_ring_eligible,
+										.key_codes = sift_rs_scope_key_codes,
+										.exec = &sift_agg_scope_plan_methods,
+										.key_members = sift_rs_scope_key_members,
+										.upper_paths = sift_rs_scope_upper_paths,
+										.topk_paths = sift_rs_scope_topk_paths,
+										.route_key = sift_rs_scope_route_key,
+										.route_member = sift_rs_scope_route_member,
+										.key_rows = sift_rs_scope_key_rows,
+										.topk_window_in_reach = sift_rs_scope_topk_window_in_reach,
+										.members_covered = sift_f2_scope_members_covered,
+										.key_summary_state = sift_rs_scope_key_summary_state,
+										.route_share_est = sift_rs_scope_route_share_est,
+										.build_router = sift_rs_scope_build_router,
+										.build_member_router = sift_rs_scope_build_member_router,
+										.router_nparts = sift_scope_router_nparts,
+										.router_counts = sift_rs_scope_router_counts,
+										.router_equal = sift_scope_router_equal,
+										.router_intersect = sift_scope_router_intersect,
+										.probe_members = sift_rs_scope_probe_members};
+const SiftF2HostOps sift_col_host_ops = {.host_kind = SIFT_F2_HOST_INDEX,
+										 .am_kind = SIFT_AM_COL,
+										 .base_compat_flags = 0,
+										 .hot_tier = true,
+										 .filter_granule_vis = sift_rs_cd_host_filter_vis,
+										 .needs_heap_vet = sift_rs_cd_host_needs_vet,
+										 .load_options = sift_rs_cd_host_load_options,
+										 .reset_shred_keys = sift_rs_cd_host_reset_shred,
+										 .key_leaf = sift_rs_cd_host_key_leaf};
 static const SiftCacheKind store_cache_kind = {"f2_store_cache", sift_rs_store_oldest, sift_rs_store_evict_one};
 
 static SiftF2Invalidator invalidators[16];
@@ -243,7 +311,6 @@ typedef struct SiftScanOp
 
 extern MemoryContext sift_cd_pg_mcxt_op(int op, MemoryContext cx);
 extern void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out);
-extern void sift_scan_pg_set(F2Scan *s, int field, uintptr_t val);
 extern void sift_scan_pg_misc_cb(int op, SiftScanOp *a);
 extern SiftStatus sift_scan_pg_op_try(int op, SiftScanOp *a, SiftErrBuf *err);
 
@@ -304,7 +371,12 @@ void sift_store_attributes(Relation rel, CStoreAttField *fields)
 	for (int i = 0; i < desc->natts; i++)
 	{
 		Form_pg_attribute att = TupleDescAttr(desc, i);
-		fields[i] = (CStoreAttField) {.atttypid = (uint32) att->atttypid, .atttypmod = att->atttypmod, .attcollation = (uint32) att->attcollation, .attisdropped = att->attisdropped, .attgenerated = (uint8) att->attgenerated, .name = NameStr(att->attname)};
+		fields[i] = (CStoreAttField){.atttypid = (uint32) att->atttypid,
+									 .atttypmod = att->atttypmod,
+									 .attcollation = (uint32) att->attcollation,
+									 .attisdropped = att->attisdropped,
+									 .attgenerated = (uint8) att->attgenerated,
+									 .name = NameStr(att->attname)};
 	}
 }
 extern uint32 *sift_store_indexes(Relation rel, int *count);
@@ -370,7 +442,12 @@ void sift_store_attr_pack(Relation rel, Form_pg_attribute input, int pos, CStore
 	pi->is_num64 = sift_f2_attr_num64(att, &pi->scale);
 }
 extern void sift_store_row(Relation rel, SiftF2Store *store, MemoryContext cx, const ItemPointerData *tid, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem, uint8 *key);
-void sift_store_row(Relation rel, SiftF2Store *store, MemoryContext cx, const ItemPointerData *tid, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem, uint8 *key) { sift_f2_row(rel, ((SiftColRel *) store->host_data)->f2, cx, tid, values, nulls, cells, elem, key); }
+void
+sift_store_row(Relation rel, SiftF2Store *store, MemoryContext cx, const ItemPointerData *tid, const Datum *values,
+			   const bool *nulls, SiftCell *cells, SiftCell **elem, uint8 *key)
+{
+	sift_f2_row(rel, ((SiftColRel *) store->host_data)->f2, cx, tid, values, nulls, cells, elem, key);
+}
 extern void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem);
 void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem)
 {
@@ -465,9 +542,11 @@ bool sift_store_quals(List *quals, CQualInfo *dst, int cap, int *count)
 extern int sift_store_index_att(Relation rel, int att);
 int sift_store_index_att(Relation rel, int att)
 {
-	if (!rel->rd_index) return att;
+	if (!rel->rd_index)
+		return att;
 	for (int i = 0; i < rel->rd_index->indnatts; i++)
-		if (rel->rd_index->indkey.values[i] == att) return i + 1;
+		if (rel->rd_index->indkey.values[i] == att)
+			return i + 1;
 	return -1;
 }
 extern double sift_store_visible(Relation rel);
@@ -569,24 +648,36 @@ void *sift_store_numeric_exception(const char *data, uint64 len, MemoryContext c
 extern void sift_cd_pg_rel_info(Relation rel, RelFileLocator *loc, bool *is_index, bool *unique, int *nkeys, int *natts, uint32 *hash, bool *recovery);
 void sift_cd_pg_rel_info(Relation rel, RelFileLocator *loc, bool *is_index, bool *unique, int *nkeys, int *natts, uint32 *hash, bool *recovery)
 {
-	if (loc) *loc = rel->rd_locator;
-	if (is_index) *is_index = rel->rd_rel->relkind == RELKIND_INDEX;
-	if (unique) *unique = rel->rd_index && rel->rd_index->indisunique;
-	if (nkeys) *nkeys = rel->rd_index ? IndexRelationGetNumberOfKeyAttributes(rel) : 0;
-	if (natts) *natts = rel->rd_index ? IndexRelationGetNumberOfAttributes(rel) : 0;
-	if (hash) *hash = sift_f2_rel_hash(rel);
-	if (recovery) *recovery = RecoveryInProgress();
+	if (loc)
+		*loc = rel->rd_locator;
+	if (is_index)
+		*is_index = rel->rd_rel->relkind == RELKIND_INDEX;
+	if (unique)
+		*unique = rel->rd_index && rel->rd_index->indisunique;
+	if (nkeys)
+		*nkeys = rel->rd_index ? IndexRelationGetNumberOfKeyAttributes(rel) : 0;
+	if (natts)
+		*natts = rel->rd_index ? IndexRelationGetNumberOfAttributes(rel) : 0;
+	if (hash)
+		*hash = sift_f2_rel_hash(rel);
+	if (recovery)
+		*recovery = RecoveryInProgress();
 }
 extern void sift_cd_pg_xid_status(TransactionId xid, bool *cur, bool *progress, bool *commit, TransactionId *top, int *open_max);
 void sift_cd_pg_xid_status(TransactionId xid, bool *cur, bool *progress, bool *commit, TransactionId *top, int *open_max)
 {
 	bool current = TransactionIdIsCurrentTransactionId(xid);
 	bool active = !current && TransactionIdIsInProgress(xid);
-	if (cur) *cur = current;
-	if (progress) *progress = active;
-	if (commit) *commit = !current && !active && TransactionIdDidCommit(xid);
-	if (top) *top = active ? SubTransGetTopmostTransaction(xid) : xid;
-	if (open_max) *open_max = MaxBackends + max_prepared_xacts;
+	if (cur)
+		*cur = current;
+	if (progress)
+		*progress = active;
+	if (commit)
+		*commit = !current && !active && TransactionIdDidCommit(xid);
+	if (top)
+		*top = active ? SubTransGetTopmostTransaction(xid) : xid;
+	if (open_max)
+		*open_max = MaxBackends + max_prepared_xacts;
 }
 extern SiftStatus sift_cd_pg_restore_open_try(Relation index, SiftCdRestoreCtx **out, SiftErrBuf *err);
 SiftStatus sift_cd_pg_restore_open_try(Relation index, SiftCdRestoreCtx **out, SiftErrBuf *err)
@@ -654,153 +745,29 @@ extern void sift_cd_pg_col_info(Relation rel, const SiftColRel *input, int attno
 void sift_cd_pg_col_info(Relation rel, const SiftColRel *input, int attno, void **shred, const SiftColSchema **schema, const SiftF2Rel **f, bool *json)
 {
 	const SiftColRel *r = input ? input : (rel ? sift_col_rel(rel) : NULL);
-	if (shred) *shred = r ? r->shred : NULL;
-	if (schema) *schema = r ? r->schema : NULL;
-	if (f) *f = rel ? sift_f2_rel(rel) : NULL;
-	if (json) *json = r && r->json[attno];
+	if (shred)
+		*shred = r ? r->shred : NULL;
+	if (schema)
+		*schema = r ? r->schema : NULL;
+	if (f)
+		*f = rel ? sift_f2_rel(rel) : NULL;
+	if (json)
+		*json = r && r->json[attno];
 }
 extern void sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out);
-void sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out) { *out = (SiftCdScanInfo) {.cd = s->cd, .cx = s->cx, .preds = s->preds, .npreds = s->npreds, .has_bound = s->bound != NULL, .bound_leaf = s->bound != NULL ? s->sink_leaves[s->bound_sink_leaf] : -1, .has_union_keys = s->union_keys != NULL}; }
+void
+sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out)
+{
+	*out = (SiftCdScanInfo){.cd = s->cd,
+							.cx = s->cx,
+							.preds = s->preds,
+							.npreds = s->npreds,
+							.has_bound = s->bound != NULL,
+							.bound_leaf = s->bound != NULL ? s->sink_leaves[s->bound_sink_leaf] : -1,
+							.has_union_keys = s->union_keys != NULL};
+}
 extern void sift_cd_pg_scan_set_cd(F2Scan *s, SiftCdiScan *cd);
 void sift_cd_pg_scan_set_cd(F2Scan *s, SiftCdiScan *cd) { s->cd = cd; }
-extern void sift_cd_pg_stage_fields(SiftTxnStage *stage, bool set_cache, void *cache, void **cd, const void **host, uint64 *part_id);
-void sift_cd_pg_stage_fields(SiftTxnStage *stage, bool set_cache, void *cache, void **cd, const void **host, uint64 *part_id)
-{
-	if (set_cache) stage->cd_cache = cache;
-	if (cd) *cd = stage->cd_cache;
-	if (host) *host = stage->host_stage;
-	if (part_id) *part_id = stage->routing.entry.part_id;
-}
-extern SiftStatus sift_cd_pg_stage_peek_route(Relation rel, SiftTxnStage *stage, const uint8 *key, SiftErrBuf *err);
-SiftStatus sift_cd_pg_stage_peek_route(Relation rel, SiftTxnStage *stage, const uint8 *key, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		(void) sift_plan_cache_peek_route(rel, key, &stage->routing);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern SiftStatus sift_cd_pg_upd_tuple_info(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, Relation *index, uint64 *tid, bool *all_keys, TransactionId *xid, CommandId *cmax, bool *sub, SiftErrBuf *err);
-SiftStatus sift_cd_pg_upd_tuple_info(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, Relation *index, uint64 *tid, bool *all_keys, TransactionId *xid, CommandId *cmax, bool *sub, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		*index = env->index;
-		*tid = sift_f2_tid(&newt->t_self);
-		*all_keys = IndexRelationGetNumberOfKeyAttributes(env->index) == IndexRelationGetNumberOfAttributes(env->index);
-		*sub = GetCurrentTransactionNestLevel() > 1;
-		*xid = GetCurrentTransactionId();
-		*cmax = HeapTupleHeaderGetCmax(oldt->t_data);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern uint64 sift_cd_pg_top_xid(void);
-uint64 sift_cd_pg_top_xid(void) { return U64FromFullTransactionId(GetTopFullTransactionIdIfAny()); }
-extern SiftStatus sift_cd_pg_tmp_open(File *fd, SiftErrBuf *err);
-SiftStatus sift_cd_pg_tmp_open(File *fd, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		PrepareTempTablespaces();
-		*fd = OpenTemporaryFile(false);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern SiftStatus sift_cd_pg_tmp_close(File *fd, SiftErrBuf *err);
-SiftStatus sift_cd_pg_tmp_close(File *fd, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		if (*fd >= 0)
-		{
-			FileClose(*fd);
-			*fd = -1;
-		}
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern SiftStatus sift_cd_pg_tmp_read(File fd, void *buf, int64 off, int64 *nread, SiftErrBuf *err);
-SiftStatus sift_cd_pg_tmp_read(File fd, void *buf, int64 off, int64 *nread, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		ssize_t r = FileRead(fd, buf, BLCKSZ, (off_t) off, WAIT_EVENT_BUFFILE_READ);
-		if (r < 0)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not read validation remaps: %m")));
-		*nread = (int64) r;
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern SiftStatus sift_cd_pg_tmp_write(File fd, void *buf, int64 off, SiftErrBuf *err);
-SiftStatus sift_cd_pg_tmp_write(File fd, void *buf, int64 off, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		if (FileWrite(fd, buf, BLCKSZ, (off_t) off, WAIT_EVENT_BUFFILE_WRITE) != BLCKSZ)
-			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not write validation remaps: %m")));
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern SiftStatus sift_cd_pg_l0_scan_try(Relation index, uint32 part_id, BlockNumber head, void (*page)(void *, BlockNumber, const char *), void (*after_page)(void *, BlockNumber), void *arg, SiftErrBuf *err);
-SiftStatus sift_cd_pg_l0_scan_try(Relation index, uint32 part_id, BlockNumber head, void (*page)(void *, BlockNumber, const char *), void (*after_page)(void *, BlockNumber), void *arg, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		SiftHrefIo io;
-		SiftL0ScanVisitor v = {.page = page, .after_page = after_page, .ctx = arg};
-		sift_href_io_init(&io, index, part_id);
-		sift_l0_scan(&io.io, head, &v, true);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern void sift_cd_pg_validate_consts(uint64 *tuples, int *worker, Size *kb);
-void sift_cd_pg_validate_consts(uint64 *tuples, int *worker, Size *kb)
-{
-	*tuples = (uint64) MaxHeapTuplesPerPage;
-	*worker = ParallelWorkerNumber;
-	*kb = (uint64) sift_limit_or(validation_tid_kb, 32);
-}
-extern const SiftF2Rel *sift_cd_pg_diff_env_info(const SiftF2DiffEnv *env, Relation *index, const SiftF2KeyRange **range);
-const SiftF2Rel *sift_cd_pg_diff_env_info(const SiftF2DiffEnv *env, Relation *index, const SiftF2KeyRange **range)
-{
-	*index = env->index;
-	*range = env->range;
-	return env->f;
-}
-extern const char *sift_cd_pg_rel_name(Relation rel);
-const char *sift_cd_pg_rel_name(Relation rel) { return RelationGetRelationName(rel); }
-extern SiftStatus sift_cd_pg_corrupt_try(Relation rel, const char *msg, uint64 part_id, bool has_part, SiftErrBuf *err);
-SiftStatus sift_cd_pg_corrupt_try(Relation rel, const char *msg, uint64 part_id, bool has_part, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		if (has_part)
-			SIFT_CORRUPT((Relation) rel, "%s (partition %llu).", (const char *) msg, (unsigned long long) part_id);
-		else
-			SIFT_CORRUPT((Relation) rel, "%s", (const char *) msg);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
-extern void sift_cd_pg_locate_gate(void);
-void sift_cd_pg_locate_gate(void) { SIFT_F2_GATE(SIFT_F2_GATE_CD_LOCATE); }
-extern void sift_cd_pg_moved_gate(void);
-void sift_cd_pg_moved_gate(void) { SIFT_F2_GATE(SIFT_F2_GATE_VALIDATE_MOVED); }
 
 
 #ifdef SIFT_TESTING
@@ -825,37 +792,57 @@ static void tbm_flush(F2TbmSink *k)
 
 void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out)
 {
-	uint32 f = ((s->sink != NULL) << 0) | ((s->part_sink != NULL) << 1) | ((s->part_dict_sink != NULL) << 2) | ((s->zone_sink != NULL) << 3) | ((s->gran_sink != NULL) << 4) | ((s->tbm != NULL) << 5) | ((s->stream != NULL) << 6) | ((s->sort != NULL) << 7) | ((s->pinwin != NULL) << 8) | ((s->row_mask != NULL) << 9) | ((s->cd != NULL) << 10) | ((s->sink_maybe) << 11) | ((s->sink_deferred) << 12) | ((s->heap_decide) << 13) | ((s->tids_unneeded) << 14) | ((s->recheck_all) << 15) | ((s->survey) << 16) | ((s->possible) << 17) | ((s->compiled) << 18) | ((s->tid_range) << 19) | (sift_f2_scan_whole_parts(s) << 20) | ((s->keys.n_in_vals > 0 || s->keys.n > 1 || s->keys.hull.has_lo || s->keys.hull.has_hi) << 21) | ((s->bound != NULL && s->bound->active) << 22) | ((s->lf.af.granules_seen > 0) << 23) | (sift_f2_frontier_ready(s) << 24);
-	*out = (SiftScanPgInfo) {
-		.p = {s->cx, s->part_cx, s->caller_cx, (void *) s->preds, s->psets, s->cf, s->cf_ok, (void *) s->ret_leaf, (void *) s->sink_leaves, (void *) s->sink_dict, (void *) s->skip_gens, (void *) s->part, (void *) s->pinned_plan, (void *) s->router, (void *) s->bridge, (void *) s->cands, (void *) s->bound, (void *) s->preloaded, (void *) s->zones, (void *) s->dyn_preds, s->grans, s->bscores, s->bridge_seen, s->bridge_skipped, (void *) (s->keys.hull.has_lo ? s->keys.hull.lo : NULL), (void *) (s->keys.hull.has_hi ? s->keys.hull.hi : NULL), &s->keys, &s->time, &s->keyplan, &s->lf.af, (void *) s->gran_sink, s->gran_arg},
+	uint32 f = ((s->sink != NULL) << 0) | ((s->part_sink != NULL) << 1) | ((s->part_dict_sink != NULL) << 2) |
+			   ((s->zone_sink != NULL) << 3) | ((s->gran_sink != NULL) << 4) | ((s->tbm != NULL) << 5) |
+			   ((s->stream != NULL) << 6) | ((s->sort != NULL) << 7) | ((s->pinwin != NULL) << 8) |
+			   ((s->row_mask != NULL) << 9) | ((s->cd != NULL) << 10) | ((s->sink_maybe) << 11) |
+			   ((s->sink_deferred) << 12) | ((s->heap_decide) << 13) | ((s->tids_unneeded) << 14) |
+			   ((s->recheck_all) << 15) | ((s->survey) << 16) | ((s->possible) << 17) | ((s->compiled) << 18) |
+			   ((s->tid_range) << 19) | (sift_f2_scan_whole_parts(s) << 20) |
+			   ((s->keys.n_in_vals > 0 || s->keys.n > 1 || s->keys.hull.has_lo || s->keys.hull.has_hi) << 21) |
+			   ((s->bound != NULL && s->bound->active) << 22) | ((s->lf.af.granules_seen > 0) << 23) |
+			   (sift_f2_frontier_ready(s) << 24);
+	*out = (SiftScanPgInfo){
+		.p = {s->cx,
+			  s->part_cx,
+			  s->caller_cx,
+			  (void *) s->preds,
+			  s->psets,
+			  s->cf,
+			  s->cf_ok,
+			  (void *) s->ret_leaf,
+			  (void *) s->sink_leaves,
+			  (void *) s->sink_dict,
+			  (void *) s->skip_gens,
+			  (void *) s->part,
+			  (void *) s->pinned_plan,
+			  (void *) s->router,
+			  (void *) s->bridge,
+			  (void *) s->cands,
+			  (void *) s->bound,
+			  (void *) s->preloaded,
+			  (void *) s->zones,
+			  (void *) s->dyn_preds,
+			  s->grans,
+			  s->bscores,
+			  s->bridge_seen,
+			  s->bridge_skipped,
+			  (void *) (s->keys.hull.has_lo ? s->keys.hull.lo : NULL),
+			  (void *) (s->keys.hull.has_hi ? s->keys.hull.hi : NULL),
+			  &s->keys,
+			  &s->time,
+			  &s->keyplan,
+			  &s->lf.af,
+			  (void *) s->gran_sink,
+			  s->gran_arg},
 		.n = {s->npreds, s->nret, s->nsink_leaves, s->nskip_gens, s->nzones, s->ndyn_preds, s->bound_sink_leaf},
-		.tid_lo = s->tid_lo, .tid_hi = s->tid_hi, .rowwin_hi = s->rowwin.hi, .rowwin_fwd = s->rowwin.fwd, .flags = f
-	};
+		.tid_lo = s->tid_lo,
+		.tid_hi = s->tid_hi,
+		.rowwin_hi = s->rowwin.hi,
+		.rowwin_fwd = s->rowwin.fwd,
+		.flags = f};
 }
 
-void sift_scan_pg_set(F2Scan *s, int field, uintptr_t val)
-{
-	if (field == 0)
-		s->collected = val != 0;
-	else if (field == 1)
-		s->tids_unneeded = val != 0;
-	else if (field == 2)
-		s->part = (const SiftPartDesc *) val;
-	else if (field == 3)
-		s->cands = (const struct SiftPointCands *) val;
-	else if (field == 4)
-		s->caller_cx = (MemoryContext) val;
-	else if (field == 5)
-		s->pinned_plan = (const struct SiftPlanSnapshot *) val;
-	else if (field == 6)
-		s->part_cx = (MemoryContext) val;
-	else if (field == 7)
-		s->ntids += (int64) val;
-	else if (field == 8)
-		s->compiled = val != 0;
-	else if (field == 9)
-		s->last_manifest_ver = (uint64) val;
-}
 
 void sift_scan_pg_misc_cb(int op, SiftScanOp *a)
 {

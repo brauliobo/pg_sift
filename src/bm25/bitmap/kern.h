@@ -43,15 +43,23 @@ extern const sift_kernels *sift_k;
 #define SIFT_PC64 __builtin_popcountll
 #endif
 
-SIFT_INLINE uint64_t sift_ld8(const uint8_t *p) { uint64_t x; memcpy(&x, p, 8); return x; }
+SIFT_INLINE uint64_t
+sift_ld8(const uint8_t *p)
+{
+	uint64_t x;
+	memcpy(&x, p, 8);
+	return x;
+}
 /* up to 8 bytes below end, the rest zero */
 SIFT_INLINE uint64_t ld_upto8(const uint8_t *p, const uint8_t *end)
 {
 	uint64_t x = 0;
-	if (end - p >= 8) return sift_ld8(p);
+	if (end - p >= 8)
+		return sift_ld8(p);
 	memcpy(&x, p, (size_t)(end - p));
 	return x;
 }
+
 SIFT_INLINE void sift_st8(uint8_t *p, uint64_t x) { memcpy(p, &x, 8); }
 
 /* load/store a narrow (1, 2, 4, 8 byte) offset bitmap */
@@ -61,10 +69,17 @@ SIFT_INLINE void sift_stn(uint8_t *p, uint32_t w, uint64_t x)
 	uint16_t h = (uint16_t)x;
 	uint32_t s = (uint32_t)x;
 	switch (w) {
-	case 1: *p = (uint8_t)x; break;
-	case 2: memcpy(p, &h, 2); break;
-	case 4: memcpy(p, &s, 4); break;
-	default: sift_st8(p, x);
+		case 1:
+			*p = (uint8_t) x;
+			break;
+		case 2:
+			memcpy(p, &h, 2);
+			break;
+		case 4:
+			memcpy(p, &s, 4);
+			break;
+		default:
+			sift_st8(p, x);
 	}
 }
 

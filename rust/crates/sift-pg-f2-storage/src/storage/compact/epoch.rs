@@ -58,7 +58,7 @@ const _: () = assert!(core::mem::offset_of!(SiftRowBufView, i) == 64);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, isnull) == 96);
 const _: () = assert!(core::mem::offset_of!(SiftRowBufView, mem_bytes) == 200);
 
-/// C-ABI mirror of `SiftEpochSinkSlot` in `src/col/f2/compact/epoch.h` (104 bytes).
+/// C-ABI mirror of `SiftEpochSinkSlot` in `src/col/f2/compact/compact.h` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEpochSinkSlot {
@@ -72,7 +72,7 @@ pub struct SiftEpochSinkSlot {
 
 const _: () = assert!(core::mem::size_of::<SiftEpochSinkSlot>() == 104);
 
-/// C-ABI mirror of `SiftEpochSink` in `src/col/f2/compact/epoch.h` (48 bytes).
+/// C-ABI mirror of `SiftEpochSink` in `src/col/f2/compact/compact.h` (48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftEpochSink {
@@ -87,7 +87,7 @@ pub struct SiftEpochSink {
 
 const _: () = assert!(core::mem::size_of::<SiftEpochSink>() == 48);
 
-/// C-ABI mirror of `SiftHybEpochInfo` in `src/col/f2/compact/epoch.h` (24 bytes).
+/// C-ABI mirror of `SiftHybEpochInfo` in `src/col/f2/compact/compact.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHybEpochInfo {
@@ -100,7 +100,7 @@ pub struct SiftHybEpochInfo {
 
 const _: () = assert!(core::mem::size_of::<SiftHybEpochInfo>() == 24);
 
-/// C-ABI mirror of `SiftHybEpochs` in `src/col/f2/compact/epoch.h` (32 bytes).
+/// C-ABI mirror of `SiftHybEpochs` in `src/col/f2/compact/compact.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHybEpochs {

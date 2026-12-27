@@ -436,7 +436,9 @@ typedef struct SiftOrdStream
 	OrdMark		mark;
 } SiftOrdStream;
 
-extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
+extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema,
+						   const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver,
+						   SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
 extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
 
 #endif	/* SIFT_COL_F2_SCAN_INT_H */

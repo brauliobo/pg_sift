@@ -6,7 +6,7 @@
 use sift_vec::VEC_WORDS;
 use sift_vec::float_ord::{NanFoldTable, NanOp, f8_add};
 
-/// Arithmetic bytecode tokens matching `src/agg/plan/rewrite.h`.
+/// Arithmetic bytecode tokens matching `src/agg/plan/ffi.h`.
 pub const ARITH_COL: u8 = 0x10;
 pub const ARITH_CONST: u8 = 0x20;
 pub const ARITH_ADD: u8 = 0x30;
@@ -298,7 +298,7 @@ pub fn drive_unnest_chunk(
     unnest_count_keep_bits(keep, nel)
 }
 
-/// Cross-row pair accumulator capacity matching `SIFT_UN_BATCH` (`src/agg/unnest/pairs.h`).
+/// Cross-row pair accumulator capacity matching `SIFT_UN_BATCH` (`src/agg/unnest/cells_two.h`).
 pub const UNNEST_PAIR_BATCH: usize = 1024;
 /// Sentinel element index matching `SIFT_GATHER_NONE`.
 pub const UNNEST_GATHER_NONE: u32 = u32::MAX;

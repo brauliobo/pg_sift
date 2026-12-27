@@ -31,7 +31,7 @@ use crate::shared::SiftPartDesc;
 
 use super::distinct::SiftDictEnc;
 
-/// C-ABI mirror of `SiftPreaggSectionOpener` (`src/col/f2/preagg/merge.h`, 24 bytes).
+/// C-ABI mirror of `SiftPreaggSectionOpener` (`src/col/f2/preagg/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggSectionOpener {
@@ -43,7 +43,7 @@ pub struct CPreaggSectionOpener {
     pub _pad1: u32,
 }
 
-/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/merge.h`, 48 bytes).
+/// C-ABI mirror of `SiftPreaggMergePart` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggMergePart {
@@ -71,7 +71,7 @@ pub struct CPreaggPriorImageRemap {
     pub _pad0: u32,
 }
 
-/// C-ABI mirror of `SiftPreaggDvGran` (`src/col/f2/preagg/am.h`, 16 bytes).
+/// C-ABI mirror of `SiftPreaggDvGran` (`src/col/f2/preagg/storage.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvGran {
@@ -81,7 +81,7 @@ pub struct CPreaggDvGran {
     pub rows: *mut u16,
 }
 
-/// C-ABI mirror of `SiftPreaggDvPart` (`src/col/f2/preagg/am.h`, 328 bytes).
+/// C-ABI mirror of `SiftPreaggDvPart` (`src/col/f2/preagg/storage.h`, 328 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvPart {
@@ -91,7 +91,7 @@ pub struct CPreaggDvPart {
     pub grans: *mut CPreaggDvGran,
 }
 
-/// C-ABI mirror of `SiftPreaggSoaSample` (`src/col/f2/preagg/cost_synopsis.h`, 16 bytes).
+/// C-ABI mirror of `SiftPreaggSoaSample` (`src/col/f2/preagg/storage.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggSoaSample {
@@ -100,7 +100,7 @@ pub struct CPreaggSoaSample {
     pub lead_keys: u32,
 }
 
-/// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/preagg/contrib_tree.h`, 24 bytes).
+/// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/preagg/storage.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CContribTreeOut {

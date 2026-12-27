@@ -48,7 +48,7 @@ pub const SIFT_TOMB_TAG_SHIFT: u32 = 2;
 pub const SIFT_TOMB_TAG_MAX: u16 = 0x3FFF;
 pub const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
 
-/// Deletion-vector payload constants (`src/core/f1/tomb/dv.h`).
+/// Deletion-vector payload constants (`src/core/f1/tomb/tomb.h`).
 pub const SIFT_DV_SLOT_BYTES: usize = 16;
 pub const SIFT_DV_DATA_MAX: usize = (SIFT_TOMB_CAP - 2) * SIFT_DV_SLOT_BYTES;
 pub const SIFT_DV_BITMAP: u16 = 0x0001;

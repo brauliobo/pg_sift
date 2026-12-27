@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/mstats.h`) builder
+//! C-ABI FFI exports for `SEC_MERGEABLE_STATS` (`src/col/f2/portable.h`) builder
 //! and multi-part merger, part 2 of 2 (with `mstats.rs`).
 
 use core::ffi::c_void;

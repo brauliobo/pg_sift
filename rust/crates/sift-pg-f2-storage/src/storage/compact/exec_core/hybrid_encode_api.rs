@@ -72,7 +72,7 @@ struct CSiftPreaggBudget {
     _tail: [u8; 8],
 }
 
-/// C-ABI mirror of `SiftAuxBudget` (`src/col/f2/aux_budget.h`, 48 bytes).
+/// C-ABI mirror of `SiftAuxBudget` (`src/col/f2/portable.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftAuxBudget {

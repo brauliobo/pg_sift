@@ -18,7 +18,7 @@ pub use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 
-/// `ScopeDimFilterOp` constants matching `src/agg/scope/scope.h`.
+/// `ScopeDimFilterOp` constants matching `src/agg/scope/ffi.h`.
 pub const SDFLT_EQ_INT: u8 = 0;
 pub const SDFLT_EQ_STR: u8 = 1;
 pub const SDFLT_KEY_EXISTS: u8 = 2;
@@ -38,13 +38,13 @@ pub const SCOPE_FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
 pub const SCOPE_FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 pub const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 
-/// `SCOPE_LKEY_*` constants matching `src/agg/scope/lookup.h`.
+/// `SCOPE_LKEY_*` constants matching `src/agg/scope/ffi.h`.
 pub const SCOPE_LKEY_DIM_INT: u8 = 0;
 pub const SCOPE_LKEY_DIM_DICT: u8 = 1;
 pub const SCOPE_LKEY_MAP_KEY: u8 = 2;
 pub const SCOPE_LKEY_MEMBER: u8 = 3;
 
-/// `SCOPE_COL_*` constants matching `src/agg/scope/scope.h`.
+/// `SCOPE_COL_*` constants matching `src/agg/scope/ffi.h`.
 pub const SCOPE_COL_KEY: i32 = -1;
 pub const SCOPE_COL_MONTH: i32 = -2;
 pub const SCOPE_COL_KEYS: i32 = -3;

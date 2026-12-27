@@ -62,8 +62,14 @@ extern void sift_rs_sj_groups_evict_all(void);
 extern bool sift_rs_sj_groups_evict_one(void);
 extern SiftStatus sift_rs_sj_groups_fill(void *tags, void *arg, SiftErrBuf *eb);
 extern uint64 sift_rs_sj_groups_oldest(void);
-extern SiftStatus sift_rs_srcfold_add_col(void *st, int attno, int jmember, int cls, bool takes_nan, int gate, int vatt, bool jsonb_cast, bool jint, bool vatt_raises, bool reads_vqual, int next_slot, int *slot_out, bool *is_new_out, SiftErrBuf *err);
-extern SiftStatus sift_rs_test_scope_entries(void *rsi, void *index, MemoryContext mcxt, const SiftSegEntry *segs, int nsegs, SiftColBatch *batch, bool visible_only, SiftStatus (*vis_fetch)(void *, ItemPointerData *, bool *, SiftErrBuf *), void *vis_ctx, SiftErrBuf *err);
+extern SiftStatus sift_rs_srcfold_add_col(void *st, int attno, int jmember, int cls, bool takes_nan, int gate,
+										  int vatt, bool jsonb_cast, bool jint, bool vatt_raises, bool reads_vqual,
+										  int next_slot, int *slot_out, bool *is_new_out, SiftErrBuf *err);
+extern SiftStatus sift_rs_test_scope_entries(void *rsi, void *index, MemoryContext mcxt, const SiftSegEntry *segs,
+											 int nsegs, SiftColBatch *batch, bool visible_only,
+											 SiftStatus (*vis_fetch)(void *, ItemPointerData *, bool *,
+																	 SiftErrBuf *),
+											 void *vis_ctx, SiftErrBuf *err);
 extern bool sift_rs_unit_spare_evict_one(void);
 extern uint64 sift_rs_unit_spare_oldest(void);
 #endif /* SIFT_HOST_PG_COL_F1_RS_H */

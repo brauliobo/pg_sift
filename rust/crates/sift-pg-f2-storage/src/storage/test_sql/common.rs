@@ -698,7 +698,7 @@ pub fn part_pd_head_rs(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result
     Ok(tv.pd_head)
 }
 
-/// C-ABI prefix of `SiftPartTailView` (`src/core/f2/manifest/tail.h`).
+/// C-ABI prefix of `SiftPartTailView` (`src/core/f2/manifest/manifest.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2tPartTailView {
@@ -830,10 +830,10 @@ pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef>
 }
 
 /// Reads the pending delete chain of `(part_id, pd_head)`; returns `(recs_ptr, nrecs, npages)`.
-/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/cache.h`, 32 bytes).
+/// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 
-/// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/cache.h`, 608 bytes).
+/// C-ABI mirror of `SiftPlanSnapshot` (`src/col/f2/meta.h`, 608 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPlanSnap {

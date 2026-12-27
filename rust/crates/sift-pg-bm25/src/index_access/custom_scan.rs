@@ -39,7 +39,7 @@ use sift_pg_base::abi::consts::SIFT_SB_PAGES;
 const COL_MAX_SCORE: c_int = 2;
 const LIMIT_CSCAN_HINT: c_int = 6;
 const LIMIT_SEMI_SET: c_int = 7;
-const LIMIT_HINT_MAX: i64 = 1i64 << 20;
+const LIMIT_HINT_MAX: i64 = 1 << 20;
 
 pub(crate) struct CScanState {
     pub pg_handles: *mut c_void,

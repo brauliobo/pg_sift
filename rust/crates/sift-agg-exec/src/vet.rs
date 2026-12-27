@@ -1,6 +1,6 @@
 //! Heap visibility vetting (`VetState`, `HeapVisibility`, TID-range masking).
 //!
-//! Mirrors `src/agg/vet.h` and `src/agg/vet.c`:
+//! Mirrors `src/agg/ffi.h` and `src/agg/vet.c`:
 //! - Pages marked all-visible in the visibility map skip per-tuple heap fetches
 //!   unless the caller's visibility fence (`vm_trusted`) reports invalidation.
 //! - Rows on non-all-visible pages are vetted via `HeapVisibility::fetch_visible(tid)`.

@@ -18,7 +18,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::storage::common::pg_alloc_cur;
 
-/// C-ABI mirror of `SiftListLookupDecl` (`src/col/api/lookup_decl.h`, 136 bytes).
+/// C-ABI mirror of `SiftListLookupDecl` (`src/col/api/predicate.h`, 136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupDecl {

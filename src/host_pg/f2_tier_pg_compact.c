@@ -149,12 +149,101 @@ void sift_f2st_phase_visit(int w)
 {
 #ifdef SIFT_TESTING
 	static const int ids[] = {
-		sift_resource_id(scope_members_lookup, f2_scope_key_members_visits, count), sift_resource_id(col_stage_delete, pdel_lookup_visits, count), sift_resource_id(col_scan_schedule, store_part_wanted_visits, count), sift_resource_id(col_scan_schedule, f2_store_morsel_stream_visits, count), sift_resource_id(col_tier_read, verify_batch_visits, count), sift_resource_id(col_compact_transform_log, root_pin_cb_visits, count), sift_resource_id(col_compact_transform_log, preagg_index_needs_str_dicts_visits, count), 0, 0, 0, sift_resource_id(core_maint_partition, drain_visits, count), sift_resource_id(core_maint_partition, index_window_visits, count), sift_resource_id(core_maint_partition, compact_foreground_visits, count), sift_resource_id(core_maint_partition, index_vacuum_visits, count),
-		0, sift_resource_id(col_tier_cache, cache_publish_visits, count), sift_resource_id(col_tier_cache, recover_directory_visits, count), sift_resource_id(col_tier_read, next_chunk_visits, count), sift_resource_id(col_tier_read, scatter_chunk_visits, count), sift_resource_id(col_tier_read, cache_read_batch_visits, count), sift_resource_id(col_tier_read, remote_read_ranges_visits, count), sift_resource_id(col_tier_sweep, mark_exists_visits, count), sift_resource_id(col_tier_sweep, sweep_store_visits, count), sift_resource_id(core_cache_eviction, opened_for_visits, count),
-		sift_resource_id(col_compact_plan, compact_walk_visits, count), sift_resource_id(col_granule_refresh, append_source_visits, count), sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count), sift_resource_id(col_compact_transform_log, coalesce_granule_runs_visits, count), sift_resource_id(col_compact_transform_log, finalize_draft_concat_runs_visits, count), sift_resource_id(col_compact_transform_log, finalize_draft_fold_state_visits, count), sift_resource_id(col_compact_transform_log, parse_event_bytes_visits, count), sift_resource_id(col_compact_transform_log, parse_corr_bytes_visits, count), sift_resource_id(col_compact_transform_log, encode_event_bytes_visits, count), sift_resource_id(col_compact_transform_log, write_root_part_merged_visits, count), sift_resource_id(col_compact_transform_log, merge_out_idx_visits, count), sift_resource_id(col_compact_transform_log, copy_legacy_part_refs_visits, count), sift_resource_id(col_compact_transform_log, draft_from_legacy_event_visits, count), sift_resource_id(col_compact_transform_log, copy_ext_if_wanted_visits, count), sift_resource_id(col_compact_transform_log, pin_root_entry_visits, count), sift_resource_id(col_compact_transform_log, append_scope_part_refs_visits, count), sift_resource_id(col_compact_transform_log, expand_one_hop_visits, count), sift_resource_id(col_compact_transform_log, extract_event_fold_state_visits, count), sift_resource_id(col_compact_transform_log, free_resolved_chain_visits, count), sift_resource_id(col_compact_transform_log, init_resolved_from_event_visits, count), sift_resource_id(col_compact_transform_log, pack_resolved_view_visits, count), sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count), sift_resource_id(col_compact_transform_log, find_output_visits, count),
-		sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count), sift_resource_id(col_compact_transform_log, legacy_assemble_lineage_visits, count), sift_resource_id(col_compact_transform_log, legacy_lineage_build_full_visits, count), sift_resource_id(col_granule_refresh, compact_build_visits, count), sift_resource_id(col_granule_refresh, compact_build_hybrid_visits, count), sift_resource_id(col_preagg_compact_merge, lineage_read_visits, count), sift_resource_id(col_preagg_compact_merge, lineage_source_gens_visits, count), sift_resource_id(col_preagg_compact_merge, lineage_dict_map_visits, count), sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count), sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count), sift_resource_id(col_preagg_compact_merge, lineage_build_full_visits, count), sift_resource_id(col_compact_transform_log, draft_add_folds_visits, count), sift_resource_id(col_compact_transform_log, draft_capture_generic_visits, count), sift_resource_id(col_compact_transform_log, draft_clone_visits, count), sift_resource_id(col_compact_transform_log, inline_ok_visits, count), sift_resource_id(col_compact_transform_log, collect_inline_inputs_visits, count), sift_resource_id(col_compact_transform_log, find_output_visits, count), sift_resource_id(col_compact_transform_log, prepare_batch_visits, count), sift_resource_id(col_compact_transform_log, part_blocks_visits, count), sift_resource_id(col_compact_transform_log, verify_visits, count), sift_resource_id(col_compact_transform_log, max_seq_at_version_visits, count), sift_resource_id(col_compact_transform_log, prune_visits, count), sift_resource_id(col_compact_transform_log, root_cache_oldest_visits, count), sift_resource_id(col_compact_transform_log, root_cache_evict_one_visits, count), sift_resource_id(col_compact_transform_log, root_cache_bytes_visits, count), sift_resource_id(col_compact_transform_log, ensure_root_cache_visits, count), sift_resource_id(col_compact_transform_log, root_cache_install_visits, count), sift_resource_id(col_preagg_compact_merge, folded_bloom_and_watermark_visits, count),
-		sift_resource_id(col_compact_transform_log, batch_push_xform_visits, count), sift_resource_id(col_compact_transform_log, batch_record_xform_visits, count), sift_resource_id(col_compact_publish, stage_outputs_visits, count), sift_resource_id(col_compact_publish, compact_batch_stage_visits, count), sift_resource_id(col_compact_publish, compact_batch_end_visits, count), sift_resource_id(col_derived_lineage, write_side_visits, count), sift_resource_id(col_derived_lineage, write_outputs_visits, count), sift_resource_id(col_compact_publish, compact_online_visits, count), sift_resource_id(col_compact_plan, compact_write_slice_visits, count), sift_resource_id(col_compact_publish, compact_batch_write_visits, count), sift_resource_id(col_compact_plan, share_directories_visits, count), sift_resource_id(col_compact_plan, share_of_visits, count), sift_resource_id(col_compact_plan, run_share_visits, count), sift_resource_id(col_preagg_compact_merge, interleave_side_visits, count), sift_resource_id(col_preagg_compact_merge, rewrites_keep_epochs_visits, count),
-		sift_resource_id(table_delta_lookup, point_row_visits, count), sift_resource_id(table_delta_lookup, cdi_point_pred_visits, count), sift_resource_id(col_build_validate, copy_slab_page_visits, count), sift_resource_id(col_build_validate, visit_slab_page_visits, count), sift_resource_id(col_build_validate, build_membership_visits, count),
+		sift_resource_id(scope_members_lookup, f2_scope_key_members_visits, count),
+		sift_resource_id(col_stage_delete, pdel_lookup_visits, count),
+		sift_resource_id(col_scan_schedule, store_part_wanted_visits, count),
+		sift_resource_id(col_scan_schedule, f2_store_morsel_stream_visits, count),
+		sift_resource_id(col_tier_read, verify_batch_visits, count),
+		sift_resource_id(col_compact_transform_log, root_pin_cb_visits, count),
+		sift_resource_id(col_compact_transform_log, preagg_index_needs_str_dicts_visits, count),
+		0,
+		0,
+		0,
+		sift_resource_id(core_maint_partition, drain_visits, count),
+		sift_resource_id(core_maint_partition, index_window_visits, count),
+		sift_resource_id(core_maint_partition, compact_foreground_visits, count),
+		sift_resource_id(core_maint_partition, index_vacuum_visits, count),
+		0,
+		sift_resource_id(col_tier_cache, cache_publish_visits, count),
+		sift_resource_id(col_tier_cache, recover_directory_visits, count),
+		sift_resource_id(col_tier_read, next_chunk_visits, count),
+		sift_resource_id(col_tier_read, scatter_chunk_visits, count),
+		sift_resource_id(col_tier_read, cache_read_batch_visits, count),
+		sift_resource_id(col_tier_read, remote_read_ranges_visits, count),
+		sift_resource_id(col_tier_sweep, mark_exists_visits, count),
+		sift_resource_id(col_tier_sweep, sweep_store_visits, count),
+		sift_resource_id(core_cache_eviction, opened_for_visits, count),
+		sift_resource_id(col_compact_plan, compact_walk_visits, count),
+		sift_resource_id(col_granule_refresh, append_source_visits, count),
+		sift_resource_id(col_preagg_compact_merge, assemble_lineage_visits, count),
+		sift_resource_id(col_compact_transform_log, coalesce_granule_runs_visits, count),
+		sift_resource_id(col_compact_transform_log, finalize_draft_concat_runs_visits, count),
+		sift_resource_id(col_compact_transform_log, finalize_draft_fold_state_visits, count),
+		sift_resource_id(col_compact_transform_log, parse_event_bytes_visits, count),
+		sift_resource_id(col_compact_transform_log, parse_corr_bytes_visits, count),
+		sift_resource_id(col_compact_transform_log, encode_event_bytes_visits, count),
+		sift_resource_id(col_compact_transform_log, write_root_part_merged_visits, count),
+		sift_resource_id(col_compact_transform_log, merge_out_idx_visits, count),
+		sift_resource_id(col_compact_transform_log, copy_legacy_part_refs_visits, count),
+		sift_resource_id(col_compact_transform_log, draft_from_legacy_event_visits, count),
+		sift_resource_id(col_compact_transform_log, copy_ext_if_wanted_visits, count),
+		sift_resource_id(col_compact_transform_log, pin_root_entry_visits, count),
+		sift_resource_id(col_compact_transform_log, append_scope_part_refs_visits, count),
+		sift_resource_id(col_compact_transform_log, expand_one_hop_visits, count),
+		sift_resource_id(col_compact_transform_log, extract_event_fold_state_visits, count),
+		sift_resource_id(col_compact_transform_log, free_resolved_chain_visits, count),
+		sift_resource_id(col_compact_transform_log, init_resolved_from_event_visits, count),
+		sift_resource_id(col_compact_transform_log, pack_resolved_view_visits, count),
+		sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count),
+		sift_resource_id(col_compact_transform_log, find_output_visits, count),
+		sift_resource_id(col_compact_transform_log, legacy_lineage_build_hybrid_visits, count),
+		sift_resource_id(col_compact_transform_log, legacy_assemble_lineage_visits, count),
+		sift_resource_id(col_compact_transform_log, legacy_lineage_build_full_visits, count),
+		sift_resource_id(col_granule_refresh, compact_build_visits, count),
+		sift_resource_id(col_granule_refresh, compact_build_hybrid_visits, count),
+		sift_resource_id(col_preagg_compact_merge, lineage_read_visits, count),
+		sift_resource_id(col_preagg_compact_merge, lineage_source_gens_visits, count),
+		sift_resource_id(col_preagg_compact_merge, lineage_dict_map_visits, count),
+		sift_resource_id(col_preagg_compact_merge, code_map_is_identity_visits, count),
+		sift_resource_id(col_preagg_compact_merge, lineage_build_hybrid_visits, count),
+		sift_resource_id(col_preagg_compact_merge, lineage_build_full_visits, count),
+		sift_resource_id(col_compact_transform_log, draft_add_folds_visits, count),
+		sift_resource_id(col_compact_transform_log, draft_capture_generic_visits, count),
+		sift_resource_id(col_compact_transform_log, draft_clone_visits, count),
+		sift_resource_id(col_compact_transform_log, inline_ok_visits, count),
+		sift_resource_id(col_compact_transform_log, collect_inline_inputs_visits, count),
+		sift_resource_id(col_compact_transform_log, find_output_visits, count),
+		sift_resource_id(col_compact_transform_log, prepare_batch_visits, count),
+		sift_resource_id(col_compact_transform_log, part_blocks_visits, count),
+		sift_resource_id(col_compact_transform_log, verify_visits, count),
+		sift_resource_id(col_compact_transform_log, max_seq_at_version_visits, count),
+		sift_resource_id(col_compact_transform_log, prune_visits, count),
+		sift_resource_id(col_compact_transform_log, root_cache_oldest_visits, count),
+		sift_resource_id(col_compact_transform_log, root_cache_evict_one_visits, count),
+		sift_resource_id(col_compact_transform_log, root_cache_bytes_visits, count),
+		sift_resource_id(col_compact_transform_log, ensure_root_cache_visits, count),
+		sift_resource_id(col_compact_transform_log, root_cache_install_visits, count),
+		sift_resource_id(col_preagg_compact_merge, folded_bloom_and_watermark_visits, count),
+		sift_resource_id(col_compact_transform_log, batch_push_xform_visits, count),
+		sift_resource_id(col_compact_transform_log, batch_record_xform_visits, count),
+		sift_resource_id(col_compact_publish, stage_outputs_visits, count),
+		sift_resource_id(col_compact_publish, compact_batch_stage_visits, count),
+		sift_resource_id(col_compact_publish, compact_batch_end_visits, count),
+		sift_resource_id(col_derived_lineage, write_side_visits, count),
+		sift_resource_id(col_derived_lineage, write_outputs_visits, count),
+		sift_resource_id(col_compact_publish, compact_online_visits, count),
+		sift_resource_id(col_compact_plan, compact_write_slice_visits, count),
+		sift_resource_id(col_compact_publish, compact_batch_write_visits, count),
+		sift_resource_id(col_compact_plan, share_directories_visits, count),
+		sift_resource_id(col_compact_plan, share_of_visits, count),
+		sift_resource_id(col_compact_plan, run_share_visits, count),
+		sift_resource_id(col_preagg_compact_merge, interleave_side_visits, count),
+		sift_resource_id(col_preagg_compact_merge, rewrites_keep_epochs_visits, count),
+		sift_resource_id(table_delta_lookup, point_row_visits, count),
+		sift_resource_id(table_delta_lookup, cdi_point_pred_visits, count),
+		sift_resource_id(col_build_validate, copy_slab_page_visits, count),
+		sift_resource_id(col_build_validate, visit_slab_page_visits, count),
+		sift_resource_id(col_build_validate, build_membership_visits, count),
 	};
 	if (w >= 0 && w < (int) lengthof(ids) && ids[w] != 0)
 		sift_phase_visit(ids[w]);
@@ -220,7 +309,14 @@ static void spi_read_policy(void *arg)
 	bool n;
 	r->found = SPI_processed == 1;
 	if (r->found)
-		*(SiftTierPolicy *) r->out = (SiftTierPolicy) {.policy_id = (uint32) DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1, &n)), .uri = spi_text(r->cx, SPI_tuptable->vals[0], 2), .endpoint = spi_text(r->cx, SPI_tuptable->vals[0], 3), .move_after_us = DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 4, &n)), .cache_mb = (uint32) DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 5, &n)), .scope_id = (uint64) DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 6, &n)), .db_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 7, &n))};
+		*(SiftTierPolicy *) r->out = (SiftTierPolicy){
+			.policy_id = (uint32) DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1, &n)),
+			.uri = spi_text(r->cx, SPI_tuptable->vals[0], 2),
+			.endpoint = spi_text(r->cx, SPI_tuptable->vals[0], 3),
+			.move_after_us = DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 4, &n)),
+			.cache_mb = (uint32) DatumGetInt32(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 5, &n)),
+			.scope_id = (uint64) DatumGetInt64(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 6, &n)),
+			.db_oid = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 7, &n))};
 }
 static void spi_read_ttl(void *arg)
 {
@@ -527,7 +623,10 @@ extern bool sift_f2c_err_is_space(void);
 bool sift_f2c_err_is_space(void) { return sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL && (sift_ffi_top->saved_err->sqlerrcode == ERRCODE_DISK_FULL || sift_ffi_top->saved_err->sqlerrcode == ERRCODE_OUT_OF_MEMORY); }
 extern void sift_f2c_rowbuf_caps(int *rows, uint32 *elems);
 void sift_f2c_rowbuf_caps(int *rows, uint32 *elems)
-{ *rows = sift_rowbuf_row_cap(); *elems = sift_rowbuf_elem_cap(); }
+{
+	*rows = sift_rowbuf_row_cap();
+	*elems = sift_rowbuf_elem_cap();
+}
 extern void sift_f2c_interrupts_hold(bool hold);
 void sift_f2c_interrupts_hold(bool hold)
 {
@@ -580,7 +679,10 @@ extern Size sift_f2c_mem_budget(const SiftMemTracker *mem);
 Size sift_f2c_mem_budget(const SiftMemTracker *mem) { return mem->budget; }
 extern void sift_f2v_my_db_rel(Relation rel, Oid *db, Oid *rid);
 void sift_f2v_my_db_rel(Relation rel, Oid *db, Oid *rid)
-{ *db = MyDatabaseId; *rid = RelationGetRelid(rel); }
+{
+	*db = MyDatabaseId;
+	*rid = RelationGetRelid(rel);
+}
 extern void sift_f2c_par_env(Relation rel, int *w, int *mm, int *mp, bool *blk, Oid *rid);
 void sift_f2c_par_env(Relation rel, int *w, int *mm, int *mp, bool *blk, Oid *rid)
 {
@@ -648,30 +750,6 @@ void sift_f2c_par_write_wide(SharedFileSet *fs, uint32 share, const SiftExtent *
 	BufFileWrite(f, (void *) ext, (Size) n * sizeof(SiftExtent));
 	BufFileClose(f);
 }
-extern void sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst);
-void sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst)
-{
-	char name[MAXPGPATH];
-	BufFile *f;
-	snprintf(name, MAXPGPATH, "sift_compact_wide.%u", share);
-	f = BufFileOpenFileSet(&fs->fs, name, O_RDONLY, false);
-	BufFileReadExact(f, dst, (Size) n * sizeof(SiftExtent));
-	BufFileClose(f);
-}
-extern void sift_f2c_par_dsm_fail(const char *tag);
-void sift_f2c_par_dsm_fail(const char *tag)
-{
-#ifdef SIFT_TESTING
-	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, tag) != NULL)
-		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: parallel compaction injected failure (%s)", tag))); /* check-errors: allow */
-#endif
-}
-extern void sift_f2v_par_leader_ptrs(SiftParLeader *ldr, void **sh, void **pt);
-void sift_f2v_par_leader_ptrs(SiftParLeader *ldr, void **sh, void **pt)
-{
-	*sh = ldr->shared;
-	*pt = ldr->parts;
-}
 extern void sift_f2v_par_queue_init(MaintQueue *q, bool is_index, Oid relid, int slice_kb);
 void sift_f2v_par_queue_init(MaintQueue *q, bool is_index, Oid relid, int slice_kb)
 {
@@ -697,65 +775,6 @@ void sift_f2v_par_drain_end(Relation rel, LOCKMODE mode, LWLock *prev)
 	sift_maint_par_commit_lock_ptr = prev;
 	UnlockRelation(rel, mode);
 }
-extern uint64 sift_f2c_derived_part_preagg_off(const SiftDerivedListPart *part);
-uint64 sift_f2c_derived_part_preagg_off(const SiftDerivedListPart *part) { return part->hdr.preagg_off; }
-extern uint16 sift_f2c_derived_view_nout(const SiftDerivedListBuildView *view);
-uint16 sift_f2c_derived_view_nout(const SiftDerivedListBuildView *view) { return view->header.n_out; }
-extern void sift_f2c_derived_cubes_fields(const SiftPreaggPart *part, const void **c, const void **sk, int *nc);
-void sift_f2c_derived_cubes_fields(const SiftPreaggPart *part, const void **c, const void **sk, int *nc)
-{
-	*c = part->cube;
-	*sk = part->sketches;
-	*nc = part->hdr.ncubes;
-}
-extern void *sift_f2c_hyb_derived_preagg(const SiftDerivedListPart *part);
-void *sift_f2c_hyb_derived_preagg(const SiftDerivedListPart *part) { return part->preagg; }
-extern void sift_f2c_hyb_copy_preagg_plan(SiftPreaggPlan *pa, const SiftPreaggPart *pp0, const SiftPreaggDecl *decl, int nc, bool extrema);
-void sift_f2c_hyb_copy_preagg_plan(SiftPreaggPlan *pa, const SiftPreaggPart *pp0, const SiftPreaggDecl *decl, int nc, bool extrema)
-{
-	pa->ncubes = pp0->hdr.ncubes;
-	pa->ncols = nc;
-	pa->extrema_counts = extrema;
-	for (int k = 0; k < pp0->hdr.ncubes; k++)
-	{
-		pa->cube[k] = pp0->cube[k];
-		memcpy(pa->sketches[k], pp0->sketches[k], sizeof(pp0->sketches[k]));
-		if (sift_preagg_cube_declared(decl, &pp0->cube[k]))
-			pa->exempt |= UINT64_C(1) << k;
-	}
-}
-extern Oid sift_f2c_preagg_am(void);
-Oid sift_f2c_preagg_am(void) { return sift_catalog()->preagg_am; }
-extern Relation sift_f2c_preagg_heap(Relation rel);
-Relation sift_f2c_preagg_heap(Relation rel) { return rel->rd_index ? table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock) : rel; }
-extern Oid sift_f2c_index_am(Oid oid);
-Oid sift_f2c_index_am(Oid oid) { return sift_relid_relam(oid); }
-extern bool sift_f2c_needs_dicts(Relation idx);
-bool sift_f2c_needs_dicts(Relation idx)
-{
-	bool needs = false;
-	if (idx->rd_options != NULL)
-	{
-		const SiftPreaggIndexOptions *o = (const SiftPreaggIndexOptions *) idx->rd_options;
-		needs = o->measures != 0 || o->sketches != 0 || o->unnest != 0 || o->dims != 0 || o->list_lookup != 0 || o->element_enum != 0;
-	}
-	for (int i = 0; !needs && i < idx->rd_att->natts; i++)
-		if (!TupleDescAttr(idx->rd_att, i)->attbyval || idx->rd_index->indkey.values[i] <= 0)
-			needs = true;
-	return needs;
-}
-extern bool sift_f2v_vm_bounds(Relation h, BlockNumber *nb, BlockNumber *nvm);
-bool sift_f2v_vm_bounds(Relation h, BlockNumber *nb, BlockNumber *nvm)
-{
-	if (h->rd_rel->relam != HEAP_TABLE_AM_OID)
-	{
-		*nb = *nvm = 0;
-		return false;
-	}
-	*nb = RelationGetNumberOfBlocks(h);
-	*nvm = smgrexists(RelationGetSmgr(h), VISIBILITYMAP_FORKNUM) ? smgrnblocks(RelationGetSmgr(h), VISIBILITYMAP_FORKNUM) : 0;
-	return true;
-}
 extern void sift_f2v_vm_read_page(Relation heap, BlockNumber blk, uint64 *words);
 void sift_f2v_vm_read_page(Relation heap, BlockNumber blk, uint64 *words)
 {
@@ -771,73 +790,6 @@ void sift_f2v_vm_read_page(Relation heap, BlockNumber blk, uint64 *words)
 	for (int w = 0; w < (int) (SIFT_VM_MAPSIZE / sizeof(uint64)); w++)
 		words[w] = pg_bswap64(words[w]);
 #endif
-}
-extern void sift_f2v_stat_add(int stat, int64 delta);
-void sift_f2v_stat_add(int stat, int64 delta) { sift_stat_add((SiftStat) stat, delta); }
-extern void sift_f2v_report_vacuum(Relation rel, uint64 live, uint64 dead);
-void sift_f2v_report_vacuum(Relation rel, uint64 live, uint64 dead) { sift_pgstat_report_vacuum(rel, live, dead, GetCurrentTimestamp()); }
-extern void sift_f2v_drop_dsm_wide_fail(void);
-void sift_f2v_drop_dsm_wide_fail(void)
-{
-#ifdef SIFT_TESTING
-	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "wide_extents") != NULL)
-		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift test: the wide values of a part cannot be read (wide_extents)"))); /* check-errors: allow */
-#endif
-}
-extern int sift_f2v_req_check(Relation r, int kind);
-int sift_f2v_req_check(Relation r, int kind)
-{
-	if (!sift_maint_options(r)->enabled) return 0;
-	if (r->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress() || IsParallelWorker()) return -1;
-	if (kind != SIFT_MK_TAIL_SHRINK || (r->rd_rel->relkind == RELKIND_INDEX && sift_am_oid_is_derived(r->rd_rel->relam))) return 1;
-	return (sift_col_meta_read(r).common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0;
-}
-extern int sift_f2v_index_delta_fold(int mode);
-int sift_f2v_index_delta_fold(int mode)
-{
-	int fold = mode != SIFT_COMPACT_FOREGROUND ? 0 : 1;
-	if (fold == 1 && ActivePortal != NULL && ActivePortal->commandTag == CMDTAG_VACUUM)
-		foreach_node(DefElem, opt, castNode(VacuumStmt, linitial_node(PlannedStmt, ActivePortal->stmts)->utilityStmt)->options)
-			if (strcmp(opt->defname, "freeze") == 0 && defGetBoolean(opt))
-				fold = 2;
-	return fold;
-}
-extern void sift_f2v_limits_cd_fold(uint32 *mp, uint64 *fb, uint32 *lm);
-void sift_f2v_limits_cd_fold(uint32 *mp, uint64 *fb, uint32 *lm)
-{
-	*mp = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
-	*fb = sift_limit(col_delta_fold_budget, SIFT_COL_DELTA_HIGH_FOLD_BUDGET);
-	*lm = (uint32) sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX);
-}
-extern void sift_f2v_maint_ring_swap(bool open, BufferAccessStrategy *saved);
-void sift_f2v_maint_ring_swap(bool open, BufferAccessStrategy *saved)
-{
-	if (open)
-	{
-		*saved = sift_maint_ring;
-		sift_maint_ring_open();
-	}
-	else
-		sift_maint_ring = (BufferAccessStrategy) (*saved);
-}
-extern void sift_f2v_policy_index(Relation rel, int *l0, double *sc);
-void sift_f2v_policy_index(Relation rel, int *l0, double *sc)
-{
-	*l0 = sift_col_options(rel)->compact_l0_threshold;
-	*sc = sift_col_options(rel)->dead_scale_factor;
-}
-extern SiftStatus sift_vac_drop_clock_horizon(Relation rel, const SiftF2Store *store, int slot, int64 cutoff, int64 *clock, uint64 *horizon, SiftErrBuf *err);
-SiftStatus sift_vac_drop_clock_horizon(Relation rel, const SiftF2Store *store, int slot, int64 cutoff, int64 *clock, uint64 *horizon, SiftErrBuf *err)
-{
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st)
-	{
-		Oid typid = TupleDescAttr(RelationGetDescr(rel), store->leaf_attno[store->spec.time_cols[slot] - 1] - 1)->atttypid;
-		*clock = typid == TIMESTAMPTZOID ? cutoff : DatumGetTimestamp(DirectFunctionCall1(timestamptz_timestamp, TimestampTzGetDatum(cutoff)));
-		*horizon = U64FromFullTransactionId(FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(rel)));
-	}
-	SIFT_HOST_CATCH();
-	return st;
 }
 #ifdef SIFT_TESTING
 extern void sift_f2c_test_delete_aborted_subxact(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartDesc *d, const SiftPartSpec *spec, int n);
@@ -861,9 +813,7 @@ void sift_f2v_wal_usage(uint64 *wal, int64 *fpi)
 
 
 PG_FUNCTION_INFO_V1(sift_set_tier_policy);
-PG_FUNCTION_INFO_V1(sift_clear_tier_policy);
 PG_FUNCTION_INFO_V1(sift_set_ttl);
-PG_FUNCTION_INFO_V1(sift_tier_status);
 PG_FUNCTION_INFO_V1(sift_drop_parts_before);
 
 static void require_arg(FunctionCallInfo fcinfo, int i, const char *name)
@@ -878,21 +828,11 @@ Datum sift_set_tier_policy(PG_FUNCTION_ARGS)
 	require_arg(fcinfo, 2, "move_after");
 	PG_RETURN_BOOL(sift_rs_tier_sql_set_policy(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_GETARG_INTERVAL_P(2), PG_ARGISNULL(3) ? NULL : text_to_cstring(PG_GETARG_TEXT_PP(3))));
 }
-Datum sift_clear_tier_policy(PG_FUNCTION_ARGS)
-{
-	PG_RETURN_BOOL(sift_rs_tier_sql_clear_policy(PG_GETARG_OID(0)));
-}
 Datum sift_set_ttl(PG_FUNCTION_ARGS)
 {
 	require_arg(fcinfo, 0, "rel");
 	require_arg(fcinfo, 1, "col");
 	PG_RETURN_BOOL(sift_rs_tier_sql_set_ttl(PG_GETARG_OID(0), text_to_cstring(PG_GETARG_TEXT_PP(1)), PG_ARGISNULL(2), PG_ARGISNULL(2) ? NULL : PG_GETARG_INTERVAL_P(2)));
-}
-Datum sift_tier_status(PG_FUNCTION_ARGS)
-{
-	InitMaterializedSRF(fcinfo, 0);
-	sift_rs_tier_sql_status((ReturnSetInfo *) fcinfo->resultinfo);
-	return (Datum) 0;
 }
 Datum sift_drop_parts_before(PG_FUNCTION_ARGS)
 {

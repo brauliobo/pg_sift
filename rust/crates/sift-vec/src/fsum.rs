@@ -1,14 +1,14 @@
 //! Floating-point summation accumulators (`FSumState`, `NeumaierSum`, `FloatSumAcc`)
 //! and ABI-compatible 32-byte `RawAcc32`.
 //!
-//! Mirrors `src/agg/fsum.h` and `src/agg/acc_type.h`.
+//! Mirrors `src/agg/accumulator.h` and `src/agg/ffi.h`.
 
 use sift_host::SiftError;
 use sift_simd::agg as simd_agg;
 
 use crate::float_ord::{NanFoldTable, NanOp, f8_add, f8_inf_nan, f8_quiet, ldexp_f64};
 
-/// 32-byte ABI-compatible raw accumulator slot (`AggAcc` in `src/agg/acc_type.h`).
+/// 32-byte ABI-compatible raw accumulator slot (`AggAcc` in `src/agg/ffi.h`).
 #[repr(C, align(8))]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RawAcc32 {
@@ -69,7 +69,7 @@ pub fn fsum_split_cols(x: f64, top: i32) -> [i64; 3] {
 /// Floating-point summation strategy for `AggAcc::SumF64` / `AvgAcc::F64`.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub enum FloatSumMode {
-    /// Order-independent 3-bin 26-bit fixed-grid accumulator (`src/agg/fsum.h`).
+    /// Order-independent 3-bin 26-bit fixed-grid accumulator (`src/agg/accumulator.h`).
     #[default]
     FSumGrid,
     /// Neumaier compensated summation (`sum + compensation`).
@@ -80,7 +80,7 @@ pub enum FloatSumMode {
     FastTree,
 }
 
-/// 3-bin 26-bit fixed-grid order-independent float8 sum (`src/agg/fsum.h`).
+/// 3-bin 26-bit fixed-grid order-independent float8 sum (`src/agg/accumulator.h`).
 #[derive(Clone, Copy, Debug)]
 pub struct FSumState {
     count: u64,
@@ -266,7 +266,7 @@ impl FSumState {
         Ok(s)
     }
 
-    /// Packs into the exact 32-byte `RawAcc32` bit layout of `src/agg/fsum.h`.
+    /// Packs into the exact 32-byte `RawAcc32` bit layout of `src/agg/accumulator.h`.
     pub const fn to_raw32(&self) -> RawAcc32 {
         let top_enc = ((self.top + 1) as u64) & 0xFF;
         let n = (self.count & FSUM_COUNT_MASK)

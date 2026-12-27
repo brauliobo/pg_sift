@@ -7,7 +7,7 @@ use core::{ptr, slice};
 // "TRDR"
 // SizeOfPageHeaderData
 
-/// Exact 96-byte C-ABI mirror of `SiftTierPartRef` in `src/core/f2/tier.h`.
+/// Exact 96-byte C-ABI mirror of `SiftTierPartRef` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTierPartRef {

@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 2.4 compact palette + bit-packed `SEC_VERS` codec
-//! (`src/col/granule/part/vers_codec.h`), replacing `src/col/granule/part/vers_codec.c`.
+//! (`src/col/granule/part/int.h`), replacing `src/col/granule/part/vers_codec.c`.
 
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
@@ -21,7 +21,7 @@ pub struct SiftRowVer {
     pub cmin: u32,
 }
 
-/// C-ABI mirror of `SiftVersV2Hdr` in `src/col/granule/part/vers_codec.h`.
+/// C-ABI mirror of `SiftVersV2Hdr` in `src/col/granule/part/int.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftVersV2Hdr {
