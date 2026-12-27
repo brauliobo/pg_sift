@@ -157,10 +157,7 @@ unsafe fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), Sif
     let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
     })?;
-    if !dead.is_empty() {
-        // SAFETY: `dst` has room for `dead.len()` u64s.
-        unsafe { ptr::copy_nonoverlapping(dead.as_ptr(), dst, dead.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, dead.as_ref()) };
     let tick = crate::host::sift_cache_tick();
     let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(c) = guard.as_mut() {

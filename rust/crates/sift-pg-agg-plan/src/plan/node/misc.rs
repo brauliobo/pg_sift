@@ -628,8 +628,7 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(spec_ptr: *const CSiftAggSpec) -
             let leaf = pg_list_nth_int(spec.exact_numeric_paths, i)?;
             paths = pg_bms_add(paths, leaf)?;
         }
-        for j in 0..(spec.naggs.max(0) as usize) {
-            let a = unsafe { &*spec.agg.add(j) };
+        for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
             if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
                 paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?;
             }

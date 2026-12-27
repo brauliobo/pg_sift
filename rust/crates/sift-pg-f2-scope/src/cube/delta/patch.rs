@@ -151,10 +151,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     v.dedup();
     // SAFETY: allocates PG-owned `int32` output array.
     let out_p = unsafe { palloc(v.len().max(1) * size_of::<i32>(), false) }.cast::<i32>();
-    if !v.is_empty() {
-        // SAFETY: copies deduped months into `out_p`.
-        unsafe { ptr::copy_nonoverlapping(v.as_ptr(), out_p, v.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(out_p, v.as_ref()) };
     // SAFETY: writes outputs.
     unsafe {
         *months = out_p;

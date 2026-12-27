@@ -172,8 +172,8 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let mut next = ledger;
             next.links_base_rows = false;
             next.header.total_linked_rows = 0;
-            for i in 0..(ledger.n as usize) {
-                let rec = unsafe { &*ledger.records.add(i) };
+            for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) }
+            {
                 if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
                     next.header.total_linked_rows += rec.part.nrows;
                 }
@@ -644,8 +644,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut c_void, id: i32) -> Result<u64, SiftErro
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel, fcinfo, &mut entry)?;
             let mut by_level = [0i64; 8];
-            for i in 0..(n as usize) {
-                let p = unsafe { &*parts.add(i) };
+            for p in unsafe { sift_pg_base::guard::opt_slice(parts, n as usize) } {
                 let lv = (p.level as usize).min(7);
                 by_level[lv] += p.nbytes as i64;
             }

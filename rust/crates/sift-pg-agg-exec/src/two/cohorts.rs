@@ -587,9 +587,10 @@ unsafe fn run_one_cohort(
     let mut bailed_arr = vec![false; ncohort];
     let mut used_fb_arr = vec![false; ncohort];
     let mut has_l0_arr = vec![false; ncohort];
-    for i in 0..ncohort {
-        // SAFETY: `i < ncohort`.
-        let sa = unsafe { &*sarms.add(i) };
+    for (i, sa) in unsafe { sift_pg_base::guard::opt_slice(sarms, ncohort) }
+        .iter()
+        .enumerate()
+    {
         handled_arr[i] = sa.handled;
         nstream_arr[i] = sa.needs_stream;
         bailed_arr[i] = sa.bailed;

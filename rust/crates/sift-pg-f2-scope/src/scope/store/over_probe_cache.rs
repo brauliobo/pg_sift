@@ -719,10 +719,7 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
         return Ok(());
     };
     let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
-    if !members.is_empty() {
-        // SAFETY: `buf` covers `members.len()` entries.
-        unsafe { ptr::copy_nonoverlapping(members.as_ptr(), buf, members.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(buf, members.as_ref()) };
     // SAFETY: output pointers are writable (`pin_out` is null since `buf` lives in caller mcxt).
     unsafe {
         *vals_out = buf;

@@ -247,10 +247,7 @@ unsafe fn rust_node_to_c(
             host_alloc_checked(ptr::null_mut(), alloc_n * core::mem::size_of::<u32>(), true)?
         }
         .cast::<u32>();
-        if !tw.is_empty() {
-            // SAFETY: `tail_ptr` has `tw.len() + 1` writable `u32`s.
-            unsafe { ptr::copy_nonoverlapping(tw.as_ptr(), tail_ptr, tw.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(tail_ptr, tw.as_ref()) };
     }
 
     let mut re_ptr = ptr::null_mut();

@@ -33,9 +33,7 @@ pub unsafe fn sift_star_coalesce_ranges(
     }
     let n = nr as usize;
     let mut pairs: Vec<(i64, i64)> = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `i < n`.
-        let r = unsafe { *ranges.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n) } {
         pairs.push((r.lo, r.hi));
     }
     let out_n = star_coalesce_ranges(&mut pairs, max_ranges as usize);
@@ -83,9 +81,7 @@ pub unsafe extern "C" fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
             s = unsafe { sift_star_dense_next(d, s + 1) };
         }
     } else {
-        for slot in 0..(d.ht_cap as usize) {
-            // SAFETY: `slot < ht_cap`.
-            let h = unsafe { *d.head.add(slot) };
+        for &h in unsafe { sift_pg_base::guard::opt_slice(d.head, d.ht_cap as usize) } {
             if h != 0 {
                 // SAFETY: `h - 1 < nrows`.
                 vals.push(unsafe { *d.col[0].add((h - 1) as usize) } as i64);

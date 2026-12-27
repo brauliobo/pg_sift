@@ -50,10 +50,7 @@ unsafe fn alloc_c_str(s: &str) -> *const c_char {
     // SAFETY: active PG MemoryContext.
     unsafe {
         let p = host_alloc_bytes(s.len() + 1, false);
-        if !s.is_empty() {
-            ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
-        }
-        *p.add(s.len()) = 0;
+        sift_pg_base::guard::write_cstr(p, s.as_ref());
         p.cast::<c_char>()
     }
 }

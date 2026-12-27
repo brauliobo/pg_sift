@@ -166,8 +166,10 @@ unsafe fn cube_extract_body(
             return Ok(false);
         }
     } else {
-        for i in 0..spec.nkeys as usize {
-            let k = unsafe { &*spec.key.add(i) };
+        for (i, k) in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize) }
+            .iter()
+            .enumerate()
+        {
             let l = unsafe { sift_f1_att_leaf(lay, k.attno) };
             let cls = unsafe { sift_agg_class(k.typid) } as u32;
             out.key_text[i] = cls == SAGG_C_TEXT;
@@ -193,8 +195,10 @@ unsafe fn cube_extract_body(
             unsafe { palloc_cur(na * size_of::<CubeAggFlatC>(), true)? }.cast::<CubeAggFlatC>();
         let agg_text = unsafe { palloc_cur(na * size_of::<bool>(), true)? }.cast::<bool>();
         let lins = unsafe { palloc_cur(na * 64, true)? };
-        for j in 0..spec.naggs as usize {
-            let ac = unsafe { &*spec.agg.add(j) };
+        for (j, ac) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
+            .iter()
+            .enumerate()
+        {
             let l = if ac.kind == SAGG_COUNT_STAR {
                 ptr::null()
             } else {

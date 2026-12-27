@@ -249,26 +249,6 @@ pub(crate) fn shape_needs_pcontrib(sh: &crate::f2::cube::abi::SiftScopeShapeC) -
     sh.ndims > 0 || sh.nrollups > 0 || sh.ndsets > 0
 }
 
-pub(crate) unsafe fn part_ids_has_multi(part_ids: *const u64, n: u32) -> bool {
-    if part_ids.is_null() || n < 2 {
-        return false;
-    }
-    let mut first = 0u64;
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let pid = unsafe { *part_ids.add(i) };
-        if pid == 0 {
-            continue;
-        }
-        if first == 0 {
-            first = pid;
-        } else if pid != first {
-            return true;
-        }
-    }
-    false
-}
-
 pub(crate) unsafe fn scope_slice_at(
     m: *const SiftScopeMetaC,
     i: u32,

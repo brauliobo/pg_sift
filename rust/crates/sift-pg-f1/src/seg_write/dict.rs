@@ -254,9 +254,10 @@ pub(crate) unsafe fn segw_write_dicts(
     };
     let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
 
-    for c in 0..ncols {
-        // SAFETY: `w.dict` has `ncols` entries.
-        let dptr = unsafe { *w.dict.add(c) };
+    for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+        .iter()
+        .enumerate()
+    {
         if !dptr.is_null() {
             // SAFETY: `dptr` is valid.
             let uncached = unsafe { segw_dict_uncached(w, c, 100) };
@@ -268,9 +269,10 @@ pub(crate) unsafe fn segw_write_dicts(
         }
     }
     if plan.blocks {
-        for c in 0..ncols {
-            // SAFETY: `w.dict` has `ncols` entries.
-            let dptr = unsafe { *w.dict.add(c) };
+        for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: pointers and bounds validated by segment writer invariants.
             if dptr.is_null() || unsafe { (*dptr).n } < min_lookup {
                 plan.extra[c] = usize::MAX;

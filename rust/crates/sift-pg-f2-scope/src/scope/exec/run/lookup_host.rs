@@ -280,8 +280,7 @@ pub(crate) unsafe fn r3_pg_lookup_init_groups(
     let res = (|| -> Result<bool, SiftStatus> {
         let ng = sp.nlookup_groups.max(0) as usize;
         ctx.groups.clear();
-        for s in 0..ng {
-            let lg = unsafe { &*sp.lookup_groups.add(s) };
+        for lg in unsafe { sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) } {
             let (eq, hash, typlen, typbyval, ok) = unsafe { type_ops(lg.r#type, err)? };
             if lg.is_key && !ok {
                 return Ok(false);
@@ -294,8 +293,10 @@ pub(crate) unsafe fn r3_pg_lookup_init_groups(
                 hash,
             });
         }
-        for s in 0..ng {
-            let lg = unsafe { &*sp.lookup_groups.add(s) };
+        for (s, lg) in unsafe { sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) }
+            .iter()
+            .enumerate()
+        {
             if !unsafe { (*sp.lookups.add(lg.lookup as usize)).left } || lg.has_map_key {
                 continue;
             }

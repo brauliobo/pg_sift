@@ -398,9 +398,10 @@ impl WidePageEmitter {
 }
 
 fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, CSecInput)> {
-    for i in 0..nsec as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { *secs.add(i) };
+    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) }
+        .iter()
+        .enumerate()
+    {
         if s.tag == tag {
             return Some((i, s));
         }

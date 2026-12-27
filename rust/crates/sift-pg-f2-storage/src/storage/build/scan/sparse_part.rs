@@ -612,8 +612,11 @@ pub(crate) unsafe fn sparse_part_scan_impl(
     if nexc > 0 {
         for &i in &surv {
             let g = gids[i];
-            for k in 0..info.npreds.max(0) as usize {
-                let p = unsafe { &*info.preds.add(k) };
+            for (k, p) in
+                unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) }
+                    .iter()
+                    .enumerate()
+            {
                 let he = if patched {
                     unsafe { sift_f2_exc_has(exc, nexc, g, p.col) }
                 } else {
@@ -694,8 +697,11 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         for &i in &surv {
             let g = gids[i];
             let mut ok = true;
-            for k in 0..info.npreds.max(0) as usize {
-                let sqk = unsafe { *pp.sq.add(k) };
+            for (k, &sqk) in
+                unsafe { sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize) }
+                    .iter()
+                    .enumerate()
+            {
                 if !sqk.is_null() && !decided[i * np + k] && !exceptions[i * np + k] {
                     unsafe { sift_scan_pg_stat(STAT_SKIP_PROBED, 1) };
                     let sv = unsafe {

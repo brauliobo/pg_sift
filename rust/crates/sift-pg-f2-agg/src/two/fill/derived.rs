@@ -141,8 +141,7 @@ unsafe fn quals_match(
         if ent.is_null() || wstr.is_null() || err_failed(err) {
             return false;
         }
-        ptr::copy_nonoverlapping(where_bytes.as_ptr(), wstr, where_bytes.len());
-        *wstr.add(where_bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(wstr, where_bytes.as_ref());
         *ent = CTwoQualCacheEntry {
             index_oid,
             lookup_relid: lookup_oid,

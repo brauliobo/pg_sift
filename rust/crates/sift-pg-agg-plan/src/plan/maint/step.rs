@@ -302,9 +302,7 @@ pub unsafe fn sift_rs_maint_build_matches(
     if build.is_null() || local_build.is_null() {
         return false;
     }
-    for i in 0..max_len {
-        // SAFETY: both buffers are valid for `max_len` bytes or up to NUL.
-        let a = unsafe { *build.add(i) };
+    for (i, &a) in unsafe { opt_slice(build, max_len) }.iter().enumerate() {
         // SAFETY: same as above.
         let b = unsafe { *local_build.add(i) };
         if a != b {
@@ -719,7 +717,7 @@ pub unsafe fn sift_rs_maint_switch_segments(
     let (out, outcome) = switch_segments(cur, old, &new_vec, max_segs.max(0) as usize);
     if !segs.is_null() && !out.is_empty() {
         // SAFETY: `out.len() <= cur_n + new_vec.len()`, which fits caller's working directory buffer.
-        unsafe { ptr::copy_nonoverlapping(out.as_ptr(), segs, out.len()) };
+        unsafe { sift_pg_base::guard::write_slice(segs, out.as_ref()) };
     }
     // SAFETY: caller provides valid writable out pointers when non-null.
     unsafe {

@@ -146,8 +146,7 @@ pub(super) unsafe fn object_flagged(
             super::store_structs::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n, eb)
         })
     };
-    for i in 0..n.max(0) as usize {
-        let r = unsafe { &*refs.add(i) };
+    for r in unsafe { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) } {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
             unsafe { sift_f2_scope_open_ref(rel, r, m.cast(), open_flags) };
             return true;
@@ -253,10 +252,10 @@ pub(crate) unsafe fn sift_f2s_named_rows(
     };
     unsafe { sift_f2s_meta_map(m, &mut gm) };
     let mut rows = 0u64;
-    for k in 0..plan.npartitions.max(0) as usize {
-        let pl = unsafe { &*plan.partlists.add(k) };
-        for j in 0..pl.nparts.max(0) as usize {
-            let pd = unsafe { &*pl.parts.add(j) };
+    for pl in
+        unsafe { sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize) }
+    {
+        for pd in unsafe { sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) } {
             let mut at = 0u32;
             if unsafe { sift_f2s_gen_map_find(&gm, pd.part_gen, &mut at) } {
                 rows += pd.nrows;

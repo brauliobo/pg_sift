@@ -230,9 +230,7 @@ unsafe fn col_has_no_nulls(job: &SiftVkJob, slot: usize) -> bool {
     if job.gran.is_null() {
         return false;
     }
-    for g in 0..job.ngran as usize {
-        // SAFETY: `job.gran` holds `job.ngran` entries.
-        let gr = unsafe { &*job.gran.add(g) };
+    for gr in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) } {
         let c = gr.col[slot];
         if c.is_null() {
             return false;

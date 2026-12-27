@@ -116,8 +116,10 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_arrays(
     let (mut rows, mut bytes) = (0.0f64, 0.0f64);
     let (mut n, mut ne) = (0usize, 0usize);
     let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
-    for c in 0..nc {
-        let s = unsafe { &*ls.add(c) };
+    for (c, s) in unsafe { sift_pg_base::guard::opt_slice(ls, nc) }
+        .iter()
+        .enumerate()
+    {
         if s.gord_rows > 0.0 {
             rows += s.gord_rows;
             bytes += s.gord_bytes;
@@ -205,8 +207,10 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_order_layout(
     let mut out = String::new();
     let mut cost = String::new();
     let mut any = false;
-    for c in 0..nc {
-        let s = unsafe { &*ls.add(c) };
+    for (c, s) in unsafe { sift_pg_base::guard::opt_slice(ls, nc) }
+        .iter()
+        .enumerate()
+    {
         if s.gord_rows <= 0.0 {
             continue;
         }
@@ -258,8 +262,10 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_derive_key_overflow(
 ) -> bool {
     let nc = ncols.max(0) as usize;
     let mut nm = String::new();
-    for c in 0..nc {
-        let d = unsafe { &*defs.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(defs, nc) }
+        .iter()
+        .enumerate()
+    {
         if d.parent < 0 {
             continue;
         }
@@ -306,8 +312,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
 ) -> Result<(), SiftError> {
     let want = cstr(slug);
     let mut found = all;
-    for i in 0..(nrows.max(0) as usize) {
-        let r = unsafe { &*rows.add(i) };
+    for r in unsafe { sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) } {
         if !all && cstr(r.id) != want {
             continue;
         }

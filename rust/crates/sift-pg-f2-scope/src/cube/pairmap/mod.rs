@@ -169,9 +169,7 @@ unsafe fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
     // SAFETY: allocates huge PG buffer and copies `src` into it.
     unsafe {
         let p = palloc_huge(count * size_of::<T>(), false).cast::<T>();
-        if !src.is_empty() {
-            ptr::copy_nonoverlapping(src.as_ptr(), p, src.len());
-        }
+        sift_pg_base::guard::write_slice(p, src.as_ref());
         p
     }
 }
@@ -249,9 +247,7 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
         sub.npairs = pmr.npairs;
         let alloc_n = kept.len().max(1);
         sub.scope_keys = palloc(alloc_n * size_of::<i64>(), false).cast::<i64>();
-        if !kept.is_empty() {
-            ptr::copy_nonoverlapping(kept.as_ptr(), sub.scope_keys, kept.len());
-        }
+        sift_pg_base::guard::write_slice(sub.scope_keys, kept.as_ref());
         sub.nkeys = kept.len() as u32;
         *out = sub_ptr;
     }
@@ -523,9 +519,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         om.base = pm;
         om.base_nkeys = pmr.nkeys;
         om.extra_keys = palloc(extra_vec.len().max(1) * size_of::<i64>(), false).cast::<i64>();
-        if !extra_vec.is_empty() {
-            ptr::copy_nonoverlapping(extra_vec.as_ptr(), om.extra_keys, extra_vec.len());
-        }
+        sift_pg_base::guard::write_slice(om.extra_keys, extra_vec.as_ref());
         om.nextra_keys = extra_vec.len() as u32;
         om.nkeys = pmr.nkeys + om.nextra_keys;
         om.tomb_members = palloc((nm.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
@@ -536,15 +530,11 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         om.nmembers = member_ids.len() as u32;
         om.npairs = key_ordinals.len() as u64;
         om.member_ids = palloc(member_ids.len().max(1) * size_of::<i64>(), false).cast::<i64>();
-        if !member_ids.is_empty() {
-            ptr::copy_nonoverlapping(member_ids.as_ptr(), om.member_ids, member_ids.len());
-        }
+        sift_pg_base::guard::write_slice(om.member_ids, member_ids.as_ref());
         om.offsets = palloc(offsets.len() * size_of::<u64>(), false).cast::<u64>();
-        ptr::copy_nonoverlapping(offsets.as_ptr(), om.offsets, offsets.len());
+        sift_pg_base::guard::write_slice(om.offsets, offsets.as_ref());
         om.key_ordinals = palloc(key_ordinals.len().max(1) * size_of::<u32>(), false).cast::<u32>();
-        if !key_ordinals.is_empty() {
-            ptr::copy_nonoverlapping(key_ordinals.as_ptr(), om.key_ordinals, key_ordinals.len());
-        }
+        sift_pg_base::guard::write_slice(om.key_ordinals, key_ordinals.as_ref());
         *out = out_ptr;
     }
     SiftStatus::Ok

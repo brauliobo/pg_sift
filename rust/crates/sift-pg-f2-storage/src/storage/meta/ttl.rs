@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_ttl_cut_gens(
     let out_gens = ttl_cut_gens(&metas, cutoff, horizon);
     // SAFETY: `gens` has room for `n >= out_gens.len()` u64s.
     unsafe {
-        ptr::copy_nonoverlapping(out_gens.as_ptr(), gens, out_gens.len());
+        sift_pg_base::guard::write_slice(gens, out_gens.as_ref());
     }
     out_gens.len() as i32
 }
@@ -145,7 +145,7 @@ unsafe fn alloc_gens_buf(cap: usize, vals: &[u64]) -> *mut u64 {
     let dst = unsafe { host_palloc(cap * 8, false) }.cast::<u64>();
     if !vals.is_empty() && !dst.is_null() {
         // SAFETY: `vals.len() <= cap`.
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), dst, vals.len()) };
+        unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
     }
     dst
 }
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_ttl_due_deletes(
     let due = ttl_due_deletes(&wire_refs, now);
     // SAFETY: `gens` has room for `n >= due.len()` u64s.
     unsafe {
-        ptr::copy_nonoverlapping(due.as_ptr(), gens, due.len());
+        sift_pg_base::guard::write_slice(gens, due.as_ref());
     }
     due.len() as i32
 }

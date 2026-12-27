@@ -62,7 +62,7 @@ pub(crate) unsafe fn host_palloc_copy(src: &[u8]) -> *mut u8 {
     if !src.is_empty() {
         // SAFETY: `out` has at least `src.len()` writable bytes and is disjoint from `src`.
         unsafe {
-            ptr::copy_nonoverlapping(src.as_ptr(), out, src.len());
+            sift_pg_base::guard::write_slice(out, src.as_ref());
         }
     }
     out
@@ -104,7 +104,7 @@ pub(crate) unsafe fn host_palloc_slice<T: Copy>(items: &[T]) -> *mut T {
     }
     // SAFETY: `out` has capacity for `items.len()` values of `T`.
     unsafe {
-        ptr::copy_nonoverlapping(items.as_ptr(), out, items.len());
+        sift_pg_base::guard::write_slice(out, items.as_ref());
     }
     out
 }
@@ -238,7 +238,7 @@ pub unsafe fn part_buf_append(buf: &mut SiftPartBuf, bytes: &[u8]) -> bool {
     }
     // SAFETY: `part_buf_reserve` ensured `buf.len + bytes.len() <= buf.cap`.
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), buf.data.add(buf.len as usize), bytes.len());
+        sift_pg_base::guard::write_slice(buf.data.add(buf.len as usize), bytes.as_ref());
     }
     buf.len += bytes.len() as u64;
     true
@@ -349,10 +349,7 @@ pub(crate) fn copy_slice_to_pg<T: Copy>(
     }
     let bytes = src.len().max(usize::from(alloc_min_one)) * core::mem::size_of::<T>();
     let raw = pg_alloc_cur(bytes, false)?.cast::<T>();
-    if !src.is_empty() {
-        // SAFETY: `raw` holds `src.len()` writable `T` elements.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), raw, src.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
     Ok(raw)
 }
 

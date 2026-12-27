@@ -285,8 +285,10 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
     }
     let part_nrows = unsafe { (*part.cast::<CSiftPart>()).hdr.nrows };
     let mut init = Vec::with_capacity(npreds as usize);
-    for k in 0..npreds as usize {
-        let pk = unsafe { &*preds.add(k) };
+    for (k, pk) in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) }
+        .iter()
+        .enumerate()
+    {
         let st_k = unsafe { &*afr.st.add(k) };
         let pst = unsafe { sift_col_stats_get(&cs, pk.col) };
         let nulls = unsafe { sift_col_stats_nulls(&cs, pk.col) };

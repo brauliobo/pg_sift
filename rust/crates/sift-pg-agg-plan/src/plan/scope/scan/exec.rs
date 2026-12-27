@@ -711,8 +711,9 @@ pub fn scan_next(node: u64, st: &mut ScopeScanRt) -> Result<u64, SiftError> {
 
 pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
     if !st.groups.is_null() {
-        for k in 0..st.nscope_keys.max(0) as usize {
-            let grp = unsafe { *st.groups.add(k) };
+        for &grp in
+            unsafe { sift_pg_base::guard::opt_slice(st.groups, st.nscope_keys.max(0) as usize) }
+        {
             if grp != 0 {
                 let _ = exec(4, grp, 2, 0, &[])?;
             }

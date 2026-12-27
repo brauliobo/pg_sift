@@ -471,9 +471,10 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
         if n > 0 && !acc.vals.is_null() {
             // SAFETY: `acc.vals` holds `n` i64s and `dist_mult_ptr(acc)` holds `n` u32s.
             let mults = unsafe { dist_mult_ptr(acc) };
-            for i in 0..n {
-                // SAFETY: `i < n <= acc.cap`.
-                let v = unsafe { *acc.vals.add(i) };
+            for (i, &v) in unsafe { sift_pg_base::guard::opt_slice(acc.vals, n) }
+                .iter()
+                .enumerate()
+            {
                 // SAFETY: `i < n <= acc.cap`.
                 let c = unsafe { *mults.add(i) };
                 items.push((v, c));

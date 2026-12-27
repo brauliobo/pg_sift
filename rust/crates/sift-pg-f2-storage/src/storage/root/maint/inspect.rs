@@ -543,8 +543,7 @@ unsafe fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64),
         } else {
             let mut delta_pages = 0u64;
             let nu = usize::try_from(nents).unwrap_or(0);
-            for i in 0..nu {
-                let e = unsafe { &*all_ents.add(i) };
+            for e in unsafe { sift_pg_base::guard::opt_slice(all_ents, nu) } {
                 if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                     let mut dp = 0u64;
                     let st = unsafe { sift_f2s3_insp_cd_npages_try(rel, e, &mut dp, &mut eb) };
@@ -709,8 +708,7 @@ pub unsafe extern "C" fn sift_f2_index_stats(index: *mut c_void, st: *mut CSiftI
     let vr = unsafe { &*v };
     let sr = unsafe { &mut *st };
     let np = usize::try_from(vr.npartitions).unwrap_or(0);
-    for i in 0..np {
-        let pl = unsafe { &*vr.partlists.add(i) };
+    for pl in unsafe { sift_pg_base::guard::opt_slice(vr.partlists, np) } {
         sr.segments += i64::from(pl.nparts);
     }
     sr.rows = vr.total_rows as i64;

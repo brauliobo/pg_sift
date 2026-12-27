@@ -557,7 +557,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
                     ptr::write_unaligned(m.add(72).cast::<u32>(), ERRCODE_DISK_FULL);
                     ptr::write_bytes(m.add(76), 0, 256);
                     let msg = b"injected failure\0";
-                    ptr::copy_nonoverlapping(msg.as_ptr(), m.add(76), msg.len());
+                    sift_pg_base::guard::write_slice(m.add(76), msg.as_ref());
                     page_set_used(page, SIFT_META_SIZE as u32);
                 }
                 _ => {

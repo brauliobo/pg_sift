@@ -395,9 +395,10 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
     }
 
     let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
-    for c in 0..ncols {
-        // SAFETY: `w.dict` and `w.inl` have `ncols` entries.
-        let dptr = unsafe { *w.dict.add(c) };
+    for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: pointers and bounds validated by segment writer invariants.
         let inl =
             !dptr.is_null() && unsafe { sift_cbatch_str_inline(b, c as c_int, dptr, dict_max) };

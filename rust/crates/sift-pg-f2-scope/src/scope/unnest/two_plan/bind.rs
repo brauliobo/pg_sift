@@ -568,8 +568,10 @@ unsafe fn bind_arm(
         arm.key[k] = j as c_int;
         arm.key_mask |= 1u32 << j;
     }
-    for a in 0..(spec.naggs as usize) {
-        let aa = unsafe { &*spec.agg.add(a) };
+    for (a, aa) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         let ba = unsafe { &*bspec.agg.add(a) };
         if aa.kind != ba.kind
             || aa.restype != ba.restype

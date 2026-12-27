@@ -65,8 +65,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let sp_items: *const [u32; 2] = unsafe { rd_off(spans, 0) };
         let survey = unsafe { rd_off::<bool>(s, OFF_S_SURVEY) };
         if bound_zones.is_null() {
-            for k in 0..nspans.max(0) as usize {
-                let sp = unsafe { *sp_items.add(k) };
+            for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
                 if survey {
                     let sg = unsafe { rd_off::<u64>(s, OFF_S_SURVEY_GRANULES) };
                     unsafe { wr_off(s, OFF_S_SURVEY_GRANULES, sg + u64::from(sp[1] - sp[0])) };
@@ -95,14 +94,12 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
         let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
         let ng: u32 = unsafe { rd_off(part.cast(), 48) };
         let mut total = 0usize;
-        for k in 0..nspans.max(0) as usize {
-            let sp = unsafe { *sp_items.add(k) };
+        for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
             total += sp[1].saturating_sub(sp[0]) as usize;
         }
         let b0 = unsafe { *b_ptr }.to_frontier();
         let mut grans = Vec::with_capacity(total);
-        for k in 0..nspans.max(0) as usize {
-            let sp = unsafe { *sp_items.add(k) };
+        for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
             for g in sp[0]..sp[1] {
                 let has_exc = !exc.is_null()
                     && nexc > 0

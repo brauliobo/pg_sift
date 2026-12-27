@@ -460,8 +460,7 @@ pub(crate) unsafe fn conn_probe_keys_rs(
     let pr = unsafe { &*p };
     let mut vals = Vec::<usize>::with_capacity(n as usize);
     let mut eq = 467u32;
-    for i in 0..(n as usize) {
-        let k = unsafe { *keys.add(i) };
+    for &k in unsafe { sift_pg_base::guard::opt_slice(keys, n as usize) } {
         match unsafe { probe_key_datum(pr, k, err) } {
             Ok(Some((d, e))) => {
                 vals.push(d as usize);

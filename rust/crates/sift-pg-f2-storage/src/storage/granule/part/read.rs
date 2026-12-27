@@ -633,9 +633,7 @@ pub(super) fn lazy_load_impl(
     let chunks_arr = unsafe { lg.rec.add(16).cast::<CChunkRef>() };
     let mut ranges = Vec::with_capacity(n.max(1) as usize);
     let mut bytes = 0u64;
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ci = unsafe { *chunks.add(i) };
+    for &ci in unsafe { sift_pg_base::guard::opt_slice(chunks, n as usize) } {
         let Some((r, end)) = lazy_chunk_ref(lg, chunks_arr, hdrlen, ci)? else {
             continue;
         };

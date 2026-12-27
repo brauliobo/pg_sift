@@ -231,9 +231,7 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
     let ctx = unsafe { &*c };
     let nsrc = ctx.nsrc.max(0) as usize;
     let mut cands: Vec<CSiftAggProjCand> = Vec::with_capacity(nsrc.max(1));
-    for i in 0..nsrc {
-        // SAFETY: `i < nsrc`.
-        let s = unsafe { &*ctx.src.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice(ctx.src, nsrc) } {
         cands.push(CSiftAggProjCand {
             spec: &s.spec,
             parts: &s.parts,

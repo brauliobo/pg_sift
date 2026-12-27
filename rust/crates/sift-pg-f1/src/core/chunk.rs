@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
             });
         }
         // SAFETY: `off_ptr` has `off.len()` writable u32s.
-        unsafe { ptr::copy_nonoverlapping(off.as_ptr(), off_ptr, off.len()) };
+        unsafe { sift_pg_base::guard::write_slice(off_ptr, off.as_ref()) };
         // SAFETY: allocates byte buffer in `mcxt` (+1 for trailing NUL parity).
         let bytes_ptr = unsafe { host_alloc(mcxt, bytes.len() + 1, 1, false) }.cast::<u8>();
         if bytes_ptr.is_null() {
@@ -222,10 +222,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
                 hint: String::new(),
             });
         }
-        if !bytes.is_empty() {
-            // SAFETY: `bytes_ptr` has `bytes.len() + 1` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), bytes_ptr, bytes.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref()) };
         // SAFETY: index `bytes.len()` is within allocated capacity.
         unsafe {
             *bytes_ptr.add(bytes.len()) = 0;

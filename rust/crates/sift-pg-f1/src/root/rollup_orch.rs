@@ -62,9 +62,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     };
     let mut n = 0usize;
     let res = (|| -> Result<(), SiftError> {
-        for i in 0..(nsegs.max(0) as usize) {
-            // SAFETY: `i < nsegs`.
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 || e.format > max_fmt
             {
                 continue;
@@ -175,9 +173,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
 
     let res = (|| -> Result<(), SiftError> {
-        for i in 0..(nsegs.max(0) as usize) {
-            // SAFETY: `i < nsegs`.
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }

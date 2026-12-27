@@ -567,8 +567,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     let mut rsum = 0u64;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             rsum += e.ndocs;
         }

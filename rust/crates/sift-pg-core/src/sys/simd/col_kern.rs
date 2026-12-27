@@ -1,13 +1,15 @@
 //! Shared types, scalar reference fallbacks, and exported C-ABI dispatch tables
 //! for `SiftColKernels` (`src/col/f1/kern/{avx2,avx512,neon}.c`).
 
+use core::cell::Cell;
 use core::ffi::{c_char, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_simd::bits::{
-    bits_and_count_scalar, bits_and_scalar, bits_andnot_scalar, bits_count_scalar, bits_or_scalar,
-    bits_to_flags_scalar, bits_to_idx_scalar,
+    bits_and_count_scalar, bits_count_scalar, bits_to_flags_scalar, bits_to_idx_scalar,
 };
 use sift_simd::codec::{zone_notnull_scalar, zone_range_scalar};
 
@@ -124,60 +126,28 @@ pub(crate) const fn fold_mask(c: u8) -> u8 {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn colk_eq(p: *const u8, needle: *const u8, m: usize, fold: bool) -> bool {
-    // SAFETY: caller guarantees `p` and `needle` hold `m` readable bytes.
-    unsafe {
-        if !fold {
-            return slice::from_raw_parts(p, m) == slice::from_raw_parts(needle, m);
-        }
-        for i in 0..m {
-            let nb = *needle.add(i);
-            if (*p.add(i) | fold_mask(nb)) != nb {
-                return false;
-            }
-        }
-        true
+fn colk_eq(value: &[u8], needle: &[u8], fold: bool) -> bool {
+    if fold {
+        value
+            .iter()
+            .zip(needle)
+            .all(|(&a, &b)| a | fold_mask(b) == b)
+    } else {
+        value == needle
     }
 }
 
-#[inline(always)]
-pub(crate) unsafe fn colk_contains1(
-    s: *const u8,
-    len: usize,
-    needle: *const u8,
-    m: usize,
-    fold: bool,
-) -> bool {
-    if len < m {
+#[inline]
+fn colk_contains1(hay: &[u8], needle: &[u8], fold: bool) -> bool {
+    let Some(last) = hay.len().checked_sub(needle.len()) else {
         return false;
-    }
-    let last = len - m;
-    // SAFETY: caller guarantees `s[..len]` and `needle[..m]` are readable.
-    unsafe {
-        if !fold {
-            let hay = slice::from_raw_parts(s, len);
-            let nd = slice::from_raw_parts(needle, m);
-            let first = nd[0];
-            let mut i = 0usize;
-            while i <= last {
-                let Some(rel) = hay[i..=last].iter().position(|&b| b == first) else {
-                    return false;
-                };
-                let p = i + rel;
-                if &hay[p..p + m] == nd {
-                    return true;
-                }
-                i = p + 1;
-            }
-            return false;
-        }
-        for i in 0..=last {
-            if colk_eq(s.add(i), needle, m, true) {
-                return true;
-            }
-        }
-        false
-    }
+    };
+    let first = needle[0];
+    let mask = if fold { fold_mask(first) } else { 0 };
+    hay[..=last]
+        .iter()
+        .enumerate()
+        .any(|(i, &b)| b | mask == first && colk_eq(&hay[i..i + needle.len()], needle, fold))
 }
 
 #[inline(always)]
@@ -188,52 +158,64 @@ pub(crate) unsafe fn colk_lut_sc<T: Copy>(
     bits: *mut u64,
     to_idx: impl Fn(T) -> usize,
 ) {
-    let p = a.cast::<T>();
-    let nw = (n as usize).div_ceil(64);
-    for w in 0..nw {
-        let mut m = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n` and caller sized `lutbits` for all values in `a`.
-            let v = to_idx(unsafe { *p.add(i) });
-            // SAFETY: `v >> 6` is within `lutbits`.
-            let bit = unsafe { (*lutbits.add(v >> 6) >> (v & 63)) & 1 };
-            m |= bit << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *bits.add(w) = m };
-    }
+    let values = unsafe { opt_slice(a.cast::<T>(), n as usize) };
+    let out = unsafe { opt_slice_mut(bits.cast(), values.len().div_ceil(64)) };
+    super::agg_kern_scalar::write_mask(out, values, |&value| {
+        let v = to_idx(value);
+        // SAFETY: caller sized lutbits for all input codes.
+        unsafe { (*lutbits.add(v >> 6) >> (v & 63)) & 1 != 0 }
+    });
     // SAFETY: `bits` has `SIFT_COL_NWORDS(n)` words.
     unsafe { zero_pad_bits(bits, n) };
 }
 
-#[allow(clippy::too_many_arguments)]
-#[inline(always)]
-pub(crate) unsafe fn str_contains_finish(
-    out: *mut u64,
-    buf: *const u8,
-    off: *const u32,
-    n: usize,
-    nd: *const u8,
-    ml: usize,
+#[inline]
+unsafe fn clear_mask<'a>(bits: *mut u64, n: usize) -> &'a mut [u64] {
+    let len = n.div_ceil(64);
+    // SAFETY: the caller provides len writable words, which may be uninitialized.
+    unsafe { opt_slice_mut(bits.cast::<MaybeUninit<u64>>(), len) }.fill(MaybeUninit::new(0));
+    unsafe { opt_slice_mut(bits, len) }
+}
+
+struct StringSearch<'a> {
+    bytes: &'a [u8],
+    offsets: &'a [u32],
+    needle: &'a [u8],
     fold: bool,
-    pos: usize,
-    mut s: usize,
-) {
-    // SAFETY: caller guarantees `off[0..=n]`, `buf`, `nd[..ml]`, `out[..ceil(n/64)]`.
-    unsafe {
-        while s < n && (*off.add(s + 1) as usize) <= pos {
-            s += 1;
+}
+
+impl<'a> StringSearch<'a> {
+    unsafe fn new(
+        bytes: *const c_char,
+        off: *const u32,
+        n: u32,
+        needle: *const c_char,
+        m: u32,
+        fold: bool,
+    ) -> Self {
+        // SAFETY: offsets include a sentinel bounding the byte buffer.
+        let offsets = unsafe { slice::from_raw_parts(off, n as usize + 1) };
+        Self {
+            bytes: unsafe { opt_slice(bytes.cast(), offsets[n as usize] as usize) },
+            offsets,
+            needle: unsafe { opt_slice(needle.cast(), m as usize) },
+            fold,
         }
-        while s < n {
-            if ((*out.add(s >> 6) >> (s & 63)) & 1) == 0 {
-                let (st, en) = (*off.add(s) as usize, *off.add(s + 1) as usize);
-                if colk_contains1(buf.add(st), en - st, nd, ml, fold) {
-                    *out.add(s >> 6) |= 1u64 << (s & 63);
-                }
+    }
+
+    fn finish(&self, out: &mut [u64], start: usize) {
+        for (i, pair) in self.offsets.windows(2).enumerate().skip(start) {
+            let bit = 1u64 << (i & 63);
+            let word = &mut out[i >> 6];
+            if *word & bit == 0
+                && colk_contains1(
+                    &self.bytes[pair[0] as usize..pair[1] as usize],
+                    self.needle,
+                    self.fold,
+                )
+            {
+                *word |= bit;
             }
-            s += 1;
         }
     }
 }
@@ -293,47 +275,44 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
     fold: bool,
     mut make_scan: impl FnMut(u8, u8, u8, u8, *const u8, usize) -> u64,
 ) {
-    let nw = (n as usize).div_ceil(64);
-    if nw > 0 {
-        // SAFETY: `out` holds `ceil(n / 64)` u64s.
-        unsafe { slice::from_raw_parts_mut(out, nw).fill(0) };
-    }
+    let out = unsafe { clear_mask(out, n as usize) };
     if n == 0 || m == 0 {
         return;
     }
-    let buf = bytes.cast::<u8>();
-    let nd = needle.cast::<u8>();
-    let ml = m as usize;
-    // SAFETY: `off[0..=n]` bounds `buf` and `nd[..ml]` is readable.
-    unsafe {
-        let f_byte = *nd;
-        let l_byte = *nd.add(ml - 1);
-        let f_mask = if fold { fold_mask(f_byte) } else { 0 };
-        let l_mask = if fold { fold_mask(l_byte) } else { 0 };
-        let mut pos = *off as usize;
-        let end = *off.add(n as usize) as usize;
-        let mut s = 0usize;
-        while pos + (ml - 1) + W <= end {
-            let mut cand = make_scan(f_byte, l_byte, f_mask, l_mask, buf, pos);
-            while cand != 0 {
-                let p = pos + cand.trailing_zeros() as usize;
-                while (*off.add(s + 1) as usize) <= p {
-                    s += 1;
-                }
-                if p + ml <= (*off.add(s + 1) as usize) && colk_eq(buf.add(p), nd, ml, fold) {
-                    break;
-                }
-                cand &= cand - 1;
+    let search = unsafe { StringSearch::new(bytes, off, n, needle, m, fold) };
+    let offsets = search.offsets;
+    let ml = search.needle.len();
+    let f_byte = search.needle[0];
+    let l_byte = search.needle[ml - 1];
+    let f_mask = if fold { fold_mask(f_byte) } else { 0 };
+    let l_mask = if fold { fold_mask(l_byte) } else { 0 };
+    let mut pos = offsets[0] as usize;
+    let mut s = 0;
+    while pos + ml - 1 + W <= search.bytes.len() {
+        let mut cand = make_scan(f_byte, l_byte, f_mask, l_mask, search.bytes.as_ptr(), pos);
+        while cand != 0 {
+            let p = pos + cand.trailing_zeros() as usize;
+            while offsets[s + 1] as usize <= p {
+                s += 1;
             }
-            if cand != 0 {
-                *out.add(s >> 6) |= 1u64 << (s & 63);
-                pos = *off.add(s + 1) as usize;
-            } else {
-                pos += W;
+            if p + ml <= offsets[s + 1] as usize
+                && colk_eq(&search.bytes[p..p + ml], search.needle, fold)
+            {
+                break;
             }
+            cand &= cand - 1;
         }
-        str_contains_finish(out, buf, off, n as usize, nd, ml, fold, pos, s);
+        if cand != 0 {
+            out[s >> 6] |= 1u64 << (s & 63);
+            pos = offsets[s + 1] as usize;
+        } else {
+            pos += W;
+        }
     }
+    while s < n as usize && offsets[s + 1] as usize <= pos {
+        s += 1;
+    }
+    search.finish(out, s);
 }
 
 #[inline(always)]
@@ -423,46 +402,26 @@ pub(crate) unsafe extern "C" fn colk_lut_u32_sc(
     unsafe { colk_lut_sc::<u32>(a, n, lutbits, bits, |x| x as usize) };
 }
 
+#[inline]
+unsafe fn combine_words(dst: *mut u64, src: *const u64, n: u32, op: impl Fn(u64, u64) -> u64) {
+    // SAFETY: both ranges span n words. Cell permits overlapping inputs.
+    let dst = unsafe { opt_slice(dst.cast::<Cell<u64>>(), n as usize) };
+    let src = unsafe { opt_slice(src.cast::<Cell<u64>>(), n as usize) };
+    for (d, s) in dst.iter().zip(src) {
+        d.set(op(d.get(), s.get()));
+    }
+}
+
 pub(crate) unsafe extern "C" fn colk_bits_and_sc(dst: *mut u64, src: *const u64, nwords: u32) {
-    if nwords == 0 {
-        return;
-    }
-    let n = nwords as usize;
-    // SAFETY: caller guarantees `dst` and `src` have `nwords` u64s; `dst` and `src` may alias.
-    unsafe {
-        for i in 0..n {
-            *dst.add(i) &= *src.add(i);
-        }
-    }
-    let _ = bits_and_scalar;
+    unsafe { combine_words(dst, src, nwords, |a, b| a & b) };
 }
 
 pub(crate) unsafe extern "C" fn colk_bits_or_sc(dst: *mut u64, src: *const u64, nwords: u32) {
-    if nwords == 0 {
-        return;
-    }
-    let n = nwords as usize;
-    // SAFETY: caller guarantees `dst` and `src` have `nwords` u64s.
-    unsafe {
-        for i in 0..n {
-            *dst.add(i) |= *src.add(i);
-        }
-    }
-    let _ = bits_or_scalar;
+    unsafe { combine_words(dst, src, nwords, |a, b| a | b) };
 }
 
 pub(crate) unsafe extern "C" fn colk_bits_andnot_sc(dst: *mut u64, src: *const u64, nwords: u32) {
-    if nwords == 0 {
-        return;
-    }
-    let n = nwords as usize;
-    // SAFETY: caller guarantees `dst` and `src` have `nwords` u64s.
-    unsafe {
-        for i in 0..n {
-            *dst.add(i) &= !*src.add(i);
-        }
-    }
-    let _ = bits_andnot_scalar;
+    unsafe { combine_words(dst, src, nwords, |a, b| a & !b) };
 }
 
 pub(crate) unsafe extern "C" fn colk_bits_count_sc(a: *const u64, nwords: u32) -> u64 {
@@ -586,9 +545,7 @@ pub(crate) unsafe extern "C" fn colk_int_stats_sc(
     let mut s = 0u64;
     let mut q0 = 0u64;
     let mut q1 = 0u64;
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let v = unsafe { *a.add(i) };
+    for &v in unsafe { opt_slice(a, n as usize) } {
         let sqr = (v as u64).wrapping_mul(v as u64);
         s = s.wrapping_add(v as u64);
         lo = lo.min(v);
@@ -647,15 +604,13 @@ pub(crate) unsafe extern "C" fn colk_bits_to_flags_sc(bits: *const u64, n: u32, 
 }
 
 pub(crate) unsafe extern "C" fn colk_expand_parents_sc(end: *const u32, np: u32, parent: *mut u32) {
-    let mut i = 0usize;
-    for p in 0..np {
-        // SAFETY: `p < np` and `end[p]` is within `parent`.
-        let e = unsafe { *end.add(p as usize) as usize };
-        while i < e {
-            // SAFETY: `i < end[np - 1]`.
-            unsafe { *parent.add(i) = p };
-            i += 1;
-        }
+    let ends = unsafe { opt_slice(end, np as usize) };
+    let Some(&len) = ends.last() else { return };
+    let rows = unsafe { opt_slice_mut(parent.cast::<MaybeUninit<u32>>(), len as usize) };
+    let mut start = 0;
+    for (p, &end) in ends.iter().enumerate() {
+        rows[start..end as usize].fill(MaybeUninit::new(p as u32));
+        start = end as usize;
     }
 }
 
@@ -668,20 +623,17 @@ pub(crate) unsafe extern "C" fn colk_str_contains_sc(
     m: u32,
     fold: bool,
 ) {
-    let nw = (n as usize).div_ceil(64);
-    if nw > 0 {
-        // SAFETY: `out` holds `ceil(n / 64)` u64s.
-        unsafe { slice::from_raw_parts_mut(out, nw).fill(0) };
+    let out = unsafe { clear_mask(out, n as usize) };
+    if n != 0 && m != 0 {
+        unsafe { StringSearch::new(bytes, off, n, needle, m, fold) }.finish(out, 0);
     }
-    let buf = bytes.cast::<u8>();
-    let nd = needle.cast::<u8>();
-    for s in 0..(n as usize) {
-        // SAFETY: `off` holds `n + 1` ascending offsets into `bytes`.
-        let (st, en) = unsafe { (*off.add(s) as usize, *off.add(s + 1) as usize) };
-        // SAFETY: `buf[st..en]` and `nd[..m]` are valid.
-        if unsafe { colk_contains1(buf.add(st), en - st, nd, m as usize, fold) } {
-            // SAFETY: `s >> 6 < nw`.
-            unsafe { *out.add(s >> 6) |= 1u64 << (s & 63) };
+}
+
+#[inline]
+fn mark_ancestors<T>(out: &mut [u64], values: &[T], matches: impl Fn(&T) -> bool) {
+    for (i, value) in values.iter().enumerate() {
+        if matches(value) {
+            out[i >> 6] |= 1u64 << (i & 63);
         }
     }
 }
@@ -695,19 +647,10 @@ pub(crate) unsafe extern "C" fn colk_anc_match_sc(
     bmax: u64,
     bits: *mut u64,
 ) {
-    let nw = (n as usize).div_ceil(64);
-    if nw > 0 {
-        // SAFETY: `bits` holds `ceil(n / 64)` u64s.
-        unsafe { slice::from_raw_parts_mut(bits, nw).fill(0) };
-    }
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let v = unsafe { *a.add(i) };
-        if anc_one(v, c, flip, bmin, bmax) {
-            // SAFETY: `i >> 6 < nw`.
-            unsafe { *bits.add(i >> 6) |= 1u64 << (i & 63) };
-        }
-    }
+    // SAFETY: a holds n inputs and bits has space for ceil(n/64) words.
+    let values = unsafe { opt_slice(a, n as usize) };
+    let out = unsafe { clear_mask(bits, values.len()) };
+    mark_ancestors(out, values, |&v| anc_one(v, c, flip, bmin, bmax));
 }
 
 pub(crate) unsafe extern "C" fn colk_anc_match32_sc(
@@ -719,19 +662,10 @@ pub(crate) unsafe extern "C" fn colk_anc_match32_sc(
     bmax: u32,
     bits: *mut u64,
 ) {
-    let nw = (n as usize).div_ceil(64);
-    if nw > 0 {
-        // SAFETY: `bits` holds `ceil(n / 64)` u64s.
-        unsafe { slice::from_raw_parts_mut(bits, nw).fill(0) };
-    }
-    for i in 0..(n as usize) {
-        // SAFETY: `i < n`.
-        let v = unsafe { *a.add(i) };
-        if anc32_one(v, base, c, bmin, bmax) {
-            // SAFETY: `i >> 6 < nw`.
-            unsafe { *bits.add(i >> 6) |= 1u64 << (i & 63) };
-        }
-    }
+    // SAFETY: a holds n inputs and bits has space for ceil(n/64) words.
+    let values = unsafe { opt_slice(a, n as usize) };
+    let out = unsafe { clear_mask(bits, values.len()) };
+    mark_ancestors(out, values, |&v| anc32_one(v, base, c, bmin, bmax));
 }
 
 pub const COLK_SCALAR_TABLE: SiftColKernels = SiftColKernels {

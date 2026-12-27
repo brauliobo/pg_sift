@@ -43,9 +43,7 @@ fn xid_resolved(page: *const u8) -> bool {
     let n = used.saturating_sub(hdr_sz) / rec_sz;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let recs = unsafe { page.add(24 + hdr_sz).cast::<CPendDelRec>() };
-    for i in 0..n {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { *recs.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(recs, n) } {
         if (r.tid & SIFT_PD_TID_SUCC) == 0
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             && (!xid_is_normal(r.xmax) || !unsafe { sift_r3_del_xid_in_progress(r.xmax) })

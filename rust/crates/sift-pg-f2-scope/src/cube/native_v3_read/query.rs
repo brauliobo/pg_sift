@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
     let out = unsafe { palloc(ids.len() * size_of::<i32>(), false) }.cast::<i32>();
     // SAFETY: copies deduped month ids.
     unsafe {
-        ptr::copy_nonoverlapping(ids.as_ptr(), out, ids.len());
+        sift_pg_base::guard::write_slice(out, ids.as_ref());
         *months_out = out;
         *n_out = ids.len() as u32;
     }

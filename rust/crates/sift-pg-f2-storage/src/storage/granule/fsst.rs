@@ -218,9 +218,10 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         bump_fsst_len_decoded(u64::from(nn));
         // SAFETY: `fr.off` has `n + 1` entries and `fr.clen` has `n` entries.
         unsafe { *fr.off = 0 };
-        for k in 0..n {
-            // SAFETY: `k < n`.
-            let cl = unsafe { *fr.clen.add(k) };
+        for (k, &cl) in unsafe { sift_pg_base::guard::opt_slice(fr.clen, n) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let cur = unsafe { *fr.off.add(k) };
             if cl < 0 || (cl as u64) > u64::from(fr.coded_bytes - cur) {

@@ -61,9 +61,10 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_reset(f: *mut SiftPreaggFcols, pb
     // SAFETY: `info.cd` is valid.
     let cd = unsafe { &*info.cd };
     let fcol_dim = info.fcol_dim;
-    for c in 0..(fr.nfcols as usize) {
-        // SAFETY: `c < fr.nfcols`.
-        let d = unsafe { *fcol_dim.add(c) };
+    for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize) }
+        .iter()
+        .enumerate()
+    {
         if d == -1 {
             continue;
         }
@@ -125,9 +126,10 @@ pub unsafe extern "C" fn sift_agg_preagg_fcols_put(
     let dict = info.dict;
     let ru = r as usize;
 
-    for c in 0..(fr.nfcols as usize) {
-        // SAFETY: `c < fr.nfcols`.
-        let d = unsafe { *fcol_dim.add(c) };
+    for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize) }
+        .iter()
+        .enumerate()
+    {
         if d < 0 || ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
             continue;
         }

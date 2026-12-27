@@ -42,8 +42,7 @@ pub(crate) unsafe fn bound_keys_cb_rs(
     let mut cur_lo = i64::MIN;
     let mut cur_hi = i64::MAX;
     unsafe { *null_out = false };
-    for i in 0..(k.nbound.max(0) as usize) {
-        let b = unsafe { &*k.bound.add(i) };
+    for b in unsafe { sift_pg_base::guard::opt_slice(k.bound, k.nbound.max(0) as usize) } {
         let l = s.col_leaf[b.slot as usize];
         if l.is_null() {
             continue;

@@ -2,7 +2,8 @@
 //! replacing `src/col/f2/rowbuf/reorder.c`.
 
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::mem::MaybeUninit;
+use core::slice;
 
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
@@ -107,44 +108,52 @@ unsafe fn reorder_elements(rb: &mut SiftRowBuf, perm: &[c_int]) {
     }
 }
 
+unsafe fn shift<T: Copy>(p: *mut T, src: usize, dst: usize, count: usize) {
+    if p.is_null() {
+        return;
+    }
+    // SAFETY: compaction moves toward the front. Null rows may have uninitialized payloads.
+    unsafe { raw_slice_mut(p.cast::<MaybeUninit<T>>(), src + count) }
+        .copy_within(src..src + count, dst);
+}
+
 #[inline]
-unsafe fn copy_slot_if_nonnull<T: Copy>(p: *mut T, dst: usize, src: usize) {
-    if !p.is_null() {
-        // SAFETY: caller guarantees `dst` and `src` are in bounds when `p` is non-null.
-        unsafe { *p.add(dst) = *p.add(src) };
+unsafe fn move_column(rb: &SiftRowBuf, c: usize, src: usize, dst: usize, count: usize) {
+    let n = rb.ncols as usize;
+    // SAFETY: each active column spans the source range.
+    unsafe {
+        shift(raw_slice(rb.isnull, n)[c], src, dst, count);
+        shift(raw_slice(rb.tag, n)[c], src, dst, count);
+        match raw_slice(rb.kinds, n)[c] {
+            SIFT_CELL_INT => shift(raw_slice(rb.i, n)[c], src, dst, count),
+            SIFT_CELL_F8 => shift(raw_slice(rb.f, n)[c], src, dst, count),
+            _ => {
+                shift(raw_slice(rb.s, n)[c], src, dst, count);
+                shift(raw_slice(rb.slen, n)[c], src, dst, count);
+            }
+        }
+        let extra = raw_slice(rb.xpay, n)[c];
+        if !extra.is_null() {
+            shift(extra, src, dst, count);
+            shift(raw_slice(rb.xplen, n)[c], src, dst, count);
+        }
     }
 }
 
 unsafe fn move_row(rb: &mut SiftRowBuf, dst: usize, src: usize) {
-    // SAFETY: `dst` and `src` are in `0..rb.n`; each metadata array is copied when non-null.
+    // SAFETY: each non-null metadata array spans all rows.
     unsafe {
-        copy_slot_if_nonnull(rb.tid, dst, src);
-        copy_slot_if_nonnull(rb.xmin, dst, src);
-        copy_slot_if_nonnull(rb.cmin, dst, src);
-        copy_slot_if_nonnull(rb.subxid, dst, src);
-        copy_slot_if_nonnull(rb.keys, dst, src);
+        shift(rb.tid, src, dst, 1);
+        shift(rb.xmin, src, dst, 1);
+        shift(rb.cmin, src, dst, 1);
+        shift(rb.subxid, src, dst, 1);
+        shift(rb.keys, src, dst, 1);
     }
     for c in 0..rb.ncols.max(0) as usize {
-        // SAFETY: checks whether column `c` is a child column.
-        if unsafe { is_child(rb, c) } {
-            continue;
-        }
-        // SAFETY: top-level column `c` arrays hold at least `rb.n` entries.
+        // SAFETY: only top-level columns are indexed by row.
         unsafe {
-            *(*rb.isnull.add(c)).add(dst) = *(*rb.isnull.add(c)).add(src);
-            *(*rb.tag.add(c)).add(dst) = *(*rb.tag.add(c)).add(src);
-            let kind = *rb.kinds.add(c);
-            if kind == SIFT_CELL_INT {
-                *(*rb.i.add(c)).add(dst) = *(*rb.i.add(c)).add(src);
-            } else if kind == SIFT_CELL_F8 {
-                *(*rb.f.add(c)).add(dst) = *(*rb.f.add(c)).add(src);
-            } else {
-                *(*rb.s.add(c)).add(dst) = *(*rb.s.add(c)).add(src);
-                *(*rb.slen.add(c)).add(dst) = *(*rb.slen.add(c)).add(src);
-            }
-            if !(*rb.xpay.add(c)).is_null() {
-                *(*rb.xpay.add(c)).add(dst) = *(*rb.xpay.add(c)).add(src);
-                *(*rb.xplen.add(c)).add(dst) = *(*rb.xplen.add(c)).add(src);
+            if !is_child(rb, c) {
+                move_column(rb, c, src, dst, 1);
             }
         }
     }
@@ -254,60 +263,11 @@ pub(crate) unsafe fn sift_rowbuf_drop_if(
             };
             let dst_off = total[g] as usize;
             if from as usize != dst_off && cnt > 0 {
-                let from_u = from as usize;
-                let cnt_u = cnt as usize;
-                for k in c0..c1 {
-                    // SAFETY: child column `c` element slices are within bounds.
+                // SAFETY: the group owns the child span and each column contains this row's elements.
+                for &child in &unsafe { raw_slice(buf.children, c1) }[c0..] {
                     unsafe {
-                        let c = *buf.children.add(k) as usize;
-                        ptr::copy(
-                            (*buf.isnull.add(c)).add(from_u),
-                            (*buf.isnull.add(c)).add(dst_off),
-                            cnt_u,
-                        );
-                        ptr::copy(
-                            (*buf.tag.add(c)).add(from_u),
-                            (*buf.tag.add(c)).add(dst_off),
-                            cnt_u,
-                        );
-                        let kind = *buf.kinds.add(c);
-                        if kind == SIFT_CELL_INT {
-                            ptr::copy(
-                                (*buf.i.add(c)).add(from_u),
-                                (*buf.i.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                        } else if kind == SIFT_CELL_F8 {
-                            ptr::copy(
-                                (*buf.f.add(c)).add(from_u),
-                                (*buf.f.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                        } else {
-                            ptr::copy(
-                                (*buf.s.add(c)).add(from_u),
-                                (*buf.s.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                            ptr::copy(
-                                (*buf.slen.add(c)).add(from_u),
-                                (*buf.slen.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                        }
-                        if !(*buf.xpay.add(c)).is_null() {
-                            ptr::copy(
-                                (*buf.xpay.add(c)).add(from_u),
-                                (*buf.xpay.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                            ptr::copy(
-                                (*buf.xplen.add(c)).add(from_u),
-                                (*buf.xplen.add(c)).add(dst_off),
-                                cnt_u,
-                            );
-                        }
-                    }
+                        move_column(buf, child as usize, from as usize, dst_off, cnt as usize)
+                    };
                 }
             }
             // SAFETY: `keep <= r < n`.

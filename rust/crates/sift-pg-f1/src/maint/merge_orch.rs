@@ -101,8 +101,7 @@ pub unsafe fn sift_rs_maint_use_partitions(
     maint_mem_bytes: usize,
 ) {
     let mut bytes = 0u64;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             bytes += e.bytes;
         }
@@ -216,8 +215,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_force_min_ok(
     }
     let mut bytes = 0u64;
     let mut rows = 0u64;
-    for i in 0..(n as usize) {
-        let e = unsafe { &*sel.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(sel, n as usize) } {
         if e.bytes < cut / 2
             || e.bytes > (cut / 2) * 3
             || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
@@ -434,8 +432,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let vr = unsafe { &mut *v };
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -662,8 +659,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let mut n = 0i32;
     let step = (|| -> Result<(), SiftError> {
-        for s in 0..(nscope.max(0) as usize) {
-            let rb = unsafe { *rep.add(s) };
+        for (s, &rb) in unsafe { sift_pg_base::guard::opt_slice(rep, nscope.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if unsafe { (*rb).nrows } == 0 {
                 continue;
             }

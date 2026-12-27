@@ -280,8 +280,7 @@ pub unsafe fn sift_rs_net_split_extents(
     let mut left = keep_pages;
     let mut nlist = 0usize;
     let mut nrel = 0usize;
-    for e in 0..(nold as usize) {
-        let ex = unsafe { *old_ext.add(e) };
+    for &ex in unsafe { sift_pg_base::guard::opt_slice(old_ext, nold as usize) } {
         let n = ex.nblocks.min(left);
         left -= n;
         if n > 0 {
@@ -304,8 +303,7 @@ pub unsafe fn sift_rs_net_split_extents(
         }
     }
     let mut blocks = 0u64;
-    for i in 0..(nadd.max(0) as usize) {
-        let ex = unsafe { *add_ext.add(i) };
+    for &ex in unsafe { sift_pg_base::guard::opt_slice(add_ext, nadd.max(0) as usize) } {
         unsafe { *list_out.add(nlist) = ex };
         nlist += 1;
         blocks += u64::from(ex.nblocks);
@@ -338,14 +336,12 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
 ) -> Result<(), SiftError> {
     let n = nsegs.max(0) as usize;
     let mut largest = 0u64;
-    for i in 0..n {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, n) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             largest = largest.max(e.ndocs);
         }
     }
-    for i in 0..n {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, n) } {
         if e.kind != SIFT_SEG_IMMUTABLE
             || (e.flags & SIFT_SEG_DIRTY) == 0
             || e.ndocs.saturating_mul(2) < largest

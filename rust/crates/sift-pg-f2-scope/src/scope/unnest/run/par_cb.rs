@@ -80,8 +80,10 @@ pub(crate) unsafe fn par_next_batch(
             unsafe { (*u.stats).rows += u64::from(u.bs.n_active) };
         }
         unsafe { MemoryContextReset(u.bcx) };
-        for i in 0..(u.ncols as usize) {
-            let c = unsafe { *u.cols.add(i) };
+        for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             if c.mask > 0 {
                 unsafe { presence_column(u, i, b) };
             } else if c.month {

@@ -289,9 +289,10 @@ pub unsafe fn sift_rs_colk_streams(
         };
         let res = (|| -> Result<bool, SiftError> {
             let mut sorted = false;
-            for i in 0..(n as usize) {
-                // SAFETY: `segs.add` is valid and within bounds per caller contract.
-                let seg = unsafe { *segs.add(i) };
+            for (i, &seg) in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) }
+                .iter()
+                .enumerate()
+            {
                 // SAFETY: `seg` is valid and properly aligned per caller contract.
                 let sr = unsafe { &*seg };
                 let known = cseg_cut_order(sr, leaf_sl);

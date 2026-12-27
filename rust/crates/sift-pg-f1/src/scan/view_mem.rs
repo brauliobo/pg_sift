@@ -224,9 +224,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         }
     }
     let mut partial = false;
-    for i in 0..nsegs {
-        // SAFETY: `i < nsegs`.
-        let seg = unsafe { &*segs.add(i) };
+    for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
         if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
             continue;
         }
@@ -323,9 +321,7 @@ pub(crate) unsafe fn scan_load_mem_impl(
         let leaf = unsafe { sift_cwbuf_key_leaf(index) };
         if leaf >= 0 {
             keys.leaf = leaf;
-            for i in 0..(npreds.max(0) as usize) {
-                // SAFETY: `preds[i]` is valid.
-                let p = unsafe { &*preds.add(i) };
+            for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize) } {
                 if p.col != leaf || p.nvals < 1 {
                     continue;
                 }

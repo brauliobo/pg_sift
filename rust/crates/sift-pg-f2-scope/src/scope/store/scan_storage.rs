@@ -159,9 +159,7 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
         // SAFETY: `s < alloc_n`.
         unsafe { (*cur.add(s)).scope_ord = s as u16 };
     }
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `i < n`.
-        let entry = unsafe { *old.add(i) };
+    for &entry in unsafe { sift_pg_base::guard::opt_slice(old, n.max(0) as usize) } {
         if i32::from(entry.scope_ord) < nscope {
             // SAFETY: `entry.scope_ord < nscope`.
             unsafe { *cur.add(usize::from(entry.scope_ord)) = entry };

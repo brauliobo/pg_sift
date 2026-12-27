@@ -147,8 +147,10 @@ pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
         let _ = unsafe { sift_pg_buffile_close(&mut f, true, err) };
         return st2;
     }
-    for k in 0..pl.ndict as usize {
-        let len = unsafe { *pl.dict_len.add(k) };
+    for (k, &len) in unsafe { sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize) }
+        .iter()
+        .enumerate()
+    {
         if len > 0 {
             let st3 = unsafe {
                 sift_pg_buffile_write(f, (*pl.dict_str.add(k)).cast(), u64::from(len), err)

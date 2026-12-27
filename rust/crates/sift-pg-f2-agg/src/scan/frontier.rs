@@ -441,9 +441,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_mask(
         if err_failed(err) || strides.is_null() {
             break 'body;
         }
-        for i in 0..n.max(0) as usize {
-            // SAFETY: `i < n`.
-            let st = unsafe { &*strides.add(i) };
+        for (i, st) in unsafe { sift_pg_base::guard::opt_slice(strides, n.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if !time_meets(st.time_min, st.time_max, mv.stride_lo, mv.stride_hi) {
                 // SAFETY: each stride is 4 u64 words (256 bits).
                 let words = unsafe { active.add(i * (SIFT_TSTRIDE_ROWS as usize / 64)) };

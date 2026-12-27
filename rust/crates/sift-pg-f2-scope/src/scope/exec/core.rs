@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_rs_scope_topn_merge(
     let merged = topn_merge_kway(&slices, limit as usize, tie_desc, dedup);
     // SAFETY: `out_rows` has capacity `limit >= merged.len()`.
     unsafe {
-        ptr::copy_nonoverlapping(merged.as_ptr(), out_rows, merged.len());
+        sift_pg_base::guard::write_slice(out_rows, merged.as_ref());
     }
     merged.len() as i32
 }

@@ -482,10 +482,7 @@ pub fn pg_strdup_in(cx: *mut HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, Si
     let raw = pg_alloc_in(cx, bytes.len() + 1, false)?.cast::<u8>();
     // SAFETY: `raw` has capacity `bytes.len() + 1` freshly allocated by `pg_alloc_in`.
     unsafe {
-        if !bytes.is_empty() {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), raw, bytes.len());
-        }
-        *raw.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(raw, bytes.as_ref());
     }
     Ok(raw.cast::<c_char>())
 }

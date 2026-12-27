@@ -234,8 +234,10 @@ pub(crate) unsafe fn read_view_of(
             .cast::<u32>();
         unsafe { sift_f2as_pg_gran_read(v, col, 5, sc.cast(), ptr::null_mut(), 0, err) };
         if !err_failed(err) {
-            for r in 0..nu {
-                let cell = unsafe { *sc.add(r) };
+            for (r, &cell) in unsafe { sift_pg_base::guard::opt_slice(sc, nu) }
+                .iter()
+                .enumerate()
+            {
                 unsafe {
                     *sp.add(r) = cell.p;
                     *sl.add(r) = cell.len;

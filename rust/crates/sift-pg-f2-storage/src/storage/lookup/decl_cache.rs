@@ -63,9 +63,7 @@ fn pg_strdup(s: &str) -> Result<*mut c_char, sift_host::SiftError> {
     let p = pg_alloc_cur(b.len() + 1, false)?;
     // SAFETY: `p` has `b.len() + 1` writable bytes.
     unsafe {
-        if !b.is_empty() {
-            ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
-        }
+        sift_pg_base::guard::write_slice(p, b.as_ref());
         p.add(b.len()).write(0);
     }
     Ok(p.cast::<c_char>())

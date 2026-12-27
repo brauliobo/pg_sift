@@ -211,9 +211,10 @@ unsafe fn take_row(
         fill_row(w, i, row);
     }
     let nfuncs = w.spec.n_funcs as usize;
-    for f in 0..nfuncs {
-        // SAFETY: `f < nfuncs`.
-        let fn_spec = unsafe { *w.spec.funcs.add(f) };
+    for (f, &fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `w.batch.arg` has `nfuncs` slots.
         let has_arg = unsafe { !(*w.batch.arg.add(f)).is_null() };
         let (arg, is_null) = if has_arg {

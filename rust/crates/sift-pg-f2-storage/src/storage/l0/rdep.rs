@@ -172,7 +172,7 @@ pub unsafe fn sift_rdep_encode_composite(
         return 0;
     }
     // SAFETY: `dst` has at least `dst_cap >= encoded.len()` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(encoded.as_ptr(), dst.cast::<u8>(), encoded.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), encoded.as_ref()) };
     encoded.len() as u32
 }
 

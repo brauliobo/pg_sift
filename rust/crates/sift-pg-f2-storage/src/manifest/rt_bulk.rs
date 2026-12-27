@@ -103,8 +103,7 @@ use super::core_f2_wrap_f2r::{
 pub unsafe extern "C" fn sift_bulk_extend(rel: *mut c_void, ext: *const CSiftExtent, next: c_int) {
     pg_call_res(rel, || {
         let mut end = 0u32;
-        for i in 0..next.max(0) as usize {
-            let e = unsafe { *ext.add(i) };
+        for &e in unsafe { sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) } {
             end = end.max(e.start.wrapping_add(e.nblocks));
         }
         if end > rel_nblocks(rel)? {
@@ -220,7 +219,7 @@ fn bulk_run_start_fresh_inner(
         )?
         .cast()
     };
-    unsafe { ptr::copy_nonoverlapping(ext.as_ptr(), fresh, ext.len()) };
+    unsafe { sift_pg_base::guard::write_slice(fresh, ext.as_ref()) };
     let run: *mut CSiftBulkRun = unsafe {
         r3_alloc(
             sift_r3_current_mcxt(),

@@ -1,12 +1,13 @@
 //! C-ABI FFI exports for Format 1 batch row addition, reading, copying, and merging.
 
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::{ptr, slice};
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
     SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::f8_from_key;
@@ -57,9 +58,7 @@ pub unsafe fn sift_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
     let br = unsafe { &*b };
     // SAFETY: `br.schema` is valid.
     let ncols = unsafe { (*br.schema).ncols }.max(0) as usize;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let cv = unsafe { &*br.col.add(c) };
+    for cv in unsafe { opt_slice(br.col, ncols) } {
         if !cv.otag.is_null() && cv.n > 0 {
             // SAFETY: `cv.otag` has `cv.n` readable bytes.
             let tags = unsafe { slice::from_raw_parts(cv.otag, cv.n as usize) };
@@ -97,14 +96,13 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
         let ncols = sr.ncols.max(0) as usize;
         // SAFETY: `sr.cols` has `ncols` entries.
         let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
-        for id in 0..ncols {
-            if cols[id].parent >= 0 {
+        let values = unsafe { opt_slice(rr.val, ncols) };
+        for (id, (col, v)) in cols.iter().zip(values).enumerate() {
+            if col.parent >= 0 {
                 continue;
             }
-            // SAFETY: `rr.val` has `ncols` entries.
-            let v = unsafe { &*rr.val.add(id) };
             put_value_inner(br, id, v)?;
-            if cols[id].kind != SIFT_COLK_GROUP {
+            if col.kind != SIFT_COLK_GROUP {
                 continue;
             }
             let count = if !v.isnull && !v.overflow {
@@ -123,9 +121,8 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
                 if i32::from(cdef.parent) == (id as i32) {
                     // SAFETY: `rr.elem[c]` has `count` entries when `count > 0`.
                     let elems = unsafe { *rr.elem.add(c) };
-                    for j in 0..(count as usize) {
-                        // SAFETY: `j < count`.
-                        put_value_inner(br, c, unsafe { &*elems.add(j) })?;
+                    for elem in unsafe { opt_slice(elems, count as usize) } {
+                        put_value_inner(br, c, elem)?;
                     }
                 }
             }
@@ -237,24 +234,31 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
     rr.tid = key_to_tid(unsafe { *br.keys.add(r as usize) });
     // SAFETY: `sr.cols` has `ncols` entries.
     let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
+    // SAFETY: each group has an offset for every row plus a sentinel.
+    let columns = unsafe { opt_slice(br.col, ncols) };
+    let span = |id: usize| {
+        let offsets = unsafe { opt_slice(columns[id].eoff, br.nrows as usize + 1) };
+        offsets[r as usize]..offsets[r as usize + 1]
+    };
+    let children = |id: usize| {
+        cols.iter()
+            .enumerate()
+            .skip(id + 1)
+            .filter(move |(_, col)| i32::from(col.parent) == id as i32)
+    };
     let mut total = 0usize;
-    for id in 0..ncols {
-        if cols[id].kind == SIFT_COLK_GROUP {
-            let nchild = cols[id + 1..]
-                .iter()
-                .filter(|c| i32::from(c.parent) == id as i32)
-                .count();
-            if nchild > 0 {
-                // SAFETY: `br.col[id].eoff` has `br.nrows + 1` entries.
-                let eoff = unsafe { (*br.col.add(id)).eoff };
-                // SAFETY: `r + 1 <= br.nrows`.
-                let cnt = unsafe { *eoff.add(r as usize + 1) - *eoff.add(r as usize) } as usize;
-                total += nchild * cnt;
+    for (id, col) in cols.iter().enumerate() {
+        if col.kind == SIFT_COLK_GROUP {
+            let count = children(id).count();
+            if count > 0 {
+                total += count * span(id).len();
             }
         }
     }
-    // SAFETY: `rr.elem[ncols]` holds the private ElemBlock pointer.
-    let cur_blk_v = unsafe { *rr.elem.add(ncols) };
+    // SAFETY: the last slot holds the private ElemBlock pointer.
+    let (elems, block) =
+        unsafe { slice::from_raw_parts_mut(rr.elem, ncols + 1) }.split_at_mut(ncols);
+    let cur_blk_v = block[0];
     let need_alloc = total > 0
         && (cur_blk_v.is_null() || {
             // SAFETY: `cur_blk_v` was allocated after `ElemBlockHeader`.
@@ -285,46 +289,36 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
         // SAFETY: writes header `cap` and stores pointer to value array in `rr.elem[ncols]`.
         unsafe {
             (*raw.cast::<ElemBlockHeader>()).cap = cap;
-            *rr.elem.add(ncols) = raw
+            block[0] = raw
                 .add(size_of::<ElemBlockHeader>())
                 .cast::<SiftColValueC>();
         }
     }
-    // SAFETY: `rr.elem[ncols]` holds ElemBlock value array pointer.
-    let mut next = unsafe { *rr.elem.add(ncols) };
-    // SAFETY: zeroes `rr.elem[0..ncols]`.
-    unsafe { ptr::write_bytes(rr.elem, 0, ncols) };
-    for (id, cdef) in cols.iter().enumerate() {
+    // SAFETY: the block has room for all child values. Each slot is initialized by sift_cbatch_value.
+    let mut remaining =
+        unsafe { opt_slice_mut(block[0].cast::<MaybeUninit<SiftColValueC>>(), total) };
+    let values = unsafe { opt_slice_mut(rr.val, ncols) };
+    elems.fill(ptr::null_mut());
+    for (id, (cdef, value)) in cols.iter().zip(values).enumerate() {
         if cdef.parent >= 0 {
-            // SAFETY: `id < ncols`.
-            unsafe {
-                ptr::write_bytes(rr.val.add(id), 0, 1);
-                (*rr.val.add(id)).isnull = true;
-            }
+            *value = unsafe { core::mem::zeroed() };
+            value.isnull = true;
             continue;
         }
-        // SAFETY: `b` and `rr.val[id]` are valid.
-        unsafe { sift_cbatch_value(b, id as c_int, r, rr.val.add(id)) };
-        if cdef.kind != SIFT_COLK_GROUP {
-            continue;
-        }
-        // SAFETY: `br.col[id].eoff` is valid.
-        let eoff = unsafe { (*br.col.add(id)).eoff };
-        // SAFETY: `r + 1 <= br.nrows`.
-        let first = unsafe { *eoff.add(r as usize) };
-        // SAFETY: `r + 1 <= br.nrows`.
-        let count = unsafe { *eoff.add(r as usize + 1) } - first;
-        for (c, ch) in cols.iter().enumerate().skip(id + 1) {
-            if i32::from(ch.parent) == id as i32 {
-                // SAFETY: `c < ncols`.
-                unsafe { *rr.elem.add(c) = next };
-                for j in 0..count {
-                    // SAFETY: `next` is within allocated ElemBlock capacity.
-                    unsafe {
-                        sift_cbatch_value(b, c as c_int, first + j, next);
-                        next = next.add(1);
-                    }
+        unsafe { sift_cbatch_value(b, id as c_int, r, value) };
+        if cdef.kind == SIFT_COLK_GROUP {
+            let range = span(id);
+            for (c, _) in children(id) {
+                let (slots, rest) = remaining.split_at_mut(range.len());
+                elems[c] = if total == 0 {
+                    block[0]
+                } else {
+                    slots.as_mut_ptr().cast()
+                };
+                for (slot, row) in slots.iter_mut().zip(range.clone()) {
+                    unsafe { sift_cbatch_value(b, c as c_int, row, slot.as_mut_ptr()) };
                 }
+                remaining = rest;
             }
         }
     }
@@ -735,9 +729,7 @@ fn batch_copy_run(
     }
     // SAFETY: `dst.schema` is valid.
     let ncols = unsafe { (*dst.schema).ncols }.max(0) as usize;
-    for id in 0..ncols {
-        // SAFETY: `id < ncols`.
-        let sv = unsafe { &*src.col.add(id) };
+    for (id, sv) in unsafe { opt_slice(src.col, ncols) }.iter().enumerate() {
         // SAFETY: `id < ncols`.
         let dv = unsafe { &mut *dst.col.add(id) };
         vals_reserve_inner(mcxt, dv, len);

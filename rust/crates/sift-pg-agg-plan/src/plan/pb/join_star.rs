@@ -150,8 +150,7 @@ fn star_fit_push_rs(
             let nr_in = push.nranges.max(0) as usize;
             let mut rlos = Vec::with_capacity(nr_in);
             let mut rhis = Vec::with_capacity(nr_in);
-            for i in 0..nr_in {
-                let r = unsafe { *push.ranges.add(i) };
+            for &r in unsafe { sift_pg_base::guard::opt_slice(push.ranges, nr_in) } {
                 rlos.push(r.lo);
                 rhis.push(r.hi);
             }

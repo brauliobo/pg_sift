@@ -128,8 +128,7 @@ pub unsafe extern "C" fn sift_rs_suggest_emit(
     }
     // SAFETY: `p` has `bytes.len() + 1` writable bytes.
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
-        *p.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(p, bytes.as_ref());
     }
     p.cast::<c_char>()
 }

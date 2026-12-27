@@ -165,14 +165,15 @@ fn hl_populate(hl: &mut HighlightSet, node: *const SiftQNode) -> Result<(), Sift
     let n = unsafe { &*node };
     match n.kind {
         SQ_AND | SQ_OR => {
-            for i in 0..(n.nchild.max(0) as usize) {
-                let child = unsafe { *n.child.add(i) };
+            for &child in unsafe { opt_slice(n.child, n.nchild.max(0) as usize) } {
                 hl_populate(hl, child)?;
             }
         }
         SQ_PHRASE => {
-            for i in 0..(n.nterms.max(0) as usize) {
-                let tp = unsafe { *n.terms.add(i) };
+            for (i, &tp) in unsafe { opt_slice(n.terms, n.nterms.max(0) as usize) }
+                .iter()
+                .enumerate()
+            {
                 let tl = unsafe { *n.termlens.add(i) }.max(0) as usize;
                 hl.add_exact(unsafe { opt_slice(tp.cast::<u8>(), tl) });
             }

@@ -163,9 +163,10 @@ pub(crate) unsafe fn sift_dv_join_sparse(
     let pct = dead_pct as u64;
     let mut rows = 0u64;
     let mut dead = 0u64;
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `i < n`.
-        let r = unsafe { *nrows.add(i) };
+    for (i, &r) in unsafe { sift_pg_base::guard::opt_slice(nrows, n.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let d = unsafe { *ndead.add(i) };
         if d * 100 >= r * pct {
@@ -607,10 +608,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
         if buf.is_null() {
             return Err(oom_err());
         }
-        if !dead.is_empty() {
-            // SAFETY: copies sorted dead TIDs.
-            unsafe { ptr::copy_nonoverlapping(dead.as_ptr(), buf, dead.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(buf, dead.as_ref()) };
         // SAFETY: writes outputs.
         unsafe {
             *n_out = dead.len() as c_int;
@@ -730,9 +728,7 @@ pub unsafe fn sift_rs_f2_check_section_sums(
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         let secdir = unsafe { sift_f2d_part_secdir_of(part) };
         let mut buf = vec![0u8; SUM_WINDOW];
-        for i in 0..nsec {
-            // SAFETY: `i < nsec`.
-            let s = unsafe { &*secdir.add(i) };
+        for s in unsafe { sift_pg_base::guard::opt_slice(secdir, nsec) } {
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 // SAFETY: checks blocked section CRC and blocks.
                 unsafe { sift_rs_part_check_blocked_section(rel, part, s) }?;

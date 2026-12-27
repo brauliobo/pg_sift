@@ -708,9 +708,10 @@ unsafe fn build_col_synopsis(
         out.hdr.total_granules = bv.total_granules;
         out.hdr.column_bytes = bv.total_bytes;
 
-        for c in 0..(bv.ncols as usize) {
-            // SAFETY: `bv.cols` has `bv.ncols` valid entries while `bv.scratch` is alive.
-            let cs = unsafe { &*bv.cols.add(c) };
+        for (c, cs) in unsafe { sift_pg_base::guard::opt_slice(bv.cols, bv.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             let sc = &mut out.cols[c];
             sc.flags =
                 cs.flags & !(SIFT_CSTAT_HAS_HIST | SIFT_CSTAT_HAS_MCV | SIFT_CSTAT_HIST_REST);

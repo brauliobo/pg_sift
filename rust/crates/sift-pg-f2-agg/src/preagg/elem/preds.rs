@@ -859,9 +859,10 @@ pub(crate) unsafe fn cell_preds_pass_inner(
             return true;
         }
     }
-    for k in 0..npred.max(0) as usize {
-        // SAFETY: `k < npred`.
-        let d = unsafe { *pred_dim.add(k) };
+    for (k, &d) in unsafe { sift_pg_base::guard::opt_slice(pred_dim, npred.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if d >= 0 {
             let ps = if psets.is_null() {
                 ptr::null_mut()

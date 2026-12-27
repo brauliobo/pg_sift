@@ -250,9 +250,7 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
     // SAFETY: returns atomic slot array + timestamp.
     let (base, now) = unsafe { (sift_r3_host_worker_slots(), sift_r3_host_now_us()) };
     let cap = workers_cap(tier);
-    for i in 0..SIFT_MAINT_MAX_WORKERS {
-        // SAFETY: `i < SIFT_MAINT_MAX_WORKERS`.
-        let slot = unsafe { &*base.add(i) };
+    for slot in unsafe { sift_pg_base::guard::opt_slice(base, SIFT_MAINT_MAX_WORKERS) } {
         let seen = slot.load(Ordering::Relaxed);
         if slot_lapsed(seen, now) {
             let _ = slot.compare_exchange(seen, 0, Ordering::AcqRel, Ordering::Relaxed);
@@ -263,9 +261,11 @@ fn slot_claim(tier: i32) -> Option<(i32, u64)> {
         return None;
     }
     let claim = (now as u64) << 1;
-    for i in 0..(cap as usize).min(SIFT_MAINT_MAX_WORKERS) {
-        // SAFETY: `i < SIFT_MAINT_MAX_WORKERS`.
-        let slot = unsafe { &*base.add(i) };
+    for (i, slot) in
+        unsafe { sift_pg_base::guard::opt_slice(base, (cap as usize).min(SIFT_MAINT_MAX_WORKERS)) }
+            .iter()
+            .enumerate()
+    {
         let mut seen = slot.load(Ordering::Relaxed);
         if slot_lapsed(seen, now)
             && slot

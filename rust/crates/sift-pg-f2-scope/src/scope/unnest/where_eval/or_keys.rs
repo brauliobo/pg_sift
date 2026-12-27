@@ -531,8 +531,10 @@ pub(super) unsafe fn or_empty_zone(
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    for i in 0..(sch.ncols as usize) {
-        let d = unsafe { &*sch.cols.add(i) };
+    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
         if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
             let p = match unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true, err) } {

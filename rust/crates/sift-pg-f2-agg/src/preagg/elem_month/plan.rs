@@ -517,9 +517,10 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
     rvec: *mut CSiftVec,
     rvalid: *mut *mut u64,
 ) {
-    for i in 0..nkeys.max(0) as usize {
-        // SAFETY: `i < nkeys` within `rpay`.
-        let pay = unsafe { *rpay.add(i) };
+    for (i, &pay) in unsafe { sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if pay < 0 {
             continue;
         }
@@ -563,9 +564,10 @@ pub unsafe extern "C" fn sift_agg_preagg_range_set_period_row(
     pos: u32,
 ) {
     let p = pos as usize;
-    for i in 0..nkeys.max(0) as usize {
-        // SAFETY: `i < nkeys` within `rpay`.
-        let pay = unsafe { *rpay.add(i) };
+    for (i, &pay) in unsafe { sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if pay < 0 {
             continue;
         }

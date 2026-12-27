@@ -723,9 +723,10 @@ fn find_lookup_for_expr(p: &CScopePlan, n: u64) -> Result<(i32, bool), SiftError
     }
     let rid = bms_singleton_member(vnos)? as u32;
     bms_free(vnos)?;
-    for k in 0..p.nlookup_rels as usize {
-        // SAFETY: `k < p.nlookup_rels`.
-        let lr = unsafe { &*p.lookup_rels.add(k) };
+    for (k, lr) in unsafe { sift_pg_base::guard::opt_slice(p.lookup_rels, p.nlookup_rels as usize) }
+        .iter()
+        .enumerate()
+    {
         if pg(10, p2u(lr.rel), 0, 0)?[0] as u32 == rid {
             if has_map && lookup_map_key_idx(lr) < 0 {
                 return Ok((-1, false));

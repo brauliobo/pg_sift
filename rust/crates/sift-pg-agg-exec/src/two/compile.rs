@@ -37,8 +37,7 @@ unsafe fn pg_strdup_msg(s: &str, eb: *mut SiftErrBuf) -> Result<*mut c_char, Sif
     }
     // SAFETY: copies `s` and NUL terminator into freshly allocated PG memory.
     unsafe {
-        ptr::copy_nonoverlapping(s.as_ptr(), raw.cast::<u8>(), s.len());
-        *raw.cast::<u8>().add(s.len()) = 0;
+        sift_pg_base::guard::write_cstr(raw.cast::<u8>(), s.as_ref());
     }
     Ok(raw.cast::<c_char>())
 }

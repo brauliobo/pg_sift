@@ -629,6 +629,6 @@ pub unsafe fn sift_hll_build_buf(
         return 0;
     }
     // SAFETY: `out` has `cap >= encoded.len()` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(encoded.as_ptr(), out, encoded.len()) };
+    unsafe { sift_pg_base::guard::write_slice(out, encoded.as_ref()) };
     encoded.len() as u32
 }

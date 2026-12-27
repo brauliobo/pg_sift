@@ -159,8 +159,10 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
     let clean_arr: *const *const c_void = unsafe { rd_off(vp.as_ptr().cast(), 0) };
     let bloom_arr: *const u64 = unsafe { rd_off(vp.as_ptr().cast(), 8) };
     let mut nskip = 0;
-    for i in 0..nclean as usize {
-        let desc = unsafe { *clean_arr.add(i) };
+    for (i, &desc) in unsafe { sift_pg_base::guard::opt_slice(clean_arr, nclean as usize) }
+        .iter()
+        .enumerate()
+    {
         let part_gen: u64 = unsafe { rd_off(desc, 0) };
         if !router.is_null() && !unsafe { sift_scope_router_wants_part(router.cast(), part_gen) } {
             continue;

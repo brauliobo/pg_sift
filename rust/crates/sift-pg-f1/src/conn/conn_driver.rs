@@ -444,8 +444,7 @@ pub unsafe fn sift_rs_conn_fill_srf(
                 d.i[0].max(0) as usize,
                 d.p[2].cast::<HostMemCtx>(),
             );
-            for i in 0..nsegs {
-                let e = unsafe { &*segs.add(i) };
+            for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                     continue;
                 }

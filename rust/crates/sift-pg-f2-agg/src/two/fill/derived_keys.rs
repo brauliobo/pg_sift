@@ -75,9 +75,9 @@ unsafe fn base_pair_matches(
             if step.nplans <= 0 || step.plans.is_null() {
                 return false;
             }
-            for i in 0..(step.nplans as usize) {
-                // SAFETY: `step.plans` covers `step.nplans` child `PlanState *`.
-                let child = unsafe { *step.plans.add(i) };
+            for &child in
+                unsafe { sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) }
+            {
                 if !unsafe { base_pair_matches(child, kslot, pslot, h, err) } || err_failed(err) {
                     return false;
                 }

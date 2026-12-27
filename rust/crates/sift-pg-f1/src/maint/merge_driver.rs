@@ -738,8 +738,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     crate::ffi_guard!(eb, {
         let (snap, segs, nsegs, _) = dir_read(index, false)?;
         let mut rows = 0u64;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 rows += e.ndocs;
             }

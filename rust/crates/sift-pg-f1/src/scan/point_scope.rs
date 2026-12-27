@@ -139,9 +139,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         };
         let mut all = Vec::<CItemPointerData>::new();
         let mut rows: u64 = 0;
-        for i in 0..nsegs {
-            // SAFETY: `i < nsegs`.
-            let seg = unsafe { &*segs.add(i) };
+        for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
@@ -181,7 +179,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
                     as *mut CItemPointerData;
             // SAFETY: copies kept TIDs into `dst`.
             unsafe {
-                ptr::copy_nonoverlapping(all.as_ptr(), dst, all.len());
+                sift_pg_base::guard::write_slice(dst, all.as_ref());
                 *n_out = all.len() as u32;
                 *out = dst;
             }

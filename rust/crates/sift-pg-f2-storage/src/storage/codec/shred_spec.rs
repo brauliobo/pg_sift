@@ -42,10 +42,7 @@ unsafe fn host_dup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let bytes = s.as_bytes();
     // SAFETY: allocates `bytes.len() + 1` zeroed bytes via `sift_host_alloc`.
     let raw = unsafe { host_alloc_zero(bytes.len() + 1)? }.cast::<u8>();
-    if !bytes.is_empty() {
-        // SAFETY: `raw` has `bytes.len() + 1` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), raw, bytes.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(raw, bytes.as_ref()) };
     Ok(raw.cast::<c_char>())
 }
 

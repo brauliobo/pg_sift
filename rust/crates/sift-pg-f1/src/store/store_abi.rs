@@ -237,8 +237,10 @@ pub(crate) unsafe fn f1c_ref_span_rs(
             unsafe { core::mem::zeroed::<sift_pg_core::sys::root::range::SiftBound>() };
             n.max(1) as usize
         ];
-    for i in 0..n as usize {
-        let r = unsafe { &*refs.add(i) };
+    for (i, r) in unsafe { sift_pg_base::guard::opt_slice(refs, n as usize) }
+        .iter()
+        .enumerate()
+    {
         if !unsafe { sift_bound_unpack(r.lo.as_ptr(), &mut bounds[i]) } {
             let msg = format!("The lower bound of directory reference {i} is no bound.");
             return raise_store_corrupt(index, &msg, err);

@@ -66,9 +66,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn elem_col_in_distinct(spec: &CSiftAggSpec, c: c_int) -> bool {
-    for j in 0..(spec.naggs.max(0) as usize) {
-        // SAFETY: `j < spec.naggs`.
-        let a = unsafe { &*spec.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
         let is_dist = a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT || a.kind == 17 || a.kind == 18;
         if is_dist && a.arg.src == UN_SRC_ELEM && a.arg.slot == c {
             return true;
@@ -460,9 +458,10 @@ pub(crate) unsafe fn unnest_batch_inner(
     }
 
     if u.ntests > 0 {
-        for i in 0..(u.ncols as usize) {
-            // SAFETY: `i < u.ncols`.
-            let c = unsafe { *u.cols.add(i) };
+        for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             if c.mask > 0 {
                 unsafe { presence_column(u, i, b) };
             } else if !c.member

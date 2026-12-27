@@ -308,9 +308,8 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     let cols = unsafe { (*schema).cols }.cast::<SiftColDef>();
 
     if !dv.has_sink && !dv.ret_leaf.is_null() {
-        for j in 0..dv.nret.max(0) as usize {
-            // SAFETY: `j < dv.nret`.
-            let leaf = unsafe { *dv.ret_leaf.add(j) };
+        for &leaf in unsafe { sift_pg_base::guard::opt_slice(dv.ret_leaf, dv.nret.max(0) as usize) }
+        {
             let lu = leaf as usize;
             // SAFETY: `lu` indexes `views`.
             let vl = unsafe { views.add(lu) };
@@ -335,9 +334,12 @@ pub unsafe extern "C" fn sift_f2_scan_decode_payload_views(
     }
 
     if !dv.sink_leaves.is_null() {
-        for j in 0..dv.nsink_leaves.max(0) as usize {
-            // SAFETY: `j < dv.nsink_leaves`.
-            let leaf = unsafe { *dv.sink_leaves.add(j) };
+        for (j, &leaf) in unsafe {
+            sift_pg_base::guard::opt_slice(dv.sink_leaves, dv.nsink_leaves.max(0) as usize)
+        }
+        .iter()
+        .enumerate()
+        {
             let lu = leaf as usize;
             // SAFETY: `lu` indexes `views`.
             let vl = unsafe { views.add(lu) };

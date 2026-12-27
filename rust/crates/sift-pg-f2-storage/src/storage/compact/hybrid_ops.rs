@@ -486,7 +486,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_pack_str_dict_flat(
         }
         // SAFETY: copies `bytes` into allocated buffer.
         unsafe {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), b_ptr, bytes.len());
+            sift_pg_base::guard::write_slice(b_ptr, bytes.as_ref());
             *off_out = o_ptr;
             *bytes_out = b_ptr.cast();
         }

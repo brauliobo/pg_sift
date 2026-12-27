@@ -896,8 +896,7 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     }
     // SAFETY: copies result bytes and NUL terminator, writes output pointers.
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-        *dst.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
         *out_ptr = dst.cast();
         *out_len = bytes.len() as u32;
     }

@@ -229,8 +229,7 @@ pub unsafe fn sift_r3_th_depend_index(
     crate::try_status!(unsafe { crate::ks_host::sift_cm_ks_op_pub(16, &mut c, err) });
     let arr = c.p[0].cast::<u32>();
     let n = c.i[2] as usize;
-    for i in 0..n {
-        let oid = unsafe { *arr.add(i) };
+    for &oid in unsafe { sift_pg_base::guard::opt_slice(arr, n) } {
         let mut qk = CpgCall::default();
         qk.u[0] = u64::from(oid);
         unsafe { crate::ks_host::sift_cm_ks_q_pub(11, &mut qk) };
@@ -280,8 +279,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
         &[]
     };
     let mut run_st = SiftStatus::Ok;
-    for i in 0..n {
-        let oid = unsafe { *oids.add(i) };
+    for &oid in unsafe { sift_pg_base::guard::opt_slice(oids, n) } {
         if oid == copy || seen_slice.contains(&oid) {
             continue;
         }

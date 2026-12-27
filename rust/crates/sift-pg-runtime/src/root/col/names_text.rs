@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
 
-use crate::root::host_alloc_in;
+use sift_pg_table::host_helpers::host_strdup_bytes;
 
 pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
 
@@ -27,22 +27,6 @@ fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
     }
     // SAFETY: `q_ptr` is NUL-terminated.
     unsafe { CStr::from_ptr(q_ptr) }.to_bytes().to_vec()
-}
-
-fn alloc_cstr_cur(bytes: &[u8]) -> *mut c_char {
-    // SAFETY: allocates NUL-terminated buffer in `CurrentMemoryContext`.
-    let p = unsafe { host_alloc_in(ptr::null_mut(), bytes.len() + 1, 1, false) }.cast::<u8>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: `p` has `bytes.len() + 1` writable bytes.
-    unsafe {
-        if !bytes.is_empty() {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
-        }
-        *p.add(bytes.len()) = 0;
-    }
-    p.cast::<c_char>()
 }
 
 /// Rewrites `from -> to` in a list-syntax option string; returns null when unchanged.
@@ -75,7 +59,9 @@ pub unsafe extern "C" fn sift_names_list_option(
         return ptr::null_mut();
     }
     rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
-        .map_or(ptr::null_mut(), |v| alloc_cstr_cur(&v))
+        .map_or(ptr::null_mut(), |v| unsafe {
+            host_strdup_bytes(ptr::null_mut(), &v)
+        })
 }
 
 /// Rewrites `text` for option `option` (scoped by optional `amname`) under name change `c`.
@@ -131,7 +117,9 @@ pub unsafe extern "C" fn sift_rs_names_rewrite_option_for_am(
                     )
                 };
                 rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
-                    .map_or(ptr::null_mut(), |v| alloc_cstr_cur(&v))
+                    .map_or(ptr::null_mut(), |v| unsafe {
+                        host_strdup_bytes(ptr::null_mut(), &v)
+                    })
             } else {
                 ptr::null_mut()
             }

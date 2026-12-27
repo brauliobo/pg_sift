@@ -449,9 +449,7 @@ pub unsafe fn sift_rs_colw_finish(
             // SAFETY: allocates `w.dform` in current context.
             w.dform = unsafe { host_alloc(ptr::null_mut(), ncols.max(1), 1, true) }.cast();
             if w.pagg.lookup_pct != 0 {
-                for c in 0..ncols {
-                    // SAFETY: `w.dict` has `ncols` entries.
-                    let dptr = unsafe { *w.dict.add(c) };
+                for &dptr in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) } {
                     if !dptr.is_null() {
                         // SAFETY: `dptr` is valid.
                         let d = unsafe { &*dptr };
@@ -460,9 +458,10 @@ pub unsafe fn sift_rs_colw_finish(
                 }
             }
             let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-            for c in 0..ncols {
-                // SAFETY: `w.dict` has `ncols` entries.
-                let dptr = unsafe { *w.dict.add(c) };
+            for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+                .iter()
+                .enumerate()
+            {
                 if dptr.is_null() || !w.pagg.lookup[c] {
                     continue;
                 }

@@ -77,9 +77,10 @@ unsafe fn cube_cands(index: *mut c_void, schema: *const SiftColSchema) -> Option
         return None;
     }
     let mut out = Vec::new();
-    for c in 0..(sr.ncols as usize) {
-        // SAFETY: `sr.cols.add` is valid and properly aligned per caller contract.
-        let d = unsafe { &*sr.cols.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, sr.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         if d.parent >= 0
             || (d.flags & SIFT_COLD_DERIVED) != 0
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_dim_ok`.

@@ -492,8 +492,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         if m.hdr.nparts > 0 {
             let nparts_base = pl.npartitions.max(0) as usize;
             let mut lg = Vec::new();
-            for k in 0..nparts_base {
-                let list = unsafe { &*pl.partlists.add(k) };
+            for list in unsafe { sift_pg_base::guard::opt_slice(pl.partlists, nparts_base) } {
                 for j in 0..(list.nparts.max(0) as usize) {
                     lg.push(unsafe { (*list.parts.add(j)).part_gen });
                 }

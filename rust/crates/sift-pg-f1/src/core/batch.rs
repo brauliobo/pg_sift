@@ -244,9 +244,10 @@ pub unsafe fn sift_cbatch_release(b: *mut SiftColBatchC) {
     }
     // SAFETY: `br.schema` is valid.
     let ncols = unsafe { (*br.schema).ncols }.max(0) as usize;
-    for i in 0..ncols {
-        // SAFETY: `i < ncols`.
-        let d = unsafe { *br.dict.add(i) };
+    for (i, &d) in unsafe { sift_pg_base::guard::opt_slice(br.dict, ncols) }
+        .iter()
+        .enumerate()
+    {
         if !d.is_null() {
             // SAFETY: `d` is valid.
             unsafe { cdict_release(d) };
@@ -278,9 +279,7 @@ pub unsafe fn sift_cbatch_bytes(b: *const SiftColBatchC) -> usize {
     let mut m = (br.rowcap as usize) * (size_of::<u64>() + ver_sz);
     // SAFETY: `br.schema` is valid.
     let ncols = unsafe { (*br.schema).ncols }.max(0) as usize;
-    for i in 0..ncols {
-        // SAFETY: `i < ncols`.
-        let v = unsafe { &*br.col.add(i) };
+    for v in unsafe { sift_pg_base::guard::opt_slice(br.col, ncols) } {
         m += (v.cap as usize) * (size_of::<i64>() + usize::from(!v.otag.is_null()))
             + usize::from(!v.nulls.is_null()) * words_of(v.cap) * size_of::<u64>()
             + usize::from(!v.ovf.is_null()) * words_of(v.cap) * size_of::<u64>()
@@ -662,9 +661,10 @@ fn inline_fits(b: &SiftColBatchC, id: usize, len: u32) -> bool {
     let sr = unsafe { &*b.schema };
     let ncols = sr.ncols.max(0) as usize;
     let dict_lim = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES as i64).max(0) as u64;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let cv = unsafe { &*b.col.add(c) };
+    for (c, cv) in unsafe { sift_pg_base::guard::opt_slice(b.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `c < ncols`.
         let store = unsafe { (*sr.cols.add(c)).store };
         // SAFETY: `c < ncols`.

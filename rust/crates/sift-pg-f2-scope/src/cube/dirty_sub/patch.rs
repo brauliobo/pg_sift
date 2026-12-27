@@ -55,9 +55,7 @@ unsafe fn recompute_time_bounds(
     ar.time_min_cnt = 0;
     ar.time_max_cnt = 0;
     if dr.n > 0 {
-        for j in 0..(dr.n as usize) {
-            // SAFETY: `j < dr.n`.
-            let de = unsafe { &*dr.e.add(j) };
+        for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n as usize) } {
             merge_day_time(ar, de);
         }
     } else {
@@ -161,9 +159,7 @@ unsafe fn repair_node_from_days(
                 unsafe { merge_leaf_bounds(all, mc.leaf, mc.row_count, loss_all, &mut seen) };
             }
         } else {
-            for j in 0..(dr.n as usize) {
-                // SAFETY: `j < dr.n`.
-                let de = unsafe { &*dr.e.add(j) };
+            for de in unsafe { sift_pg_base::guard::opt_slice(dr.e, dr.n as usize) } {
                 // SAFETY: folds day leaf bounds.
                 unsafe {
                     merge_leaf_bounds(
@@ -341,9 +337,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     let mut loss_ex_day = SiftScopeSubLossC::default();
     let mut day_widened = false;
 
-    for g in 0..(ngrans as usize) {
-        // SAFETY: `g < ngrans`.
-        let gg = unsafe { &*grans.add(g) };
+    for gg in unsafe { sift_pg_base::guard::opt_slice(grans, ngrans as usize) } {
         if nd_all.row_count < gg.all.row_count {
             nclean = 0;
             break;

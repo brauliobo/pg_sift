@@ -141,9 +141,7 @@ unsafe fn cdict_ready(d: &mut SiftCDictC) {
         return;
     }
     if !old.is_null() {
-        for i in 0..(nold as usize) {
-            // SAFETY: `i < nold`.
-            let u = unsafe { *old.add(i) };
+        for &u in unsafe { opt_slice(old, nold as usize) } {
             if u != 0 {
                 // SAFETY: `d.slots` was just allocated.
                 unsafe { cdict_put(d, u) };
@@ -339,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_cdict_intern(
     }
     if !slice.is_empty() {
         // SAFETY: `dr.bytes` has room for `dr.nbytes + len`.
-        unsafe { ptr::copy_nonoverlapping(slice.as_ptr(), dr.bytes.add(dr.nbytes), slice.len()) };
+        unsafe { sift_pg_base::guard::write_slice(dr.bytes.add(dr.nbytes), slice.as_ref()) };
     }
     dr.nbytes += slice.len();
     // SAFETY: `dr.n + 1 <= dr.cap`.

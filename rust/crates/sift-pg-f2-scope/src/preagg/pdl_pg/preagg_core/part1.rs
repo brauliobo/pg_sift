@@ -179,8 +179,11 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
         if p.tails.is_null() {
             return Ok(ptr::null_mut());
         }
-        for i in 0..(p.npartitions as usize) {
-            let pe = unsafe { &*p.partitions.add(i) };
+        for (i, pe) in
+            unsafe { sift_pg_base::guard::opt_slice(p.partitions, p.npartitions as usize) }
+                .iter()
+                .enumerate()
+        {
             if (pe.part_id as u32) != part_id {
                 continue;
             }

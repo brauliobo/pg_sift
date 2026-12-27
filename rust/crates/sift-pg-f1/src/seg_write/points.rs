@@ -538,9 +538,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
     // SAFETY: `w.schema` is valid.
     let ncols = unsafe { (*w.schema).ncols as usize };
     let fine = sift_cgord_rows() == SIFT_CGORD_ROWS_FINE;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let a = unsafe { &*w.pt.add(c) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(w.pt, ncols) } {
         w.wantord |= a.ord && !a.bad && (a.n + a.nn) > 0 && fine;
     }
     for c in 0..ncols {
@@ -726,9 +724,7 @@ pub(crate) unsafe fn segw_write_points(
     };
     let mut hdr = [SIFT_CPOINT_MAGIC, ver, 0u32, 0u32];
     let mut npacked = 0u32;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let a = unsafe { &*w.pt.add(c) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(w.pt, ncols) } {
         if a.nslots > 0 {
             hdr[2] += 1;
         }
@@ -753,9 +749,10 @@ pub(crate) unsafe fn segw_write_points(
     };
     let mut recs: Vec<u8> = Vec::new();
     let mut pars: Vec<u8> = Vec::new();
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let a = unsafe { &*w.pt.add(c) };
+    for (c, a) in unsafe { sift_pg_base::guard::opt_slice(w.pt, ncols) }
+        .iter()
+        .enumerate()
+    {
         if a.nslots == 0 {
             continue;
         }
@@ -828,9 +825,7 @@ pub(crate) unsafe fn segw_write_points(
         }
     }
     let mut eb = SiftErrBuf::zeroed();
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let a = unsafe { &*w.pt.add(c) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(w.pt, ncols) } {
         if a.nslots > 0 && a.tab.len > 0 {
             // SAFETY: `a.tab.data` has `a.tab.len` bytes.
             let st =

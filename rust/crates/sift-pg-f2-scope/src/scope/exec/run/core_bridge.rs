@@ -235,9 +235,7 @@ unsafe fn prepare_set(
     }
     let out =
         unsafe { pg_alloc(matched.len().max(1) * size_of::<i64>(), false, err)? }.cast::<i64>();
-    if !matched.is_empty() {
-        unsafe { ptr::copy_nonoverlapping(matched.as_ptr(), out, matched.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(out, matched.as_ref()) };
     set.vals = out;
     set.n = matched.len() as i32;
     Ok(())
@@ -252,8 +250,11 @@ pub unsafe fn dim_sets_prepare(
 ) -> Result<(), SiftStatus> {
     let cm = unsafe { css_meta(css) };
     let layout = unsafe { super::abi::scope_input_layout(sp, -1, cm.nexprs) };
-    for f in 0..(sp.ndim_filters.max(0) as usize) {
-        let flt = unsafe { &*sp.dim_filters.add(f) };
+    for (f, flt) in
+        unsafe { sift_pg_base::guard::opt_slice(sp.dim_filters, sp.ndim_filters.max(0) as usize) }
+            .iter()
+            .enumerate()
+    {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
             let expr = unsafe { list_nth(cm.expr_list, layout.expr_dim_sets.0 + idx) };
@@ -293,8 +294,7 @@ pub unsafe fn dim_set_init_preds(
     }
     let sv = unsafe { scope_view(sc) };
     let mut vals = Vec::with_capacity(pr.nvals as usize);
-    for k in 0..(pr.nvals as usize) {
-        let pv = unsafe { &*pr.vals.add(k) };
+    for pv in unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) } {
         let code = if is_str {
             unsafe { scope_dict_find(sv.meta, pv.v.s.cast(), pv.len, err)? }
         } else {

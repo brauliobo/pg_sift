@@ -179,8 +179,7 @@ pub(crate) unsafe fn r3_b_flag_overflow_try(
         Err(st) => return st,
     };
     let mut res = SiftStatus::Ok;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.seg_gen == seg_gen {
             if (mask & !e.reserved) != 0 || (jmask & !(e.sum_dl as u32)) != 0 {
                 let mut arg = OvfArgC {
@@ -226,8 +225,7 @@ pub(crate) unsafe fn r3_b_flag_ref_try(
     };
     let mut res = SiftStatus::Ok;
     let mut g = seg_gen;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.seg_gen == seg_gen && u16::from(e.format) < SIFT_COL_FORMAT_REFBUF {
             res = unsafe { pg::raw::lane_publish(index, (&raw mut g).cast(), err).0 };
             if res != SiftStatus::Ok {

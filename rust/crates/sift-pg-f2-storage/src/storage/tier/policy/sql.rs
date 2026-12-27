@@ -821,7 +821,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_ref_info(relid: u32, part_gen: u64) -
             format!("v1:byte_len={}:compat_v2={compat_v2}", rref.byte_len)
         };
         let dst = pg_alloc_cur(text.len() + 1, true)?;
-        unsafe { ptr::copy_nonoverlapping(text.as_ptr(), dst, text.len()) };
+        unsafe { sift_pg_base::guard::write_slice(dst, text.as_ref()) };
         Ok(dst.cast())
     })
 }
@@ -867,7 +867,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
             unsafe { crate::c_host::sift_host_free(plan.cast()) };
         }
         let dst = pg_alloc_cur(out.len() + 1, true)?;
-        unsafe { ptr::copy_nonoverlapping(out.as_ptr(), dst, out.len()) };
+        unsafe { sift_pg_base::guard::write_slice(dst, out.as_ref()) };
         Ok(dst.cast())
     })
 }

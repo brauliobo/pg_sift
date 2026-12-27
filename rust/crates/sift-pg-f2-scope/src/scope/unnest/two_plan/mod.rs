@@ -601,8 +601,7 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             return false;
         }
     }
-    for a in 0..(spec.naggs as usize) {
-        let ag = unsafe { &*spec.agg.add(a) };
+    for ag in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) } {
         let ok = ag.kind == sift_abi::agg::SAGG_COUNT
             || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
             || (ag.kind == sift_abi::agg::SAGG_AVG
@@ -612,8 +611,7 @@ pub(crate) unsafe fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             return false;
         }
     }
-    for k in 0..(spec.nkeys.max(0) as usize) {
-        let c = unsafe { &*spec.key.add(k) };
+    for c in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) } {
         let t = c.typid;
         let det = unsafe { t_pg_node_pred(c.collid as usize as *const c_void, ptr::null(), 8) };
         if !det
@@ -839,8 +837,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         return SiftStatus::Ok;
     }
     let id = unsafe { &*spec.key.add(arm.id as usize) };
-    for a in 0..(spec.naggs as usize) {
-        let ag = unsafe { &*spec.agg.add(a) };
+    for ag in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) } {
         if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
             return SiftStatus::Ok;
         }

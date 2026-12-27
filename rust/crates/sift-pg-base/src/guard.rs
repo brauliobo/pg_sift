@@ -292,6 +292,36 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
     }
 }
 
+/// Initializes a host output buffer from a Rust slice.
+///
+/// # Safety
+/// For nonempty input, dst must be aligned and exclusively writable for src.len() elements.
+#[inline]
+pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
+    if !src.is_empty() {
+        // SAFETY: the caller supplies storage, which need not be initialized.
+        let slots = unsafe {
+            core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<T>>(), src.len())
+        };
+        for (slot, &value) in slots.iter_mut().zip(src) {
+            slot.write(value);
+        }
+    }
+}
+
+/// # Safety
+/// dst must be exclusively writable for src.len() bytes and a trailing NUL.
+#[inline]
+pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
+    // SAFETY: the caller supplies storage for both the bytes and terminator.
+    let slots = unsafe {
+        core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), src.len() + 1)
+    };
+    for (slot, byte) in slots.iter_mut().zip(src.iter().copied().chain([0])) {
+        slot.write(byte);
+    }
+}
+
 /// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
 /// when `ptr` is null or contains invalid UTF-8.
 ///

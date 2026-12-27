@@ -242,10 +242,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
     // SAFETY: `hdr_sz + cols_sz + e.raw_len == total`.
     let dst_bytes = unsafe { raw_ptr.add(hdr_sz + cols_sz) };
     if codec == SIFT_RPACK_CODEC_RAW {
-        if !comp.is_empty() {
-            // SAFETY: `dst_bytes` has `e.raw_len == e.comp_len` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(comp.as_ptr(), dst_bytes, comp.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(dst_bytes, comp.as_ref()) };
     } else {
         // SAFETY: pure availability probe.
         if !unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
@@ -405,7 +402,7 @@ pub unsafe fn sift_rs_row_pack_row(
         let row_dst = mem.add(head + cols_sz + off_sz);
         let src_cols = (b.cast::<u8>()).add(core::mem::size_of::<SiftRowPackBlkC>());
         ptr::copy_nonoverlapping(src_cols, cols_dst.cast::<u8>(), cols_sz);
-        ptr::copy_nonoverlapping(rb.as_ptr(), row_dst, rb.len());
+        sift_pg_base::guard::write_slice(row_dst, rb.as_ref());
         *rp = SiftRowPackRowC {
             ncols: br.ncols,
             len: rb.len() as u32,

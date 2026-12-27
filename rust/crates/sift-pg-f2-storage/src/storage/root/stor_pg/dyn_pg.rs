@@ -152,8 +152,10 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 }
                 let attname = unsafe { CStr::from_ptr(ai.p[1].cast()) }.to_bytes();
                 let mut gcol = -1i32;
-                for c in 0..ncols as usize {
-                    let d = unsafe { &*schema.cols.add(c) };
+                for (c, d) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
+                    .iter()
+                    .enumerate()
+                {
                     if i32::from(d.attno) == a
                         && d.kind == SIFT_COLK_GROUP
                         && d.parent < 0
@@ -172,8 +174,10 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 let mut kcol = -1i32;
                 let mut vcol = -1i32;
                 let mut nvals = 0i32;
-                for c in 0..ncols as usize {
-                    let d = unsafe { &*schema.cols.add(c) };
+                for (c, d) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
+                    .iter()
+                    .enumerate()
+                {
                     if i32::from(d.parent) != gcol {
                         continue;
                     }
@@ -230,8 +234,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             }
             let mut jsonb_col = unsafe { *att_first.add(jsonb_att as usize) };
             let mut schema_sec: Option<&CSecInput> = None;
-            for i in 0..nsec as usize {
-                let s = unsafe { &*secs.add(i) };
+            for s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
                 if s.tag == SEC_SCHEMA {
                     schema_sec = Some(s);
                     break;
@@ -256,8 +259,12 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 let ids = ids_raw.cast::<CPartColIdentity>();
                 if !ids.is_null() {
                     jsonb_col = -1;
-                    for p in 0..(nids.min(pin_ncols)).max(0) as usize {
-                        let id = unsafe { &*ids.add(p) };
+                    for (p, id) in unsafe {
+                        sift_pg_base::guard::opt_slice(ids, (nids.min(pin_ncols)).max(0) as usize)
+                    }
+                    .iter()
+                    .enumerate()
+                    {
                         if i32::from(id.attnum) == jsonb_att
                             && id.path_hash16 == 0
                             && u32::from(id.phys_kind) == SIFT_CELL_STR

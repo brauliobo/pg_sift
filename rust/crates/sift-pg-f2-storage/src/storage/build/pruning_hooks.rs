@@ -517,8 +517,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut c_void, err: *mut SiftErrBuf)
     if st != SiftStatus::Ok {
         return st;
     }
-    for i in 0..n.max(0) as usize {
-        let r = unsafe { *refs.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) } {
         if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_HELD) == 0
             || r.header_blk == sift_abi::pg::INVALID_BLOCK_NUMBER
         {

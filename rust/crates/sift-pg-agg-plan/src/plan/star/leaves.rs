@@ -151,9 +151,7 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut u64) -> Result<bool, SiftError> {
             let is_or = info[0] == 3;
             let plans = info[1] as usize as *const u64;
             let n = info[2] as usize;
-            for i in 0..n {
-                // SAFETY: `plans` covers `n` `PlanState*`.
-                let ch = unsafe { *plans.add(i) };
+            for &ch in unsafe { opt_slice(plans, n) } {
                 let mut sub = 0u64;
                 if !bm_preds(ch, varno, if is_or { &mut sub } else { preds })?
                     || (is_or && sub != 0)

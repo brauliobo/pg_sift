@@ -564,8 +564,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
             off += cnt as u32;
         }
     } else {
-        for k in 0..nkeys as usize {
-            let key = unsafe { *keys.add(k) };
+        for &key in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
             st = unsafe {
                 pr.probe_key(
                     key,

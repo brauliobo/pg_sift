@@ -70,7 +70,7 @@ fn buf_push(
 ) -> Result<(), SiftError> {
     buf_ensure(ptr_p, cap, *len + data.len())?;
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-    unsafe { ptr::copy_nonoverlapping(data.as_ptr(), ptr_p.add(*len), data.len()) };
+    unsafe { sift_pg_base::guard::write_slice(ptr_p.add(*len), data.as_ref()) };
     *len += data.len();
     Ok(())
 }

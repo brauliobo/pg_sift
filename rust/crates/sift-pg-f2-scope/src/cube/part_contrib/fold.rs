@@ -299,9 +299,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         // SAFETY: switches into `acc_cx`.
         let old_cx = unsafe { sift_f2a_mcxt_switch(acc_cx) };
         let mut status = SiftStatus::Ok;
-        for i in 0..(nactive as usize) {
-            // SAFETY: `i < nactive`.
-            let k = unsafe { *keys.add(i) };
+        for &k in unsafe { sift_pg_base::guard::opt_slice(keys, nactive as usize) } {
             // SAFETY: `k` is valid.
             let kr = unsafe { &*k };
             if !kr.pcontrib_flushed {
@@ -711,7 +709,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     // SAFETY: allocates PG-owned `rebuilt_parts` array.
     let rp = unsafe { palloc(dparts.len() * size_of::<u64>(), false) }.cast::<u64>();
     // SAFETY: copies sorted unique dirty part ids.
-    unsafe { ptr::copy_nonoverlapping(dparts.as_ptr(), rp, dparts.len()) };
+    unsafe { sift_pg_base::guard::write_slice(rp, dparts.as_ref()) };
     pr.rebuilt_parts = rp;
     pr.nrebuilt_parts = dparts.len() as u32;
     // SAFETY: `ok_out` is valid.

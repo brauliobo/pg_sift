@@ -274,8 +274,7 @@ unsafe fn load_snap(
             };
         }
         let mut live = Vec::with_capacity(new_nparts as usize);
-        for i in 0..nn {
-            let pl = unsafe { &*lists.add(i) };
+        for pl in unsafe { opt_slice(lists, nn) } {
             for j in 0..usize::try_from(pl.nparts).unwrap_or(0) {
                 let d = unsafe { &*pl.parts.add(j) };
                 live.push(F2RsPartKeyC {
@@ -324,12 +323,10 @@ unsafe fn load_snap(
             let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
             let mut nper_fp = Vec::with_capacity(nn);
             let mut fp_parts = Vec::with_capacity(new_nparts as usize);
-            for i in 0..nn {
-                let pl = unsafe { &*lists.add(i) };
+            for pl in unsafe { opt_slice(lists, nn) } {
                 let np = usize::try_from(pl.nparts).unwrap_or(0);
                 nper_fp.push(np as u32);
-                for j in 0..np {
-                    let d = unsafe { &*pl.parts.add(j) };
+                for d in unsafe { opt_slice(pl.parts, np) } {
                     fp_parts.push(F2RsPartFpEntryC {
                         part_gen: d.part_gen,
                         header_blk: d.header_blk,

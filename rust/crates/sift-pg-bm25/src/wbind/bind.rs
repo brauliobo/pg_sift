@@ -641,7 +641,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 &raw mut raw_h,
                 err,
             ))?;
-            ptr::copy_nonoverlapping(hits.as_ptr(), raw_h.cast(), hits.len());
+            sift_pg_base::guard::write_slice(raw_h.cast(), hits.as_ref());
             p.mhit = raw_h.cast();
             p.nmhit = hits.len() as i64;
         }

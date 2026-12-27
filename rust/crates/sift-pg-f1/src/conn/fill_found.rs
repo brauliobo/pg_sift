@@ -151,9 +151,7 @@ pub unsafe fn sift_rs_conn_found_proof(
         let mut old_st = SiftConnStampC::default();
         let mut all_clean = true;
         let mut why: *const c_char = ptr::null();
-        for i in 0..n {
-            // SAFETY: `segs.add` is valid and properly aligned per caller contract.
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, n) } {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }

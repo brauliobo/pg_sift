@@ -96,9 +96,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
     }
     // SAFETY: `alloc` is valid and `entries` has `n` entries.
     let md = unsafe { &mut *alloc };
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `i < n`.
-        let m = unsafe { &*entries.add(i) };
+    for m in unsafe { sift_pg_base::guard::opt_slice(entries, n.max(0) as usize) } {
         let key_len = m.key.iter().position(|&b| b == 0).unwrap_or(m.key.len());
         // SAFETY: hashes key bytes via PG `hash_bytes`.
         let b =
@@ -254,9 +252,10 @@ pub unsafe fn sift_rs_f2b_granule_cells(
         let mut sv: Vec<CSiftStrCell> = Vec::new();
         let mut nl: Vec<bool> = vec![false; n.max(1)];
         let mut tag: Vec<u8> = vec![0u8; n.max(1)];
-        for j in 0..(nleaves.max(0) as usize) {
-            // SAFETY: `j < nleaves`.
-            let leaf = unsafe { *leaves.add(j) };
+        for (j, &leaf) in unsafe { sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             let mut kind = 0i32;
             crate::guard::host_try(|eb| {
                 // SAFETY: reads column store kind.
@@ -300,9 +299,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                     )
                 }
             })?;
-            for k in 0..(nrows.max(0) as usize) {
-                // SAFETY: `k < nrows`.
-                let row_ptr = unsafe { *rows.add(k) };
+            for &row_ptr in unsafe { sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) } {
                 // SAFETY: `row_ptr` points within `base`.
                 let r = unsafe { (*row_ptr).row_ord as usize };
                 // SAFETY: computes row offset relative to `base`.

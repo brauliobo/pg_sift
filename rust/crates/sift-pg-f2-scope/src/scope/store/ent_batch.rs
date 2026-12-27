@@ -47,9 +47,10 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         }
     })?;
     let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
-    for i in 0..(tn as usize) {
-        // SAFETY: `i < tn`.
-        let tv = unsafe { *t_time.add(i) };
+    for (i, &tv) in unsafe { sift_pg_base::guard::opt_slice(t_time, tn as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `i < tn`.
         let nl = unsafe { *t_null.add(i) != 0 };
         if span_has(&span, tv, nl) {

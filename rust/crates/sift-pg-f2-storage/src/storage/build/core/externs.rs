@@ -389,8 +389,7 @@ pub unsafe fn sift_r3_bs_bulk_run_abort(run: *mut c_void) {
 pub unsafe fn sift_r3_bs_part_inline_sec_bytes(secs: *const CSecInput, nsec: c_int) -> u64 {
     use crate::f2::storage::abi::consts::{SEC_DICTS, SEC_GRANULES};
     let mut bytes = 0u64;
-    for i in 0..nsec.max(0) as usize {
-        let s = unsafe { &*secs.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) } {
         if s.tag != SEC_GRANULES && s.tag != SEC_DICTS {
             bytes += s.len;
         }
@@ -408,8 +407,10 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
     tmax: *mut i64,
 ) -> u32 {
     let mut flags = 0u32;
-    for s in 0..SIFT_MANIFEST_TIME_COLS {
-        let tc = unsafe { *time_cols.add(s) };
+    for (s, &tc) in unsafe { sift_pg_base::guard::opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS) }
+        .iter()
+        .enumerate()
+    {
         if tc <= 0 {
             continue;
         }

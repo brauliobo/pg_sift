@@ -406,9 +406,7 @@ pub unsafe fn sift_r3_dv_settle(
             )?
             .cast();
         }
-        for i in 0..dv.ndirty as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let g = unsafe { &*dv.gran.add(i) };
+        for g in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) } {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let o = unsafe { &mut *(*out).gran.add((*out).ndirty as usize) };
             *o = *g;

@@ -42,9 +42,7 @@ unsafe fn prune_rows_zone(
     // SAFETY: `CSiftCfiltPred` is a plain-old-data C struct valid when zeroed.
     let mut cp_buf: CSiftCfiltPred = unsafe { core::mem::zeroed() };
     let cp_void = ptr::from_mut(&mut cp_buf).cast::<c_void>();
-    for j in 0..(z_nkids as usize) {
-        // SAFETY: `j < z_nkids`.
-        let kid = unsafe { &*z_kids.add(j) };
+    for kid in unsafe { sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) } {
         if kid.nkids > 0
             || kid.npreds == 0
             || !kid.sip.is_null()
@@ -53,9 +51,7 @@ unsafe fn prune_rows_zone(
         {
             return Ok(true);
         }
-        for k in 0..(kid.npreds as usize) {
-            // SAFETY: `k < kid.npreds`.
-            let p = unsafe { &*kid.preds.add(k) };
+        for p in unsafe { sift_pg_base::guard::opt_slice(kid.preds, kid.npreds as usize) } {
             if p.col < 0
                 || p.col >= sc_ncols
                 || ((p.col + 1) as u32) >= lg_nchunks
@@ -75,9 +71,7 @@ unsafe fn prune_rows_zone(
     }
     let mut chunks = [0i32; 64];
     let mut nc = 0usize;
-    for j in 0..(z_nkids as usize) {
-        // SAFETY: `j < z_nkids`.
-        let kid = unsafe { &*z_kids.add(j) };
+    for kid in unsafe { sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) } {
         for k in 0..(kid.npreds as usize) {
             // SAFETY: `k < kid.npreds`.
             let ch = unsafe { (*kid.preds.add(k)).col } + 1;
@@ -116,14 +110,10 @@ unsafe fn prune_rows_zone(
     let mut zmask = [0u64; SIFT_CFILT_WORDS + 2];
     let mut kmask = [0u64; SIFT_CFILT_WORDS + 2];
     let mut tmp = [0u64; SIFT_CFILT_WORDS + 2];
-    for j in 0..(z_nkids as usize) {
-        // SAFETY: `j < z_nkids`.
-        let kid = unsafe { &*z_kids.add(j) };
+    for kid in unsafe { sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) } {
         // SAFETY: copies `nw` words of `rows`.
         unsafe { ptr::copy_nonoverlapping(rows, kmask.as_mut_ptr(), nw) };
-        for k in 0..(kid.npreds as usize) {
-            // SAFETY: `k < kid.npreds`.
-            let p = unsafe { &*kid.preds.add(k) };
+        for p in unsafe { sift_pg_base::guard::opt_slice(kid.preds, kid.npreds as usize) } {
             // SAFETY: compiles compressed filter predicate.
             if !unsafe {
                 sift_f2d_cfilt_compile(cp_void, sc_cols.add(p.col as usize).cast::<c_void>(), p)
@@ -232,9 +222,10 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let chunk_refs = unsafe { vhdr.add(1) }.cast::<CChunkRef>();
 
         let mut ord: Vec<(usize, u32)> = Vec::with_capacity(npred.max(0) as usize);
-        for k in 0..(npred.max(0) as usize) {
-            // SAFETY: `k < npred`.
-            let pk = unsafe { &*pred.add(k) };
+        for (k, pk) in unsafe { sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             let ch = pk.col + 1;
             let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COLOP_KEY_EXISTS as i32));
             let mut pred_all = false;

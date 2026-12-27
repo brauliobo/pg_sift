@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut c_void) -> *mut CSiftF2Rel {
                         match parse_skip_decl(opt_str, &names, &elig) {
                             Ok(Some(v)) => {
                                 skip_decl = alloc_in(cx, v.len().max(1), true)?.cast();
-                                ptr::copy_nonoverlapping(v.as_ptr(), skip_decl, v.len());
+                                sift_pg_base::guard::write_slice(skip_decl, v.as_ref());
                             }
                             Ok(None) => {}
                             Err(msg) => return Err(SiftError::InvalidParam { msg }),

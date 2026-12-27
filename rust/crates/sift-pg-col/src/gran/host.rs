@@ -105,8 +105,10 @@ pub unsafe fn sift_f2d_gran_range_zone_types(rel: *mut c_void, rows: *const c_vo
         return ptr::null_mut();
     }
     let mut any = false;
-    for col in 0..ncol_ids as usize {
-        let id = unsafe { *col_ids.add(col) };
+    for (col, &id) in unsafe { sift_pg_base::guard::opt_slice(col_ids, ncol_ids as usize) }
+        .iter()
+        .enumerate()
+    {
         if id.attnum == 0 || id.path_hash16 != 0 {
             continue;
         }

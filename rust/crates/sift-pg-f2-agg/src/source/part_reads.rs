@@ -94,8 +94,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
         )
     }
     .cast::<CColView>();
-    for i in 0..nleaves.max(0) as usize {
-        let lf = unsafe { *leaves.add(i) };
+    for &lf in unsafe { sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) } {
         let lfu = lf as usize;
         let v = unsafe { sift_f2as_pg_rowbuf_view(rb, lf, err) };
         sift_pg_base::try_status!(err_status(err));

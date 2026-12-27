@@ -632,8 +632,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
                     let nl = [false, true];
                     host_try(|eb| unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), eb) })?;
                 }
-                for i in 0..(keys.n as usize) {
-                    let k = unsafe { *keys.keys.add(i) };
+                for &k in unsafe { sift_pg_base::guard::opt_slice(keys.keys, keys.n as usize) } {
                     let v = [wd, k as usize];
                     let nl = [false, false];
                     host_try(|eb| unsafe { sift_cpg_srf_put(rsi, v.as_ptr(), nl.as_ptr(), eb) })?;
@@ -729,8 +728,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
             let r = (|| -> Result<usize, SiftError> {
                 let (_, segs, nsegs, _, meta) = dir_read_all(idx)?;
                 let mut v = [0usize; 3];
-                for i in 0..(nsegs.max(0) as usize) {
-                    let e = unsafe { &*segs.add(i) };
+                for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
                     if e.kind == SIFT_SEG_WBUF_OPEN {
                         let (mut nr, mut np) = (0u64, 0u64);
                         host_try(|eb| unsafe {
@@ -768,8 +766,7 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
             let r = dir_read_all(idx).map(|(_, segs, nsegs, _, _)| {
                 let mut fmt = 0usize;
-                for i in 0..(nsegs.max(0) as usize) {
-                    let e = unsafe { &*segs.add(i) };
+                for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
                     if e.kind == SIFT_SEG_WBUF_OPEN {
                         fmt = usize::from(e.format);
                     }

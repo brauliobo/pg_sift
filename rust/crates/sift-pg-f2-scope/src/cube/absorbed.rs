@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
                 tail,
             );
         }
-        ptr::copy_nonoverlapping(merged.as_ptr(), ar.rows.add(at as usize), merged.len());
+        sift_pg_base::guard::write_slice(ar.rows.add(at as usize), merged.as_ref());
         ar.nrows = new_nrows;
         if !have {
             insert_entry_slot(

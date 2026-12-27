@@ -148,8 +148,10 @@ pub(crate) unsafe extern "C" fn sift_rs_eng_hyb_unpack_vec(
         }
     }
     if !str_views.is_null() {
-        for r in 0..nu {
-            let sv = unsafe { &*str_views.add(r) };
+        for (r, sv) in unsafe { sift_pg_base::guard::opt_slice(str_views, nu) }
+            .iter()
+            .enumerate()
+        {
             let ptr = if sv.len <= 12 {
                 sv.prefix.as_ptr().cast::<c_char>()
             } else {

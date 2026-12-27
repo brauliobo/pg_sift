@@ -709,7 +709,7 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         (*s).total = total;
         (*s).participants = (workers + 1) as u32;
         (*s).weighted = true;
-        ptr::copy_nonoverlapping(sizes.as_ptr(), sizes_ptr, sizes.len());
+        sift_pg_base::guard::write_slice(sizes_ptr, sizes.as_ref());
         ptr::write_bytes(visits_ptr(s, v_off).cast::<u8>(), 0, total as usize * 4);
     }
     let q = unsafe { s.cast::<u8>().add(queue_off(parts)) };

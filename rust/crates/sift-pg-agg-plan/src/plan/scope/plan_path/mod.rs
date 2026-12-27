@@ -731,9 +731,10 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
     pl.spec.ntopk_dims = pl.ndim_rels;
     let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
     pl.spec.topk_dims = tds.cast();
-    for k in 0..pl.ndim_rels as usize {
-        // SAFETY: `k < pl.ndim_rels`.
-        let dr = unsafe { &*pl.dim_rels.add(k) };
+    for (k, dr) in unsafe { sift_pg_base::guard::opt_slice(pl.dim_rels, pl.ndim_rels as usize) }
+        .iter()
+        .enumerate()
+    {
         let td = unsafe { &mut *tds.add(k) };
         td.left = dr.left;
         td.pk_index = if dim_needed[k] { dr.pk_index } else { 0 };

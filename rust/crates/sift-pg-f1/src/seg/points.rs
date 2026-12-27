@@ -594,7 +594,7 @@ pub unsafe fn sift_rs_seg_point_list_read(
         if let Some(v) = vec {
             let cx = sift_r3_mcxt_current();
             let dst: *mut u64 = host_alloc(cx, v.len().max(1) * size_of::<u64>(), 8, false).cast();
-            ptr::copy_nonoverlapping(v.as_ptr(), dst, v.len());
+            sift_pg_base::guard::write_slice(dst, v.as_ref());
             *out = dst;
         } else {
             *out = ptr::null_mut();
@@ -748,9 +748,7 @@ pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
     unsafe {
         let cx = sift_r3_mcxt_current();
         let dst: *mut T = host_alloc(cx, items.len().max(1) * size_of::<T>(), align, false).cast();
-        if !items.is_empty() {
-            ptr::copy_nonoverlapping(items.as_ptr(), dst, items.len());
-        }
+        sift_pg_base::guard::write_slice(dst, items.as_ref());
         *out_ptr = dst;
         *out_len = items.len() as u32;
         *out_ok = true;

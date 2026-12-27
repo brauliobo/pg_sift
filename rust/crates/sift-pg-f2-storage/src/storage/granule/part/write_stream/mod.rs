@@ -39,9 +39,7 @@ fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
     let mut g: c_int = 0;
     let nsrc = rows.nsource_gens as usize;
     let srcs = rows.sources.cast::<CGranuleSource>();
-    for i in 0..nsrc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*srcs.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice(srcs, nsrc) } {
         for j in 0..s.count as usize {
             if g >= ng
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

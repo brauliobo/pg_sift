@@ -406,8 +406,10 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     let preds = unsafe { rd_off::<*const SiftColPred>(s, OFF_S_PREDS) };
     let exc = unsafe { rd_off::<*const CVariantExcSummary>(pp, OFF_PP_EXC) };
     let nexc = unsafe { rd_off::<c_int>(pp, OFF_PP_NEXC) };
-    for k in 0..npreds.max(0) as usize {
-        let zk = unsafe { *zones.add(k) };
+    for (k, &zk) in unsafe { sift_pg_base::guard::opt_slice(zones, npreds.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         unsafe {
             *offer_zones.add(k) = if !zk.is_null() {
                 zk.add((g - g0) as usize)

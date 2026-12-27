@@ -379,9 +379,7 @@ fn cache_has_key_span(
         return Ok(false);
     }
     let mut ok = true;
-    for i in 0..(nmonths as usize) {
-        // SAFETY: `i < nmonths`.
-        let mid = unsafe { *months.add(i) };
+    for &mid in unsafe { sift_pg_base::guard::opt_slice(months, nmonths as usize) } {
         if mid >= lo_m && mid <= hi_m {
             // SAFETY: queries gone cache directly in Rust for `mid`.
             if !unsafe { super::over_probe_cache::sift_f2s_gone_cache_has(p, key, span_month(mid)) }

@@ -197,9 +197,7 @@ fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranule
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let a = unsafe { &*adopt };
-    for i in 0..a.n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let d = unsafe { &*a.d.add(i) };
+    for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n as usize) } {
         if d.col as c_int == col && d.kind as c_int == kind {
             return ptr::from_ref(d).cast();
         }

@@ -144,9 +144,7 @@ pub unsafe extern "C" fn sift_lf_granule(
     }
     lfr.stats.whole_reads += u64::from(r.dense_read);
 
-    for i in 0..(lfr.af.n.max(0) as usize) {
-        // SAFETY: `order` holds `lfr.af.n` entries.
-        let slot = unsafe { *order.add(i) };
+    for &slot in unsafe { sift_pg_base::guard::opt_slice(order, lfr.af.n.max(0) as usize) } {
         let before = live;
         let mut io = 0u32;
         if let Some(runnable) = ops.runnable {

@@ -572,8 +572,7 @@ impl ParPlanAcc {
         let nspans = sc.i[1].max(0) as usize;
         let items: *const [u32; 2] = sc.p[4].cast();
         let res = (|| {
-            for i in 0..nspans {
-                let sp = unsafe { *items.add(i) };
+            for &sp in unsafe { sift_pg_base::guard::opt_slice(items, nspans) } {
                 unsafe { self.add_span(&mut r, sp[0], sp[1])? };
             }
             Ok(())

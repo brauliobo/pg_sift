@@ -452,21 +452,18 @@ pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
         *qual_dim_out = qual_dim;
     }
     let sp = unsafe { &mut *spec };
-    for i in 0..nkeys as usize {
-        let d = unsafe { *key_dim.add(i) };
+    for &d in unsafe { sift_pg_base::guard::opt_slice(key_dim, nkeys as usize) } {
         if d >= 0 {
             sp.dim_mask |= 1u16 << d;
         }
     }
-    for k in 0..nqual_leaves as usize {
-        let d = unsafe { *qual_dim.add(k) };
+    for &d in unsafe { sift_pg_base::guard::opt_slice(qual_dim, nqual_leaves as usize) } {
         if d >= 0 {
             sp.dim_mask |= 1u16 << d;
         }
     }
     if has_fc && !fcol_dim.is_null() {
-        for k in 0..nfcols as usize {
-            let d = unsafe { *fcol_dim.add(k) };
+        for &d in unsafe { sift_pg_base::guard::opt_slice(fcol_dim, nfcols as usize) } {
             if d >= 0 {
                 sp.dim_mask |= 1u16 << d;
             }

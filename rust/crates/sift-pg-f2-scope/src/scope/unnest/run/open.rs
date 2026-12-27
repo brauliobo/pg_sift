@@ -342,8 +342,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     crate::try_status!(unsafe { setup_bq(u, &r, err) });
     {
         let mut un_cols: Vec<CSiftUnColumn> = Vec::with_capacity(u.ncols.max(1) as usize);
-        for i in 0..(u.ncols as usize) {
-            let c = unsafe { *u.cols.add(i) };
+        for &c in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) } {
             un_cols.push(CSiftUnColumn {
                 r#type: if c.mask > 0 {
                     SVEC_I64
@@ -490,8 +489,10 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 Err(st) => return st,
             };
         }
-        for i in 0..(u.ncols as usize) {
-            let c = unsafe { *u.cols.add(i) };
+        for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             let vt = if !c.member {
                 vec_type_of_cls(c.cls)
             } else if c.map > 0 || c.length || c.ileaf {
@@ -540,8 +541,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
             unsafe { *ps.group.add(s) = grp };
         }
-        for m in 0..(u.nmaps as usize) {
-            let mp = unsafe { *u.map.add(m) };
+        for &mp in unsafe { sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) } {
             let mut grp: CSiftF2PullGroup = unsafe { core::mem::zeroed() };
             grp.leaf = mp.group;
             grp.nchild = 2;

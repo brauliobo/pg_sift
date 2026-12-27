@@ -517,8 +517,10 @@ fn read_plan_tails(
     tails: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
     let n = pv.nparts.max(0) as usize;
-    for i in 0..n {
-        let e = unsafe { &*pv.parts.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) }
+        .iter()
+        .enumerate()
+    {
         let tv = unsafe { &mut *tails.add(i) };
         if !match_cb.is_null() {
             let mut matched = false;
@@ -644,8 +646,7 @@ pub unsafe extern "C" fn sift_plan_hydrate_tails(
 fn plan_tail_appends(rel: *mut c_void, pv: &PlanView) -> u64 {
     let mut sum = 0u64;
     let n = pv.nparts.max(0) as usize;
-    for i in 0..n {
-        let e = unsafe { &*pv.parts.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) } {
         if disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
             sum = sum.wrapping_add(unsafe { sift_mf_pg_part_appends(rel, e.part_id as u32) });
         }

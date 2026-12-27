@@ -458,8 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
     let mut n = 0i32;
     crate::try_status!(unsafe { sift_pg_manifest_read_scopes(rel, &mut refs, &mut n, err) });
     let mut status = SiftStatus::Ok;
-    for i in 0..(n.max(0) as usize) {
-        let r = unsafe { *refs.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) } {
         if (r.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
             continue;
         }

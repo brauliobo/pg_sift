@@ -84,8 +84,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
     st: *mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
     let out = unsafe { &mut *st };
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
             let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
             let mut live = 0u64;
@@ -151,8 +150,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     gate_cb: unsafe extern "C" fn(gate: c_int),
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind != SIFT_SEG_IMMUTABLE {
             continue;
         }
@@ -208,8 +206,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
     let mut nwbuf: c_int = 0;
     let mut nplain: c_int = 0;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
             let (mut s_pb, mut s_pu) = (0u64, 0u32);
@@ -275,8 +272,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     db: *mut i64,
 ) -> Result<(), SiftError> {
     let ncols = unsafe { (*sc).ncols.max(0) as usize };
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind != SIFT_SEG_IMMUTABLE {
             continue;
         }
@@ -323,8 +319,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
     buf_out: *mut u64,
 ) -> Result<(), SiftError> {
     let mut buf = 0u64;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
             let (mut nr, mut np) = (0u64, 0u64);
             host_try(|eb| unsafe {
@@ -350,8 +345,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
     nsegs: c_int,
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         let mut v = [0usize; 12];
         let mut nl = [false; 12];
         v[0] = e.seg_gen as usize;

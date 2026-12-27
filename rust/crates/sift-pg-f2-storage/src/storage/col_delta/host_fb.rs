@@ -69,10 +69,7 @@ fn dup_cstr_in_cx(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, Si
         unsafe { CStr::from_ptr(src) }.to_bytes()
     };
     let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
-    if !bytes.is_empty() {
-        // SAFETY: `dst` has `bytes.len() + 1` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, bytes.as_ref()) };
     Ok(dst.cast::<c_char>())
 }
 
@@ -180,9 +177,10 @@ unsafe fn host_load_options_impl(
     st_ref.key_attno = copy_in_cx(cx, f.key_attno.cast(), nc * core::mem::size_of::<i16>())?.cast();
     let key_name = pg_alloc_in(cx, nc.max(1) * core::mem::size_of::<*const c_char>(), true)?
         .cast::<*const c_char>();
-    for i in 0..nc {
-        // SAFETY: `f.key` and `f.key_len` have `nc` elements.
-        let kptr = unsafe { *f.key.add(i) };
+    for (i, &kptr) in unsafe { sift_pg_base::guard::opt_slice(f.key, nc) }
+        .iter()
+        .enumerate()
+    {
         if !kptr.is_null() {
             // SAFETY: `f.key_len[i]` is byte length of key string.
             let klen = unsafe { *f.key_len.add(i) } as usize;

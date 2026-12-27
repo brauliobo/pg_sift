@@ -610,9 +610,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
     };
     let ncols = tr.ncols.max(0) as usize;
     let mut bytes = ncols * size_of::<CSiftCell>();
-    for c in 0..ncols {
-        // SAFETY: `c < ncols` within `row`.
-        let rc = unsafe { &*row.add(c) };
+    for rc in unsafe { sift_pg_base::guard::opt_slice(row, ncols) } {
         if !rc.isnull && !rc.s.is_null() {
             bytes = bytes.saturating_add(rc.slen as usize);
         }

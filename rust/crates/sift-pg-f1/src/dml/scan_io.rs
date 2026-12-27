@@ -587,8 +587,7 @@ pub(crate) fn scan_io_impl(
                 let e = unsafe { sift_tomb_find(tomb_ptr.cast(), rv.key, &mut n) };
                 let mut succ = 0u64;
                 if !e.is_null() {
-                    for i in 0..n as usize {
-                        let ent = unsafe { &*e.add(i) };
+                    for ent in unsafe { sift_pg_base::guard::opt_slice(e, n as usize) } {
                         if ent.kind == SIFT_TOMB_UPDATE {
                             let is_cur = tbl_q(
                                 Q_F1_XID_OP,

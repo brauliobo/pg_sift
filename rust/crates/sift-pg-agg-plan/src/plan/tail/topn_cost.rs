@@ -417,8 +417,7 @@ pub fn rows_scan_target(rel: u64, ix: u64, spec: *const CSiftAggSpec) -> Result<
     for i in 0..sp.nkeys as usize {
         rows_target_add(rel, ix, unsafe { *sp.key.add(i) }, &mut exprs)?;
     }
-    for j in 0..sp.naggs as usize {
-        let a = unsafe { *sp.agg.add(j) };
+    for &a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) } {
         if agg_kind_reads_column(a.kind) {
             rows_target_add(rel, ix, a.arg, &mut exprs)?;
             rows_target_add(rel, ix, a.arg2, &mut exprs)?;

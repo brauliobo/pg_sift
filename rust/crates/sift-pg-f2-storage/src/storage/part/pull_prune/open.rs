@@ -275,9 +275,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.nspans = nspans;
         let items = prr.spans.items;
         let mut kept = 0u32;
-        for i in 0..(nspans.max(0) as usize) {
-            // SAFETY: `i < nspans`.
-            let sp = unsafe { *items.add(i) };
+        for &sp in unsafe { sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) } {
             kept += sp[1] - sp[0];
         }
         stats.granules_key_skipped += i64::from(ng - kept);
@@ -288,9 +286,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             nspans = unsafe { sift_f2d_router_filter_spans(router, pgen, items, nspans) };
             prr.nspans = nspans;
             let mut after = 0u32;
-            for i in 0..(nspans.max(0) as usize) {
-                // SAFETY: `i < nspans`.
-                let sp = unsafe { *items.add(i) };
+            for &sp in unsafe { sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) } {
                 after += sp[1] - sp[0];
             }
             stats.granules_router_skipped += i64::from(kept - after);
@@ -563,9 +559,10 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             let mut skipped = false;
             if !skip.is_null() && !sq.is_null() {
-                for k in 0..(npred as usize) {
-                    // SAFETY: `k < npred`.
-                    let sqk = unsafe { *sq.add(k) };
+                for (k, &sqk) in unsafe { sift_pg_base::guard::opt_slice(sq, npred as usize) }
+                    .iter()
+                    .enumerate()
+                {
                     if sqk.is_null() {
                         continue;
                     }

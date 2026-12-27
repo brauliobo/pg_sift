@@ -564,8 +564,10 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         for k in 0..(spec.nkeys.max(0) as usize) {
             unsafe { *pipe.keyvec.add(k) = *u.em.out.add(*pipe.key_slot.add(k) as usize) };
         }
-        for v in 0..nv {
-            let asl = unsafe { *pipe.arg_slot.add(v) };
+        for (v, &asl) in unsafe { sift_pg_base::guard::opt_slice(pipe.arg_slot, nv) }
+            .iter()
+            .enumerate()
+        {
             unsafe {
                 *pipe.argvec.add(v) = if asl >= 0 {
                     *u.em.out.add(asl as usize)

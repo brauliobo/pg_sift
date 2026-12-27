@@ -168,9 +168,7 @@ fn istr_candidates(
         SIFT_COLOP_EQ => cc.filter(k0, k0, &mut cand)?,
         SIFT_COLOP_IN => {
             let mut one = vec![0u64; nw];
-            for i in 0..(p.nvals.max(0) as usize) {
-                // SAFETY: `p.vals[i]` is valid.
-                let ci = unsafe { &*p.vals.add(i) };
+            for ci in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
                 // SAFETY: `ci.v` holds `ci.len` bytes.
                 let ki =
                     str_prefix(unsafe { slice::from_raw_parts(ci.as_str_ptr(), ci.len as usize) });

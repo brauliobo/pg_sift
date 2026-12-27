@@ -457,8 +457,10 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let n = im.natts as usize;
             let names = unsafe { palloc_cur(n.max(1) * size_of::<*const c_char>(), false)? }
                 .cast::<*const c_char>();
-            for i in 0..n {
-                let a = unsafe { *im.indkey.add(i) };
+            for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(im.indkey, n) }
+                .iter()
+                .enumerate()
+            {
                 let p = if a > 0 {
                     let mut ran = SiftF1APgReq::sub(1)
                         .u(0, hm.oid)

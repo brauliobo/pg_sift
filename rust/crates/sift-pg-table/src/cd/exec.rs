@@ -110,12 +110,8 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
                     hint: String::new(),
                 });
             }
-            if !recs.is_empty() {
-                ptr::copy_nonoverlapping(recs.as_ptr(), rbuf, recs.len());
-            }
-            if !offs.is_empty() {
-                ptr::copy_nonoverlapping(offs.as_ptr(), obuf, offs.len());
-            }
+            sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
+            sift_pg_base::guard::write_slice(obuf, offs.as_ref());
             *recs_out = rbuf;
             *offs_out = obuf;
             *n_out = n;
@@ -203,7 +199,7 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
                     hint: String::new(),
                 });
             }
-            ptr::copy_nonoverlapping(items.as_ptr(), buf, items.len());
+            sift_pg_base::guard::write_slice(buf, items.as_ref());
             *out = buf;
             *n_out = items.len() as u32;
         }

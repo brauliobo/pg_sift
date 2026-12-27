@@ -353,8 +353,7 @@ pub(crate) unsafe fn r3_b_seal_limit_try(
     };
     let mut limit = limit_pages;
     let mut res = SiftStatus::Ok;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_WBUF_OPEN {
             let mut full = false;
             res = unsafe {
@@ -548,8 +547,7 @@ pub(crate) unsafe fn r3_b_arena_slot_alive_try(
         }
     };
     let mut alive = false;
-    for j in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(j) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.seg_gen == seg_gen && (e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED)
         {
             alive = true;

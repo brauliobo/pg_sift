@@ -487,8 +487,10 @@ unsafe fn jsonb_key_leaf_impl(
         if unsafe { list_len(path.cast_mut()) } != 1 {
             return Ok(-1);
         }
-        for i in 0..lay.nleaves as usize {
-            let l = unsafe { &*lay.leaf.add(i) };
+        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
+            .iter()
+            .enumerate()
+        {
             if l.attno == att
                 && l.parent < 0
                 && l.kind == SCL_SCALAR

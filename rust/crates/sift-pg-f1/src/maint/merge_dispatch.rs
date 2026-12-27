@@ -281,8 +281,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_op(
                 let mut fnsegs = 0;
                 let fsegs = unsafe { sift_r3_dir_segs(f, &mut fnsegs) };
                 let mut n = 0usize;
-                for i in 0..(ansegs.max(0) as usize) {
-                    let e = unsafe { *asegs.add(i) };
+                for &e in unsafe { sift_pg_base::guard::opt_slice(asegs, ansegs.max(0) as usize) } {
                     if (e.flags & SIFT_SEG_SCOPE) != 0 && ((e.flags >> 8) & 3) as usize == s {
                         unsafe { *fsegs.add(n) = e };
                         n += 1;

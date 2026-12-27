@@ -441,8 +441,10 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
             return st;
         }
         let dst = arr.cast::<TrackSegInfoC>();
-        for i in 0..(nsegs as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs as usize) }
+            .iter()
+            .enumerate()
+        {
             unsafe {
                 *dst.add(i) = TrackSegInfoC {
                     seg_gen: e.seg_gen,

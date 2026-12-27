@@ -20,9 +20,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
         )
     };
     let n = npreds.max(0) as usize;
-    for i in 0..n {
-        // SAFETY: `preds[i]` and `cols[col]` are valid.
-        let pi = unsafe { &*preds.add(i) };
+    for pi in unsafe { sift_pg_base::guard::opt_slice(preds, n) } {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
         if unsafe { sift_colw_is_wide_pred(cols.add(pi.col as usize), pi) } {
             return Ok(false);
@@ -52,9 +50,10 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `pg_alloc`.
     let sigsrc = unsafe { pg_alloc(sigcx, n.max(1) * size_of::<*const SiftColValueC>(), 8, true)? }
         as *mut *const SiftColValueC;
-    for i in 0..n {
-        // SAFETY: `preds[i]` is valid.
-        let pi = unsafe { &*preds.add(i) };
+    for (i, pi) in unsafe { sift_pg_base::guard::opt_slice(preds, n) }
+        .iter()
+        .enumerate()
+    {
         let nv = pi.nvals.max(0) as usize;
         // SAFETY: allocates value array in `sigcx`.
         let v = unsafe { pg_alloc(sigcx, nv.max(1) * size_of::<SiftColValueC>(), 8, true)? }

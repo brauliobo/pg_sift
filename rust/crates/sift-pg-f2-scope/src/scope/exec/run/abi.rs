@@ -416,9 +416,7 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     if sp.nlookups <= 0 || sp.lookups.is_null() {
         return false;
     }
-    for k in 0..(sp.nlookups as usize) {
-        // SAFETY: `k < sp.nlookups`.
-        let lk = unsafe { &*sp.lookups.add(k) };
+    for lk in unsafe { sift_pg_base::guard::opt_slice(sp.lookups, sp.nlookups as usize) } {
         for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
             if lk.keys[j].kind == sift_f2_agg::scope::r3_exec::SCOPE_LKEY_MEMBER {
                 return true;
@@ -545,9 +543,7 @@ pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut 
 pub unsafe fn spec_has_agg_kind(sp_p: *const CScopeSpec, distinct: bool) -> bool {
     // SAFETY: `sp_p` is valid.
     let sp = unsafe { &*sp_p };
-    for j in 0..(sp.naggs.max(0) as usize) {
-        // SAFETY: `j < sp.naggs`.
-        let a = unsafe { &*sp.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         let hit = if distinct {
             a.kind == SAGG_COUNT_DISTINCT && a.fclause != SCOPE_FCLAUSE_DIST_DIM
         } else {
@@ -634,8 +630,9 @@ pub unsafe fn scope_input_layout(
                 n_dfn += 1;
             }
         }
-        for s in 0..(sp.nlookup_groups.max(0) as usize) {
-            let lg = unsafe { &*sp.lookup_groups.add(s) };
+        for lg in unsafe {
+            sift_pg_base::guard::opt_slice(sp.lookup_groups, sp.nlookup_groups.max(0) as usize)
+        } {
             if unsafe { (*sp.lookups.add(lg.lookup as usize)).left } {
                 n_lkn += if lg.has_map_key { sp.nmap_active } else { 1 };
             }

@@ -45,9 +45,7 @@ pub unsafe fn sift_agg_group_bytes(g_raw: *const c_void) -> u64 {
     // SAFETY: reads read-only accounting fields.
     let mut bytes = unsafe { group_bulk_bytes(g_raw) + group_dist_bytes(g_raw) };
     let nsets = g.nsets as usize;
-    for s in 0..nsets {
-        // SAFETY: `g.set` covers `g.nsets` entries.
-        let set = unsafe { &*g.set.add(s) };
+    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
         if set.nk > 0 {
             // SAFETY: reads table and compact bytes.
             bytes += unsafe { set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast()) };
@@ -112,9 +110,7 @@ pub unsafe extern "C" fn group_note_peak(g_raw: *mut c_void) {
     // SAFETY: caller guarantees `g_raw` points to a valid `SiftAggGroup`.
     let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
     let nsets = g.nsets as usize;
-    for s in 0..nsets {
-        // SAFETY: `g.set` covers `g.nsets` entries.
-        let set = unsafe { &*g.set.add(s) };
+    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
         if set.nk > 0 {
             // SAFETY: reads table and compact bytes.
             grp += unsafe { set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast()) };
@@ -162,9 +158,7 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const c_void, puts: *mut u64, b
     let mut p = g.dist_spill_puts;
     let mut b = g.dist_spill_bytes;
     let nsets = g.nsets as usize;
-    for s in 0..nsets {
-        // SAFETY: `g.set` covers `g.nsets` entries.
-        let set = unsafe { &*g.set.add(s) };
+    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
         let dist = set.dstate.dist.cast_const();
         if !dist.is_null() {
             // SAFETY: reads distinct stats.
@@ -197,9 +191,7 @@ pub unsafe fn sift_agg_group_spill_parts(g_raw: *const c_void) -> u64 {
     let g = unsafe { &*g_raw.cast::<CSiftAggGroup>() };
     let mut parts = g.dist_spill_parts;
     let nsets = g.nsets as usize;
-    for s in 0..nsets {
-        // SAFETY: `g.set` covers `g.nsets` entries.
-        let set = unsafe { &*g.set.add(s) };
+    for set in unsafe { sift_pg_base::guard::opt_slice(g.set, nsets) } {
         let dist = set.dstate.dist.cast_const();
         if !dist.is_null() {
             // SAFETY: reads distinct passes.

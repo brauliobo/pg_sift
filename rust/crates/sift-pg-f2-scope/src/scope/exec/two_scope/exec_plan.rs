@@ -76,8 +76,7 @@ unsafe fn eligible_impl(
             return Ok(false);
         }
     }
-    for k in 0..(s.nkeys.max(0) as usize) {
-        let kc = unsafe { &*s.key.add(k) };
+    for kc in unsafe { sift_pg_base::guard::opt_slice(s.key, s.nkeys.max(0) as usize) } {
         if kc.src == SAGG_SRC_ELEM || (kc.src == SAGG_SRC_DIM && kc.dim == SIFT_AGG_JOINED_DIM) {
             return Ok(false);
         }

@@ -189,8 +189,7 @@ unsafe fn obj_from_meta(
     }
     let mut op: Vec<SiftScopeMemberKeyC> = Vec::new();
     let mut kb = vec![0i64; 64];
-    for i in 0..(nch as usize) {
-        let m_id = unsafe { *ch.add(i) };
+    for &m_id in unsafe { sift_pg_base::guard::opt_slice(ch, nch as usize) } {
         let mut nk = 0u32;
         crate::check_status(unsafe {
             sift_rs_f2a_scope_member_keys(
@@ -385,8 +384,9 @@ unsafe fn object_pairs_in_rdr(
                 };
             }
             let mut nw: Vec<SiftScopeMemberKeyC> = Vec::new();
-            for i in 0..(p.npair_changed as usize) {
-                let m = unsafe { *p.pair_changed.add(i) };
+            for &m in
+                unsafe { sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize) }
+            {
                 let mut it: SiftScopeOwnersC = unsafe { core::mem::zeroed() };
                 crate::try_status!(unsafe { sift_rs_f2a_spm_owners(lv, m, &mut it, err) });
                 loop {

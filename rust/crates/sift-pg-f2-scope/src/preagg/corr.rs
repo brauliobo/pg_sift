@@ -230,7 +230,7 @@ unsafe fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
     unsafe {
         let p = host_alloc_bytes(bytes.len(), false);
         if !p.is_null() {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+            sift_pg_base::guard::write_slice(p, bytes.as_ref());
         }
         p.cast::<c_void>()
     }

@@ -175,9 +175,10 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
     // Per-column cached row hashes (0 sentinel unused; nullness checked directly via `col_is_null`).
     let mut cached_hashes: Vec<Vec<u64>> = vec![Vec::new(); ncu];
 
-    for c in 0..ncu {
-        // SAFETY: `c < nc`.
-        let col_ref = unsafe { &*cols_p.add(c) };
+    for (c, col_ref) in unsafe { sift_pg_base::guard::opt_slice(cols_p, ncu) }
+        .iter()
+        .enumerate()
+    {
         let kind = col_ref.kind;
         if col_ref.group1 > 0 || (kind != (SIFT_CELL_INT as i32) && kind != (SIFT_CELL_STR as i32))
         {
@@ -357,9 +358,10 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
     len: *mut u64,
 ) -> *mut c_void {
     if !dicts.is_null() {
-        for c in 0..(nc.max(0) as usize) {
-            // SAFETY: `c < nc`.
-            let d = unsafe { *dicts.add(c) };
+        for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(dicts, nc.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if d.is_null() {
                 continue;
             }

@@ -183,9 +183,9 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
                     let min_mo = sift_scope_month_of(i64::MIN);
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let ms_tab = unsafe { &*gcr.months };
-                    for mi in 0..(ms_tab.n as usize) {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let entry = unsafe { &*ms_tab.e.add(mi) };
+                    for entry in
+                        unsafe { sift_pg_base::guard::opt_slice(ms_tab.e, ms_tab.n as usize) }
+                    {
                         let mo = entry.month_id;
                         let ms = if mo <= min_mo {
                             i64::MIN
@@ -290,9 +290,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
     .cast::<SiftMemberFoldC>();
 
     let mut status = SiftStatus::Ok;
-    for ri in 0..(nruns as usize) {
-        // SAFETY: `ri < nruns` and `rn.uid < nuniq`.
-        let rn = unsafe { &*runs.add(ri) };
+    for rn in unsafe { sift_pg_base::guard::opt_slice(runs, nruns as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let mf = unsafe { &mut *folds.add(rn.uid as usize) };
         let is_excl = rn.excl != 0;
@@ -370,9 +368,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
 
     if status.is_ok() {
         let mut add = 0u64;
-        for u in 0..(nuniq as usize) {
-            // SAFETY: `u < nuniq`.
-            let mf = unsafe { &*folds.add(u) };
+        for mf in unsafe { sift_pg_base::guard::opt_slice(folds, nuniq as usize) } {
             add += u64::from(mf.has_inc) + u64::from(mf.has_excl);
         }
         // SAFETY: records optional SIFT_TESTING fanout folds counter.
@@ -560,9 +556,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
             )
         });
         if !rr.time.is_null() {
-            for i in 0..(nsel as usize) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let er = unsafe { *sel.add(i) };
+            for &er in unsafe { sift_pg_base::guard::opt_slice(sel, nsel as usize) } {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 if (rr.time_null.is_null() || unsafe { *rr.time_null.add(er as usize) == 0 })
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

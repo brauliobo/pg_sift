@@ -464,8 +464,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_deltas_run(
         return SiftStatus::ErrOom;
     }
     d.absorbing = arr;
-    for k in 0..mr.n.max(0) as usize {
-        let e = unsafe { &*mr.entries.add(k) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) } {
         let mut unread = false;
         crate::try_status!(unsafe {
             sift_pg_deltas_unread_part(rel, e, mr.version, a.seen, hz, bloom, &mut unread, err)

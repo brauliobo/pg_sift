@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_kll_sec_build(
     }
     // SAFETY: `out` has `sec.len()` writable bytes; `len` is valid writable u32.
     unsafe {
-        ptr::copy_nonoverlapping(sec.as_ptr(), out, sec.len());
+        sift_pg_base::guard::write_slice(out, sec.as_ref());
         *len = sec.len() as u32;
     }
     out

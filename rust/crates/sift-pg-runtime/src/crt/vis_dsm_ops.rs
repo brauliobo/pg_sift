@@ -687,8 +687,10 @@ pub(crate) unsafe fn dsm_host_reap_warm(
 ) -> SiftStatus {
     let mut areas = [ptr::null_mut::<c_void>(); DSM_DIR_ENTRIES];
     let mut st = SiftStatus::Ok;
-    for i in 0..n {
-        let idx = unsafe { *indices.add(i) };
+    for (i, &idx) in unsafe { sift_pg_base::guard::opt_slice(indices, n) }
+        .iter()
+        .enumerate()
+    {
         let e = unsafe { &mut (*d).ent[idx] };
         if e.users.load(Ordering::Relaxed) == DSM_DIR_WARM_DSA {
             let mut r = SiftCorePgReq::default();
@@ -701,8 +703,10 @@ pub(crate) unsafe fn dsm_host_reap_warm(
         }
     }
     if st == SiftStatus::Ok {
-        for i in 0..n {
-            let idx = unsafe { *indices.add(i) };
+        for (i, &idx) in unsafe { sift_pg_base::guard::opt_slice(indices, n) }
+            .iter()
+            .enumerate()
+        {
             let e = unsafe { &mut (*d).ent[idx] };
             if !areas[i].is_null() {
                 let mut r = SiftCorePgReq::default();

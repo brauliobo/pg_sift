@@ -288,9 +288,10 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(
     } else {
         0
     };
-    for k in 0..(nparts.max(0) as usize) {
-        // SAFETY: `k < nparts`.
-        let p = unsafe { &*parts.add(k) };
+    for (k, p) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if !unsafe { sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) } {
             return Err(corrupt(format!(
                 "The lower bound of the partition {} is no bound.",
@@ -434,9 +435,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             unsafe {
                 sift_rs_cwbuf_batches(index, e.cast(), sc, segcx, &mut n, ptr::null_mut(), &mut bs)
             }?;
-            for j in 0..(n.max(0) as usize) {
-                // SAFETY: `j < n`.
-                let bj = unsafe { *bs.add(j) };
+            for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) } {
                 collect_batch(
                     cv,
                     index,
@@ -534,9 +533,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
 ) -> Result<(), SiftError> {
     // SAFETY: reads callbacks.
     let cb = unsafe { &*cbs };
-    for i in 0..(nsegs.max(0) as usize) {
-        // SAFETY: `i < nsegs`.
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
             continue;
         }
@@ -570,8 +567,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     &mut bs,
                 )
             }?;
-            for j in 0..(n.max(0) as usize) {
-                let bj = unsafe { *bs.add(j) };
+            for &bj in unsafe { sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) } {
                 let nrows = unsafe { (*bj).nrows as usize };
                 for r in 0..nrows {
                     let k = unsafe { *(*bj).keys.add(r) };

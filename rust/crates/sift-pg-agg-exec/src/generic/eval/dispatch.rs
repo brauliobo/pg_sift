@@ -16,9 +16,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             let s = unsafe { &*(r.a[0] as usize as *const CSiftAggSpec) };
             let v = r.i[0] as c_int;
             let mut hit = false;
-            for j in 0..(s.naggs.max(0) as usize) {
-                // SAFETY: `j < s.naggs`.
-                let c = unsafe { &*s.agg.add(j) };
+            for (j, c) in unsafe { sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) }
+                .iter()
+                .enumerate()
+            {
                 if is_gen_call(c) {
                     let ji = j as c_int;
                     let xv = agg_xvec(s, j);
@@ -245,9 +246,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         -1,
                     )?;
                 }
-                for j in 0..(spec.naggs.max(0) as usize) {
-                    // SAFETY: `j < spec.naggs`.
-                    let ga = unsafe { *ag.agg.add(j) };
+                for &ga in
+                    unsafe { sift_pg_base::guard::opt_slice(ag.agg, spec.naggs.max(0) as usize) }
+                {
                     if !ga.is_null() {
                         // SAFETY: `ga` is valid.
                         let rargs = pg_op(16, unsafe { (*ga).r#ref } as usize as u64, 0, 1)?;
@@ -332,9 +333,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let old = s1_exec_q(1, tmp_mem, 0, 0, 0, 7)?[0];
                 let mut args = [0u64; FUNC_MAX_ARGS];
                 let mut nulls = [false; FUNC_MAX_ARGS];
-                for k in 0..(ga.nargs as usize) {
-                    // SAFETY: `k < ga.nargs`.
-                    let a = unsafe { &*ga.arg.add(k) };
+                for (k, a) in unsafe { sift_pg_base::guard::opt_slice(ga.arg, ga.nargs as usize) }
+                    .iter()
+                    .enumerate()
+                {
                     if !a.expr.is_null() {
                         let slot = ag.slot as usize as u64;
                         for vi in 0..(a.nvars as usize) {

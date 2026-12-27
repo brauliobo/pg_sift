@@ -697,8 +697,7 @@ pub(super) unsafe fn colb_btree_scan(
                 {
                     blocks += 1;
                 }
-                for i in 0..n {
-                    let off = unsafe { *offs.add(i) };
+                for &off in unsafe { sift_pg_base::guard::opt_slice(offs, n) } {
                     let rhot = unsafe {
                         pg::scan_item_pointer_set(
                             buf,

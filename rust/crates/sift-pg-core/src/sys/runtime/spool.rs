@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_spool_shared(
                 let st = SiftStatus::from_u32(eb.status);
                 raise_pair(if st.is_ok() { SiftStatus::ErrOom } else { st }, &eb);
             }
-            ptr::copy_nonoverlapping(bytes.as_ptr(), dup.cast::<u8>(), bytes.len());
+            sift_pg_base::guard::write_slice(dup.cast::<u8>(), bytes.as_ref());
             (*sp).name = dup.cast::<c_char>();
         }
         raw

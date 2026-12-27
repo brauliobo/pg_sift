@@ -443,8 +443,10 @@ pub unsafe fn sift_derived_cache_probe(
         let sk_base = ptrs[7].cast::<u8>();
         let sk_stride = qb(1, ptr::null(), ptr::null(), 15) as usize;
         let kv = unsafe { &*key };
-        for i in 0..(bf.nprobe as usize) {
-            let dk = unsafe { *dyn_arr.add(i) };
+        for (i, &dk) in unsafe { sift_pg_base::guard::opt_slice(dyn_arr, bf.nprobe as usize) }
+            .iter()
+            .enumerate()
+        {
             if dk >= 0 {
                 let k = dk as usize;
                 let ct = call_b(

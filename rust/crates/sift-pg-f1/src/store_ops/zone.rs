@@ -213,9 +213,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
     let indexoid = unsafe { r3_a_rel_oid(index) };
 
     let key_arr = keys as *const ScanKeyDataC;
-    for i in 0..(nkeys.max(0) as usize) {
-        // SAFETY: `keys` has `nkeys` `ScanKeyData` entries.
-        let k = unsafe { &*key_arr.add(i) };
+    for k in unsafe { sift_pg_base::guard::opt_slice(key_arr, nkeys.max(0) as usize) } {
         let (sk_attno, sk_strategy, sk_arg) = (k.sk_attno, k.sk_strategy, k.sk_argument);
         if sk_strategy != COL_STRAT_JSONB_TYPE && sk_strategy != COL_STRAT_JSONB_EXISTS {
             // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.

@@ -271,8 +271,10 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
                 fetch: ptr::null_mut(),
                 nblocks: 0,
             });
-            for i in 0..sh.nkeys as usize {
-                let k = unsafe { &*sh.key.add(i) };
+            for (i, k) in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys as usize) }
+                .iter()
+                .enumerate()
+            {
                 p.att[i] = unsafe { *im.indkey.add((k.attno - 1) as usize) };
                 let mut rtd = SiftF1APgReq::sub(i32::from(p.att[i])).p(0, heap);
                 unsafe { call3(4, &mut rtd)? };

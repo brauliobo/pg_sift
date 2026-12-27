@@ -89,7 +89,7 @@ fn strdup_cx(cx: *mut c_void, s: *const c_char) -> Result<*mut c_char, SiftError
     }
     let bytes = unsafe { core::ffi::CStr::from_ptr(s) }.to_bytes_with_nul();
     let dst = alloc_cx(cx, bytes.len(), false)?;
-    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast(), bytes.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst.cast(), bytes.as_ref()) };
     Ok(dst.cast())
 }
 
@@ -272,8 +272,10 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
         false,
     )?
     .cast::<CSiftPartColIdentity>();
-    for c in 0..n as usize {
-        let attno = unsafe { *st.leaf_attno.add(c) };
+    for (c, &attno) in unsafe { sift_pg_base::guard::opt_slice(st.leaf_attno, n as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut io = CSiftF2PgIo {
             p0: rel,
             a: attno as u32,

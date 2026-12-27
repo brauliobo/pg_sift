@@ -238,9 +238,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let rec = unsafe { *gb.rec() };
     let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
-    for i in 0..nchunks as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { *chunks.add(i) };
+    for &c in unsafe { sift_pg_base::guard::opt_slice(chunks, nchunks as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if c < 0 || (c as u32) >= total_chunks || !unsafe { (*slices.add(c as usize)).is_null() } {
             continue;

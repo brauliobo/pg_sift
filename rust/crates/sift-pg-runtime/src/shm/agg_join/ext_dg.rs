@@ -46,9 +46,7 @@ pub fn cb_mutate_subst_vars(ctx: *mut c_void, n: u64) -> Result<u64, SiftError> 
         let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(n)?;
         let mut val = 0u64;
         if varno == cx.rti && varlevelsup == 0 {
-            for i in 0..cx.nqueries {
-                // SAFETY: `i < cx.nqueries`.
-                let q = unsafe { *cx.queries.add(i) };
+            for &q in unsafe { sift_pg_base::guard::opt_slice(cx.queries, cx.nqueries) } {
                 let tlist = jpg4(42, q, 0, 0, &[])?[2];
                 let te = jpg(19, tlist, attno as u64, 0)?;
                 if te == 0 {

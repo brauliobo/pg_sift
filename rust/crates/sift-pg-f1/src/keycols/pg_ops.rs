@@ -456,9 +456,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
     let mut orders = Vec::<i16>::new();
     // SAFETY: valid schema from `rel_info`.
     let sr = unsafe { &*info.schema };
-    for c_idx in 0..(sr.ncols.max(0) as usize) {
-        // SAFETY: valid col entry.
-        let d = unsafe { &*sr.cols.add(c_idx) };
+    for d in unsafe { sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize) } {
         let att = unsafe { sift_r3_kc_heap_attno(index, d) };
         if d.parent < 0
             && att != 0

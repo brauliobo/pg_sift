@@ -196,9 +196,7 @@ pub unsafe fn sift_mpost_note_coarse(a: *mut SiftMpostAccC, part_id: u64, lo: i6
 unsafe fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarseC> {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_mpost(4) };
-    for i in 0..(a.ncoarse as usize) {
-        // SAFETY: `i < a.ncoarse`.
-        let c = unsafe { *a.coarse.add(i) };
+    for &c in unsafe { sift_pg_base::guard::opt_slice(a.coarse, a.ncoarse as usize) } {
         if c.part_id == part_id {
             return Some(c);
         }
@@ -408,9 +406,10 @@ pub(crate) unsafe extern "C" fn sift_mpost_build_layout(
     };
     plr.part_id = part_id;
     let mut cnt = 0usize;
-    for e in 0..(nparts as usize) {
-        // SAFETY: `e < nparts`.
-        let pe = unsafe { &*parts.add(e) };
+    for (e, pe) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
+        .iter()
+        .enumerate()
+    {
         let pid = if !part_ids.is_null() {
             // SAFETY: `e < nparts`.
             unsafe { *part_ids.add(e) }
@@ -431,9 +430,10 @@ pub(crate) unsafe extern "C" fn sift_mpost_build_layout(
     let mut local = 0u32;
     let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut ns = 0usize;
-    for e in 0..(nparts as usize) {
-        // SAFETY: `e < nparts`.
-        let pe = unsafe { &*parts.add(e) };
+    for (e, pe) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
+        .iter()
+        .enumerate()
+    {
         let pid = if !part_ids.is_null() {
             // SAFETY: `e < nparts`.
             unsafe { *part_ids.add(e) }

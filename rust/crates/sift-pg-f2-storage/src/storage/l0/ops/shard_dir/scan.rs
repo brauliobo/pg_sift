@@ -140,9 +140,7 @@ pub unsafe extern "C" fn sift_l0_hot_init(t: *mut c_void, tranche: c_int) {
     unsafe { sift_r3_l0s_shm_lock_init(t, tranche) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let shms = unsafe { t.cast::<u8>().add(128).cast::<CL0ShardShm>() };
-    for i in 0..SIFT_L0_HOT_SLOTS {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let e = unsafe { &*shms.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(shms, SIFT_L0_HOT_SLOTS) } {
         e.write_epoch.store(0, Ordering::Relaxed);
         e.dir_blk.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
         e.nshards.store(0, Ordering::Relaxed);

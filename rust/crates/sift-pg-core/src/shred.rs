@@ -581,7 +581,7 @@ pub unsafe extern "C" fn sift_like_parse(
     let (shape, best) = parse_like_shape(pat_slice, Some(b'\\'));
     if !lit.is_null() && !best.is_empty() {
         // SAFETY: `best.len() <= len` and `lit` holds `len` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(best.as_ptr(), lit, best.len()) };
+        unsafe { sift_pg_base::guard::write_slice(lit, best.as_ref()) };
     }
     if !litlen.is_null() {
         // SAFETY: `litlen` is valid writable u32.

@@ -680,9 +680,7 @@ pub unsafe fn two_partition_cohorts_inner(
     eb: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     let mut elig = vec![false; narms.max(1) as usize];
-    for oi in 0..nord.max(0) as usize {
-        // SAFETY: `order` covers `nord`.
-        let a = unsafe { *order.add(oi) };
+    for &a in unsafe { sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) } {
         if !unsafe { pg_bms_is_member(a, eligible) } {
             continue;
         }

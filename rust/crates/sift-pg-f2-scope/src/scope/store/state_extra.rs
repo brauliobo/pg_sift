@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_rs_f2b_pending_journal_list(
         let buf = host_palloc(oids.len() * size_of::<u32>(), false)?.cast::<u32>();
         // SAFETY: `buf` holds `oids.len()` u32s; outputs are writable.
         unsafe {
-            ptr::copy_nonoverlapping(oids.as_ptr(), buf, oids.len());
+            sift_pg_base::guard::write_slice(buf, oids.as_ref());
             *oids_out = buf;
             *n_out = oids.len() as u32;
         }
@@ -388,12 +388,8 @@ pub unsafe extern "C" fn sift_rs_f2b_group_journals_by_heap(
     let (sj, gh, gs) = order_and_group_journals_by_heap(&pairs);
     // SAFETY: outputs cover declared lengths.
     unsafe {
-        if !sj.is_empty() {
-            ptr::copy_nonoverlapping(sj.as_ptr(), sorted_joids_out, sj.len());
-        }
-        if !gh.is_empty() {
-            ptr::copy_nonoverlapping(gh.as_ptr(), group_heaps_out, gh.len());
-        }
+        sift_pg_base::guard::write_slice(sorted_joids_out, sj.as_ref());
+        sift_pg_base::guard::write_slice(group_heaps_out, gh.as_ref());
         for (i, &st) in gs.iter().enumerate() {
             *group_starts_out.add(i) = st as u32;
         }

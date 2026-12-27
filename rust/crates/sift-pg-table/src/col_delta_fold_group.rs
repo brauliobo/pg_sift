@@ -262,10 +262,7 @@ unsafe fn copy_bytes_in_cx(cx: *mut HostMemCtx, src: &[u8], nul_terminate: bool)
     if dst.is_null() {
         return ptr::null();
     }
-    if !src.is_empty() {
-        // SAFETY: `dst` has at least `src.len()` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     if nul_terminate {
         // SAFETY: `dst` has `src.len() + 1` bytes when `nul_terminate` is true.
         unsafe { *dst.add(src.len()) = 0 };
@@ -341,10 +338,7 @@ unsafe fn write_scalar_col<T: Copy>(
     if dst.is_null() {
         return;
     }
-    if !vals.is_empty() {
-        // SAFETY: `vals.len() <= new_cap`.
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), dst, vals.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, vals.as_ref()) };
 }
 
 /// # Safety
@@ -400,20 +394,18 @@ unsafe fn read_child_leaf(rb: &CSiftRowBuf, c: usize, total: usize) -> LeafStora
         // SAFETY: `rb.xplen` has `rb.ncols` pointers.
         let xl_arr = unsafe { *rb.xplen.add(c) };
         if !xp_arr.is_null() && !xl_arr.is_null() {
-            let mut v = Vec::with_capacity(total);
-            for k in 0..total {
-                // SAFETY: `xp_arr` and `xl_arr` have `total` entries.
-                let p = unsafe { *xp_arr.add(k) };
-                // SAFETY: `xl_arr` has `total` entries.
-                let l = unsafe { *xl_arr.add(k) } as usize;
-                if p.is_null() {
-                    v.push(None);
-                } else {
-                    // SAFETY: non-null `p` is valid for `l` readable bytes.
-                    let b = unsafe { slice::from_raw_parts(p.cast::<u8>(), l) };
-                    v.push(Some(b.to_vec().into_boxed_slice()));
-                }
-            }
+            // SAFETY: both arrays hold total entries and each non-null pointer spans its length.
+            let ptrs = unsafe { slice::from_raw_parts(xp_arr, total) };
+            let lens = unsafe { slice::from_raw_parts(xl_arr, total) };
+            let v = ptrs
+                .iter()
+                .zip(lens)
+                .map(|(&p, &len)| {
+                    (!p.is_null()).then(|| {
+                        Box::from(unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) })
+                    })
+                })
+                .collect();
             Some(v)
         } else {
             None
@@ -535,35 +527,24 @@ unsafe fn write_bytes_col(
     if dst_p.is_null() || dst_l.is_null() {
         return;
     }
-    if let Some(vals) = vals_opt {
-        for (k, slot) in vals.iter().enumerate() {
-            if let Some(bytes) = slot {
-                let cp = if let Some(ok) = reuse_old_idx(k)
-                    && ok < old_ptrs.len()
-                {
-                    old_ptrs[ok]
-                } else {
-                    // SAFETY: copies updated row's bytes into `cx`.
-                    unsafe { copy_bytes_in_cx(cx, bytes, false) }
-                };
-                // SAFETY: `k < total <= new_cap`.
-                unsafe {
-                    *dst_p.add(k) = cp;
-                    *dst_l.add(k) = bytes.len() as u32;
-                }
-            } else {
-                // SAFETY: `k < total <= new_cap`.
-                unsafe {
-                    *dst_p.add(k) = ptr::null();
-                    *dst_l.add(k) = 0;
-                }
-            }
-        }
-    } else if total > 0 {
-        // SAFETY: zeroes `total` slots when vector is absent.
-        unsafe {
-            ptr::write_bytes(dst_p, 0, total);
-            ptr::write_bytes(dst_l, 0, total);
+    // SAFETY: ensure_elem_buf provides two disjoint zeroed or previously initialized arrays.
+    let ptrs = unsafe { slice::from_raw_parts_mut(dst_p, total) };
+    let lens = unsafe { slice::from_raw_parts_mut(dst_l, total) };
+    let Some(vals) = vals_opt else {
+        ptrs.fill(ptr::null());
+        lens.fill(0);
+        return;
+    };
+    for (k, ((p, len), slot)) in ptrs.iter_mut().zip(lens).zip(vals).enumerate() {
+        if let Some(bytes) = slot {
+            *p = match reuse_old_idx(k).and_then(|i| old_ptrs.get(i)) {
+                Some(&old) => old,
+                None => unsafe { copy_bytes_in_cx(cx, bytes, false) },
+            };
+            *len = bytes.len() as u32;
+        } else {
+            *p = ptr::null();
+            *len = 0;
         }
     }
 }
@@ -635,7 +616,7 @@ unsafe fn write_child_leaf(
         if !dst.is_null() {
             if let Some(t) = tags_opt {
                 // SAFETY: `t.len() == total <= new_cap`.
-                unsafe { ptr::copy_nonoverlapping(t.as_ptr(), dst, t.len()) };
+                unsafe { sift_pg_base::guard::write_slice(dst, t.as_ref()) };
             } else if total > 0 {
                 // SAFETY: zeroes `total` tag bytes when tag vector absent.
                 unsafe { ptr::write_bytes(dst, 0, total) };

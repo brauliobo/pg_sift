@@ -285,9 +285,7 @@ pub(crate) unsafe fn r3_d_tomb_hides_pg_try(
         // SAFETY: `so->log` is a valid `SiftTombLog`; `tid` is valid.
         let ents = unsafe { sift_tomb_find((*so).log.cast(), tid_to_key_d(&*tid), &mut n) };
         let mut hides = false;
-        for i in 0..n as usize {
-            // SAFETY: `i < n`.
-            let e = unsafe { &*ents.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(ents, n as usize) } {
             if e.kind != SIFT_TOMB_LOCK {
                 let rv = unsafe { pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast()) }?;
                 if rv == SIFT_TOMB_DELETES {

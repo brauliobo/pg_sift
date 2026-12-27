@@ -190,8 +190,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
     let a = unsafe { &*arg.cast::<R3Adopt>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
-    for j in 0..(a.n as usize) {
-        let g = unsafe { *a.gens.add(j) };
+    for &g in unsafe { sift_pg_base::guard::opt_slice(a.gens, a.n as usize) } {
         let mut found = false;
         for i in 0..(nsegs as usize) {
             if unsafe { (*segs.add(i)).seg_gen } == g {

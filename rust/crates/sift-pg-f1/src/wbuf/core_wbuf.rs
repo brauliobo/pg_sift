@@ -169,9 +169,10 @@ pub(crate) unsafe fn encode_row_vec(
             }
         }
     }
-    for id in 0..ncols {
-        // SAFETY: `schema.cols[id]` is valid.
-        let def = unsafe { &*schema.cols.add(id) };
+    for (id, def) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         if def.parent >= 0 {
             // SAFETY: `def.parent` indexes `row.val`.
             let pv = unsafe { &*row.val.add(def.parent as usize) };
@@ -179,9 +180,7 @@ pub(crate) unsafe fn encode_row_vec(
             if n > 0 {
                 // SAFETY: `row.elem[id]` holds `n` `SiftColValueC` entries.
                 let elems = unsafe { *row.elem.add(id) };
-                for j in 0..n {
-                    // SAFETY: `j < n`.
-                    let ev = unsafe { &*elems.add(j) };
+                for ev in unsafe { sift_pg_base::guard::opt_slice(elems, n) } {
                     put_value(out, def, ev);
                     if ev.overflow {
                         ovf |= col_ovf_bit(id as c_int);
@@ -325,24 +324,23 @@ pub unsafe extern "C" fn wbuf_put_piece(
     }
 }
 
+unsafe fn wbuf_mask(dir: *const c_void, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {
+    // SAFETY: the snapshot owns nsegs entries after its header.
+    let dir = unsafe { &*dir.cast::<SiftDirSnapshotC>() };
+    let entries =
+        unsafe { sift_pg_base::guard::opt_slice(dir.segs_ptr(), dir.nsegs.max(0) as usize) };
+    entries
+        .iter()
+        .filter(|e| matches!(e.kind, SIFT_SEG_WBUF_OPEN | SIFT_SEG_WBUF_SEALED))
+        .fold(0, |mask, e| mask | bits(e))
+}
+
 /// Direct infallible C-ABI export of `sift_cwbuf_overflow`.
 ///
 /// # Safety
 /// `dir` must be a valid `SiftDirSnapshot*`.
 pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
-    // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
-    unsafe {
-        let dir = &*(dir as *const SiftDirSnapshotC);
-        let segs = dir.segs_ptr();
-        let mut mask = 0u32;
-        for i in 0..(dir.nsegs.max(0) as usize) {
-            let e = &*segs.add(i);
-            if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                mask |= e.reserved;
-            }
-        }
-        mask
-    }
+    unsafe { wbuf_mask(dir, |e| e.reserved) }
 }
 
 /// Direct infallible C-ABI export of `sift_cwbuf_jnull`.
@@ -350,19 +348,7 @@ pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
 /// # Safety
 /// `dir` must be a valid `SiftDirSnapshot*`.
 pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
-    // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
-    unsafe {
-        let dir = &*(dir as *const SiftDirSnapshotC);
-        let segs = dir.segs_ptr();
-        let mut mask = 0u32;
-        for i in 0..(dir.nsegs.max(0) as usize) {
-            let e = &*segs.add(i);
-            if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                mask |= e.sum_dl as u32;
-            }
-        }
-        mask
-    }
+    unsafe { wbuf_mask(dir, |e| e.sum_dl as u32) }
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_invalidate_plans`.
@@ -515,9 +501,7 @@ pub unsafe extern "C" fn wbuf_payload_key(
     };
     // SAFETY: `schema` is valid and `leaf < schema.ncols`.
     let cols = unsafe { (*schema).cols };
-    for id in 0..(leaf as usize) {
-        // SAFETY: `id < leaf < schema.ncols`.
-        let def = unsafe { &*cols.add(id) };
+    for def in unsafe { sift_pg_base::guard::opt_slice(cols, leaf as usize) } {
         if def.parent < 0 {
             // SAFETY: `p` stays within encoded row payload.
             p = unsafe { skip_value(def, p) };

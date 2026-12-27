@@ -337,9 +337,10 @@ pub unsafe extern "C" fn sift_r3_stage_rows_among(
         let tmin = unsafe { *st_tid_min_mut(st) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let tmax = unsafe { *st_tid_max_mut(st) };
-        for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let t = unsafe { *tids.add(i) };
+        for (i, &t) in unsafe { sift_pg_base::guard::opt_slice(tids, n as usize) }
+            .iter()
+            .enumerate()
+        {
             if (t & 0xFFFF) == 0xFFFF {
                 let lo = t & !0xFFFFu64;
                 if tmin <= t && tmax >= lo {
@@ -404,9 +405,7 @@ pub unsafe fn sift_r3_stage_dead(
         let dead = scope_alloc(ndels * 8, false)?.cast::<u64>();
         let dels = st_dels(st);
         let mut n = 0usize;
-        for i in 0..ndels {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { &*dels.add(i) };
+        for d in unsafe { sift_pg_base::guard::opt_slice(dels, ndels) } {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             if unsafe { sift_vis_deleted(d.xmax, d.cmax, snap) } {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

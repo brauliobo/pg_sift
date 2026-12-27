@@ -67,8 +67,10 @@ pub unsafe extern "C" fn sift_rs_test_scope_expand_emit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        for i in 0..(entries as usize) {
-            let r = unsafe { *rows.add(i) };
+        for (i, &r) in unsafe { sift_pg_base::guard::opt_slice(rows, entries as usize) }
+            .iter()
+            .enumerate()
+        {
             let k = unsafe { *keys.add(i) };
             put_row(rsi, [r as usize, k as usize], [false, false])?;
         }
@@ -102,8 +104,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) == 0 {
                 continue;
             }
@@ -226,8 +227,10 @@ pub unsafe extern "C" fn sift_rs_test_scope_stamps_emit(
             1
         };
         let bad = why != SIFT_CONN_OK;
-        for j in 0..count {
-            let s = unsafe { &*st.add(j) };
+        for (j, s) in unsafe { sift_pg_base::guard::opt_slice(st, count) }
+            .iter()
+            .enumerate()
+        {
             put_row(
                 rsi,
                 [j, s.lineage as usize, s.xmin as usize, why_d],
@@ -254,8 +257,7 @@ pub unsafe extern "C" fn sift_rs_test_changed_emit(
         if why != SIFT_CONN_OK || nkeys == 0 {
             put_row(rsi, [why_d, 0], [false, true])?;
         } else {
-            for i in 0..(nkeys as usize) {
-                let k = unsafe { *keys.add(i) };
+            for &k in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
                 put_row(rsi, [why_d, k as usize], [false, false])?;
             }
         }
@@ -358,8 +360,10 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
             })?;
             cstr_ptr_datum(s)
         };
-        for i in 0..(n.max(0) as usize) {
-            let l = unsafe { &*legs.add(i) };
+        for (i, l) in unsafe { sift_pg_base::guard::opt_slice(legs, n.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             let joined = l.via_rel != 0;
             let mut vals = [0usize; 11];
             let mut nulls = [false; 11];

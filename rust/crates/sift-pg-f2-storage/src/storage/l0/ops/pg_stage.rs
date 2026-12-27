@@ -402,8 +402,10 @@ pub unsafe fn sift_r3_sf_release_rb_wide(rel: *mut c_void, rb_raw: *mut c_void) 
         unsafe { sift_host_free(ev.ext.cast()) };
     }
     // Clear wide tags/payloads on `rb` so subsequent teardown won't double-release.
-    for col in 0..rb.ncols.max(0) as usize {
-        let tags = unsafe { *rb.tag.add(col) };
+    for (col, &tags) in unsafe { sift_pg_base::guard::opt_slice(rb.tag, rb.ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if tags.is_null() {
             continue;
         }

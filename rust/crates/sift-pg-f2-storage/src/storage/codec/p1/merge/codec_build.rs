@@ -458,9 +458,10 @@ pub(crate) fn p1_build_shared_codecs_impl(
             let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> =
                 (0..nc).map(|_| None).collect();
             let mut sdicts_ptrs: Vec<*const CR3DictEnc> = vec![ptr::null(); nc];
-            for c in 0..f.ncols as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let dptr = unsafe { *sc.dicts.add(c) };
+            for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, f.ncols as usize) }
+                .iter()
+                .enumerate()
+            {
                 if !dptr.is_null() {
                     let nv = rowbuf_values(prb, c) as usize;
                     let mut rcodes = vec![0u32; nv.max(1)];

@@ -7,7 +7,7 @@ pub mod exec_plan;
 
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::slice;
 
 use sift_f2_agg::two_scope::{
     AggAccC, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
@@ -218,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_two_scope_intersect_day_spans(
     };
     // SAFETY: caller guarantees `out` has capacity `max_out >= res.len()`.
     unsafe {
-        ptr::copy_nonoverlapping(res.as_ptr(), out, res.len());
+        sift_pg_base::guard::write_slice(out, res.as_ref());
     }
     res.len() as i32
 }

@@ -167,9 +167,7 @@ pub(super) unsafe fn copy_cell(
             }
             // SAFETY: `sv` has `sv.len` bytes.
             let src_bytes = unsafe { sv.as_bytes() };
-            unsafe {
-                ptr::copy_nonoverlapping(src_bytes.as_ptr(), buf.cast::<u8>(), src_bytes.len())
-            };
+            unsafe { sift_pg_base::guard::write_slice(buf.cast::<u8>(), src_bytes.as_ref()) };
             sv = make_str_view(buf.cast::<u8>(), sv.len);
         }
         unsafe { *da.add(di) = sv };

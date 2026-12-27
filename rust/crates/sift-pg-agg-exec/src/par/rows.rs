@@ -326,9 +326,10 @@ unsafe extern "C" fn row_store(
     let e = unsafe { &mut *dst.cast::<RowEnt>() };
     let nkeys = usize::from(sp.nkeys);
     let mut len = 0usize;
-    for j in 0..nkeys {
-        // SAFETY: `r.candidate` covers `nkeys`.
-        let rk = unsafe { &*r.candidate.add(j) };
+    for (j, rk) in unsafe { sift_pg_base::guard::opt_slice(r.candidate, nkeys) }
+        .iter()
+        .enumerate()
+    {
         if sp.is_str[j] && !rk.isnull {
             // SAFETY: string key column.
             len += unsafe { rk.v.str_ref.len } as usize;

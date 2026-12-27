@@ -451,8 +451,7 @@ pub(crate) fn roots_verify_impl(index: *mut c_void, heap: *mut c_void) -> Result
     let nsegs = dc.i[0] as usize;
     let mut gens: Vec<u64> = Vec::new();
     let mut nd = 0u64;
-    for i in 0..nsegs {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
         if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
             gens.push(e.seg_gen);
             nd += e.ndocs;
@@ -504,8 +503,10 @@ pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> 
     let mut sealed_idx: Option<usize> = None;
     let mut imm: Vec<SiftSegEntry> = Vec::new();
     let mut xpend: Vec<usize> = Vec::new();
-    for i in 0..nsegs {
-        let e = unsafe { *segs.add(i) };
+    for (i, &e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) }
+        .iter()
+        .enumerate()
+    {
         if e.kind == SIFT_SEG_IMMUTABLE {
             imm.push(e);
             if (e.flags & SIFT_SEG_XPENDING) != 0 {

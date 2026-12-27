@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use std::sync::Mutex;
 
-use crate::root::host_alloc_in;
+use sift_pg_table::host_helpers::host_strdup_bytes;
 
 use crate::col::names_host::sift_flip7_quote_identifier;
 
@@ -87,8 +87,8 @@ pub unsafe extern "C" fn sift_rs_names_before_get(
     }
     // SAFETY: allocates NUL-terminated copies in `CurrentMemoryContext`.
     unsafe {
-        let s = alloc_cstr_cur(&st.schema);
-        let n = alloc_cstr_cur(&st.name);
+        let s = host_strdup_bytes(ptr::null_mut(), &st.schema);
+        let n = host_strdup_bytes(ptr::null_mut(), &st.name);
         if !schema_out.is_null() {
             *schema_out = s;
         }
@@ -123,21 +123,6 @@ fn ident_end(sql: &[u8], mut p: usize) -> usize {
         p += 1;
     }
     p
-}
-
-unsafe fn alloc_cstr_cur(bytes: &[u8]) -> *mut c_char {
-    // SAFETY: allocates NUL-terminated buffer in `CurrentMemoryContext`.
-    let p = unsafe { host_alloc_in(ptr::null_mut(), bytes.len() + 1, 1, false) }.cast::<u8>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    if !bytes.is_empty() {
-        // SAFETY: `p` has `bytes.len() + 1` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
-    }
-    // SAFETY: writes trailing NUL.
-    unsafe { *p.add(bytes.len()) = 0 };
-    p.cast::<c_char>()
 }
 
 /// Splices renamed column references at parsed byte offsets `locs[0..nlocs]` inside
@@ -209,5 +194,5 @@ pub unsafe extern "C" fn sift_rs_names_splice_expr(
         &out[..]
     };
     // SAFETY: allocates rewritten C string in `CurrentMemoryContext`.
-    unsafe { alloc_cstr_cur(slice) }
+    unsafe { host_strdup_bytes(ptr::null_mut(), slice) }
 }

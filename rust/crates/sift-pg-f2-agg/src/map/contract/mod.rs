@@ -452,7 +452,7 @@ unsafe fn set_pb_enum(
                     .cast::<u64>();
             }
             if !pbr.enum_hash.is_null() {
-                ptr::copy_nonoverlapping(hs.as_ptr(), pbr.enum_hash, hs.len());
+                sift_pg_base::guard::write_slice(pbr.enum_hash, hs.as_ref());
             }
         }
         pbr.enum_direct = true;

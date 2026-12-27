@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_infer(
     )?;
     // SAFETY: at most `max_candidates` entries were emitted and `raw` holds that many.
     unsafe {
-        ptr::copy_nonoverlapping(cands.as_ptr(), raw, cands.len());
+        sift_pg_base::guard::write_slice(raw, cands.as_ref());
         *nraw = cands.len() as u32;
     }
     Ok(())

@@ -148,9 +148,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v: Vec<i64> = Vec::new();
-    for d in 0..(ndirty as usize) {
-        // SAFETY: `d < ndirty`.
-        let dr = unsafe { &*dirty.add(d) };
+    for dr in unsafe { sift_pg_base::guard::opt_slice(dirty, ndirty as usize) } {
         if dr.nmembers > 0 && !dr.members.is_null() {
             // SAFETY: `dr.members` has `dr.nmembers` entries.
             v.extend_from_slice(unsafe {
@@ -166,7 +164,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
         // SAFETY: allocates PG-owned `changed` array.
         let p = unsafe { palloc(v.len() * 8, false) }.cast::<i64>();
         // SAFETY: copies deduped IDs.
-        unsafe { ptr::copy_nonoverlapping(v.as_ptr(), p, v.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p, v.as_ref()) };
         p
     };
     // SAFETY: stores `changed` and `nchanged` on `job`.
@@ -418,9 +416,7 @@ unsafe fn em_mark_affected_granules(
     *ok_out = false;
     let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
     let mut live_bits = vec![0u64; nwords];
-    for p in 0..(snap.nparts as usize) {
-        // SAFETY: `p < snap.nparts`.
-        let pe = unsafe { &*snap.parts.add(p) };
+    for pe in unsafe { sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) } {
         if pe.part_gen == 0 || pe.base_granule_idx >= snap.all_lo {
             continue;
         }

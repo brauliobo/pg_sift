@@ -629,9 +629,7 @@ fn preagg_answered_impl(
         let mut cands: Vec<(*const CSiftPartDesc, u64)> = Vec::new();
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
         let np = pl.npartitions.max(0) as usize;
-        for i in 0..np {
-            // SAFETY: `pl.partlists` holds `np` entries.
-            let plist = unsafe { &*pl.partlists.add(i) };
+        for plist in unsafe { sift_pg_base::guard::opt_slice(pl.partlists, np) } {
             let parts = unsafe {
                 crate::guard::opt_slice(
                     plist.parts.cast::<CSiftPartDesc>(),

@@ -30,9 +30,7 @@ pub(crate) fn wide_read_ranges_impl(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let mut pieces: Vec<(u32, u64, u32, u32)> = Vec::with_capacity((n as usize) * 2 + 8);
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { *ranges.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n as usize) } {
         if r.len == 0 {
             continue;
         }
@@ -580,9 +578,10 @@ pub unsafe fn sift_r3_wide_check(
                 )));
             }
         }
-        for i in 0..wp.n_chunks as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let cl = unsafe { *wp.chunks.add(i) };
+        for (i, &cl) in unsafe { sift_pg_base::guard::opt_slice(wp.chunks, wp.n_chunks as usize) }
+            .iter()
+            .enumerate()
+        {
             let slot = stream_slot_of(cl.stream_id as u32);
             if cl.len > 0
                 && (slot > wp.meta.nstreams as usize

@@ -375,9 +375,7 @@ fn wide_read_one(
     let end = off + len;
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::write_bytes(dst, 0, len as usize) };
-    for i in 0..wp.n_nongran as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ng = unsafe { &*wp.nongran.add(i) };
+    for ng in unsafe { sift_pg_base::guard::opt_slice(wp.nongran, wp.n_nongran as usize) } {
         let s_lo = off.max(ng.virt_off);
         let s_hi = end.min(ng.virt_off + ng.len);
         if s_lo < s_hi {

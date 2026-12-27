@@ -488,7 +488,7 @@ fn dv_prepare_delta_impl(
             ptr::copy_nonoverlapping(dirty.as_ptr(), data, cov_bytes);
         }
         if !tail.is_empty() {
-            ptr::copy_nonoverlapping(tail.as_ptr(), data.add(cov_bytes), tail.len());
+            sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());
         }
     }
     Ok(app)

@@ -47,7 +47,7 @@ fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
     }
     let dst = raw.cast::<T>();
     // SAFETY: `dst` is freshly allocated for `items.len()` elements of `T`.
-    unsafe { ptr::copy_nonoverlapping(items.as_ptr(), dst, items.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst, items.as_ref()) };
     Ok(dst)
 }
 

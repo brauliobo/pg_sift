@@ -148,7 +148,7 @@ pub(crate) unsafe fn pg_dup_array<T: Copy>(src: &[T]) -> Result<*mut T, SiftErro
         return Err(oom_err());
     }
     // SAFETY: `dst` has space for `src.len()` elements of `T`.
-    unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     Ok(dst)
 }
 

@@ -419,9 +419,10 @@ pub fn genkeys_apply_res(
     // SAFETY: caller guarantees valid `g_ptr`, `bs_ptr`, and `keyvec`.
     let (g, bs) = unsafe { (&mut *g_ptr, &*bs_ptr) };
     let nwords = usize::from(bs.n_raw).div_ceil(64);
-    for i in 0..g.nkeys {
-        // SAFETY: `keyvec` has `g.nkeys` entries.
-        let kv_ptr = unsafe { *keyvec.add(i) };
+    for (i, &kv_ptr) in unsafe { sift_pg_base::guard::opt_slice(keyvec, g.nkeys) }
+        .iter()
+        .enumerate()
+    {
         g.out[i] = kv_ptr;
         if g.agen[i].is_null() {
             continue;

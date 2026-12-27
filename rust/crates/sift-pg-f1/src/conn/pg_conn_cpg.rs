@@ -228,8 +228,10 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                 let fk_s = unsafe { CStr::from_ptr(s.fk) }.to_str().unwrap_or("");
                 let flag_s = format!("{fk_s}#found");
                 c.i[2] = -1;
-                for i in 0..ncols {
-                    let d = unsafe { &*cols_ptr.add(i) };
+                for (i, d) in unsafe { sift_pg_base::guard::opt_slice(cols_ptr, ncols) }
+                    .iter()
+                    .enumerate()
+                {
                     if (d.flags & SIFT_COLD_FOUND) != 0
                         && !d.path.is_null()
                         && unsafe { CStr::from_ptr(d.path).to_bytes() } == flag_s.as_bytes()

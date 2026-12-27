@@ -121,9 +121,7 @@ fn union_mask(sh: &mut SharedSpec, leaf: c_int) -> usize {
 }
 
 fn groups_fit(sh: &SharedSpec, arm: &CSiftF2PullSpec) -> bool {
-    for g in 0..(arm.ngroups.max(0) as usize) {
-        // SAFETY: `g < arm.ngroups`.
-        let ag = unsafe { &*arm.group.add(g) };
+    for ag in unsafe { sift_pg_base::guard::opt_slice(arm.group, arm.ngroups.max(0) as usize) } {
         if let Some(existing) = sh.groups.iter().find(|sg| same_group(sg, ag)) {
             let mut tmp = *existing;
             for c in 0..(ag.nchild.max(0) as usize) {

@@ -584,8 +584,9 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
     } else {
         let spec = unsafe { pull_spec(p) };
         unsafe { mark_spec_col_mask_leaves(p, &mut want) };
-        for g in 0..spec.ngroups.max(0) as usize {
-            let sg = unsafe { &*spec.group.add(g) };
+        for sg in
+            unsafe { sift_pg_base::guard::opt_slice(spec.group, spec.ngroups.max(0) as usize) }
+        {
             if sg.leaf >= 0 && (sg.leaf as usize) < ncols {
                 want[sg.leaf as usize] = true;
             }

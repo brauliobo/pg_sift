@@ -183,9 +183,7 @@ pub(crate) fn pdel_idx_build_impl(
     let mut tid_min = u64::MAX;
     let mut tid_max = 0u64;
     let mut blk_bloom = 0u64;
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tid = unsafe { *tids.add(i) };
+    for &tid in unsafe { sift_pg_base::guard::opt_slice(tids, n as usize) } {
         let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32) & mask;
         tid_min = tid_min.min(tid);
         tid_max = tid_max.max(tid);
@@ -312,7 +310,7 @@ pub(crate) fn read_chain_impl(
         let ch = &chunks[at];
         if !ch.is_empty() {
             // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(ch.as_ptr(), out.add(pos), ch.len()) };
+            unsafe { sift_pg_base::guard::write_slice(out.add(pos), ch.as_ref()) };
             pos += ch.len();
         }
     }
@@ -323,10 +321,7 @@ pub(crate) fn read_chain_impl(
     }
     if !pages_out.is_null() {
         let pbuf = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-        if !blks.is_empty() {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(blks.as_ptr(), pbuf, blks.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(pbuf, blks.as_ref()) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *pages_out = pbuf };
     }

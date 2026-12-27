@@ -176,7 +176,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 unsafe {
                     ptr::write(b.cast::<u32>(), hdr);
                     if !bytes.is_empty() {
-                        ptr::copy_nonoverlapping(bytes.as_ptr(), b.add(4), bytes.len());
+                        sift_pg_base::guard::write_slice(b.add(4), bytes.as_ref());
                     }
                 }
                 Ok(b as usize)

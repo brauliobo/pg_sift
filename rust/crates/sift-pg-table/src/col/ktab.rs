@@ -377,9 +377,10 @@ pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut Sift
     // SAFETY: caller guarantees valid writable `spec`.
     let sp = unsafe { &mut *spec };
     let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-    for c in 0..ncols {
-        // SAFETY: `c < sr.ncols`.
-        let col = unsafe { &*sr.cols.add(c) };
+    for (c, col) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         if sp.key_table && sp.set[c] && meas_leaf(col) {
             // SAFETY: `sr` is valid.
             sp.ktn[c] = unsafe { ktab_measures(sr, c, &mut sp.ktm[c]) } as u8;
@@ -457,9 +458,10 @@ pub unsafe extern "C" fn sift_ktab_add(t: *mut SiftCKtab, cols: *const SiftCPagg
     // SAFETY: `tr.s` is valid.
     let sr = unsafe { &*tr.s };
     let ncols = (sr.ncols.max(0) as usize).min(SIFT_COL_MAX_COLS);
-    for m in 0..ncols {
-        // SAFETY: `m < ncols`.
-        let col_def = unsafe { &*sr.cols.add(m) };
+    for (m, col_def) in unsafe { sift_pg_base::guard::opt_slice(sr.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `m < ncols`.
         let col_in = unsafe { &*cols.add(m) };
         // SAFETY: `col_in` covers `nrows`.
@@ -528,9 +530,7 @@ pub unsafe extern "C" fn sift_ktab_finish(t: *mut SiftCKtab, bytes: usize, out: 
     // SAFETY: caller guarantees valid `t`.
     let tr = unsafe { &*t };
     let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
-    for i in 0..(tr.nleaf as usize) {
-        // SAFETY: `i < tr.nleaf`.
-        let l = unsafe { &*tr.leaf.add(i) };
+    for l in unsafe { sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) } {
         let mut nm = live_meas(tr, l);
         if l.dead || l.ng == 0 {
             continue;
@@ -704,9 +704,7 @@ pub unsafe extern "C" fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHis
     // SAFETY: caller guarantees valid `d`.
     let dr = unsafe { &*d };
     let mut found: Option<&KtLeaf> = None;
-    for i in 0..(tr.nleaf as usize) {
-        // SAFETY: `i < tr.nleaf`.
-        let l = unsafe { &*tr.leaf.add(i) };
+    for l in unsafe { sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) } {
         if l.leaf == dr.leaf {
             found = Some(l);
         }

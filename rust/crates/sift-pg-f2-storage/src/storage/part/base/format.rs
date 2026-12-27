@@ -167,17 +167,13 @@ fn init_part_hdr(
 fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
     let mut tmin = u64::MAX;
     let mut tmax = 0u64;
-    for i in 0..pin.nsections as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*pin.sections.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice(pin.sections, pin.nsections as usize) } {
         if s.tag != SEC_TID_INDEX {
             continue;
         }
         let tix = s.data.cast::<CTidIndexEntry>();
         let cnt = (s.len / core::mem::size_of::<CTidIndexEntry>() as u64) as usize;
-        for g in 0..cnt {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let e = unsafe { &*tix.add(g) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(tix, cnt) } {
             tmin = tmin.min(e.tid_min);
             tmax = tmax.max(e.tid_max);
         }
@@ -228,9 +224,7 @@ fn write_stream_impl(
     }
     let res = (|| -> Result<(), SiftError> {
         let mut g = 0u64;
-        for e in 0..next as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ex = unsafe { *ext.add(e) };
+        for &ex in unsafe { sift_pg_base::guard::opt_slice(ext, next as usize) } {
             for b in 0..ex.nblocks {
                 if g >= npages {
                     break;

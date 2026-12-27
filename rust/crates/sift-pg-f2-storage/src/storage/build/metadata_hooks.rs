@@ -589,7 +589,7 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             unsafe {
                 (*err).status = SiftStatus::ErrCorruptIndex as u32;
                 (*err).msg_len = (msg.len() - 1) as u32;
-                ptr::copy_nonoverlapping(msg.as_ptr(), (*err).msg.as_mut_ptr().cast(), msg.len());
+                sift_pg_base::guard::write_slice((*err).msg.as_mut_ptr().cast(), msg.as_ref());
             }
             return SiftStatus::ErrCorruptIndex;
         }

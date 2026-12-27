@@ -670,8 +670,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_keyset_member_pm(
         || unsafe { super::query_rt::sift_f2b_hook_pend_need_mask(p_ptr.cast(), mr_ptr) };
     if !need {
         let mr_n = unsafe { *mr_ptr.cast::<u8>().add(8).cast::<i32>() };
-        for k in 0..(mr_n.max(0) as usize) {
-            let tv = unsafe { &*p.tails.add(k) };
+        for tv in unsafe { sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize) } {
             if tv.has_col_delta || tv.l0_head != INVALID_BLOCK_NUMBER {
                 need = true;
                 break;
@@ -840,8 +839,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     }
     if (g0.src & SIFT_F2S_SRC_PART) == 0 {
         let a = unsafe { &*p.added };
-        for q in 0..(cnt as usize) {
-            let gq = unsafe { *grp.add(q) };
+        for &gq in unsafe { sift_pg_base::guard::opt_slice(grp, cnt as usize) } {
             let rb = unsafe { *a.bufs.add((*gq).src as usize) };
             let off = unsafe { gq.offset_from(rows) as usize } * (nl as usize);
             let dst = unsafe { cells.add(off) };

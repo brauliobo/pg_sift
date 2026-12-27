@@ -467,9 +467,10 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
         let mut fixed = vec![false; nargs.max(1)];
         let mut typids = vec![0u32; nargs.max(1)];
         let mut vcol = vec![-1i32; nargs.max(1)];
-        for k in 0..nargs {
-            // SAFETY: `k < nargs`.
-            let a = unsafe { &*gah.arg.add(k) };
+        for (k, a) in unsafe { sift_pg_base::guard::opt_slice(gah.arg, nargs) }
+            .iter()
+            .enumerate()
+        {
             varies[k] = a.varies;
             typids[k] = a.typid;
             fixed[k] = (pg_op(25, u64::from(typids[k]), 0, 5)? as i64) > 0;
@@ -673,9 +674,10 @@ pub fn gensort_drain(
     let mut init_nulls = vec![false; s.nargs.max(1)];
     // SAFETY: `ga` is a valid `CAggGenAggHead`.
     let gah = unsafe { &*(ga as usize as *const CAggGenAggHead) };
-    for k in 0..s.nargs {
-        // SAFETY: `k < s.nargs`.
-        let a = unsafe { &*gah.arg.add(k) };
+    for (k, a) in unsafe { sift_pg_base::guard::opt_slice(gah.arg, s.nargs) }
+        .iter()
+        .enumerate()
+    {
         init_args[k] = a.k;
         init_nulls[k] = a.knull;
     }

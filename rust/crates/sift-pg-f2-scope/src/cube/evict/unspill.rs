@@ -728,9 +728,7 @@ pub(super) unsafe fn fold_months_leaves(
     let min_mo = sift_scope_month_of(i64::MIN);
     // SAFETY: `src` is valid.
     let sr = unsafe { &*src };
-    for mi in 0..(sr.n as usize) {
-        // SAFETY: `mi < sr.n`.
-        let entry = unsafe { &*sr.e.add(mi) };
+    for entry in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
         let mo = entry.month_id;
         let ms = if mo <= min_mo {
             i64::MIN

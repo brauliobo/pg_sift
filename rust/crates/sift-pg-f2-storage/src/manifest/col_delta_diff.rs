@@ -71,9 +71,10 @@ pub(crate) unsafe extern "C" fn sift_f2_att_diff(
     newnull: *const bool,
 ) -> u64 {
     let mut mask = 0u64;
-    for a in 0..natts.max(0) as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let on = unsafe { *oldnull.add(a) };
+    for (a, &on) in unsafe { sift_pg_base::guard::opt_slice(oldnull, natts.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let nn = unsafe { *newnull.add(a) };
         let eq = if on || nn {
@@ -180,9 +181,7 @@ pub(crate) unsafe fn sift_f2_leaf_diff(
     let res = unsafe { &mut *out };
     let nc = ncols.max(0) as usize;
     let mut is_len = vec![false; nc.max(1)];
-    for c in 0..nc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { *parent.add(c) };
+    for &p in unsafe { sift_pg_base::guard::opt_slice(parent, nc) } {
         if p >= 0 {
             is_len[p as usize] = true;
         }

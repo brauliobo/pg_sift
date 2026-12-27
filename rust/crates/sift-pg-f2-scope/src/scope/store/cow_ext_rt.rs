@@ -441,8 +441,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
             &[]
         };
         let rv: u64 = rto_sl.iter().map(|e| u64::from(e.nblocks)).sum();
-        for i in 0..(nrefs.max(0) as usize) {
-            let cur = unsafe { *refs.add(i) };
+        for &cur in unsafe { sift_pg_base::guard::opt_slice(refs, nrefs.max(0) as usize) } {
             if i32::from(cur.scope_ord) != ord || (cur.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                 continue;
             }
@@ -762,9 +761,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     if out_ptr.is_null() {
         return SiftStatus::ErrOom;
     }
-    if !all.is_empty() {
-        unsafe { ptr::copy_nonoverlapping(all.as_ptr(), out_ptr, all.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(out_ptr, all.as_ref()) };
     unsafe {
         sift_host_free(blks.cast());
         *n_out = all.len() as i32;

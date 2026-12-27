@@ -57,8 +57,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { pg::raw::set_current_statement_start_timestamp(eb).0 });
-    for i in 0..(nxids.max(0) as usize) {
-        let x = unsafe { *xids.add(i) };
+    for &x in unsafe { sift_pg_base::guard::opt_slice(xids, nxids.max(0) as usize) } {
         if xid_is_normal(x) {
             crate::try_status!(unsafe { pg::raw::xact_lock_table_wait(u64::from(x), eb).0 });
         }
@@ -174,6 +173,7 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
     let arr = lc.1.cast::<TrackTriggerC>();
     let cnt = lc.0 as usize;
     let mut n = 0;
+<<<<<<< HEAD
     for i in 0..cnt {
         let t = unsafe { *arr.add(i) };
 
@@ -185,6 +185,13 @@ pub(crate) unsafe fn sift_r3_drop_convert_impl(
             )
             .0
         });
+=======
+    for &t in unsafe { sift_pg_base::guard::opt_slice(arr, cnt) } {
+        let mut lkc = CpgCall::default()
+            .u(0, u64::from(t.relid))
+            .i(1, i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK));
+        crate::try_status!(unsafe { b2_op(26, &mut lkc, eb) });
+>>>>>>> f702c2d3ab (rust: refactor: replace raw pointer arithmetic and unsafe loops with safe slices across sift-pg crates)
         let mut idx = INVALID_OID;
         crate::try_status!(unsafe { sift_rs_col_track_legacy_trigger_index(t.oid, &mut idx, eb) });
         if oid_is_valid(idx) {

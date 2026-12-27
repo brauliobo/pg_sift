@@ -203,9 +203,10 @@ pub(crate) unsafe fn col_index(
     // SAFETY: `r.schema` is valid.
     let sch = unsafe { &*r.schema };
     if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
-        for i in 0..(u.ncols as usize) {
-            // SAFETY: `i < u.ncols`.
-            let uc = unsafe { &*u.cols.add(i) };
+        for (i, uc) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             if uc.mask > 0 && uc.leaf == leaf {
                 *out_idx = i as c_int;
                 return SiftStatus::Ok;
@@ -237,9 +238,10 @@ pub(crate) unsafe fn col_index(
         *out_idx = idx;
         return SiftStatus::Ok;
     }
-    for i in 0..(u.ncols as usize) {
-        // SAFETY: `i < u.ncols`.
-        let uc = unsafe { &*u.cols.add(i) };
+    for (i, uc) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         if uc.leaf == leaf
             && !uc.member
             && uc.mask == 0
@@ -345,9 +347,10 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
     // SAFETY: `u.spec` and `u.x` are valid.
     let spec = unsafe { &*u.spec };
     let x = unsafe { &*u.x };
-    for i in 0..(spec.nkeys.max(0) as usize) {
-        // SAFETY: `i < spec.nkeys`.
-        let k = unsafe { &*spec.key.add(i) };
+    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if k.src == UN_SRC_ATTR && k.derive == 0 {
             let mo = spec_key_bin(spec, i as c_int).is_some();
             // SAFETY: non-throwing `sift_agg_key_takes_nan`.

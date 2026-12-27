@@ -725,7 +725,7 @@ pub unsafe fn sift_r3_del_locate(
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                ptr::copy_nonoverlapping(mk.as_ptr(), dst.cast::<CDvMark>(), mk.len());
+                sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
                 *marks_out = dst.cast();
                 *out_n = mk.len() as c_int;
             }

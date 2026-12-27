@@ -265,9 +265,7 @@ pub(super) fn p1_summary_serialize_impl(
         sb_append(&mut buf, &P1_SUM_MAGIC.to_ne_bytes())?;
         sb_append(&mut buf, &(sum.ncols as u32).to_ne_bytes())?;
         sb_append(&mut buf, &sum.total_rows.to_ne_bytes())?;
-        for c in 0..sum.ncols as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let cs = unsafe { &*sum.cols.add(c) };
+        for cs in unsafe { sift_pg_base::guard::opt_slice(sum.cols, sum.ncols as usize) } {
             let flags = [
                 cs.kind,
                 u8::from(cs.dict_overflow),
@@ -317,9 +315,11 @@ pub(super) fn p1_summary_serialize_impl(
             }
             sb_append(&mut buf, &cs.nsamples.to_ne_bytes())?;
             if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
-                for i in 0..cs.nsamples as usize {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let sl = unsafe { *cs.str_samp_len.add(i) };
+                for (i, &sl) in
+                    unsafe { sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize) }
+                        .iter()
+                        .enumerate()
+                {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let tg = unsafe { *cs.str_samp_tag.add(i) };
                     sb_append(&mut buf, &sl.to_ne_bytes())?;

@@ -430,9 +430,10 @@ pub(crate) unsafe fn net_unit(
     let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
     let allnull = vec![u64::MAX; col_nwords(r.nrows) + 1];
 
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let def = unsafe { &*sc.cols.add(c) };
+    for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: zero-init `SiftCChunkC`.
         let mut ch: SiftCChunkC = unsafe { core::mem::zeroed() };
         // SAFETY: parses chunk `c`.

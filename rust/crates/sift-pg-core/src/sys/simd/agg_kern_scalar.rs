@@ -1,6 +1,8 @@
 //! Pure-Rust scalar reference implementations for `SiftAggKernels` slots.
 
+use core::mem::MaybeUninit;
 use core::slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_simd::agg::{
     cmp_f64_scalar, cmp_i32_scalar, cmp_i64_scalar, f8_cmp, hash_i64_scalar, in_set_i64_scalar,
@@ -163,6 +165,44 @@ pub(crate) unsafe extern "C" fn ak_cmp_f64_sc(
     }
 }
 
+#[inline]
+pub(super) fn write_mask<T>(
+    out: &mut [MaybeUninit<u64>],
+    values: &[T],
+    matches: impl Fn(&T) -> bool,
+) {
+    let pack = |chunk: &[T]| {
+        chunk
+            .iter()
+            .enumerate()
+            .fold(0, |word, (bit, v)| word | (u64::from(matches(v)) << bit))
+    };
+    let (words, tail) = values.as_chunks::<64>();
+    for (dst, chunk) in out.iter_mut().zip(words) {
+        dst.write(pack(chunk));
+    }
+    if !tail.is_empty() {
+        out[words.len()].write(pack(tail));
+    }
+}
+
+#[inline]
+fn compare_pairs<T: Copy>(
+    out: &mut [MaybeUninit<u64>],
+    a: &[T],
+    b: &[T],
+    op: u32,
+    cmp: impl Fn(T, T) -> i32,
+) {
+    for ((dst, left), right) in out.iter_mut().zip(a.chunks(64)).zip(b.chunks(64)) {
+        let mut word = 0;
+        for (bit, (&x, &y)) in left.iter().zip(right).enumerate() {
+            word |= u64::from(op_holds(op, cmp(x, y))) << bit;
+        }
+        dst.write(word);
+    }
+}
+
 pub(crate) unsafe extern "C" fn ak_cmp_i128_sc(
     out: *mut u64,
     v: *const SiftI128,
@@ -171,19 +211,14 @@ pub(crate) unsafe extern "C" fn ak_cmp_i128_sc(
     c: SiftI128,
 ) {
     let cv = i128_of(c);
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n`.
-            let x = i128_of(unsafe { *v.add(i) });
-            let cmp = i32::from(x > cv) - i32::from(x < cv);
-            word |= u64::from(op_holds(op, cmp)) << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
+    // SAFETY: the input arrays cover their declared lengths and the output holds ceil(n/64) words.
+    unsafe {
+        let out = opt_slice_mut(out.cast::<MaybeUninit<u64>>(), ak_nw(n));
+        let values = opt_slice(v, n as usize);
+        write_mask(out, values, |&value| {
+            let x = i128_of(value);
+            op_holds(op, i32::from(x > cv) - i32::from(x < cv))
+        });
     }
 }
 
@@ -194,18 +229,12 @@ pub(crate) unsafe extern "C" fn ak_cmp2_i32_sc(
     n: u16,
     op: u32,
 ) {
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n`.
-            let (av, bv) = unsafe { (*a.add(i), *b.add(i)) };
-            word |= u64::from(op_holds(op, i32::from(av > bv) - i32::from(av < bv))) << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
+    // SAFETY: the input arrays cover their declared lengths and the output holds ceil(n/64) words.
+    unsafe {
+        let out = opt_slice_mut(out.cast::<MaybeUninit<u64>>(), ak_nw(n));
+        let a = opt_slice(a, n as usize);
+        let b = opt_slice(b, n as usize);
+        compare_pairs(out, a, b, op, |x, y| i32::from(x > y) - i32::from(x < y));
     }
 }
 
@@ -216,18 +245,12 @@ pub(crate) unsafe extern "C" fn ak_cmp2_i64_sc(
     n: u16,
     op: u32,
 ) {
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n`.
-            let (av, bv) = unsafe { (*a.add(i), *b.add(i)) };
-            word |= u64::from(op_holds(op, i32::from(av > bv) - i32::from(av < bv))) << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
+    // SAFETY: the input arrays cover their declared lengths and the output holds ceil(n/64) words.
+    unsafe {
+        let out = opt_slice_mut(out.cast::<MaybeUninit<u64>>(), ak_nw(n));
+        let a = opt_slice(a, n as usize);
+        let b = opt_slice(b, n as usize);
+        compare_pairs(out, a, b, op, |x, y| i32::from(x > y) - i32::from(x < y));
     }
 }
 
@@ -238,18 +261,12 @@ pub(crate) unsafe extern "C" fn ak_cmp2_f64_sc(
     n: u16,
     op: u32,
 ) {
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n`.
-            let (av, bv) = unsafe { (*a.add(i), *b.add(i)) };
-            word |= u64::from(op_holds(op, f8_cmp(av, bv))) << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
+    // SAFETY: the input arrays cover their declared lengths and the output holds ceil(n/64) words.
+    unsafe {
+        let out = opt_slice_mut(out.cast::<MaybeUninit<u64>>(), ak_nw(n));
+        let a = opt_slice(a, n as usize);
+        let b = opt_slice(b, n as usize);
+        compare_pairs(out, a, b, op, f8_cmp);
     }
 }
 
@@ -261,21 +278,15 @@ pub(crate) unsafe extern "C" fn ak_lut_u32_sc(
     nlut: u32,
     lut: *const u8,
 ) {
-    let nw = ak_nw(n);
-    for w in 0..nw {
-        let mut word = 0u64;
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        for i in start..end {
-            // SAFETY: `i < n`; `d < nlut` guards `lut[d]`.
-            let hit = unsafe {
-                let d = (*v.add(i)).wrapping_sub(base);
-                d < nlut && *lut.add(d as usize) != 0
-            };
-            word |= u64::from(hit) << (i & 63);
-        }
-        // SAFETY: `w < nw`.
-        unsafe { *out.add(w) = word };
+    // SAFETY: the input arrays cover their declared lengths and the output holds ceil(n/64) words.
+    unsafe {
+        let out = opt_slice_mut(out.cast::<MaybeUninit<u64>>(), ak_nw(n));
+        let values = opt_slice(v, n as usize);
+        let lut = opt_slice(lut, nlut as usize);
+        write_mask(out, values, |&x| {
+            lut.get(x.wrapping_sub(base) as usize)
+                .is_some_and(|&v| v != 0)
+        });
     }
 }
 

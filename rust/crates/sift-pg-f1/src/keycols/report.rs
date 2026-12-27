@@ -261,9 +261,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErr
         let mut have = [0u32; SIFT_COL_MAX_COLS];
         let mut cubed = [0u32; SIFT_COL_MAX_COLS];
         let scan_res = (|| -> Result<(), SiftError> {
-            for i in 0..(nsegs.max(0) as usize) {
-                // SAFETY: `segs.add` is valid and properly aligned per caller contract.
-                let e = unsafe { &*segs.add(i) };
+            for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
                     continue;
                 }

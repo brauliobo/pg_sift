@@ -570,8 +570,8 @@ pub fn store_update_rs(
             page_set_used(mp, SIFT_META_SIZE as u32);
         }
         let is_bm25 = rel_info(index).is_bm25_am;
-        for i in 0..edir_nsegs.max(0) as usize {
-            let seg = unsafe { *edir_segs.add(i) };
+        for &seg in unsafe { sift_pg_base::guard::opt_slice(edir_segs, edir_nsegs.max(0) as usize) }
+        {
             let m = sift_rs_f1_seg_minor(
                 is_bm25,
                 seg.kind,

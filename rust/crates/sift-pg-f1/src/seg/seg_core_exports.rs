@@ -153,9 +153,10 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
             unsafe { seg_sec_ref(s, SIFT_SEC_POSTINGS).off + (*s.sbdir.add(u as usize)).off };
     let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
-    for col in 0..ncols {
-        // SAFETY: `vr.chunk_len.add` is valid and within bounds per caller contract.
-        let clen = unsafe { *vr.chunk_len.add(col) };
+    for (col, &clen) in unsafe { sift_pg_base::guard::opt_slice(vr.chunk_len, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `want.add` is valid and within bounds per caller contract.
         if unsafe { *want.add(col) } != 0 && clen > 0 {
             // SAFETY: `vr.chunk_off.add` is valid and within bounds per caller contract.
@@ -213,9 +214,7 @@ pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
     let segs_ptr = unsafe { sift_r3_dir_segs(dir, &mut nsegs) };
     let n = nsegs.max(0) as usize;
     let mut imm: Vec<(u32, u32)> = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `i < n`.
-        let e = unsafe { &*segs_ptr.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs_ptr, n) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             imm.push((e.sb_lo, e.sb_hi));
         }

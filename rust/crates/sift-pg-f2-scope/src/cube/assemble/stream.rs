@@ -319,9 +319,12 @@ pub(super) unsafe fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) ->
                                         )
                                     };
                                     if status.is_ok() {
-                                        for pi in 0..(pl.npatched_pcontrib as usize) {
-                                            // SAFETY: `pi < pl.npatched_pcontrib`.
-                                            let pc = unsafe { &*pl.patched_pcontrib.add(pi) };
+                                        for pc in unsafe {
+                                            sift_pg_base::guard::opt_slice(
+                                                pl.patched_pcontrib,
+                                                pl.npatched_pcontrib as usize,
+                                            )
+                                        } {
                                             // SAFETY: adds patched part contrib bytes.
                                             status = unsafe {
                                                 sift_rs_f2a_pcw_add_bytes(

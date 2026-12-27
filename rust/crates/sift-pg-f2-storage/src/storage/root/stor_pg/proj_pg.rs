@@ -441,9 +441,7 @@ pub unsafe fn sift_proj_host_fill_col(
     };
     let name_ptr = match scope_alloc(name_bytes.len(), false) {
         Ok(p) => {
-            unsafe {
-                ptr::copy_nonoverlapping(name_bytes.as_ptr(), p.cast::<u8>(), name_bytes.len())
-            };
+            unsafe { sift_pg_base::guard::write_slice(p.cast::<u8>(), name_bytes.as_ref()) };
             p.cast::<c_char>()
         }
         Err(_) => ptr::null(),

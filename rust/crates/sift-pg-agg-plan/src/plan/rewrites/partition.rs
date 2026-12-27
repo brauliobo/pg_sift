@@ -134,7 +134,7 @@ fn pt_ext_dispatch(
             } else if c == 3 {
                 let dst = palloc(in_i32.len() * 4)?;
                 // SAFETY: `dst` has room for `in_i32.len()` i32s.
-                unsafe { ptr::copy_nonoverlapping(in_i32.as_ptr(), u2p::<i32>(dst), in_i32.len()) };
+                unsafe { sift_pg_base::guard::write_slice(u2p::<i32>(dst), in_i32.as_ref()) };
                 node_set(23, a, 3, dst, 0);
             }
         }

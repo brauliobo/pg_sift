@@ -211,8 +211,7 @@ pub(super) unsafe fn v3_scan(
     };
     let mut off = 0usize;
     let mut status = SiftStatus::Ok;
-    for b in 0..(nb as usize) {
-        let bt = unsafe { *batches.add(b) };
+    for &bt in unsafe { sift_pg_base::guard::opt_slice(batches, nb as usize) } {
         status = unsafe {
             sift_f2b_hook_bytes_read(
                 (&raw const old.part_dir).cast(),

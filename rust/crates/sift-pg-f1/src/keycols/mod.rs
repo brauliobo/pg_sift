@@ -449,8 +449,7 @@ pub unsafe fn sift_rs_col_scope_key(
             let dst: *mut u8 = unsafe { host_alloc(cx, bytes.len() + 1, 1, false) }.cast();
             // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
             unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-                *dst.add(bytes.len()) = 0;
+                sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
                 *out = dst.cast();
             }
         } else {

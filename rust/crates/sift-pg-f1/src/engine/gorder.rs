@@ -274,8 +274,7 @@ impl CursorState {
         let mut np = 0u32;
         let pend = unsafe { sift_ordm_pending(self.m, &mut np) };
         let mut rows = 0u64;
-        for i in 0..(np as usize) {
-            let p = unsafe { &*pend.add(i) };
+        for p in unsafe { sift_pg_base::guard::opt_slice(pend, np as usize) } {
             let tid = key_to_tid(p.tid);
             let mut slen = 0u32;
             let mut str_p = ptr::null();
@@ -445,8 +444,10 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let nc = nucol.max(0) as usize;
             uv.resize(nc * exact_cnt + 16, 0);
             ust.resize(nc * exact_cnt + 1, 0);
-            for c in 0..nc {
-                let leaf_c = unsafe { *sp.ucol_leaf.add(c) };
+            for (c, &leaf_c) in unsafe { sift_pg_base::guard::opt_slice(sp.ucol_leaf, nc) }
+                .iter()
+                .enumerate()
+            {
                 host_try(|eb| unsafe {
                     sift_rs_ordm_values(
                         cur.m,

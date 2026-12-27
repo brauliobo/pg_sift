@@ -200,7 +200,7 @@ unsafe fn arena_put(
     unsafe {
         ptr::write(base.cast::<DistEntryHdr>(), hdr);
         if !bytes.is_empty() {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), base.add(hdr_sz), bytes.len());
+            sift_pg_base::guard::write_slice(base.add(hdr_sz), bytes.as_ref());
         }
         let pad_len = (size as usize) - hdr_sz - bytes.len();
         if pad_len > 0 {

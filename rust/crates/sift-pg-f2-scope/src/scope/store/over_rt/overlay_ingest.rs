@@ -276,8 +276,11 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             sift_pg_meta_map(m_ptr.cast(), &mut named, eb)
         })
     };
-    for k in 0..plan.npartitions.max(0) as usize {
-        let pl = unsafe { &*plan.partlists.add(k) };
+    for (k, pl) in
+        unsafe { sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize) }
+            .iter()
+            .enumerate()
+    {
         let pid = unsafe { (*plan.partitions.add(k)).part_id };
         for j in 0..pl.nparts.max(0) as usize {
             let pd = unsafe { pl.parts.add(j) };
@@ -291,8 +294,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
     }
     let mut nbu = 0u32;
     let bu = unsafe { sift_pg_w5a_bridge_unnamed(p_ptr, &mut nbu) };
-    for i in 0..nbu as usize {
-        let b = unsafe { &*bu.add(i) };
+    for b in unsafe { sift_pg_base::guard::opt_slice(bu, nbu as usize) } {
         if !unsafe { sift_pg_w5a_bridge_is_replacement(p_ptr, b.desc.part_gen) } {
             unsafe { add_unnamed_slot(p_ptr, &b.desc, b.part_id, b.dead) };
         }

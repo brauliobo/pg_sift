@@ -363,7 +363,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                     } else {
                         nset = vals.len() as c_int;
                         let buf = palloc(vals.len() * core::mem::size_of::<i64>()).cast::<i64>();
-                        ptr::copy_nonoverlapping(vals.as_ptr(), buf, vals.len());
+                        sift_pg_base::guard::write_slice(buf, vals.as_ref());
                         set = buf;
                     }
                 }

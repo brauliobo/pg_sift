@@ -328,9 +328,10 @@ unsafe fn point_build(
 ) {
     let is_tid = !tid.is_null();
     let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
-    for i in 0..(n as usize) {
-        // SAFETY: `key` and `tid`/`row` have `n` readable elements.
-        let k = unsafe { *key.add(i) };
+    for (i, &k) in unsafe { sift_pg_base::guard::opt_slice(key, n as usize) }
+        .iter()
+        .enumerate()
+    {
         let v = if is_tid {
             // SAFETY: `tid` has `n` readable elements.
             unsafe { *tid.add(i) }

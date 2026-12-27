@@ -354,9 +354,7 @@ impl KeyIdxTab {
             // SAFETY: allocates larger table in `cx`.
             crate::try_status!(unsafe { self.init(cx, new_cap, err) });
             let mask = self.cap - 1;
-            for i in 0..old_cap as usize {
-                // SAFETY: `old_slots` has `old_cap` valid entries.
-                let s = unsafe { *old_slots.add(i) };
+            for &s in unsafe { sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) } {
                 if s.used {
                     let mut p = Self::hash_u32(s.ord) & mask;
                     loop {
@@ -544,24 +542,9 @@ pub(crate) fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn part_ids_has_multi(part_ids: *const u64, n: u32) -> bool {
-    if part_ids.is_null() || n < 2 {
-        return false;
-    }
-    let mut first = 0u64;
-    for i in 0..n as usize {
-        // SAFETY: `part_ids` has `n` entries.
-        let pid = unsafe { *part_ids.add(i) };
-        if pid == 0 {
-            continue;
-        }
-        if first == 0 {
-            first = pid;
-        } else if pid != first {
-            return true;
-        }
-    }
-    false
+pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
+    let mut ids = part_ids.iter().copied().filter(|&id| id != 0);
+    ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
 
 #[inline]

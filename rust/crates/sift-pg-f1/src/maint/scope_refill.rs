@@ -343,8 +343,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
         let mut scopes = Vec::new();
         let mut egen = Vec::new();
         let mut rows = 0u64;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { *segs.add(i) };
+        for &e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if (e.flags & SIFT_SEG_SCOPE) != 0 {
                 scopes.push(e);
             } else if e.kind == SIFT_SEG_IMMUTABLE {

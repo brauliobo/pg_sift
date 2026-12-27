@@ -153,9 +153,7 @@ unsafe fn plan_base_impact(
     let nadded = diff.nadded as usize;
     let mut dirty_part_ids: HashSet<u64> = HashSet::with_capacity(nadded.max(4));
     let mut all_g: Vec<u64> = Vec::with_capacity(nadded);
-    for i in 0..nadded {
-        // SAFETY: `diff.added` has `nadded` `SiftScopeNewPart` entries (part_gen@0, part_id@16? Check via slice).
-        let np = unsafe { &*diff.added.add(i) };
+    for np in unsafe { sift_pg_base::guard::opt_slice(diff.added, nadded) } {
         all_g.push(np.part_gen);
         dirty_part_ids.insert(np.part_id);
     }

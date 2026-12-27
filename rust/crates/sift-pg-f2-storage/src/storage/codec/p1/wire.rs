@@ -97,9 +97,10 @@ fn shared_codecs_serialize_impl(
         if sc.has_preagg_plan {
             sb_append(&mut buf, &sc.preagg_plan)?;
         }
-        for c in 0..sc.ncols as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { *sc.dicts.add(c) };
+        for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let dn = if d.is_null() { 0 } else { unsafe { (*d).n } };
             sb_append(&mut buf, &dn.to_ne_bytes())?;
@@ -548,9 +549,10 @@ pub(super) fn build_dictsec(
         }
     })?;
     let mut k = 0usize;
-    for c in 0..sc.ncols as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dp = unsafe { *sc.dicts.add(c) };
+    for (c, &dp) in unsafe { sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         if !dp.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             ent[k] = encode_str_dict_sec(&mut sc.dictsec, c, unsafe { &*dp }, &pol)?;

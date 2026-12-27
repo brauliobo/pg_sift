@@ -82,9 +82,10 @@ pub unsafe fn sift_rs_par_win_seal_col(
         ptr::write_bytes(nan, 0, VEC_WORDS);
     }
     let mut has_nan = false;
-    for i in 0..m as usize {
-        // SAFETY: `state` covers `m` bytes.
-        let st = unsafe { *state.add(i) };
+    for (i, &st) in unsafe { sift_pg_base::guard::opt_slice(state, m as usize) }
+        .iter()
+        .enumerate()
+    {
         let bit = 1u64 << (i & 63);
         let w = i >> 6;
         if st == SIFT_CELL_STATE_VALUE {

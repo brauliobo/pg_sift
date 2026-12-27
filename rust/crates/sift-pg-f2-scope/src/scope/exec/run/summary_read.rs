@@ -87,8 +87,10 @@ unsafe fn lc_emit_group(
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
     let mut res = Ok(());
-    for i in 0..ncols {
-        let c = unsafe { *sp.col.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         if c == SCOPE_COL_KEY {
             match unsafe { scope_key_datum(sp.key_type, st.km, gk.scope_key, err) } {
                 Ok(d) => v[i] = d,
@@ -266,8 +268,7 @@ pub unsafe fn list_cube_run(
         }
         let naggs = sp.naggs.max(0) as usize;
         let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
-        for j in 0..naggs {
-            let a = unsafe { &*sp.agg.add(j) };
+        for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs) } {
             aggs.push(LcAggDescC {
                 kind: a.kind,
                 attno: a.arg.attno,

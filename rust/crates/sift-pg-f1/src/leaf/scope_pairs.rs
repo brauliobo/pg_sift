@@ -421,8 +421,10 @@ pub(crate) unsafe fn r3_c_scope_columns_try(
     if scope >= 0 {
         let row = unsafe { &*scope_cols.add(scope as usize) };
         for a in 1..=natts {
-            for i in 0..ncols {
-                let d = unsafe { &*cols.add(i) };
+            for (i, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols) }
+                .iter()
+                .enumerate()
+            {
                 if i32::from(d.attno) == a && (d.flags & SIFT_COLD_DERIVED) == 0 && row[i] {
                     k += 1;
                     break;

@@ -824,8 +824,8 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_open_take_held(
         let mut row = MaybeUninit::<SiftColRowC>::zeroed();
         let row_p = row.as_mut_ptr();
         let step = (|| -> Result<(), SiftError> {
-            for b in 0..(nbatches.max(0) as usize) {
-                let ba = unsafe { *batches.add(b) };
+            for &ba in unsafe { sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) }
+            {
                 let nr = unsafe { (*ba).nrows };
                 for r in 0..nr {
                     unsafe { sift_cbatch_row(ba, r, row_p) };

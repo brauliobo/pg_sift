@@ -490,8 +490,10 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         *metas_out = ptr::null();
         *shape = sp.shape;
         *time_leaf = sp.time_leaf;
-        *has_multi = (!job.part_ids.is_null() && part_ids_has_multi(job.part_ids, job.nparts))
-            || (!sp.source.is_null() && (*sp.source).multi_part_ids);
+        *has_multi = part_ids_has_multi(sift_pg_base::guard::opt_slice(
+            job.part_ids,
+            job.nparts as usize,
+        )) || (!sp.source.is_null() && (*sp.source).multi_part_ids);
         *pool_budget = sp.pool_budget;
         if job.nsrc == 0 {
             return SiftStatus::Ok;

@@ -123,8 +123,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                 if goal != MERGE_GOAL_REWRITE {
                     cut = maint_part_kb.load(Ordering::Relaxed) > 0;
                 }
-                for i in 0..(nsegs.max(0) as usize) {
-                    let e = unsafe { *segs.add(i) };
+                for &e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
                     if e.kind == SIFT_SEG_IMMUTABLE {
                         all.push(e);
                     }

@@ -131,9 +131,7 @@ pub unsafe fn sift_compact_preagg_slack(
     let mut mine = 0u64;
     let mut all = 0u64;
     let parts_p = parts.cast::<CSiftPartDesc>();
-    for i in 0..(nparts.max(0) as usize) {
-        // SAFETY: `i < nparts`.
-        let p = unsafe { &*parts_p.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(parts_p, nparts.max(0) as usize) } {
         let live = p.nrows.saturating_sub(p.ndead);
         all += live;
         for &g in gslice {
@@ -521,9 +519,10 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
     ffi_guard!(err, {
         let mut total_rows = 0u64;
         let mut total_granules = 0u64;
-        for i in 0..(n.max(0) as usize) {
-            // SAFETY: `src[i]` is valid `SiftPart`; `at[i]` is valid `SiftPartDesc`.
-            let sp = unsafe { *src.add(i) };
+        for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(src, n.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: checks for `SEC_DERIVED_LIST`.
             if !unsafe { sift_f2d_part_section(sp, SEC_DERIVED_LIST) }.is_null() {
                 // SAFETY: `ok_out` is writable.

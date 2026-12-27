@@ -124,7 +124,7 @@ pub(crate) unsafe fn finish_lookup_dicts(
         let wp = unsafe { host_alloc_bytes(wire.len(), false) };
         if !wire.is_empty() && !wp.is_null() {
             // SAFETY: `wp` holds `wire.len()` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(wire.as_ptr(), wp, wire.len()) };
+            unsafe { sift_pg_base::guard::write_slice(wp, wire.as_ref()) };
         }
         dwire[i] = wp;
         dlen[i] = wire.len() as u64;
@@ -133,7 +133,7 @@ pub(crate) unsafe fn finish_lookup_dicts(
             unsafe { host_alloc_bytes(rvec.len().max(1) * size_of::<u32>(), false) }.cast::<u32>();
         if !rvec.is_empty() && !rp.is_null() {
             // SAFETY: `rp` holds `rvec.len()` writable `u32`s.
-            unsafe { ptr::copy_nonoverlapping(rvec.as_ptr(), rp, rvec.len()) };
+            unsafe { sift_pg_base::guard::write_slice(rp, rvec.as_ref()) };
         }
         rank[i] = rp;
         nrank[i] = rvec.len() as u32;
@@ -818,7 +818,7 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
                     assemble_raw_cube_section(ng, (*rc).raw_plan.ncubes as u16, &wires, pa_sl);
                 let p = host_alloc_bytes(sec.len(), false);
                 if !sec.is_empty() && !p.is_null() {
-                    ptr::copy_nonoverlapping(sec.as_ptr(), p, sec.len());
+                    sift_pg_base::guard::write_slice(p, sec.as_ref());
                 }
                 (p, sec.len() as u64)
             };

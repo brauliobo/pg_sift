@@ -512,9 +512,10 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const c_void) -> Result<(), 
     f.rest_partlists = rpl;
     let mut all = true;
     let src_pl = plan_partlists(plan);
-    for i in 0..np {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let from = unsafe { &*src_pl.add(i) };
+    for (i, from) in unsafe { sift_pg_base::guard::opt_slice(src_pl, np) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let to = unsafe { &mut *rpl.add(i) };
         *to = *from;

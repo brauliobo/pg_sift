@@ -126,9 +126,7 @@ unsafe fn decode_child_codes(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
 
     let mut run_elems = 0u32;
     if !gr.every_elem {
-        for k in 0..gr.nruns.max(0) as usize {
-            // SAFETY: `k < gr.nruns`.
-            let run = unsafe { *gr.runs.add(k) };
+        for &run in unsafe { sift_pg_base::guard::opt_slice(gr.runs, gr.nruns.max(0) as usize) } {
             run_elems = run_elems.saturating_add(run[1].saturating_sub(run[0]));
         }
     }
@@ -271,8 +269,10 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         let p_poison = unsafe { pull_field::<*mut u64>(p, OFF_POISON) };
         let pwords = (p_n as usize).div_ceil(64) + 1;
 
-        for k in 0..gr.nruns as usize {
-            let run = unsafe { *gr.runs.add(k) };
+        for (k, &run) in unsafe { sift_pg_base::guard::opt_slice(gr.runs, gr.nruns as usize) }
+            .iter()
+            .enumerate()
+        {
             let mut at = run[0];
             while at < run[1] {
                 let cnt = (run[1] - at).min(VEC_LEN as u32) as u16;
@@ -444,8 +444,10 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
     let p_n = unsafe { pull_field::<u32>(p, OFF_N) };
 
     let mut nc = 0i32;
-    for g in 0..spec.ngroups.max(0) as usize {
-        let gr = unsafe { &*grp_arr.add(g) };
+    for (g, gr) in unsafe { sift_pg_base::guard::opt_slice(grp_arr, spec.ngroups.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let sg = unsafe { &*spec.group.add(g) };
         if gr.has_layout && sg.image == 0 && gr.n_elems > 0 && gr.nruns > 0 {
             for c in 0..sg.nchild.max(0) as usize {

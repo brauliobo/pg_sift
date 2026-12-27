@@ -277,9 +277,7 @@ unsafe fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
     // SAFETY: `seg.hdr` and `seg.sbdir` cover `seg.nsb`.
     let sb_lo = unsafe { (*seg.hdr).sb_lo };
     let mut out = Vec::with_capacity(seg.nsb as usize);
-    for u in 0..(seg.nsb as usize) {
-        // SAFETY: `u < seg.nsb`.
-        let r = unsafe { &*seg.sbdir.add(u) };
+    for r in unsafe { sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize) } {
         out.push(SiftLiveUnitC {
             sbidx: r.id.wrapping_sub(sb_lo),
             nrows: r.nrows,
@@ -437,7 +435,7 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
     }
     if !all.is_empty() {
         // SAFETY: `(*d).bytes` has `all.len()` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(all.as_ptr(), (*d).bytes.cast::<u8>(), all.len()) };
+        unsafe { sift_pg_base::guard::write_slice((*d).bytes.cast::<u8>(), all.as_ref()) };
     }
     // SAFETY: validates plain dictionary.
     if !unsafe { sift_cdict_plain_valid(d) } {
@@ -610,9 +608,7 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
     let l = unsafe { &mut *l };
     let cnt = ((DICT_BLOCK as u32).min(l.n - b * (DICT_BLOCK as u32))) as usize;
     if !l.kept.is_null() {
-        for i in 0..LOOK_KEEP {
-            // SAFETY: `l.kept` has `LOOK_KEEP` entries.
-            let k = unsafe { &*l.kept.add(i) };
+        for k in unsafe { sift_pg_base::guard::opt_slice(l.kept, LOOK_KEEP) } {
             if k.b1 == b + 1 {
                 l.blkoff[..=cnt].copy_from_slice(&k.off[..=cnt]);
                 let rlen = usize::from(k.off[cnt]);

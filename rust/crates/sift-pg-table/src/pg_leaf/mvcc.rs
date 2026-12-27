@@ -421,8 +421,7 @@ pub unsafe fn pending_index_head_res(
             })?;
         }
         let mut dead = Vec::with_capacity((n.max(0) + nst.max(0)) as usize);
-        for i in 0..n.max(0) as usize {
-            let rec = unsafe { *recs.add(i) };
+        for &rec in unsafe { sift_pg_base::guard::opt_slice(recs, n.max(0) as usize) } {
             if (rec.tid & SIFT_PD_TID_SUCC) == 0
                 && unsafe { chg_vis(&mut v, rec.xmax, rec.cmax, false)? }
             {
@@ -431,8 +430,7 @@ pub unsafe fn pending_index_head_res(
         }
         if !ts.is_null() && nst > 0 {
             let dels = st_dels(ts).cast::<crate::types::CStageDel>();
-            for i in 0..nst as usize {
-                let rec = unsafe { &*dels.add(i) };
+            for rec in unsafe { sift_pg_base::guard::opt_slice(dels, nst as usize) } {
                 if unsafe { chg_vis(&mut v, rec.xmax, rec.cmax, false)? } {
                     dead.push(rec.tid);
                 }
@@ -520,8 +518,10 @@ pub unsafe fn vis_inserts_try(
                 }
             }
         } else {
-            for r in 0..nrows {
-                let rv = unsafe { *g.vers.add(r) };
+            for (r, &rv) in unsafe { sift_pg_base::guard::opt_slice(g.vers, nrows) }
+                .iter()
+                .enumerate()
+            {
                 if !unsafe { chg_vis(vr, rv.xmin, rv.cmin, true)? } {
                     unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
                 }

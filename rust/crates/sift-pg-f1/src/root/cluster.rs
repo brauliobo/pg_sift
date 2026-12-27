@@ -184,8 +184,10 @@ unsafe fn col_f1_clustering_impl(
         }
         let sc = unsafe { &*sc_ptr };
         let ncols = sc.ncols as usize;
-        for c in 0..ncols {
-            let def = unsafe { &*sc.cols.add(c) };
+        for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
+            .iter()
+            .enumerate()
+        {
             let scored = def.store == SIFT_COLS_INT
                 && def.kind == SIFT_COLK_SCALAR
                 && def.lane == 0

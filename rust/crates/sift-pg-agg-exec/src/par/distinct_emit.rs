@@ -240,9 +240,7 @@ pub unsafe extern "C" fn sift_par_distinct_each_input(
 ) {
     // SAFETY: `d_raw` is valid.
     let d = unsafe { &*d_raw.cast::<CSiftParDistinct>() };
-    for t in 0..(d.nw as usize) {
-        // SAFETY: `d.w` covers `t`.
-        let w = unsafe { &*d.w.add(t) };
+    for w in unsafe { sift_pg_base::guard::opt_slice(d.w, d.nw as usize) } {
         let mut input = DistInputCtx {
             d,
             w,

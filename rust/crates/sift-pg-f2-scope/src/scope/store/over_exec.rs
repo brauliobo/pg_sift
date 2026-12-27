@@ -2,7 +2,7 @@
 //! stateful algorithms to `#![forbid(unsafe_code)]` `sift_f2_scope_store::over_exec`.
 
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::over_exec::{
@@ -155,9 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
     unsafe {
         let g = opt_slice(gone, ngone as usize);
         let live = live_granule_rows(nrows, g);
-        if !live.is_empty() {
-            ptr::copy_nonoverlapping(live.as_ptr(), live_out, live.len());
-        }
+        sift_pg_base::guard::write_slice(live_out, live.as_ref());
         live.len() as u32
     }
 }
@@ -362,8 +360,8 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
         // SAFETY: output buffers cover `nr >= out_m.len()`.
         unsafe {
             if !out_m.is_empty() {
-                ptr::copy_nonoverlapping(out_m.as_ptr(), members_out, out_m.len());
-                ptr::copy_nonoverlapping(out_r.as_ptr(), rows_out, out_r.len());
+                sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
+                sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
             }
             *n_out = out_m.len() as u32;
         }

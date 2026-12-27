@@ -433,8 +433,10 @@ pub(crate) unsafe fn r3_c_unit_group_pg_try(
             }
             let mut total = 0u64;
             unsafe { *g.eoff = 0 };
-            for i in 0..(n as usize) {
-                let v = unsafe { *g.counts.add(i) };
+            for (i, &v) in unsafe { sift_pg_base::guard::opt_slice(g.counts, n as usize) }
+                .iter()
+                .enumerate()
+            {
                 total += u64::from(v);
                 unsafe { *g.eoff.add(i + 1) = total as u32 };
             }

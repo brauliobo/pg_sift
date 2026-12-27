@@ -66,9 +66,10 @@ pub unsafe fn sift_r3_part_dict_strings(
     let dsr = unsafe { &*ds };
     let nc = (part_ncols(part) as usize).max(1);
     let n = scope_alloc(nc * 4, true)?.cast::<u32>();
-    for i in 0..dsr.n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let d = unsafe { &*dsr.d.add(i) };
+    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let e = unsafe { &*dsr.dir.add(i) };
         if u16::from(d.kind) == SIFT_DICT_KIND_STR {
@@ -217,9 +218,7 @@ pub unsafe fn sift_r3_part_codec_dicts(
         if !ds.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let dsr = unsafe { &*ds };
-            for i in 0..dsr.n as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d = unsafe { &*dsr.d.add(i) };
+            for d in unsafe { sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) } {
                 let _ = part_dict_load_impl(rel, part, d.col as c_int, d.kind.into())?;
             }
         }
@@ -381,9 +380,10 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
         let nu = n as usize;
-        for i in 0..nu {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let g = unsafe { *granules.add(i) };
+        for (i, &g) in unsafe { sift_pg_base::guard::opt_slice(granules, nu) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             lazy_granule_init(part, gs, g, unsafe { dir.add(g as usize) }, unsafe {
                 &mut *batch.add(i)
@@ -537,9 +537,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
         let chunks_arr = unsafe { lg.rec.add(16).cast::<CChunkRef>() };
         let mut ranges: Vec<CByteRange> = Vec::with_capacity((n as usize * 4).max(32));
         let mut bytes = 0u64;
-        for i in 0..n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ci = unsafe { *chunks.add(i) };
+        for &ci in unsafe { sift_pg_base::guard::opt_slice(chunks, n as usize) } {
             let Some((r, end)) = lazy_chunk_ref(lg, chunks_arr, hdrlen, ci)? else {
                 continue;
             };

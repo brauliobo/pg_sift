@@ -358,8 +358,10 @@ pub unsafe extern "C" fn sift_f2s_bridge_begin(
         return -1;
     }
     let mut new_sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-    for i in 0..nnew.max(0) as usize {
-        let out_d = unsafe { &*outputs.add(i) };
+    for (i, out_d) in unsafe { sift_pg_base::guard::opt_slice(outputs, nnew.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut slen = 0u32;
         if out_d.dv_blk != INVALID_BLOCK_NUMBER {
             unsafe {

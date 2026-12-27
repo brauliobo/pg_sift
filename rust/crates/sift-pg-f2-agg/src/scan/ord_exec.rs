@@ -612,8 +612,10 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 } else {
                     ptr::null_mut()
                 };
-                for i in 0..nspans as usize {
-                    let sp = unsafe { *items.add(i) };
+                for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(items, nspans as usize) }
+                    .iter()
+                    .enumerate()
+                {
                     ngran += sp[1] - sp[0];
                     if !span_ends.is_null() {
                         unsafe { *span_ends.add(i) = ngran };
@@ -731,8 +733,10 @@ pub(crate) unsafe fn ord_begin_init_impl(
     let ret_slot = unsafe { os.cast::<u8>().add(OFF_OS_RET_SLOT).cast::<c_int>() };
     let mut itup_ok = true;
     let mut nret_byval = 0i32;
-    for j in 0..nret {
-        let att = unsafe { *ret_att.add(j) };
+    for (j, &att) in unsafe { sift_pg_base::guard::opt_slice(ret_att, nret) }
+        .iter()
+        .enumerate()
+    {
         let lf = unsafe { *ret_leaf.add(j) };
         let byval = unsafe { crate::leaf::pg_leaf::sift_f2as_pg_tupdesc_byval(itupdesc, att - 1) };
         unsafe { leaf_add_arr(all_leaves, nall_leaves, lf) };

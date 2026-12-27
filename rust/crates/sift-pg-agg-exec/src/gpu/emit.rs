@@ -573,9 +573,10 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     };
 
     let mut na = 0u32;
-    for a in 0..naggs as usize {
-        // SAFETY: `spec.agg` covers `naggs` entries.
-        let call = unsafe { &*spec.agg.add(a) };
+    for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         let (kind, attno) = (call.kind, call.arg.attno);
         let (arg_p, filt_p) = (q.arg[a], q.filter[a]);
         if kind == SAGG_COUNT_DISTINCT {
@@ -628,9 +629,10 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
     }
     job.naggs = na;
 
-    for i in 0..nkeys as usize {
-        // SAFETY: `spec.key` covers `nkeys` entries.
-        let col = unsafe { &*spec.key.add(i) };
+    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys as usize) }
+        .iter()
+        .enumerate()
+    {
         let (attno, typid, kp) = (col.attno, col.typid, q.key[i]);
         let slot = if kp.is_null() {
             query_slot(q, attno)

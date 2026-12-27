@@ -50,9 +50,10 @@ unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
 }
 
 unsafe fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
-    for i in 0..(lay.nleaves as usize) {
-        // SAFETY: `lay.leaf[i]` is valid.
-        let l = unsafe { &*lay.leaf.add(i) };
+    for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) }
+        .iter()
+        .enumerate()
+    {
         if l.parent == group {
             // SAFETY: `l.name` is NUL-terminated.
             let nm = unsafe { CStr::from_ptr(l.name.as_ptr()).to_bytes() };

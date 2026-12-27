@@ -393,9 +393,10 @@ fn put_exceptions(
     };
     let tag = col.tag;
     let mut pay: u64 = 0;
-    for i in 0..n as usize {
-        // SAFETY: `tag` is non-null with `n` bytes.
-        let t = unsafe { *tag.add(i) };
+    for (i, &t) in unsafe { sift_pg_base::guard::opt_slice(tag, n as usize) }
+        .iter()
+        .enumerate()
+    {
         if t != 0 {
             h.n_entries += 1;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -465,9 +466,10 @@ fn put_exceptions(
         sb_append_raw(s, mask.as_ptr().cast::<u8>(), SIFT_EXC_MASK_WORDS * 8)?;
     }
     let mut off: u32 = 0;
-    for i in 0..n as usize {
-        // SAFETY: `tag` has `n` bytes.
-        let t = unsafe { *tag.add(i) };
+    for (i, &t) in unsafe { sift_pg_base::guard::opt_slice(tag, n as usize) }
+        .iter()
+        .enumerate()
+    {
         if t != 0 {
             let e = CVariantExcEntry {
                 row_idx: i as u16,

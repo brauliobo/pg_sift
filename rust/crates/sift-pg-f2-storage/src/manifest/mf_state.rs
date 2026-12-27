@@ -419,9 +419,7 @@ pub fn write_pages_inner(rel: *mut c_void, blks: &[u32], imgs: &[u8]) -> Result<
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
     let bytes = items.len().max(1) * size_of::<T>();
     let p: *mut T = unsafe { r3_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast() };
-    if !items.is_empty() {
-        unsafe { ptr::copy_nonoverlapping(items.as_ptr(), p, items.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(p, items.as_ref()) };
     Ok(p)
 }
 

@@ -582,9 +582,9 @@ impl FBuild {
             self.cput(&[u8::from(pred.empty_array)])?;
             self.cput(&[u8::from(pred.set.has_nan)])?;
             self.cput(&pred.set.n.to_ne_bytes())?;
-            for k in 0..(pred.set.n as usize) {
-                // SAFETY: `pred.set.values` covers `pred.set.n` items.
-                let pv = unsafe { *pred.set.values.add(k) };
+            for &pv in
+                unsafe { sift_pg_base::guard::opt_slice(pred.set.values, pred.set.n as usize) }
+            {
                 if pred.kind == SPK_INT {
                     // SAFETY: `SPK_INT` active union variant.
                     self.cput(&unsafe { pv.i }.to_ne_bytes())?;

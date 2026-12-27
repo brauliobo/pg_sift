@@ -329,7 +329,7 @@ pub unsafe fn quar_host_pstrdup_try(
         return SiftStatus::ErrOom;
     }
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), p.cast::<u8>(), bytes.len());
+        sift_pg_base::guard::write_slice(p.cast::<u8>(), bytes.as_ref());
         *out = p.cast();
     }
     SiftStatus::Ok

@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
             unsafe {
                 let dst: *mut u64 = host_alloc(mcxt, ones.len() * 8, 8, false).cast();
-                ptr::copy_nonoverlapping(ones.as_ptr(), dst, ones.len());
+                sift_pg_base::guard::write_slice(dst, ones.as_ref());
                 sr.one = dst;
                 sr.none = ones.len() as u32;
             }

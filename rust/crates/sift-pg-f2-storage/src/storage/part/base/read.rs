@@ -421,9 +421,7 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
 ) -> u32 {
     let mut nreqs = 0u32;
     let mut nslices = 0u32;
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { *sorted.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(sorted, n as usize) } {
         let mut off = r.off;
         let mut len = r.len as u64;
         let mut done = 0u32;
@@ -507,18 +505,14 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
     crate::ffi_guard!(err, {
         let nu = n.max(0) as usize;
         if !part_wide(part).is_null() {
-            for i in 0..nu {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let r = unsafe { *ranges.add(i) };
+            for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, nu) } {
                 check_range(part, r.off, r.len as u64)?;
             }
             return wide_read_ranges_impl(rel, part, ranges, n, dst_base, mode);
         }
         let remote = part_remote(part);
         if !remote.is_null() {
-            for i in 0..nu {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let r = unsafe { *ranges.add(i) };
+            for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, nu) } {
                 check_range(part, r.off, r.len as u64)?;
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -526,9 +520,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
             return Ok(());
         }
         if is_inline(part) {
-            for i in 0..nu {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let r = unsafe { *ranges.add(i) };
+            for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, nu) } {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 part_read_bytes_impl(rel, part, r.off, r.len as u64, unsafe {
                     dst_base.add(r.dst_off as usize).cast()

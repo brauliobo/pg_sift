@@ -513,8 +513,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         let leaf = unsafe { (*spec.col.add(i)).leaf };
         push_unique_leaf(&mut leaves, &mut nleaves, leaf);
     }
-    for g in 0..spec.ngroups.max(0) as usize {
-        let sg = unsafe { &*spec.group.add(g) };
+    for sg in unsafe { sift_pg_base::guard::opt_slice(spec.group, spec.ngroups.max(0) as usize) } {
         if sg.leaf >= 0 {
             push_unique_leaf(&mut leaves, &mut nleaves, sg.leaf);
             for c in 0..sg.nchild.max(0) as usize {
@@ -544,8 +543,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
     }
     let ncols = unsafe { (*store).ncols }.max(1) as usize;
     let nan = unsafe { host_alloc_in(ptr::null_mut(), ncols, 1, true) }.cast::<bool>();
-    for i in 0..spec.ncols.max(0) as usize {
-        let cs = unsafe { *spec.col.add(i) };
+    for &cs in unsafe { sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize) } {
         if cs.nan && cs.leaf >= 0 && (cs.leaf as usize) < ncols {
             unsafe { *nan.add(cs.leaf as usize) = true };
         }

@@ -5,7 +5,6 @@ use super::{hook_dispatch, host, write_buffer_ops};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 use sift_bm25::SIFT_MAX_FIELDS;
@@ -417,7 +416,7 @@ pub(super) fn append_recs(
     bloom: &[u64; 4],
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::copy_nonoverlapping(recs.as_ptr(), pdata.add(used), recs.len());
+        sift_pg_base::guard::write_slice(pdata.add(used), recs.as_ref());
         let ph = &mut *pdata.cast::<WbufPageHdr>();
         ph.ndocs += ndocs as u16;
         ph.sum_dl += sum_dl;

@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offsets(
             // SAFETY: caller guarantees `kbody` is present.
             let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p)? };
             // SAFETY: `offs` has room for `ko.len()` entries.
-            unsafe { ptr::copy_nonoverlapping(ko.as_ptr(), offs, ko.len()) };
+            unsafe { sift_pg_base::guard::write_slice(offs, ko.as_ref()) };
         } else {
             let sl = page_sparse_len_inner(vr, p);
             let bm = if sl > 0 {

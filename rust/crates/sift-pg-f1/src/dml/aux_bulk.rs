@@ -357,8 +357,10 @@ pub(crate) fn key_state_rs(
     let res: Result<(), SiftError> = (|| {
         let dir_segs: *const CSiftSegEntry =
             unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
-        for i in 0..nsegs {
-            let e = unsafe { &*dir_segs.add(i) };
+        for (i, e) in unsafe { sift_pg_base::guard::opt_slice(dir_segs, nsegs) }
+            .iter()
+            .enumerate()
+        {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }

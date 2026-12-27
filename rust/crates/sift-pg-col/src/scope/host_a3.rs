@@ -324,8 +324,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 )
             });
             unsafe {
-                ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
-                *pbuf.cast::<u8>().add(pstr.len()) = 0;
+                sift_pg_base::guard::write_cstr(pbuf.cast::<u8>(), pstr.as_ref());
                 let n = c.i[1] as c_int;
                 let mut d = core::mem::MaybeUninit::<SiftColDef>::zeroed().assume_init();
                 d.id = n as i16;
@@ -373,8 +372,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 unsafe { *atts.add(natt) = ic_res as i16 };
                 natt += 1;
                 let natts = iinfo.natts as usize;
-                for i in 0..nc {
-                    let nm = unsafe { *names.add(i) };
+                for &nm in unsafe { sift_pg_base::guard::opt_slice(names, nc) } {
                     for a in 1..=natts {
                         let aq = unsafe { attribute_info(iinfo.desc, a as i16) };
                         if unsafe {

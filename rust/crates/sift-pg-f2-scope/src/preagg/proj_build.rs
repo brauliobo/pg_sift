@@ -180,9 +180,10 @@ pub unsafe extern "C" fn sift_proj_part_spec(
     // SAFETY: embedded `sort` array at verified offset.
     let sort_ptr = unsafe { base.add(PROJ_PARTSPEC_OFF_SORT).cast::<u16>() };
 
-    for i in 0..(nlay.max(0) as usize) {
-        // SAFETY: `i < nlay` lies within `lay`.
-        let lc = unsafe { *lay_ptr.add(i) };
+    for (i, &lc) in unsafe { sift_pg_base::guard::opt_slice(lay_ptr, nlay.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let leaf = lc.leaf as usize;
         // SAFETY: `i < nlay` lies within `kinds`, `hints`, `scales`.
         unsafe {

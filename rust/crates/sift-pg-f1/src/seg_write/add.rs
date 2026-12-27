@@ -611,9 +611,10 @@ pub(crate) unsafe fn segw_add_preagg(
     }
     let mut tk: Vec<Vec<i64>> = (0..ncols).map(|_| Vec::new()).collect();
     let mut cols: Vec<SiftCPaggColC> = Vec::with_capacity(ncols);
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let v = unsafe { &*b.col.add(c) };
+    for (c, v) in unsafe { sift_pg_base::guard::opt_slice(b.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: pointers and bounds validated by segment writer invariants.
         let def = unsafe { &*(*w.schema).cols.add(c) };
         // SAFETY: pointers and bounds validated by segment writer invariants.
@@ -723,9 +724,10 @@ pub(crate) unsafe fn segw_add_vers(w: &mut ColSegWriter, b: &SiftColBatchC) {
     // SAFETY: `w.nsb < w.capsb`.
     let vu = unsafe { &mut *w.vunit.add(w.nsb as usize) };
     let mut first = true;
-    for i in 0..(b.nrows as usize) {
-        // SAFETY: `b.xmin` and `b.cmin` cover `b.nrows`.
-        let x = unsafe { *b.xmin.add(i) };
+    for (i, &x) in unsafe { sift_pg_base::guard::opt_slice(b.xmin, b.nrows as usize) }
+        .iter()
+        .enumerate()
+    {
         if x == 0 {
             vu.flags |= VU_FROZEN;
             continue;

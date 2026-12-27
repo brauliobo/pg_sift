@@ -373,8 +373,8 @@ fn derive_all(
     }
     // 12. key_overflow
     let mut has_wk = false;
-    for c in 0..(d.defs_ncols.max(0) as usize) {
-        let def = unsafe { &*d.defs_cols.add(c) };
+    for def in unsafe { sift_pg_base::guard::opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) }
+    {
         if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
             has_wk = true;
             break;

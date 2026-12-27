@@ -144,7 +144,7 @@ pub unsafe fn bytes_append(
     if !data.is_empty() {
         // SAFETY: `k.buf` has room for `k.len + data.len()` bytes.
         unsafe {
-            ptr::copy_nonoverlapping(data.as_ptr(), k.buf.add(k.len as usize), data.len());
+            sift_pg_base::guard::write_slice(k.buf.add(k.len as usize), data.as_ref());
         }
         k.len += data.len() as u32;
     }

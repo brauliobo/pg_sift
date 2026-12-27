@@ -445,7 +445,7 @@ unsafe fn stage_chunk(
             base_u as u32,
             (base_u >> 32) as u32,
         ];
-        ptr::copy_nonoverlapping(vals.as_ptr(), dj, vals.len());
+        sift_pg_base::guard::write_slice(dj, vals.as_ref());
     }
     vk.slot[slot_idx].up += len8;
     b.bytes_uploaded += u64::from(c.len);
@@ -765,9 +765,7 @@ pub fn slot_abandon(vk: &mut SiftVk, slot_idx: usize) {
 pub fn batch_check(vk: &mut SiftVk, b: &Batch) -> bool {
     let st_ptr = vk.slot[b.slot_idx].rstat.map.cast::<i64>();
     let mut ok = true;
-    for j in 0..b.njobs as usize {
-        // SAFETY: `rstat` holds `SIFT_VK_RES_DEC_CAP >= b.njobs` i64 statuses.
-        let code = unsafe { *st_ptr.add(j) };
+    for &code in unsafe { sift_pg_base::guard::opt_slice(st_ptr, b.njobs as usize) } {
         if code != 0 {
             ok = false;
             write_cstr(

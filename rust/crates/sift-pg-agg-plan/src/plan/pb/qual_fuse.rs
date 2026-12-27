@@ -56,9 +56,10 @@ fn fuse_bounded_keys_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let mut hi = i64::MAX;
     let op_strats = a.p[0].cast::<i32>();
     let op_vals = a.p[1].cast::<i64>();
-    for i in 0..n_ops {
-        // SAFETY: `PBO_QUAL_FUSE_PG` populated `n_ops` pairs.
-        let strat = unsafe { *op_strats.add(i) };
+    for (i, &strat) in unsafe { sift_pg_base::guard::opt_slice(op_strats, n_ops) }
+        .iter()
+        .enumerate()
+    {
         let val = unsafe { *op_vals.add(i) };
         if !fuse_narrow_bound(strat, val, &mut lo, &mut hi) {
             a.u[0] = 0;

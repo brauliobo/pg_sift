@@ -265,7 +265,7 @@ unsafe fn keep_wide_or_narrow<W: Copy, N: Copy>(
             return None;
         }
         // SAFETY: copies `src.len()` elements.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), p, src.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p, src.as_ref()) };
         Some(p.cast::<c_void>())
     } else {
         let bytes = src.len() * size_of::<N>();
@@ -420,9 +420,9 @@ pub(crate) unsafe fn rescan_begin_impl(
                 break 'body ptr::null_mut();
             }
         }
-        for j in 0..bv.nsink_leaves.max(0) as usize {
-            // SAFETY: `j < bv.nsink_leaves`.
-            let leaf = unsafe { *bv.sink_leaves.add(j) };
+        for &leaf in unsafe {
+            sift_pg_base::guard::opt_slice(bv.sink_leaves, bv.nsink_leaves.max(0) as usize)
+        } {
             if !add_leaf(sc, leaf) {
                 break 'body ptr::null_mut();
             }
@@ -446,9 +446,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             unsafe { *sc.leaf.add(sc.nleaf as usize) = leaf };
             sc.nleaf += 1;
         }
-        for k in 0..bv.npreds.max(0) as usize {
-            // SAFETY: `k < bv.npreds`.
-            let pr = unsafe { &*bv.preds.add(k) };
+        for pr in unsafe { sift_pg_base::guard::opt_slice(bv.preds, bv.npreds.max(0) as usize) } {
             // SAFETY: pure predicate bound tightening.
             unsafe { bound_pred(sc, cols, pr) };
         }
@@ -849,9 +847,11 @@ pub(crate) unsafe fn rescan_granule_impl(
             // SAFETY: `r < SIFT_GRANULE_ROWS`.
             unsafe { *sc.tid.add(r) = tid_at(&gr_copy, r) };
         }
-        for i in 0..sc.nleaf.max(0) as usize {
-            // SAFETY: `i < sc.nleaf`.
-            let c = unsafe { &*gr_copy.col.add(i) };
+        for (i, c) in
+            unsafe { sift_pg_base::guard::opt_slice(gr_copy.col, sc.nleaf.max(0) as usize) }
+                .iter()
+                .enumerate()
+        {
             // SAFETY: `i < sc.nleaf` within `sc.vals`.
             let val_slot = unsafe { &mut *sc.vals.add(i) };
             if val_slot.is_null() {

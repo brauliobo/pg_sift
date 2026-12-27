@@ -100,8 +100,10 @@ pub unsafe fn sift_rs_test_seg_inspect(
         } else {
             Vec::new()
         };
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }

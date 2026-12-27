@@ -795,9 +795,10 @@ pub fn sip_covered_impl(
     // SAFETY: `inp` is valid.
     let mut with = unsafe { *inp };
     let na = n.max(0) as usize;
-    for i in 0..na {
-        // SAFETY: `atts` has `na` elements.
-        let att = unsafe { *atts.add(i) };
+    for (i, &att) in unsafe { sift_pg_base::guard::opt_slice(atts, na) }
+        .iter()
+        .enumerate()
+    {
         let aw = ile_op_raw(105, &[u64::from(heapoid), i64::from(att) as u64])?;
         let mv = ile_op_ptr(
             11,

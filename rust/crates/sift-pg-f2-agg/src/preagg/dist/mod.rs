@@ -288,9 +288,10 @@ pub unsafe extern "C" fn sift_agg_preagg_row_dim_leaf(
     let ncols = unsafe { (*or.schema).ncols };
     // SAFETY: `or.schema.cols` holds `ncols` entries.
     let cols = unsafe { (*or.schema).cols }.cast::<SiftColDef>();
-    for c in 0..ncols.max(0) as usize {
-        // SAFETY: `c < ncols`.
-        let d = unsafe { &*cols.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
             // SAFETY: `c < ncols` within `or.phys`.
             if unsafe { or.offer_leaf(c as c_int) } == c_int::from(part_leaf) {
@@ -373,9 +374,7 @@ pub unsafe extern "C" fn sift_agg_preagg_zone_const_part_ok(
         return false;
     }
     let check_ng = if ng > 1 { ng - 1 } else { ng };
-    for g in 0..check_ng as usize {
-        // SAFETY: `g < ng` within `zones`.
-        let z = unsafe { &*zones.add(g) };
+    for z in unsafe { sift_pg_base::guard::opt_slice(zones, check_ng as usize) } {
         if (z.flags & SIFT_ZONE_NONE) != 0
             || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
         {
@@ -520,9 +519,10 @@ pub unsafe extern "C" fn sift_agg_preagg_dist3_cells_ok(
     let mut ls: Vec<bool> = Vec::new();
     let mut lb: Vec<u8> = Vec::new();
 
-    for j in 0..naggs as usize {
-        // SAFETY: `j < naggs`.
-        let mode = unsafe { *dist_mode.add(j) };
+    for (j, &mode) in unsafe { sift_pg_base::guard::opt_slice(dist_mode, naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         if mode == DIST_SRC_NONE || mode == DIST_SRC_DIM {
             continue;
         }

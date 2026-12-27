@@ -143,9 +143,10 @@ pub(crate) unsafe fn vfy_row_hash_impl(
         sleaf: -1,
         ..RowHashC::default()
     };
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let def = unsafe { &*sc.cols.add(c) };
+    for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `kept` is either null or has `ncols` bools.
         if (def.flags & SIFT_COLD_DERIVED) != 0 || (!kept.is_null() && !unsafe { *kept.add(c) }) {
             continue;
@@ -211,9 +212,10 @@ pub(crate) unsafe fn vfy_scope_leaf_of_impl(
     let word = (r >> 6) as usize;
     let bit = 1u64 << (r & 63);
     let mut leaf: c_int = -1;
-    for c in 0..ncols {
-        // SAFETY: `c < ncols`.
-        let def = unsafe { &*sc.cols.add(c) };
+    for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         if (def.flags & SIFT_COLD_SCOPE) == 0 {
             continue;
         }

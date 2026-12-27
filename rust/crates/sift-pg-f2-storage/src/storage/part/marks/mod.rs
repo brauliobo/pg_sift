@@ -139,9 +139,10 @@ pub unsafe fn sift_f2_key_spec(
         cols: [CKeyCol::default(); SIFT_KEY_COLS_MAX],
     };
     let lim = (n.max(0) as usize).min(SIFT_KEY_COLS_MAX);
-    for k in 0..lim {
-        // SAFETY: `k < n`.
-        let kd = unsafe { *kinds.add(k) };
+    for (k, &kd) in unsafe { sift_pg_base::guard::opt_slice(kinds, lim) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `k < n`.
         let ht = unsafe { *hints.add(k) };
         // SAFETY: `flags` is null or holds `n` u8s.
@@ -360,9 +361,10 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
     let mut hints = [0u8; SIFT_KEY_COLS_MAX];
     let mut sc = [0u16; SIFT_KEY_COLS_MAX];
     let cols_p = cols.cast::<CColIn>();
-    for k in 0..lim {
-        // SAFETY: `k < nsort`.
-        let c = unsafe { *sort_cols.add(k) };
+    for (k, &c) in unsafe { sift_pg_base::guard::opt_slice(sort_cols, lim) }
+        .iter()
+        .enumerate()
+    {
         sc[k] = c;
         // SAFETY: `c` indexes `cols`.
         let col = unsafe { &*cols_p.add(usize::from(c)) };
@@ -740,9 +742,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
             && unsafe { *hints.add(p.col as usize) } == SIFT_CHINT_NUM64
             && sift_f2_nan_passes(p.op);
         let start = vals.len();
-        for j in 0..(p.nvals.max(0) as usize) {
-            // SAFETY: `j < p.nvals`.
-            let cv = unsafe { *p.vals.add(j) };
+        for &cv in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
             let mut kv = CKeyVal {
                 isnull: cv.is_null(),
                 ..CKeyVal::default()

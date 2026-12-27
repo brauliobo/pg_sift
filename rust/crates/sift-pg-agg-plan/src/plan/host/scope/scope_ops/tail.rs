@@ -20,8 +20,7 @@ pub fn handle_part(op: u32, a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     elem = n * att_align_nom(attlen as usize, align);
                 } else {
                     let m = u2p(in_u(0)).cast::<u64>();
-                    for i in 0..n {
-                        let d = unsafe { *m.add(i) };
+                    for &d in unsafe { sift_pg_base::guard::opt_slice(m, n) } {
                         let add = if attlen > 0 {
                             attlen as usize
                         } else if attlen == -1 {

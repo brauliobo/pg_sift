@@ -498,9 +498,7 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: *mut colstat:
         && s.ext.is_null()
         && !s.constant_groups;
     let mut count_only = true;
-    for j in 0..(s.naggs.max(0) as usize) {
-        // SAFETY: `j < s.naggs`.
-        let a = unsafe { &*s.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) } {
         if a.kind != SAGG_COUNT_STAR {
             count_only = false;
             break;

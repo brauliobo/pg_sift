@@ -183,9 +183,7 @@ pub(crate) unsafe fn pg_alloc_copy<T: Copy>(
     err: *mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let out = unsafe { pg_alloc_raw::<T>(src.len(), false, err) }?;
-    if !src.is_empty() {
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), out, src.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(out, src.as_ref()) };
     Ok(out)
 }
 

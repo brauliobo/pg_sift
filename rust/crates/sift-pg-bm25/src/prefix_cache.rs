@@ -27,10 +27,7 @@ impl AlignedBlob {
         let nblocks = total.div_ceil(64).max(1);
         let mut blocks = vec![Align64([0u8; 64]); nblocks].into_boxed_slice();
         let dst_ptr = blocks.as_mut_ptr().cast::<u8>();
-        if !src.is_empty() {
-            // SAFETY: `dst_ptr` points to `nblocks * 64 >= src.len()` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst_ptr, src.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(dst_ptr, src.as_ref()) };
         Self { blocks }
     }
 

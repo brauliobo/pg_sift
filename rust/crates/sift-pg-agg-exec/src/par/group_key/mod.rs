@@ -330,9 +330,10 @@ pub unsafe extern "C" fn pgk_slot_row(
             };
         }
     } else {
-        for j in 0..spec.nk as usize {
-            // SAFETY: reads slot word `j`.
-            let w = unsafe { *s.add(j) };
+        for (j, &w) in unsafe { sift_pg_base::guard::opt_slice(s, spec.nk as usize) }
+            .iter()
+            .enumerate()
+        {
             if !is_str(spec, j) {
                 row.key[j] = if j + 1 == spec.nk as usize {
                     w & t.last_mask

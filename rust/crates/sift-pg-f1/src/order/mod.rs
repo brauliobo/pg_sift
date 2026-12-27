@@ -582,9 +582,7 @@ pub unsafe fn sift_rs_colk_write(
             return Ok(());
         }
         let mut refs = Vec::with_capacity(total);
-        for i in 0..(nin as usize) {
-            // SAFETY: `in_batches.add` is valid and within bounds per caller contract.
-            let b = unsafe { *in_batches.add(i) };
+        for &b in unsafe { sift_pg_base::guard::opt_slice(in_batches, nin as usize) } {
             // SAFETY: `b` is valid and non-null per caller contract.
             let nr = unsafe { (*b).nrows };
             for r in 0..nr {

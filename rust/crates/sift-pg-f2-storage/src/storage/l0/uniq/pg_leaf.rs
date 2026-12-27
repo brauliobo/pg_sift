@@ -170,8 +170,10 @@ pub(super) unsafe fn key_equal(
     b: *const usize,
     bn: *const bool,
 ) -> Result<bool, SiftError> {
-    for i in 0..k.n as usize {
-        let ai = unsafe { *an.add(i) };
+    for (i, &ai) in unsafe { sift_pg_base::guard::opt_slice(an, k.n as usize) }
+        .iter()
+        .enumerate()
+    {
         let bi = unsafe { *bn.add(i) };
         if ai || bi {
             if ai != bi {
@@ -225,8 +227,10 @@ pub(super) unsafe fn registry_key(
     let loc = unsafe { sift_r3_uniq_rel_locator(index) };
     unsafe { sift_uniq_key_begin(rk, &loc, hash, k.n) };
     let n = k.n as usize;
-    for i in 0..n {
-        let nl = unsafe { *isnull.add(i) };
+    for (i, &nl) in unsafe { sift_pg_base::guard::opt_slice(isnull, n) }
+        .iter()
+        .enumerate()
+    {
         let val = unsafe { *values.add(i) };
         let h64 = if nl {
             0
@@ -324,8 +328,10 @@ pub(super) unsafe fn eq_keys(
     isnull: *const bool,
     keys_buf: *mut u8,
 ) -> Result<(), SiftError> {
-    for i in 0..k.n as usize {
-        let nl = unsafe { *isnull.add(i) };
+    for (i, &nl) in unsafe { sift_pg_base::guard::opt_slice(isnull, k.n as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut r = SiftF2DuReq::default()
             .with_i32s([
                 4,

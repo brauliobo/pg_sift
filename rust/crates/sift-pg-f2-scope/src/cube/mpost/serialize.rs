@@ -366,9 +366,10 @@ pub(crate) unsafe fn collect_pids_vec(
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_mpost(8) };
     let mut ids = Vec::with_capacity(nparts as usize);
-    for e in 0..(nparts as usize) {
-        // SAFETY: `e < nparts`.
-        let pe = unsafe { &*parts.add(e) };
+    for (e, pe) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
+        .iter()
+        .enumerate()
+    {
         if pe.part_gen != 0 && pe.ngranules > 0 {
             let pid = if !part_ids.is_null() {
                 // SAFETY: `e < nparts`.
@@ -500,9 +501,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                 }
                 let mut found_lg = false;
                 let mut lg = 0u32;
-                for si in 0..(pl.nspans as usize) {
-                    // SAFETY: `si < pl.nspans`.
-                    let sp = unsafe { &*pl.spans.add(si) };
+                for sp in unsafe { sift_pg_base::guard::opt_slice(pl.spans, pl.nspans as usize) } {
                     if rec.gidx >= sp.global_base && rec.gidx < sp.global_base + sp.ngranules {
                         lg = sp.local_base + (rec.gidx - sp.global_base);
                         found_lg = true;

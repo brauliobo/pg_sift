@@ -480,9 +480,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         }
 
         let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
-        for i in 0..qv.nin.max(0) as usize {
-            // SAFETY: `i < qv.nin`.
-            let inv = unsafe { &*qv.in_arr.add(i) };
+        for inv in unsafe { sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) } {
             if inv.n >= ZONE_IN_SORT_MIN {
                 // SAFETY: `inv.vals` holds `inv.n` entries.
                 let mut v = unsafe { slice::from_raw_parts(inv.vals, inv.n as usize) }.to_vec();

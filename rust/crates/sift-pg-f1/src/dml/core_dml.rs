@@ -113,8 +113,7 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
             let r_n = unsafe { rd_at::<c_int>(r_dir, dir_off::NSEGS).max(0) as usize };
             let r_segs: *const CSiftSegEntry = unsafe { ptr_at(r_dir, dir_off::SEGS).cast() };
             let mut n = 0usize;
-            for i in 0..d_n {
-                let s = unsafe { &*d_segs.add(i) };
+            for s in unsafe { sift_pg_base::guard::opt_slice(d_segs, d_n) } {
                 if seg_is_unfrozen(
                     u32::from(s.kind),
                     u32::from(s.flags),
@@ -138,8 +137,10 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 ptr::null_mut()
             };
             let mut at = 0usize;
-            for i in 0..d_n {
-                let s = unsafe { &*d_segs.add(i) };
+            for (i, s) in unsafe { sift_pg_base::guard::opt_slice(d_segs, d_n) }
+                .iter()
+                .enumerate()
+            {
                 if seg_is_unfrozen(
                     u32::from(s.kind),
                     u32::from(s.flags),
@@ -154,8 +155,10 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 }
                 unsafe { *live.add(i) = s.generation };
             }
-            for k in 0..r_n {
-                let s = unsafe { &*r_segs.add(k) };
+            for (k, s) in unsafe { sift_pg_base::guard::opt_slice(r_segs, r_n) }
+                .iter()
+                .enumerate()
+            {
                 unsafe { *live.add(d_n + k) = s.generation };
             }
             io.i0 = n as c_int;

@@ -471,8 +471,7 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
             return true;
         }
     }
-    for i in 0..(p.n.max(0) as usize) {
-        let s = unsafe { &*p.s.add(i) };
+    for s in unsafe { sift_pg_base::guard::opt_slice(p.s, p.n.max(0) as usize) } {
         if !unsafe { sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin) } {
             return true;
         }

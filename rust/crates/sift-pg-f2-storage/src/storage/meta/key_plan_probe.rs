@@ -386,9 +386,10 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
     let desc = (sp.cols[0].flags & SIFT_KEYCOL_DESC) != 0;
     let incl = op == i32::from(SIFT_KOP_LE) || op == i32::from(SIFT_KOP_GE);
     let upper = (op == i32::from(SIFT_KOP_LT) || op == i32::from(SIFT_KOP_LE)) != desc;
-    for k in 0..(n as usize) {
-        // SAFETY: `vals` holds `n` entries.
-        let v = unsafe { &*vals.add(k) };
+    for (k, v) in unsafe { sift_pg_base::guard::opt_slice(vals, n as usize) }
+        .iter()
+        .enumerate()
+    {
         if v.isnull || ((sp.cols[k].flags & SIFT_KEYCOL_DESC) != 0) != desc {
             return;
         }

@@ -252,9 +252,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
     };
     let mut ng = if by_granule { 0u64 } else { 1u64 };
     let mut flags = 0u32;
-    for i in 0..n.max(0) as usize {
-        // SAFETY: `i < n` within `ranges`.
-        let r = unsafe { &*ranges.add(i) };
+    for r in unsafe { sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize) } {
         flags |= r.format_flags;
         if by_granule {
             ng += u64::from(r.ngranules);

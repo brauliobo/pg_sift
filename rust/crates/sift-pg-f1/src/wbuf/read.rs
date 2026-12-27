@@ -509,9 +509,7 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
     }
     let rem = (end as usize) - (p as usize);
     let mut total: u64 = 0;
-    for id in 0..ncols {
-        // SAFETY: `s.cols[id]` is valid.
-        let def = unsafe { &*s.cols.add(id) };
+    for def in unsafe { sift_pg_base::guard::opt_slice(s.cols, ncols) } {
         if def.parent >= 0 {
             // SAFETY: `def.parent` indexes `r.val`.
             let pv = unsafe { &*r.val.add(def.parent as usize) };
@@ -546,9 +544,10 @@ pub(crate) unsafe fn wbuf_decode_row_impl(
         };
     }
     let mut off = 0usize;
-    for id in 0..ncols {
-        // SAFETY: `s.cols[id]` is valid.
-        let def = unsafe { &*s.cols.add(id) };
+    for (id, def) in unsafe { sift_pg_base::guard::opt_slice(s.cols, ncols) }
+        .iter()
+        .enumerate()
+    {
         if def.parent >= 0 {
             // SAFETY: `def.parent` indexes `r.val`.
             let pv = unsafe { &*r.val.add(def.parent as usize) };

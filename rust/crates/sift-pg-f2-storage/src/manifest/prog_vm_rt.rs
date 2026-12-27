@@ -229,8 +229,7 @@ unsafe fn f2_census(rel: *mut c_void, deep: bool) -> Result<SiftF2Census, SiftEr
         let read_guard = super::mf_rt_read::StructReadGuard::begin(rel)?;
         let (mr, _meta) =
             super::mf_rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
-        for i in 0..mr.n.max(0) as usize {
-            let ent = unsafe { &*mr.entries.add(i) };
+        for ent in unsafe { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) } {
             let parts = super::mf_rt_aux::read_parts_vec(
                 rel,
                 unsafe { &*(ent as *const _ as *const sift_f2_manifest::SiftPartitionEntry) },

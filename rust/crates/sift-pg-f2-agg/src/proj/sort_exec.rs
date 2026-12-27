@@ -355,9 +355,7 @@ unsafe fn compute_first_key_bounds(
     let mut vals_storage: Vec<Vec<i64>> = Vec::new();
     let mut meta: Vec<(i32, u32)> = Vec::new();
     let lead_leaf = i32::from(spec.key[0].leaf);
-    for i in 0..npreds as usize {
-        // SAFETY: `i < npreds`.
-        let p = unsafe { &*preds.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
         if i32::from(p.leaf) != lead_leaf
             || p.kind != SIFT_CELL_INT
             || p.nvals < 1
@@ -416,9 +414,7 @@ pub(crate) unsafe fn init_stream(
         .cast::<CSiftProjPred>();
         if !kp.is_null() {
             let mut nk = 0usize;
-            for k in 0..npreds as usize {
-                // SAFETY: `k < npreds`.
-                let pr = unsafe { *preds.add(k) };
+            for &pr in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
                 for j in 0..spec.nkeys.max(0) as usize {
                     if pr.leaf == spec.key[j].leaf {
                         // SAFETY: `nk < npreds`.
@@ -698,9 +694,8 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         granules_skipped: scan.granules_skipped,
         granules_read: scan.granules_read,
     };
-    for i in 0..scan.nstreams.max(0) as usize {
-        // SAFETY: `i < scan.nstreams`.
-        let p = unsafe { &*scan.streams.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(scan.streams, scan.nstreams.max(0) as usize) }
+    {
         let mut skipped = p.skipped;
         let mut read = p.read;
         if !p.cur.is_null() {

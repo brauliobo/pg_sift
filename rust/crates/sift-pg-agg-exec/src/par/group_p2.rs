@@ -475,9 +475,7 @@ pub unsafe fn sift_par_group_records(g_raw: *const c_void) -> u64 {
         return unsafe { dict_fast_records(g) };
     }
     let mut n = 0u64;
-    for t in 0..(g.nw as usize) {
-        // SAFETY: `g.w` covers `t`.
-        let wt = unsafe { &*g.w.add(t) };
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, g.nw as usize) } {
         for p in 0..SIFT_RADIX_PARTS {
             n += wt.fin.st[p].nrec;
         }

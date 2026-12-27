@@ -258,10 +258,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
             )
         }?
         .cast::<CSiftExtent>();
-        if !exts.is_empty() {
-            // SAFETY: copies coalesced extents.
-            unsafe { ptr::copy_nonoverlapping(exts.as_ptr(), out_p, exts.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(out_p, exts.as_ref()) };
         // SAFETY: output pointers are writable.
         unsafe {
             *n_out = exts.len() as i32;
@@ -324,10 +321,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
         let out_p =
             unsafe { pg_alloc(ptr::null_mut(), blks.len().max(1) * size_of::<u32>(), false) }?
                 .cast::<u32>();
-        if !blks.is_empty() {
-            // SAFETY: copies block numbers.
-            unsafe { ptr::copy_nonoverlapping(blks.as_ptr(), out_p, blks.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(out_p, blks.as_ref()) };
         // SAFETY: output pointers are writable.
         unsafe {
             *n_out = blks.len() as i32;

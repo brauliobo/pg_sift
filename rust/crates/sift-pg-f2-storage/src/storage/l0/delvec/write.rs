@@ -104,9 +104,7 @@ fn kind_of(g: &CDvGran) -> u16 {
 
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
     let mut u = 0usize;
-    for r in 0..g.ndead as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xr = unsafe { *g.xmax.add(r) };
+    for &xr in unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize) } {
         let mut k = 0;
         while k < u && uniq[k] != xr {
             k += 1;
@@ -300,9 +298,10 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
                 );
             }
             let idx_base = xoff + 4 + nuniq * 8;
-            for r in 0..nd {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let xr = unsafe { *g.xmax.add(r) };
+            for (r, &xr) in unsafe { sift_pg_base::guard::opt_slice(g.xmax, nd) }
+                .iter()
+                .enumerate()
+            {
                 let mut k = 0;
                 while uniq[k] != xr {
                     k += 1;
@@ -561,9 +560,10 @@ fn dv_write_streams_body_impl(
         }
         Ok(())
     };
-    for i in 0..n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*streams.add(i) };
+    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(streams, n as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let desc = unsafe { *descs.add(i) };
         let bytes = s.bytes;

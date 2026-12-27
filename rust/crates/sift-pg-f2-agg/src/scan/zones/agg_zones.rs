@@ -269,7 +269,7 @@ unsafe fn net_test(
             false,
         )
         .cast::<CSiftColPrune>();
-        ptr::copy_nonoverlapping(ways.as_ptr(), kids, ways.len());
+        sift_pg_base::guard::write_slice(kids, ways.as_ref());
         let mut z = zero_prune();
         z.any = true;
         z.nkids = ways.len() as c_int;

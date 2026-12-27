@@ -330,10 +330,7 @@ fn lru_keep(
     if dst_ptr.is_null() {
         dst_ptr = cx_alloc(r.cx, raw.len().max(1))?;
     }
-    if !raw.is_empty() {
-        // SAFETY: `dst_ptr` has `raw.len()` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(raw.as_ptr(), dst_ptr, raw.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst_ptr, raw.as_ref()) };
     r.lru_clock += 1;
     let slot = &mut r.lru[victim_idx];
     slot.bytes = dst_ptr;

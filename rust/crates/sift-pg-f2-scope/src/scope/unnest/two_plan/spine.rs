@@ -653,8 +653,10 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         averages: 0,
     };
     let mut mixed_nonfixed_const = false;
-    for k in 0..(spec.nkeys as usize) {
-        let sk = unsafe { &*spec.key.add(k) };
+    for (k, sk) in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize) }
+        .iter()
+        .enumerate()
+    {
         let t = sk.typid;
         let att = sk.attno - 1;
         if !unsafe { t_pg_node_pred(sk.collid as usize as *const c_void, ptr::null(), 8) }
@@ -763,8 +765,10 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             return SiftStatus::Ok;
         }
     }
-    for j in 0..(spec.naggs as usize) {
-        let a = unsafe { &*spec.agg.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         let bit = 1u32 << j;
         if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
             out.counts |= bit;

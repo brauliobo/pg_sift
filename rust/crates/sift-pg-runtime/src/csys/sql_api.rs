@@ -164,9 +164,10 @@ pub(crate) unsafe extern "C" fn sift_rs_api_check_desc(
     if natts < nmin || natts > ncols {
         return false;
     }
-    for i in 0..(natts as usize) {
-        // SAFETY: `i < natts <= ncols`.
-        let a = unsafe { *actual_types.add(i) };
+    for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(actual_types, natts as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let b = unsafe { *expected_types.add(i) };
         if a != b {

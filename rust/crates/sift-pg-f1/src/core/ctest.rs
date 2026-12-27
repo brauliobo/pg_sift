@@ -396,9 +396,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                 pr.nvals.max(0) as usize
             };
             let mut nfound = 0usize;
-            for i in 0..count {
-                // SAFETY: `pr.vals` holds `count` entries.
-                let v = unsafe { &*pr.vals.add(i) };
+            for v in unsafe { sift_pg_base::guard::opt_slice(pr.vals, count) } {
                 // SAFETY: `dict` and `v` are valid.
                 let code = unsafe { sift_cdict_find(dict, v.as_str_ptr().cast::<c_char>(), v.len) };
                 if code >= 0 {
@@ -515,9 +513,7 @@ fn zone_inline_matches(p: &SiftColPredC, z: &SiftCZoneC) -> bool {
     match p.op as u32 {
         SIFT_COLOP_EQ => k >= z.min && k <= z.max,
         SIFT_COLOP_IN => {
-            for i in 0..(p.nvals.max(0) as usize) {
-                // SAFETY: `p.vals[i]` is valid.
-                let c = unsafe { &*p.vals.add(i) };
+            for c in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
                 // SAFETY: `c.v` holds `c.len` bytes.
                 let ki =
                     str_prefix(unsafe { slice::from_raw_parts(c.as_str_ptr(), c.len as usize) });

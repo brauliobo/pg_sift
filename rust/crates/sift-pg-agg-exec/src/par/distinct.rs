@@ -561,9 +561,10 @@ unsafe fn rows_in(
         return true;
     }
     if d.sp.vstr {
-        for i in 0..n {
-            // SAFETY: `b.vstr` covers `i`.
-            let sr = unsafe { *b.vstr.add(i) };
+        for (i, &sr) in unsafe { sift_pg_base::guard::opt_slice(b.vstr, n) }
+            .iter()
+            .enumerate()
+        {
             if sr.len == SIFT_STR_NULL {
                 continue;
             }

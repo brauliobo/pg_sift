@@ -236,9 +236,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             let pexts = part_extents(part);
             let pgen = part_part_gen(part);
             let pid = part_part_id(part);
-            for i in 0..n as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let e = unsafe { *pexts.add(i) };
+            for &e in unsafe { sift_pg_base::guard::opt_slice(pexts, n as usize) } {
                 let end = (e.start as u64) + (e.nblocks as u64);
                 let moved_from = e.start.max(cut);
                 if e.start < cut {

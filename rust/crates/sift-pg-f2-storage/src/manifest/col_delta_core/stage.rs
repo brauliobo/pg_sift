@@ -580,9 +580,7 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
         }
         stage.bytes = 0;
         stage.records = ptr::null_mut();
-        for i in 0..n as usize {
-            // SAFETY: `i < n <= stage.cap`.
-            let it = unsafe { *stage.items.add(i) };
+        for &it in unsafe { sift_pg_base::guard::opt_slice(stage.items, n as usize) } {
             if !it.rec.is_null() {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let d = unsafe {

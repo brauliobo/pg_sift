@@ -720,9 +720,10 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
         false,
     )?
     .cast::<CSiftExtent>();
-    for i in 0..(c.npages.max(0) as usize) {
-        // SAFETY: `c.blks` has `npages` entries.
-        let blk = unsafe { *c.blks.add(i) };
+    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(c.blks, c.npages.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `i < total`.
         unsafe {
             *x.add(i) = CSiftExtent {
@@ -732,9 +733,10 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
         };
     }
     let base = c.npages.max(0) as usize;
-    for i in 0..(c.ndir.max(0) as usize) {
-        // SAFETY: `c.dir_blks` has `ndir` entries.
-        let blk = unsafe { *c.dir_blks.add(i) };
+    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(c.dir_blks, c.ndir.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `base + i < total`.
         unsafe {
             *x.add(base + i) = CSiftExtent {

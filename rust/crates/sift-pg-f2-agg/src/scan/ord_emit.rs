@@ -92,8 +92,10 @@ pub(crate) unsafe fn ord_emit_row_impl(
     }
     let o = unsafe { &*o_raw.cast::<COrdRow>() };
     let ret_arr = unsafe { o_raw.cast::<u8>().add(OFF_ORDROW_RET).cast::<u64>() };
-    for j in 0..nret {
-        let slot = unsafe { *ret_slot.add(j) };
+    for (j, &slot) in unsafe { sift_pg_base::guard::opt_slice(ret_slot, nret) }
+        .iter()
+        .enumerate()
+    {
         if slot >= 0 {
             let att = (unsafe { *ret_att.add(j) } - 1) as usize;
             vals[att] = unsafe { *ret_arr.add(slot as usize) };
@@ -164,8 +166,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         .cast::<CColView>();
         let r16 = o.row_idx as u16;
         let nrows = c_int::from(unsafe { (*mat_lg).gd.nrows });
-        for k in 0..nbyref {
-            let lf = unsafe { *byref.add(k) };
+        for &lf in unsafe { sift_pg_base::guard::opt_slice(byref, nbyref) } {
             let col = unsafe { schema.cols.add(lf as usize) };
             let v = unsafe { sift_f2_decode_view(col.cast(), mat_v, lf, nrows, false, &r16, 1) };
             unsafe { *views.add(lf as usize) = v };

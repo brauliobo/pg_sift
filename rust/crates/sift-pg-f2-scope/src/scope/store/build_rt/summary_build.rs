@@ -467,8 +467,7 @@ pub(super) unsafe fn load_live_ref(
         });
     }
     let mut found = false;
-    for i in 0..n.max(0) as usize {
-        let r = unsafe { *refs.add(i) };
+    for &r in unsafe { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) } {
         if i32::from(r.scope_ord) == ord && (r.flags & SIFT_SCOPEREF_LIVE) != 0 {
             *out = r;
             found = true;

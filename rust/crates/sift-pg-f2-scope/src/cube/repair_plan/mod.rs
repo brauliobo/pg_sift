@@ -101,12 +101,12 @@ unsafe fn restore_dirty_masks(
     saved_refs: Option<&[u64]>,
 ) {
     // SAFETY: copies saved dirty node flags back.
-    unsafe { ptr::copy_nonoverlapping(saved_node.as_ptr(), p.dirty_node, saved_node.len()) };
+    unsafe { sift_pg_base::guard::write_slice(p.dirty_node, saved_node.as_ref()) };
     if !p.dirty_refs.is_null()
         && let Some(sr) = saved_refs
     {
         // SAFETY: copies saved dirty ref bitmasks back.
-        unsafe { ptr::copy_nonoverlapping(sr.as_ptr(), p.dirty_refs, sr.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref()) };
     }
 }
 

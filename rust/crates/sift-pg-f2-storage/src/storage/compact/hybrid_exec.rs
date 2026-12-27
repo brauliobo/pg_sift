@@ -294,10 +294,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_classify_granules(
         if dst.is_null() {
             return Err(oom_err());
         }
-        if !items.is_empty() {
-            // SAFETY: `dst` holds `items.len()` elements.
-            unsafe { ptr::copy_nonoverlapping(items.as_ptr(), dst, items.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(dst, items.as_ref()) };
         // SAFETY: output pointers non-null.
         unsafe {
             *items_out = dst;
@@ -516,7 +513,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_remap_pass_full(
                     if rptr.is_null() {
                         return Err(oom_err());
                     }
-                    ptr::copy_nonoverlapping(rec.as_ptr(), rptr, rec.len());
+                    sift_pg_base::guard::write_slice(rptr, rec.as_ref());
                     *rec_out = rptr.cast();
                 }
                 if !res.is_null() {

@@ -554,8 +554,10 @@ pub(super) unsafe fn bind_quals_and_dims(
     let vq_ptr = p_arr[1].cast::<CSiftPreaggVqual>();
     let store = unsafe { &*tp.store };
     let cols = unsafe { (*store.schema).cols };
-    for i in 0..tp.npred {
-        let pr = unsafe { &*tp.preds.add(i) };
+    for (i, pr) in unsafe { sift_pg_base::guard::opt_slice(tp.preds, tp.npred) }
+        .iter()
+        .enumerate()
+    {
         if pr.op == SIFT_COLOP_ISNULL
             && pr.col >= 0
             && pr.col < store.ncols

@@ -785,9 +785,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
 
 pub(super) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) -> u64 {
     let mut sum = 0u64;
-    for i in 0..n as usize {
-        // SAFETY: `i < n`.
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) } {
         sum += if bytes { e.bytes } else { e.ndocs };
     }
     sum

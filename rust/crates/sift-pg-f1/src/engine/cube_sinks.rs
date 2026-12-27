@@ -691,8 +691,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
     out_keep: *mut bool,
 ) -> Result<(), SiftError> {
     let mut keep = false;
-    for i in 0..(npred.max(0) as usize) {
-        let p = unsafe { &*preds.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(preds, npred.max(0) as usize) } {
         if p.kind == SF1P_NULL {
             let k = host_out(false, |output, err| unsafe {
                 sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, output, err)

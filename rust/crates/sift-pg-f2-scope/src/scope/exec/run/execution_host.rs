@@ -734,7 +734,7 @@ pub(crate) unsafe fn r3_pg_scope_key_months(
                 match unsafe { pg_alloc(ms.len() * core::mem::size_of::<i32>(), false, err) } {
                     Ok(buf) => {
                         unsafe {
-                            ptr::copy_nonoverlapping(ms.as_ptr(), buf.cast::<i32>(), ms.len());
+                            sift_pg_base::guard::write_slice(buf.cast::<i32>(), ms.as_ref());
                             *m_out = buf.cast();
                             *nm_out = ms.len() as u32;
                         }
@@ -763,8 +763,7 @@ pub unsafe fn eval_derived_dim(
     let m = unsafe { &*sv.meta };
     let n = dd.ninputs.max(0) as usize;
     unsafe { super::pg_leaf::two_slot_op(dd.slot, -1, 0, 0, err)? };
-    for i in 0..n {
-        let inp = unsafe { *dd.inputs.add(i) };
+    for &inp in unsafe { sift_pg_base::guard::opt_slice(dd.inputs, n) } {
         let d = inp.dim as usize;
         let dv = unsafe { *keys.add(dim_slot[d] as usize) };
         if u32::from(m.dim_desc[d].kind) == 1

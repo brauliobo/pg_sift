@@ -174,9 +174,7 @@ pub unsafe extern "C" fn sift_cc_policy_for_columns(
         0
     };
     let mut owned_names = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `i < n` and `colnames` holds `n` valid C string pointers.
-        let cptr = unsafe { *colnames.add(i) };
+    for &cptr in unsafe { sift_pg_base::guard::opt_slice(colnames, n) } {
         let name = if cptr.is_null() {
             String::new()
         } else {
@@ -253,8 +251,7 @@ pub unsafe extern "C" fn sift_cc_policy_name(p: *const SiftCcPolicy) -> *mut c_c
     }
     // SAFETY: `out` has `bytes.len() + 1` writable bytes.
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
-        *out.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(out, bytes.as_ref());
     }
     out.cast::<c_char>()
 }

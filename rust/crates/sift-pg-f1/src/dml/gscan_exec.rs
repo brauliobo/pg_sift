@@ -482,8 +482,7 @@ pub(crate) fn gscan_begin_rs(
         let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
         let own = if point {
             let mut n = 0i64;
-            for i in 0..(nsegs.max(0) as usize) {
-                let s = unsafe { &*segs_p.add(i) };
+            for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
                 if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
                     n += 1;
                 }
@@ -495,8 +494,7 @@ pub(crate) fn gscan_begin_rs(
             }
             let out_segs: *mut CSiftSegEntry = unsafe { ptr_at(d, dir_off::SEGS).cast() };
             let mut out_n = 0usize;
-            for i in 0..(nsegs.max(0) as usize) {
-                let s = unsafe { &*segs_p.add(i) };
+            for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
                 if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
                     unsafe { *out_segs.add(out_n) = *s };
                     out_n += 1;
@@ -544,8 +542,10 @@ pub(crate) fn gscan_begin_rs(
         let mut schemas: Vec<*const c_void> = Vec::new();
         let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_n.max(1)];
         let mut ncols = 0usize;
-        for i in 0..own_n {
-            let s = unsafe { &*own_segs.add(i) };
+        for (i, s) in unsafe { sift_pg_base::guard::opt_slice(own_segs, own_n) }
+            .iter()
+            .enumerate()
+        {
             if s.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }

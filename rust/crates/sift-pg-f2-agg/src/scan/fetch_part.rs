@@ -525,8 +525,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_pa_zones_answer(
         if zbuf.is_null() {
             break 'body false;
         }
-        for j in 0..nsink as usize {
-            let leaf = unsafe { *sink_leaves.add(j) };
+        for (j, &leaf) in unsafe { sift_pg_base::guard::opt_slice(sink_leaves, nsink as usize) }
+            .iter()
+            .enumerate()
+        {
             let z = unsafe {
                 sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, leaf as u32, err)
             }

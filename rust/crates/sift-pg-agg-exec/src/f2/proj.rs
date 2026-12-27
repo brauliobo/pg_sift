@@ -498,9 +498,10 @@ pub unsafe fn sift_agg_proj_pick_sort(
     let q_ref = unsafe { &*q };
     let mut best: c_int = -1;
     let mut best_use = CSiftAggSortUse::default();
-    for i in 0..n as usize {
-        // SAFETY: `i < n` within `spec`.
-        let sp = unsafe { *spec.add(i) };
+    for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(spec, n as usize) }
+        .iter()
+        .enumerate()
+    {
         if sp.is_null() {
             continue;
         }

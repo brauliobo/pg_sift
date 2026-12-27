@@ -617,9 +617,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     {
         return SiftStatus::Ok;
     }
-    for m in 0..(dr.nmembers as usize) {
-        // SAFETY: `m < dr.nmembers`.
-        let mem = unsafe { *dr.members.add(m) };
+    for &mem in unsafe { sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) } {
         let mut owns = false;
         // SAFETY: checks pure removal invariant.
         crate::try_status!(unsafe { sift_rs_f2a_spm_owns_key(pm, mem, pr.key, &mut owns, err) });
@@ -744,9 +742,7 @@ pub unsafe fn sift_scope_slice_swaps(
         )
     }
     .cast::<*const SiftSliceSwapC>();
-    for p in 0..(nplans as usize) {
-        // SAFETY: `p < nplans`.
-        let pl = unsafe { &*plans.add(p) };
+    for pl in unsafe { sift_pg_base::guard::opt_slice(plans, nplans as usize) } {
         let slices = pl.slices.cast::<SiftSliceSwapC>();
         for i in 0..(pl.nslices as usize) {
             // SAFETY: `i < pl.nslices`.

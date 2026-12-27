@@ -133,8 +133,7 @@ pub(crate) fn dir_seg_metas_vec(dir: *const c_void) -> Vec<CF1DirSegMeta> {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
     let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
     let mut v = Vec::with_capacity(nsegs);
-    for i in 0..nsegs {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
         v.push(CF1DirSegMeta {
             gen_id: e.generation,
             flags: u32::from(e.flags),

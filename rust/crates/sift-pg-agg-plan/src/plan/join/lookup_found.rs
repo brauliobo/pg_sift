@@ -95,9 +95,7 @@ pub struct CSiftAggResid {
 pub unsafe fn sift_agg_lookup_mark(d: *const CSiftStarDim, dim_row: *const u32, n: u32) {
     // SAFETY: caller guarantees `d` is valid.
     let dim = unsafe { &*d };
-    for i in 0..n as usize {
-        // SAFETY: `i < n`.
-        let dr = unsafe { *dim_row.add(i) };
+    for &dr in unsafe { sift_pg_base::guard::opt_slice(dim_row, n as usize) } {
         if dr == 0 {
             continue;
         }

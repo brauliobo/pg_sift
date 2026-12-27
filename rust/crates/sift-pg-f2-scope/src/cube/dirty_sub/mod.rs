@@ -122,9 +122,7 @@ unsafe fn sub_day_table(
     let mut tl = false;
     let dnm = usize::from(dr.shape.nmeas);
     let snm = usize::from(sr.shape.nmeas);
-    for i in 0..(sr.n as usize) {
-        // SAFETY: `i < sr.n`.
-        let se = unsafe { &*sr.e.add(i) };
+    for se in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
         let mut de_idx: Option<usize> = None;
         for j in 0..(dr.n as usize) {
             // SAFETY: `j < dr.n`.
@@ -267,17 +265,14 @@ unsafe fn add_leaves(
 ) -> SiftStatus {
     // SAFETY: records phase visit.
     unsafe { sift_f2a_phase_visit_dirty_sub(0) };
-    for g in 0..(n as usize) {
-        // SAFETY: `g < n`.
-        let ag = unsafe { &*adds.add(g) };
+    for ag in unsafe { sift_pg_base::guard::opt_slice(adds, n as usize) } {
         // SAFETY: merges leaf measures into `all`.
         crate::try_status!(unsafe { sift_rs_f2a_scube_merge_leaves(all, &ag.all, err) });
         if !mo.is_null() {
             // SAFETY: `mo` is valid.
             let mor = unsafe { &mut *mo };
-            for i in 0..(ag.months.n as usize) {
-                // SAFETY: `i < ag.months.n`.
-                let ame = unsafe { &*ag.months.e.add(i) };
+            for ame in unsafe { sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) }
+            {
                 let mut c: *mut SiftScopeCubeAccC = ptr::null_mut();
                 // SAFETY: gets or creates month entry.
                 crate::try_status!(unsafe {
@@ -358,9 +353,7 @@ unsafe fn sub_month_table(
         sift_smonth_sort(src);
     }
     let mut tl = false;
-    for i in 0..(sr.n as usize) {
-        // SAFETY: `i < sr.n`.
-        let sme = unsafe { &*sr.e.add(i) };
+    for sme in unsafe { sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) } {
         // SAFETY: looks up matching month in `dst`.
         let dm = unsafe { sift_smonth_find(dst, sme.month_id) }.cast_mut();
         if dm.is_null() {

@@ -431,8 +431,9 @@ pub fn input_layout(
                 n_dfn += 1;
             }
         }
-        for i in 0..s.nlookup_groups.max(0) as usize {
-            let lg = unsafe { &*s.lookup_groups.add(i) };
+        for lg in unsafe {
+            sift_pg_base::guard::opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize)
+        } {
             if unsafe { (*s.lookups.add(lg.lookup as usize)).left } {
                 n_lkn += if lg.has_map_key { s.nmap_active } else { 1 };
             }

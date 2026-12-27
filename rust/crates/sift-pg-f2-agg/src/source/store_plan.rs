@@ -137,8 +137,7 @@ unsafe fn f2as_excl_add_part_units(
     }
     let items: *const [u32; 2] = unsafe { rd_off(sp_p, 0) };
     let desc_ref = unsafe { &*d };
-    for i in 0..nspans.max(0) as usize {
-        let pair = unsafe { *items.add(i) };
+    for &pair in unsafe { sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) } {
         let ng = pair[1] - pair[0];
         unsafe {
             wr_off(rp, 392, pair[0]);

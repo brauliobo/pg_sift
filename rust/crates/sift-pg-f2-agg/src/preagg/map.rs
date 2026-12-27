@@ -52,9 +52,10 @@ unsafe fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> b
     let ncols = unsafe { (*o.schema).ncols };
     // SAFETY: `o.schema.cols` holds `ncols` entries.
     let cols = unsafe { (*o.schema).cols }.cast::<SiftColDef>();
-    for c in 0..ncols.max(0) as usize {
-        // SAFETY: `c < ncols`.
-        let d = unsafe { &*cols.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if i32::from(d.parent) == parent {
             // SAFETY: `c < ncols` indexes `o.phys`.
             if unsafe { o.offer_leaf(c as c_int) } == leaf {

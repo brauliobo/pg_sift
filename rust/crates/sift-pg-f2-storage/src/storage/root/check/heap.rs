@@ -263,7 +263,7 @@ unsafe fn check_keys_impl(rel: *mut c_void) -> Result<*mut c_char, SiftError> {
     );
     let out = pg_alloc_cur(text.len(), false)?;
     // SAFETY: `out` has `text.len()` writable bytes.
-    unsafe { ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
+    unsafe { sift_pg_base::guard::write_slice(out, text.as_ref()) };
     Ok(out.cast::<c_char>())
 }
 

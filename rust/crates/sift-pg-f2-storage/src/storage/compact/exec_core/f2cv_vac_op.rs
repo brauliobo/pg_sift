@@ -495,9 +495,7 @@ unsafe fn l0_bytes_rs(rel: *mut c_void, e: *const CSiftPartitionEntry) -> u64 {
     let mut np: c_int = 0;
     let parts = unsafe { sift_manifest_read_parts(rel, e, &mut np) };
     let mut bytes = 0u64;
-    for i in 0..np.max(0) as usize {
-        // SAFETY: `parts` has `np` entries.
-        let d = unsafe { &*parts.add(i) };
+    for d in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
         if d.level == 0 {
             bytes += d.nbytes;
         }

@@ -282,8 +282,10 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         let mut zvals: Vec<CColValue> = vec![unsafe { core::mem::zeroed() }; nz + 1];
         let mut in_vecs: Vec<Vec<CColValue>> = Vec::new();
         let zarr = unsafe { q_zone(q) };
-        for i in 0..nz {
-            let zi = unsafe { *zarr.add(i) };
+        for (i, &zi) in unsafe { sift_pg_base::guard::opt_slice(zarr, nz) }
+            .iter()
+            .enumerate()
+        {
             zvals[i].v_bits = zi.val as u64;
             preds.push(CColPred {
                 col: unsafe { q_leaf(q, zi.col as usize) },
@@ -297,8 +299,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             });
         }
         let iarr = unsafe { q_in(q) };
-        for i in 0..nin {
-            let ii = unsafe { *iarr.add(i) };
+        for &ii in unsafe { sift_pg_base::guard::opt_slice(iarr, nin) } {
             if ii.negate {
                 continue;
             }

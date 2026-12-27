@@ -240,8 +240,8 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_build_read(
         let base_vals = [g.base.full, g.base.parts, g.base.dirty, g.base.combined];
         // SAFETY: `out_i64` has 18 slots and `base_out` has 4 slots.
         unsafe {
-            ptr::copy_nonoverlapping(vals.as_ptr(), out_i64, vals.len());
-            ptr::copy_nonoverlapping(base_vals.as_ptr(), base_out, base_vals.len());
+            sift_pg_base::guard::write_slice(out_i64, vals.as_ref());
+            sift_pg_base::guard::write_slice(base_out, base_vals.as_ref());
         }
         write_cstr_buf(&g.last_mode, mode_buf, mode_cap);
         if reset {
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_f2b_telemetry_refresh_read(
         ];
         let json = g.format_decoded_by_partition();
         // SAFETY: `out_i64` has 12 slots.
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), out_i64, vals.len()) };
+        unsafe { sift_pg_base::guard::write_slice(out_i64, vals.as_ref()) };
         write_cstr_buf(&g.refresh.rebuild_reason, reason_buf, reason_cap);
         write_cstr_buf(&json, json_buf, json_cap);
         if reset {

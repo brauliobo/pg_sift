@@ -336,9 +336,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     }
 
     let nc_total = ncubes.max(0) as usize;
-    for k in 0..nc_total {
-        // SAFETY: `k < ncubes`.
-        let cd = unsafe { &*cubes.add(k) };
+    for (k, cd) in unsafe { sift_pg_base::guard::opt_slice(cubes, nc_total) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `k < ncubes`.
         let nc = unsafe { *gran_ncells.add(k) } as usize;
         // SAFETY: `k < ncubes`.

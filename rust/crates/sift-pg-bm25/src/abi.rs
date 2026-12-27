@@ -296,10 +296,7 @@ pub(crate) unsafe fn host_alloc_checked(
 pub(crate) unsafe fn host_pnstrdup(bytes: &[u8]) -> Result<*mut c_char, SiftError> {
     // SAFETY: allocates `bytes.len() + 1` bytes in `CurrentMemoryContext`.
     let dst = unsafe { host_alloc_checked(ptr::null_mut(), bytes.len() + 1, false)? }.cast::<u8>();
-    if !bytes.is_empty() {
-        // SAFETY: `dst` has `bytes.len() + 1` writable bytes, disjoint from `bytes`.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, bytes.as_ref()) };
     // SAFETY: index `bytes.len()` is within allocated buffer.
     unsafe { *dst.add(bytes.len()) = 0 };
     Ok(dst.cast::<c_char>())

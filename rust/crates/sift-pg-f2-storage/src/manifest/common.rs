@@ -183,7 +183,7 @@ pub(crate) unsafe fn write_out_slice<T: Copy>(
             });
         }
         // SAFETY: `out` has capacity `out_cap >= items.len()`.
-        unsafe { core::ptr::copy_nonoverlapping(items.as_ptr(), out, items.len()) };
+        unsafe { sift_pg_base::guard::write_slice(out, items.as_ref()) };
     }
     *n_dst = items.len() as u32;
     Ok(())

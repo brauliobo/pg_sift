@@ -165,15 +165,13 @@ unsafe fn scan_pinned(
                 };
                 pg_op(26, &mut fop)?;
             } else {
-                for i in 0..nspans as usize {
-                    let sp = unsafe { *spans.items.add(i) };
+                for &sp in unsafe { sift_pg_base::guard::opt_slice(spans.items, nspans as usize) } {
                     unsafe { scan_span_impl(rel, s, schema, pin, &cx.pp, sp[0], sp[1], px, snap)? };
                 }
             }
         } else {
             let mut total = 0u64;
-            for i in 0..nspans as usize {
-                let sp = unsafe { *spans.items.add(i) };
+            for &sp in unsafe { sift_pg_base::guard::opt_slice(spans.items, nspans as usize) } {
                 total += u64::from(sp[1] - sp[0]);
             }
             unsafe { sift_scan_pg_gran_stat(s, GSTAT_PRUNED_DICT, total) };
@@ -306,8 +304,7 @@ pub(crate) unsafe fn scan_slab_impl(
     let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
     let bmask = vop.p3.cast::<u64>();
     let rbn = unsafe { (*rb).n }.max(0) as usize;
-    for k in 0..info.npreds.max(0) as usize {
-        let p = unsafe { &*info.preds.add(k) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) } {
         if p.op == COLOP_KEY_EXISTS {
             let cv = unsafe { &mut *views.add(p.col as usize) };
             if cv.keyp.is_null() {

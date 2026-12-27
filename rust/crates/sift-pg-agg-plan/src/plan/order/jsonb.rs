@@ -184,9 +184,7 @@ impl OrderBridge {
                 return Ok(true);
             }
         }
-        for i in 0..s.naggs.max(0) as usize {
-            // SAFETY: `s.agg` covers `s.naggs`.
-            let a = unsafe { &*s.agg.add(i) };
+        for a in unsafe { sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) } {
             if a.arg.jleaf > 0 || a.arg2.jleaf > 0 || a.nxcols > 0 {
                 return Ok(true);
             }

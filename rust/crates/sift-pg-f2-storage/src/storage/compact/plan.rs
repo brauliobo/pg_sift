@@ -318,10 +318,7 @@ pub(crate) unsafe fn sift_rs_compact_candidates(
         let pct = unsafe { sift_dead_rewrite_pct }.max(0) as u64;
         let cands = compact_candidates(&mparts, pct);
         let raw = pg_alloc_cur(cands.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
-        if !cands.is_empty() {
-            // SAFETY: `raw` holds `cands.len()` writable `u64`s.
-            unsafe { ptr::copy_nonoverlapping(cands.as_ptr(), raw, cands.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(raw, cands.as_ref()) };
         // SAFETY: output pointers are valid per trampoline contract.
         unsafe {
             n_out.write(cands.len() as c_int);

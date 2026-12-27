@@ -577,10 +577,7 @@ fn fill_c_chain_outputs(
         // SAFETY: allocates output array in CurrentMemoryContext.
         let p =
             unsafe { pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<T>(), false) }?.cast::<T>();
-        if !src.is_empty() {
-            // SAFETY: `p` has room for `src.len()` elements.
-            unsafe { ptr::copy_nonoverlapping(src.as_ptr(), p, src.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(p, src.as_ref()) };
         Ok(p)
     }
     let n = segs_slice.len();

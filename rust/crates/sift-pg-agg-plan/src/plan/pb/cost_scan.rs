@@ -159,12 +159,10 @@ fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> {
     // SAFETY: caller provides a valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     let mut cols: *mut c_void = ptr::null_mut();
-    for i in 0..(sp.nkeys.max(0) as usize) {
-        let k = unsafe { *sp.key.add(i) };
+    for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
         cols = bms_add_att(cols, k.attno)?;
     }
-    for j in 0..(sp.naggs.max(0) as usize) {
-        let ag = unsafe { *sp.agg.add(j) };
+    for &ag in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if ag.kind != SAGG_COUNT_STAR && ag.kind != SAGG_GROUPING {
             cols = bms_add_att(cols, ag.arg.attno)?;
             cols = bms_add_att(cols, ag.arg2.attno)?;
@@ -271,8 +269,7 @@ pub fn spec_cols_keys_derive_rs(
         }
     }
     let mut keys: *mut c_void = ptr::null_mut();
-    for i in 0..nk {
-        let k = unsafe { *sp.key.add(i) };
+    for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, nk) } {
         if k.jleaf == 0 && k.attno > 0 {
             keys = bms_add_att(keys, k.attno)?;
         }

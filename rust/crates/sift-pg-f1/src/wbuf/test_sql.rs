@@ -522,8 +522,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_rows(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let _ = cbs;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if !is_wbuf(e) {
                 continue;
             }
@@ -576,8 +575,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
     ffi_guard!(err, {
         let _ = cbs;
         let ver = if dirver < 0 { snap_ver } else { dirver as u32 };
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if !is_wbuf(e) {
                 continue;
             }
@@ -603,8 +601,10 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_batches(
                 }?;
             }
             let mut prev_sb = 0u32;
-            for k in 0..(nb.max(0) as usize) {
-                let b = unsafe { *bs.add(k) };
+            for (k, &b) in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) }
+                .iter()
+                .enumerate()
+            {
                 let sb = unsafe { (*b).sb };
                 if k > 0 && sb <= prev_sb {
                     return Err(SiftError::Invariant {
@@ -672,8 +672,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
             lo,
             hi,
         };
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if !is_wbuf(e) {
                 continue;
             }
@@ -696,8 +695,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_keyed(
                 )
             }?;
             let mut row = MaybeUninit::<SiftColRowC>::zeroed();
-            for k in 0..(nb.max(0) as usize) {
-                let b = unsafe { *bs.add(k) };
+            for &b in unsafe { sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) } {
                 let nrows = unsafe { (*b).nrows };
                 for x in 0..nrows {
                     if batch_dead(b, x) {
@@ -851,8 +849,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
     ffi_guard!(err, {
         let mut m = modulus;
         let mut removed: i64 = 0;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if !is_wbuf(e) {
                 continue;
             }

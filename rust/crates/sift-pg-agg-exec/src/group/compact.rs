@@ -208,9 +208,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
         return false;
     }
     let naggs = spec.naggs as usize;
-    for j in 0..naggs {
-        // SAFETY: `spec.agg` covers `naggs` entries.
-        let a = unsafe { &*spec.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) } {
         let words = state_words(a);
         if words < 0 {
             return false;

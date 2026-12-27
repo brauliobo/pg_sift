@@ -705,7 +705,7 @@ pub unsafe fn lookup_route_finish(
                         let len = sec.len() as u64;
                         let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
                         if !raw.is_null() {
-                            ptr::copy_nonoverlapping(sec.as_ptr(), raw, sec.len());
+                            sift_pg_base::guard::write_slice(raw, sec.as_ref());
                         }
                         (raw, len)
                     },

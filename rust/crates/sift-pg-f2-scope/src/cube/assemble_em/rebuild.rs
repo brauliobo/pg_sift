@@ -340,9 +340,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
     let mut scan_bits = vec![0u64; nwords];
     let mut any_live_dirty = false;
-    for p in 0..(snap.nparts as usize) {
-        // SAFETY: `p < snap.nparts`.
-        let pe = unsafe { &*snap.parts.add(p) };
+    for (p, pe) in unsafe { sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) }
+        .iter()
+        .enumerate()
+    {
         if pe.part_gen == 0 || pe.base_granule_idx >= snap.all_lo {
             continue;
         }

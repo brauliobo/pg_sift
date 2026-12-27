@@ -864,8 +864,7 @@ pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
             let mut one = 1i32;
             unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one) };
         }
-        for i in 0..n {
-            let blk = unsafe { *created.add(i) };
+        for &blk in unsafe { sift_pg_base::guard::opt_slice(created, n) } {
             let mut one = 1i32;
             unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one) };
         }

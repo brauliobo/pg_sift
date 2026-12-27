@@ -652,8 +652,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> 
     let n = p.n.max(0) as usize;
     let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
     let raw = p.s.cast::<CScopeSlotFull>();
-    for i in 0..n {
-        let s = unsafe { &*raw.add(i) };
+    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(raw, n) }
+        .iter()
+        .enumerate()
+    {
         slots.push(CPartRunSlot {
             part_gen: s.part_gen,
             slot_idx: i as u32,

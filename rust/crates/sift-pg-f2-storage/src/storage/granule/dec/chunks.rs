@@ -490,9 +490,10 @@ pub(crate) fn chunk_ints_sel_impl(
         let dst = unsafe { slice::from_raw_parts_mut(out, count) };
         return cc.decode_sel(idxs, dst);
     }
-    for i in 0..m as usize {
-        // SAFETY: `idx` and `out` have `m` elements.
-        let ix = unsafe { *idx.add(i) };
+    for (i, &ix) in unsafe { sift_pg_base::guard::opt_slice(idx, m as usize) }
+        .iter()
+        .enumerate()
+    {
         values_hold(c, ix as i64, ix as i64 + 1)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         chunk_ints_impl(c, ix as c_int, ix as c_int + 1, unsafe { out.add(i) })?;
@@ -634,9 +635,10 @@ pub(crate) fn chunk_f8_sel_impl(
         // SAFETY: `sift_rs_frames_f8_sel` is a pure Rust FFI function.
         unsafe { sift_rs_frames_f8_sel(c, idx, m, out) },
         _ => {
-            for i in 0..m as usize {
-                // SAFETY: `idx` and `out` have `m` elements.
-                let ix = unsafe { *idx.add(i) };
+            for (i, &ix) in unsafe { sift_pg_base::guard::opt_slice(idx, m as usize) }
+                .iter()
+                .enumerate()
+            {
                 values_hold(c, ix as i64, ix as i64 + 1)?;
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 chunk_f8_impl(c, ix as c_int, ix as c_int + 1, unsafe { out.add(i) })?;

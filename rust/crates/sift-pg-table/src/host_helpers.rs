@@ -61,12 +61,8 @@ pub unsafe fn host_strdup_bytes(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_cha
     if p.is_null() {
         return ptr::null_mut();
     }
-    if !bytes.is_empty() {
-        // SAFETY: `p` has `bytes.len() + 1` writable bytes, disjoint from `bytes`.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
-    }
-    // SAFETY: index `bytes.len()` is within allocated capacity.
-    unsafe { *p.add(bytes.len()) = 0 };
+    // SAFETY: the allocation includes space for a trailing NUL.
+    unsafe { sift_pg_base::guard::write_cstr(p, bytes) };
     p.cast::<c_char>()
 }
 

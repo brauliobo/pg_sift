@@ -354,9 +354,7 @@ fn run_sweep_walk(rel: *mut c_void) -> Result<SweepPass, SiftError> {
     unsafe { sift_f2_pg_phase_visit(9) };
     let mut slab_vals: Vec<SiftFsmSlab> = Vec::with_capacity(slabs.n as usize);
     if !slabs.slab.is_null() {
-        for i in 0..slabs.n as usize {
-            // SAFETY: `slabs.slab[i]` points to a valid `SiftFsmSlab` until `sift_fsm_dir_free`.
-            let sp = unsafe { *slabs.slab.add(i) };
+        for &sp in unsafe { sift_pg_base::guard::opt_slice(slabs.slab, slabs.n as usize) } {
             if !sp.is_null() {
                 // SAFETY: valid slab descriptor.
                 slab_vals.push(unsafe { *sp });

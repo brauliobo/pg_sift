@@ -207,7 +207,7 @@ pub unsafe fn f2t_dir_rows(rel: *mut c_void, p: *const CSiftPart) -> *mut u16 {
                     false,
                 )
                 .cast::<u16>();
-                ptr::copy_nonoverlapping(rows.as_ptr(), mem, rows.len());
+                sift_pg_base::guard::write_slice(mem, rows.as_ref());
                 *out = mem;
                 Ok(())
             })

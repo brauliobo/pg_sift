@@ -516,8 +516,7 @@ fn explain_grouping_res(
         return explain_text(es, "Grouping Sets", &txt);
     }
     let _ = super::ca_call(20, 0, 0, es, c"Grouping Sets".as_ptr().cast_mut().cast())?;
-    for i in 0..nsets {
-        let mask = unsafe { *spec.set_mask.add(i) };
+    for &mask in unsafe { opt_slice(spec.set_mask, nsets) } {
         let mut set = ptr::null_mut();
         for j in 0..nk {
             if (mask & (1u32 << j)) != 0 {
@@ -650,9 +649,7 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
         let oid0 = unsafe { spec_part_oid(spec, 0) };
         let tbl0 = unsafe { spec_part_is_table(spec, 0) };
         let mut names = Vec::new();
-        for j in 0..(spec.naggs.max(0) as usize) {
-            // SAFETY: `spec.agg` covers `naggs`.
-            let agg = unsafe { &*spec.agg.add(j) };
+        for agg in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
             if agg.kind == SAGG_COUNT_ROWS {
                 if let Some(name) = explain_col_name(oid0, tbl0, &agg.arg, false)? {
                     names.push(name);

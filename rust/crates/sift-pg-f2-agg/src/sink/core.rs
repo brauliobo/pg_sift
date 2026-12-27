@@ -168,9 +168,10 @@ unsafe fn pull_vectors(p: *mut c_void) {
     // SAFETY: reads `mbits`.
     let mbits_arr = unsafe { pull_field::<*mut *mut u64>(p, OFF_MBITS) };
 
-    for i in 0..spec.ncols.max(0) as usize {
-        // SAFETY: `i < spec.ncols`.
-        let cs = unsafe { *spec.col.add(i) };
+    for (i, &cs) in unsafe { sift_pg_base::guard::opt_slice(spec.col, spec.ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: reads cell width for `cs.vec_type`.
         let es = crate::sink::slice::vec_cell_size(cs.vec_type);
         // SAFETY: allocates aligned vector data and valid bitmap in `cx`.

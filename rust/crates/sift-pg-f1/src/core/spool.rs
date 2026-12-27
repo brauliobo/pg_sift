@@ -321,9 +321,7 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
     cr.run = run;
     cr.nrun = nrun;
     let mut nfile = 0usize;
-    for i in 0..(nrun as usize) {
-        // SAFETY: `i < nrun`.
-        let ri = unsafe { &*run.add(i) };
+    for ri in unsafe { sift_pg_base::guard::opt_slice(run, nrun as usize) } {
         if !ri.file.is_null() && ri.n > 0 {
             nfile += 1;
         }
@@ -344,9 +342,10 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
     };
     cr.seq = ecur_order(cr);
     let mut fidx = 0usize;
-    for i in 0..(nrun as usize) {
-        // SAFETY: `i < nrun`.
-        let ri = unsafe { &*run.add(i) };
+    for (i, ri) in unsafe { sift_pg_base::guard::opt_slice(run, nrun as usize) }
+        .iter()
+        .enumerate()
+    {
         if ri.n == 0 {
             continue;
         }

@@ -418,9 +418,7 @@ pub(crate) unsafe fn sift_cdi_point_pred(rel: *mut c_void, s: *const c_void) -> 
     if !is_integer_leaf(col_def) {
         return ptr::null();
     }
-    for i in 0..info.npreds.max(0) as usize {
-        // SAFETY: `info.preds` has `info.npreds` elements.
-        let p = unsafe { &*info.preds.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) } {
         if p.col == leaf && p.op == COLOP_EQ_I32 && p.nvals == 1 && !p.vals.is_null() {
             // SAFETY: `p.vals[0]` exists when `nvals == 1`.
             let v0 = unsafe { &*p.vals };

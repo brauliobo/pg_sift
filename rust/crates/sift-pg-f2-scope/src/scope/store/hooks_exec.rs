@@ -355,10 +355,7 @@ fn alloc_dim_str_items(items: &[(Vec<u8>, u64)]) -> Result<Vec<CSiftDimStrItem>,
     let mut tmp = Vec::with_capacity(items.len());
     for (s, f) in items {
         let buf = host_palloc(s.len() + 1, false)? as *mut u8;
-        if !s.is_empty() {
-            // SAFETY: `buf` has `s.len() + 1` writable bytes.
-            unsafe { ptr::copy_nonoverlapping(s.as_ptr(), buf, s.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(buf, s.as_ref()) };
         // SAFETY: NUL-terminate string buffer.
         unsafe { *buf.add(s.len()) = 0 };
         tmp.push(CSiftDimStrItem {

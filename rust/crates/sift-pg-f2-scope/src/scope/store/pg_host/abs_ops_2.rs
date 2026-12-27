@@ -482,8 +482,10 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
         };
         (count as usize).max(1)
     ];
-    for q in 0..count as usize {
-        let tid = unsafe { *want_tids.add(q) };
+    for (q, &tid) in unsafe { sift_pg_base::guard::opt_slice(want_tids, count as usize) }
+        .iter()
+        .enumerate()
+    {
         let blk = (tid >> 16) as u32;
         refs[q].ctid_hi = (blk >> 16) as u16;
         refs[q].ctid_lo = blk as u16;

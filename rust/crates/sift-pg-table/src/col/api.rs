@@ -450,7 +450,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             // SAFETY: destination buffers have exact lengths allocated above.
             unsafe {
                 ptr::copy_nonoverlapping(child_off.as_ptr(), c_off, n + 1);
-                ptr::copy_nonoverlapping(children.as_ptr(), c_ch, children.len());
+                sift_pg_base::guard::write_slice(c_ch, children.as_ref());
             }
             sr.child_off = c_off;
             sr.children = c_ch;

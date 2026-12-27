@@ -115,7 +115,8 @@ use crate::host::sift_granule_state_digest_finish;
 use crate::host::sift_rowbuf_rows;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
-use core::ptr;
+use core::{ptr, slice};
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::SIFT_COLT_BYTEA;
@@ -684,16 +685,17 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
             if ctx.elem_span_set && ctx.elem_new_cnt != ctx.elem_old_cnt {
                 let delta = i64::from(ctx.elem_new_cnt) - i64::from(ctx.elem_old_cnt);
                 let es = *(*rb).estart.add(ctx.elem_pcol as usize);
-                for i in (u32::from(ctx.row) + 1)..=nrows {
-                    let cur = i64::from(*es.add(i as usize));
-                    *es.add(i as usize) = (cur + delta) as u32;
+                let offsets = slice::from_raw_parts_mut(es, nrows as usize + 1);
+                for offset in &mut offsets[ctx.row as usize + 1..] {
+                    *offset = (i64::from(*offset) + delta) as u32;
                 }
-                *(*rb).nelem.add(ctx.elem_pcol as usize) = *es.add(nrows as usize);
+                *(*rb).nelem.add(ctx.elem_pcol as usize) = offsets[nrows as usize];
             }
         }
-        for leaf in 0..(*rb).ncols {
-            let li = leaf as usize;
-            if !*want.add(li) {
+        let wanted = opt_slice(want, (*rb).ncols.max(0) as usize);
+        for (li, &needed) in wanted.iter().enumerate() {
+            let leaf = li as c_int;
+            if !needed {
                 continue;
             }
             let attnum = f2_delta_attnum(store, leaf);
@@ -753,11 +755,15 @@ unsafe fn selected_rows(
         let n = (*rb).n;
         let selected =
             host_alloc_bytes((n.max(1) as usize) * size_of::<bool>(), false).cast::<bool>();
-        for r in 0..n {
+        let rows =
+            slice::from_raw_parts_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize);
+        for (r, dst) in rows.iter_mut().enumerate() {
             if *unknown {
                 break;
             }
-            *selected.add(r as usize) = sift_derived_predicate_pass(p, base, rb, r, unknown);
+            dst.write(sift_derived_predicate_pass(
+                p, base, rb, r as c_int, unknown,
+            ));
         }
         selected
     }
@@ -854,6 +860,9 @@ unsafe fn encode_dictionaries(
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let store = (*(*input).base).store;
+        let ncols = (*store).ncols.max(0) as usize;
+        let dictionaries = opt_slice(dicts, ncols);
+        let passthrough = opt_slice(passthrough, ncols);
         let mut leaf = -1;
         loop {
             leaf = bms_next_member((*spec).dict_leaves, leaf);
@@ -861,6 +870,8 @@ unsafe fn encode_dictionaries(
                 break;
             }
             let ul = leaf as usize;
+            let dict = dictionaries[ul];
+            let pass = !passthrough.is_empty() && passthrough[ul];
             let col = cols.add(ul);
             let eoff = if (*col).group1 != 0 {
                 (*cols.add(((*col).group1 - 1) as usize)).eoff
@@ -886,7 +897,7 @@ unsafe fn encode_dictionaries(
                         ptr::null()
                     },
                     strip,
-                    *dicts.add(ul),
+                    dict,
                 ) {
                     return false;
                 }
@@ -897,15 +908,13 @@ unsafe fn encode_dictionaries(
             } else {
                 leaf
             };
-            if !passthrough.is_null() && *passthrough.add(ul) {
-                if try_passthrough_dcode(view, phys, *dicts.add(ul), col, n) {
-                    continue;
-                }
+            if pass && try_passthrough_dcode(view, phys, dict, col, n) {
+                continue;
             }
-            if (*dicts.add(ul)).is_null() {
+            if (dict).is_null() {
                 return false;
             }
-            if (*col).s.is_null() && n > 0 && !passthrough.is_null() && *passthrough.add(ul) {
+            if (*col).s.is_null() && n > 0 && pass {
                 let nu = n as usize;
                 let sv = host_alloc_bytes(nu * size_of::<CStrCell>(), false).cast::<CStrCell>();
                 let sp = host_alloc_bytes(nu * size_of::<*const c_char>(), false)
@@ -916,18 +925,21 @@ unsafe fn encode_dictionaries(
                 (*col).slen = sl;
                 (*col).isnull = nv;
                 sift_granule_strs_range(view, phys, 0, n, sv);
-                for r in 0..nu {
-                    let sc = &*sv.add(r);
-                    *sp.add(r) = sc.p;
-                    *sl.add(r) = sc.len;
-                    *nv.add(r) = sc.isnull;
+                let strings =
+                    slice::from_raw_parts_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);
+                let lengths = slice::from_raw_parts_mut(sl.cast::<MaybeUninit<u32>>(), nu);
+                let nulls = slice::from_raw_parts_mut(nv.cast::<MaybeUninit<bool>>(), nu);
+                for (r, sc) in slice::from_raw_parts(sv, nu).iter().enumerate() {
+                    strings[r].write(sc.p);
+                    lengths[r].write(sc.len);
+                    nulls[r].write(sc.isnull);
                 }
             }
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.dict_reverse_lookups += 1;
             }
-            let dc = sift_hybrid_encode_col_dcodes(*dicts.add(ul), col, n);
+            let dc = sift_hybrid_encode_col_dcodes(dict, col, n);
             (*col).dcode = dc;
             if dc.is_null() {
                 return false;

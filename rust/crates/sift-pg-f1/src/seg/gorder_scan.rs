@@ -604,9 +604,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_keys(
         let mut memo: Box<SiftCGOrdBufC> = Box::new(unsafe { core::mem::zeroed() });
         memo.at = u32::MAX;
         let mut acc: Vec<u64> = Vec::with_capacity(limit.min(nkeys.max(16)) as usize);
-        for k in 0..(nkeys as usize) {
-            // SAFETY: `keys.add` is valid and within bounds per caller contract.
-            let key = unsafe { *keys.add(k) };
+        for &key in unsafe { sift_pg_base::guard::opt_slice(keys, nkeys as usize) } {
             let mut a = 0u32;
             let mut b = 0u32;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `gorder_span`.

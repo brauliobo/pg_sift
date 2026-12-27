@@ -256,8 +256,10 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
     let mut ranges = [CByteRange::default(); SLOT_BATCH_MAX_GRANS];
     let mut n = 0u32;
     Phase::ReadHeaders.visit();
-    for i in 0..avail as usize {
-        let di = unsafe { &*dir.add(i) };
+    for (i, di) in unsafe { sift_pg_base::guard::opt_slice(dir, avail as usize) }
+        .iter()
+        .enumerate()
+    {
         doffs[i] = di.data_off;
         dlens[i] = di.data_len;
         fits[i] = unsafe { sift_pg_w5a_part_granule_fits(s.part, gs, di) };

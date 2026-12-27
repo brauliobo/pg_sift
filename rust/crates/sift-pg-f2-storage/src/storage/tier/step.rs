@@ -271,16 +271,17 @@ fn ttl_commit(
     let _rg = RelExclGuard(s.rel, locked_rel);
     let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
     let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
-    for i in 0..plan.nmark.max(0) as usize {
-        let g = unsafe { *plan.mark_gens.add(i) };
+    for &g in unsafe { sift_pg_base::guard::opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) }
+    {
         if let Some(&d) = by_gen.get(&g) {
             let mut copy = *d;
             copy.ext_flags |= SIFT_PART_EXT_EXPIRED;
             upd.push(copy);
         }
     }
-    for i in 0..plan.nunmark.max(0) as usize {
-        let g = unsafe { *plan.unmark_gens.add(i) };
+    for &g in
+        unsafe { sift_pg_base::guard::opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) }
+    {
         if let Some(&d) = by_gen.get(&g) {
             let mut copy = *d;
             copy.ext_flags &= !SIFT_PART_EXT_EXPIRED;

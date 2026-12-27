@@ -152,7 +152,7 @@ fn parse_pred_rs(
     } else {
         let bytes = vals_vec.len() * size_of::<SiftColValueC>();
         let dst = unsafe { host_alloc(mcxt, bytes, 8, false) }.cast::<SiftColValueC>();
-        unsafe { ptr::copy_nonoverlapping(vals_vec.as_ptr(), dst, vals_vec.len()) };
+        unsafe { sift_pg_base::guard::write_slice(dst, vals_vec.as_ref()) };
         (dst.cast_const(), vals_vec.len() as c_int)
     };
     Ok(SiftColPredC {

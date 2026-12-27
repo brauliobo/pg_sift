@@ -219,9 +219,7 @@ pub unsafe fn sift_rs_preagg_contrib_serialize(
     // SAFETY: active PG MemoryContext; `out_data` and `out_len` are writable.
     unsafe {
         let dst = host_alloc_bytes(raw.len().max(1), false);
-        if !raw.is_empty() {
-            ptr::copy_nonoverlapping(raw.as_ptr(), dst, raw.len());
-        }
+        sift_pg_base::guard::write_slice(dst, raw.as_ref());
         *out_data = dst.cast::<c_void>();
         *out_len = raw.len() as u64;
     }

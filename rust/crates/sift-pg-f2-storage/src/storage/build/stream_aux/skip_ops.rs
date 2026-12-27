@@ -340,9 +340,10 @@ pub(super) fn stream_skip_add_impl(
     let stream_cap = 65536u64
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         .max((unsafe { w.gdata_bytes() } + (1u64 << 20)) * SIFT_AUX_SKIP_COMP_PERMILLE / 1000);
-    for c in 0..f.ncols as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let col = unsafe { &*gcols.add(c) };
+    for (c, col) in unsafe { sift_pg_base::guard::opt_slice(gcols, f.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         let dict = if !shared.is_null() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *(*shared).dicts.add(c) }

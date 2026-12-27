@@ -619,7 +619,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(
             if n > 0 {
                 let mut ptr_out: *mut CUnit = ptr::null_mut();
                 status_ok(r3_rank_par_units_grow(r.par, 0, n, &raw mut ptr_out, err))?;
-                ptr::copy_nonoverlapping(collected.as_ptr(), ptr_out, collected.len());
+                sift_pg_base::guard::write_slice(ptr_out, collected.as_ref());
                 r.unit_ptr = ptr_out;
             } else {
                 r.unit_ptr = ptr::null_mut();

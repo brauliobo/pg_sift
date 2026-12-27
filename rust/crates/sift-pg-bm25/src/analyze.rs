@@ -690,7 +690,7 @@ pub unsafe extern "C" fn sift_rs_term_encode_field(
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     let enc = term_encode_field_lim(field as u8, w, utf8, lim);
     // SAFETY: `dst` holds at least `SIFT_MAX_TERM_BYTES` writable bytes and `enc.len() <= lim`.
-    unsafe { ptr::copy_nonoverlapping(enc.as_ptr(), dst.cast::<u8>(), enc.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };
     enc.len() as c_int
 }
 

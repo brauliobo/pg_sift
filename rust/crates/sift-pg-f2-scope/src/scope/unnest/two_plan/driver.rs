@@ -661,16 +661,18 @@ pub(crate) unsafe fn ts_scan_driver(
         u.two_cov = cov;
         u.cov_date_col = -1;
         let mut need_date = false;
-        for i in 0..(cr.nentries.max(0) as usize) {
-            let e = unsafe { &*cr.entries.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(cr.entries, cr.nentries.max(0) as usize) }
+        {
             if !e.whole_granule && e.nmonths > 0 {
                 need_date = true;
                 break;
             }
         }
         if need_date {
-            for i in 0..(u.ncols as usize) {
-                let c = unsafe { &*u.cols.add(i) };
+            for (i, c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+                .iter()
+                .enumerate()
+            {
                 if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
                     u.cov_date_col = i as c_int;
                     break;

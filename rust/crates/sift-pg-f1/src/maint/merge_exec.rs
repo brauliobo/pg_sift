@@ -332,8 +332,7 @@ pub(crate) fn merge_segments_rs(
         let (d_segs, d_n) = (dc.p[1].cast::<SiftSegEntry>(), dc.i[0] as c_int);
         let mut largest = 0u64;
         let mut nimm: c_int = 0;
-        for i in 0..(d_n.max(0) as usize) {
-            let e = unsafe { *d_segs.add(i) };
+        for &e in unsafe { sift_pg_base::guard::opt_slice(d_segs, d_n.max(0) as usize) } {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 o.index_rows += e.ndocs;
                 largest = largest.max(e.ndocs);

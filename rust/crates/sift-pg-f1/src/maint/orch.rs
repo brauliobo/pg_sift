@@ -254,8 +254,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
     let mut hi = vec![0i64; nu.max(1)];
     let (mut bytes, mut rows) = (0u64, 0u64);
     let mut ch = true;
-    for i in 0..nu {
-        let e = unsafe { &*sel.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(sel, nu) }
+        .iter()
+        .enumerate()
+    {
         if (e.flags & SIFT_SEG_DIRTY) != 0 {
             ch = false;
             break;
@@ -299,8 +301,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     due_out: *mut bool,
 ) -> Result<(), SiftError> {
     let mut due = false;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind != SIFT_SEG_WBUF_OPEN {
             continue;
         }
@@ -337,8 +338,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
 ) -> Result<(), SiftError> {
     let nu = n.max(0) as usize;
     let mut bytes = 0u64;
-    for i in 0..nu {
-        let e = unsafe { &*sel.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(sel, nu) } {
         if (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0 {
             unsafe { *out_apart = false };
             return Ok(());
@@ -401,8 +401,10 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
     let mut bytes: Vec<u64> = Vec::with_capacity(nu);
     let mut idx: Vec<c_int> = Vec::with_capacity(nu);
-    for i in 0..nu {
-        let e = unsafe { &*segs.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nu) }
+        .iter()
+        .enumerate()
+    {
         if e.kind != SIFT_SEG_IMMUTABLE
             || (e.flags & SIFT_SEG_SCOPE) != 0
             || (e.flags & SIFT_SEG_BYKEY) == 0
@@ -471,8 +473,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 ) -> bool {
     let vr = unsafe { &mut *v };
     let n = vr.n.max(0) as usize;
-    for k in 0..(nrec.max(0) as usize) {
-        let pk = unsafe { &*parts.add(k) };
+    for pk in unsafe { sift_pg_base::guard::opt_slice(parts, nrec.max(0) as usize) } {
         let mut sized = false;
         for e in pk.first..(pk.first + pk.n) {
             sized |= unsafe { sift_rs_maint_is_partition(entries.add(e as usize)) };
@@ -566,8 +567,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_merge_par_plan(
 ) -> bool {
     let mut b = 0u64;
     let mut rw = 0u64;
-    for i in 0..(n.max(0) as usize) {
-        let e = unsafe { &*sel.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(sel, n.max(0) as usize) } {
         b += e.bytes;
         rw += e.ndocs;
     }
@@ -619,8 +619,10 @@ pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     let vr = unsafe { &*v };
     let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
     let mut stale = false;
-    for i in 0..(vr.n.max(0) as usize) {
-        let e = unsafe { &*vr.imm.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(vr.imm, vr.n.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let seg = unsafe { *vr.seg.add(i) };
         rows += e.ndocs;
         let nsb = u64::from(unsafe { (*seg).nsb });

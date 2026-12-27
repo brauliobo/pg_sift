@@ -134,50 +134,32 @@ unsafe extern "C" {
 #[inline]
 pub fn pg_tag_code(tag: usize) -> u64 {
     // SAFETY: Both symbols describe the same immutable, tag-indexed host array.
-    unsafe {
-        if tag < sift_pg_tag_count {
-            let code = *sift_pg_tag_codes.add(tag);
-            if code != 0 {
-                return u64::from(code);
-            }
-        }
-    }
-    99
+    let codes = unsafe { core::slice::from_raw_parts(sift_pg_tag_codes, sift_pg_tag_count) };
+    codes
+        .get(tag)
+        .copied()
+        .filter(|&code| code != 0)
+        .map_or(99, u64::from)
 }
 
 #[inline]
 pub fn pg_ap_field(id: u16) -> ApField {
-    let index = usize::from(id);
     // SAFETY: the immutable host table and length come from the same C array.
-    unsafe {
-        if index < sift_ap_layout.nfields {
-            *sift_ap_layout.fields.add(index)
-        } else {
-            ApField::element(0, false)
-        }
-    }
+    let fields =
+        unsafe { core::slice::from_raw_parts(sift_ap_layout.fields, sift_ap_layout.nfields) };
+    fields
+        .get(usize::from(id))
+        .copied()
+        .unwrap_or(ApField::element(0, false))
 }
 
 #[inline]
 pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
-    let index = tag as usize;
     // SAFETY: the host supplies one three-byte entry per tag up to ntags.
-    unsafe {
-        let [ast, plan, path] = if index < sift_ap_layout.ntags {
-            *sift_ap_layout.tags.add(index)
-        } else {
-            [0; 3]
-        };
-        [
-            if ast == 0 {
-                sift_ap_layout.invalid
-            } else {
-                ast
-            },
-            plan,
-            path,
-        ]
-    }
+    let layout = unsafe { &sift_ap_layout };
+    let tags = unsafe { core::slice::from_raw_parts(layout.tags, layout.ntags) };
+    let [ast, plan, path] = tags.get(tag as usize).copied().unwrap_or_default();
+    [if ast == 0 { layout.invalid } else { ast }, plan, path]
 }
 
 impl ApField {

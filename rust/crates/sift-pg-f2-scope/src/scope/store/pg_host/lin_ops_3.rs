@@ -262,8 +262,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     let mut cb = 0i32;
     let mut cext: *mut CSiftExtent = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_part_blocks(cp, &mut cb, &mut cext, err) });
-    for k in 0..cb.max(0) as usize {
-        let e = unsafe { *cext.add(k) };
+    for &e in unsafe { sift_pg_base::guard::opt_slice(cext, cb.max(0) as usize) } {
         let st3 =
             unsafe { super::part_manifest::sift_pg_w6a_ext_vec_add(vec, e.start, e.nblocks, err) };
         if st3 != SiftStatus::Ok {

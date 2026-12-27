@@ -193,8 +193,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             };
             pg_call(236, &mut info)?;
             let idxs = info.p2.cast::<*mut c_void>();
-            for i in 0..info.b as usize {
-                let idx = unsafe { *idxs.add(i) };
+            for &idx in unsafe { sift_pg_base::guard::opt_slice(idxs, info.b as usize) } {
                 if unsafe { sift_stage_has_pending(idx) } {
                     host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(idx, eb) })?;
                 }

@@ -197,8 +197,10 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
     }
     let mut idx: Vec<usize> = Vec::with_capacity(n);
     let mut total_u: usize = 0;
-    for i in 0..n {
-        let imm = unsafe { &*vr.imm.add(i) };
+    for (i, imm) in unsafe { sift_pg_base::guard::opt_slice(vr.imm, n) }
+        .iter()
+        .enumerate()
+    {
         let seg = unsafe { *vr.seg.add(i) };
         total_u += unsafe { (*seg).nsb as usize };
         let is_cand = (imm.flags & SIFT_SEG_UNIT) == 0
@@ -365,8 +367,10 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     let mut all = cur_pass != 0 && PASS_ALL.load(Ordering::Relaxed);
     let mut newest = vec![0u64; np];
     let mut work = vec![false; np];
-    for i in 0..n {
-        let imm = unsafe { &*vr.imm.add(i) };
+    for (i, imm) in unsafe { sift_pg_base::guard::opt_slice(vr.imm, n) }
+        .iter()
+        .enumerate()
+    {
         let d = (imm.flags & SIFT_SEG_DIRTY) != 0 || unsafe { *vr.stale.add(i) };
         if cur_pass == 0 {
             pass = pass.max(imm.seg_gen);
@@ -414,8 +418,10 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     } else {
         i64::MAX
     };
-    for i in 0..n {
-        let imm = unsafe { &*vr.imm.add(i) };
+    for (i, imm) in unsafe { sift_pg_base::guard::opt_slice(vr.imm, n) }
+        .iter()
+        .enumerate()
+    {
         let pi = unsafe { *vr.part.add(i) };
         let own = pi == at as c_int;
         let ov = pi < 0;
@@ -551,8 +557,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_all_part(
     let mut sg: Vec<u64> = (0..nu).map(|i| unsafe { (*sel.add(i)).seg_gen }).collect();
     sg.sort_unstable();
     let mut found = 0usize;
-    for k in 0..(np.max(0) as usize) {
-        let pk = unsafe { &*parts.add(k) };
+    for pk in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
         for e in pk.first..(pk.first + pk.n) {
             let g = unsafe { (*ents.add(e as usize)).seg_gen };
             if sg.binary_search(&g).is_ok() {
@@ -601,8 +606,10 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     let mut cut = keyed && part_kb > 0;
     let mut paced = false;
 
-    for i in 0..n {
-        let imm = unsafe { &*vr.imm.add(i) };
+    for (i, imm) in unsafe { sift_pg_base::guard::opt_slice(vr.imm, n) }
+        .iter()
+        .enumerate()
+    {
         let seg = unsafe { *vr.seg.add(i) };
         let nsb = unsafe { (*seg).nsb };
         let stale_i = unsafe { *vr.stale.add(i) };

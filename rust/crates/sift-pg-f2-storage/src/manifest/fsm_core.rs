@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_and_cut(
             }
             // SAFETY: `out_ext` has capacity `out_cap >= pieces.len()`.
             unsafe {
-                ptr::copy_nonoverlapping(pieces.as_ptr(), out_ext, pieces.len());
+                sift_pg_base::guard::write_slice(out_ext, pieces.as_ref());
             }
         }
         Ok(())

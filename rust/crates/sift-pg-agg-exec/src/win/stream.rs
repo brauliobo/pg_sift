@@ -84,9 +84,10 @@ pub unsafe fn default_of(w: &CSiftWindowExec, fn_spec: &CSiftWinFuncSpec, row: *
 
 unsafe fn resolve_lead(w: &CSiftWindowExec, row: *mut u8, idx: u64) {
     let nfuncs = w.spec.n_funcs as usize;
-    for f in 0..nfuncs {
-        // SAFETY: `f < nfuncs`.
-        let fn_spec = unsafe { &*w.spec.funcs.add(f) };
+    for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+        .iter()
+        .enumerate()
+    {
         if fn_spec.kind != SWIN_LEAD {
             continue;
         }
@@ -354,9 +355,10 @@ pub unsafe fn replay_spill(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sif
         if !st.is_ok() {
             return st;
         }
-        for f in 0..nfuncs {
-            // SAFETY: `f < nfuncs`.
-            let fn_spec = unsafe { &*w.spec.funcs.add(f) };
+        for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+            .iter()
+            .enumerate()
+        {
             if is_range_func(fn_spec) {
                 // SAFETY: `range_val` / `range_nulls` have `nfuncs` entries.
                 unsafe { set_res(w, w.replay, f, *w.range_val.add(f), *w.range_nulls.add(f)) };
@@ -383,9 +385,10 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         return SiftStatus::Ok;
     }
     let nfuncs = w.spec.n_funcs as usize;
-    for f in 0..nfuncs {
-        // SAFETY: `f < nfuncs`.
-        let fn_spec = unsafe { &*w.spec.funcs.add(f) };
+    for (f, fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+        .iter()
+        .enumerate()
+    {
         if is_range_func(fn_spec) {
             let mut val = CSiftWinVal::default();
             // SAFETY: `w`, `f`, `err` are valid.
@@ -522,9 +525,10 @@ pub unsafe fn close_partition(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> 
         if !w.part_finalized {
             if w.has_rows_frame {
                 let nfuncs = w.spec.n_funcs as usize;
-                for f in 0..nfuncs {
-                    // SAFETY: `f < nfuncs`.
-                    let fn_spec = unsafe { *w.spec.funcs.add(f) };
+                for (f, &fn_spec) in unsafe { sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs) }
+                    .iter()
+                    .enumerate()
+                {
                     if fn_spec.rows_frame && fn_spec.frame_end > 0 {
                         let from = w.n_recv.saturating_sub(fn_spec.frame_end as u64);
                         for t in from..w.n_recv {

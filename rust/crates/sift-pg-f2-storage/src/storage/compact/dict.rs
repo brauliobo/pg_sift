@@ -188,7 +188,7 @@ unsafe fn merge_column(
     }
     // SAFETY: copies merged dictionary arrays.
     unsafe {
-        ptr::copy_nonoverlapping(out_off.as_ptr(), p_off, out_off.len());
+        sift_pg_base::guard::write_slice(p_off, out_off.as_ref());
         if !out_bytes.is_empty() {
             ptr::copy_nonoverlapping(
                 out_bytes.as_ptr().cast::<c_char>(),
@@ -459,9 +459,10 @@ pub unsafe fn sift_dict_merge_finish(
     let rbr = unsafe { &*rb.cast::<CSiftRowBuf>() };
     let rb_i = rbr.i.cast::<*const i64>();
     let rb_null = rbr.isnull.cast::<*const bool>();
-    for c in 0..(mr.ncols.max(0) as usize) {
-        // SAFETY: `c < mr.ncols`.
-        let d = unsafe { &*mr.dict.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(mr.dict, mr.ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if d.n == 0 {
             continue;
         }

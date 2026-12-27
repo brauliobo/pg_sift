@@ -595,8 +595,10 @@ pub unsafe fn vm_io_try(
                     let odd = io.p1.cast::<u64>();
                     let words = unsafe { pg.add(24).cast::<u64>() };
                     const EVEN_MASK: u64 = 0x5555_5555_5555_5555;
-                    for w in 0..1021usize {
-                        let wd = unsafe { *words.add(w) };
+                    for (w, &wd) in unsafe { sift_pg_base::guard::opt_slice(words, 1021usize) }
+                        .iter()
+                        .enumerate()
+                    {
                         unsafe {
                             *even.add(w) = wd & EVEN_MASK;
                             *odd.add(w) = (wd >> 1) & EVEN_MASK;

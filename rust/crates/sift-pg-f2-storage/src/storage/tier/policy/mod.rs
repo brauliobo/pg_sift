@@ -367,9 +367,7 @@ fn dup_opt_cstr(cx: *mut c_void, src: *const c_char) -> Result<*mut c_char, Sift
     }
     let bytes = unsafe { CStr::from_ptr(src) }.to_bytes();
     let dst = pg_alloc_in(cx, bytes.len() + 1, true)?;
-    if !bytes.is_empty() {
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, bytes.as_ref()) };
     Ok(dst.cast())
 }
 

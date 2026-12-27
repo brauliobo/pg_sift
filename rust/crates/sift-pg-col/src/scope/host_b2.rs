@@ -226,8 +226,7 @@ pub unsafe extern "C" fn sift_cpg_sj_op(
             let seg_arr = segs.cast::<crate::host::types::agg::SiftSegEntry>();
             let (mut paid, mut rows, mut entries, mut ecol, mut stored) =
                 (0u64, 0u64, 0u64, 0.0f64, false);
-            for i in 0..nsegs as usize {
-                let s = unsafe { &*seg_arr.add(i) };
+            for s in unsafe { sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) } {
                 if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
                     rows += s.ndocs;
                     stored = true;

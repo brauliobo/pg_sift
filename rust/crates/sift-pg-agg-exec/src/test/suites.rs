@@ -311,7 +311,7 @@ pub fn run_ht_text_groups(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResu
                 let dst = (&mut v as *mut CSiftStrView)
                     .cast::<u8>()
                     .add(core::mem::offset_of!(CSiftStrView, prefix));
-                ptr::copy_nonoverlapping(b.as_ptr(), dst, b.len());
+                sift_pg_base::guard::write_slice(dst, b.as_ref());
             }
         } else {
             v.prefix.copy_from_slice(&b[..4]);

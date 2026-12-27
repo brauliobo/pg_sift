@@ -106,9 +106,10 @@ pub unsafe extern "C" fn sift_par_word_shape(
     sh.nk = nkeys;
 
     let mut strs = 0u32;
-    for i in 0..(nkeys as usize) {
-        // SAFETY: `sp.key` covers `nkeys` entries.
-        let c = unsafe { &*sp.key.add(i) };
+    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(sp.key, nkeys as usize) }
+        .iter()
+        .enumerate()
+    {
         if !plain_col(c, via) {
             return false;
         }
@@ -126,9 +127,10 @@ pub unsafe extern "C" fn sift_par_word_shape(
         unsafe { sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) }
             as i32;
     let mut nsum = 0i32;
-    for j in 0..(naggs as usize) {
-        // SAFETY: `sp.agg` covers `naggs` entries.
-        let a = unsafe { &*sp.agg.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
         if a.fclause != 0 || a.nxcols != 0 {

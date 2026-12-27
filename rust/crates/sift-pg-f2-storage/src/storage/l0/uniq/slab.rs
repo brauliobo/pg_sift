@@ -144,9 +144,7 @@ fn tab_to_bloom(f: &mut SlabFilter) {
 }
 
 fn rehash_tab(f: &mut SlabFilter, mut put: impl FnMut(u64)) {
-    for i in 0..f.nslots as usize {
-        // SAFETY: `i < f.nslots` within `f.tab`.
-        let v = unsafe { *f.tab.add(i) };
+    for &v in unsafe { sift_pg_base::guard::opt_slice(f.tab, f.nslots as usize) } {
         if v != 0 {
             put(v);
         }

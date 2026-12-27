@@ -369,7 +369,7 @@ fn raw_take_pod<T: Copy>(c: &mut WireCurC, dst: &mut T) -> bool {
     };
     // SAFETY: `sl.len() == size_of::<T>()`.
     unsafe {
-        ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(dst).cast::<u8>(), sl.len());
+        sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref());
     }
     true
 }

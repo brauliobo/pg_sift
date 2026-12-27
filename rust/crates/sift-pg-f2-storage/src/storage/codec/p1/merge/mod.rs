@@ -171,9 +171,11 @@ fn merge_from_local(
             m.dict_overflow = m.dict_acc.dict_overflow;
         }
         if cs.kind == (SIFT_CELL_STR as u8) {
-            for i in 0..cs.nsamples as usize {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let len = unsafe { *cs.str_samp_len.add(i) };
+            for (i, &len) in
+                unsafe { sift_pg_base::guard::opt_slice(cs.str_samp_len, cs.nsamples as usize) }
+                    .iter()
+                    .enumerate()
+            {
                 if m.str_p.len() >= str_cap
                     || m.str_bytes + (len as u64) > SIFT_P1_STR_SAMPLE_BYTES as u64
                 {
@@ -346,9 +348,10 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
     let slots = scope_alloc((cap as usize) * 4, false)?.cast::<i32>();
     // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
     unsafe { ptr::write_bytes(slots.cast::<u8>(), 0xFF, (cap as usize) * 4) };
-    for i in 0..d.n as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sp = unsafe { *d.p.add(i) };
+    for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(d.p, d.n as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let sl = unsafe { *d.len.add(i) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

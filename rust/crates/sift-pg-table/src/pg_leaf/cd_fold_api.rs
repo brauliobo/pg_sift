@@ -190,8 +190,10 @@ pub unsafe fn cd_fold_due(
 
 pub unsafe fn cd_fill_density_in(parts_p: *const c_void, np: c_int, out: *mut CPartDensityIn) {
     let parts = parts_p.cast::<CSiftPartDesc>();
-    for i in 0..np.max(0) as usize {
-        let p = unsafe { &*parts.add(i) };
+    for (i, p) in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         unsafe {
             *out.add(i) = CPartDensityIn {
                 part_gen: p.part_gen,

@@ -541,8 +541,10 @@ pub(super) unsafe fn flush_part_rust(
     if row_source != SIFT_STAGE_VALUES && n <= SIFT_L0_HEAPREF_BATCH_MAX {
         let rb = unsafe { &*pr.rb.cast::<CSiftRowBuf>() };
         let mut refs: Vec<CL0HeapRef> = Vec::with_capacity(n as usize);
-        for r in 0..n as usize {
-            let tid = unsafe { *rb.tid.add(r) };
+        for (r, &tid) in unsafe { sift_pg_base::guard::opt_slice(rb.tid, n as usize) }
+            .iter()
+            .enumerate()
+        {
             let blk = (tid >> 16) as u32;
             let off = (tid & 0xFFFF) as u16;
             refs.push(CL0HeapRef {

@@ -335,8 +335,7 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
     let pairs = uc_p0.cast::<crate::host::types::CDefPair>();
     let n = uc_i1 as usize;
     let mut out_list: *mut c_void = ptr::null_mut();
-    for i in 0..n {
-        let p = unsafe { &*pairs.add(i) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(pairs, n) } {
         if p.val.is_null() {
             continue;
         }

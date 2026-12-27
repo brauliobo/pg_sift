@@ -2,12 +2,10 @@
 //! backed by `sift_simd::bm25::bmw128_ub`, plus `live2` `BND2` checksum and bound clamping
 //! (`sift_bm25::segment::live`).
 
-#[cfg(not(feature = "sb-shift-3"))]
-use core::ptr;
 use core::slice;
 
 #[cfg(not(feature = "sb-shift-3"))]
-use sift_bm25::segment::live::{Live2BoundEntry, apply_live_bounds, live2_bounds_checksum};
+use sift_bm25::segment::live::{Live2BoundEntry, live2_bounds_checksum};
 use sift_bm25::varint::fnv1a_32;
 use sift_simd::bm25::{Bmw128, bmw128_ub};
 
@@ -120,32 +118,11 @@ pub unsafe extern "C" fn sift_rs_live2_apply_bounds(
     else {
         return false;
     };
-    #[cfg(not(feature = "sb-shift-3"))]
-    {
-        let ent = Live2BoundEntry {
-            post_off: slice[idx].post_off,
-            sb: slice[idx].sb,
-            pad: slice[idx].pad,
-            blk: slice[idx].blk,
-        };
-        let mut disk_arr = [0u8; 16];
-        // SAFETY: caller guarantees `disk` holds 16 readable bytes.
-        unsafe { ptr::copy_nonoverlapping(disk, disk_arr.as_mut_ptr(), 16) };
-        let Some(clamped) = apply_live_bounds(&[ent], post_off, sb, &disk_arr) else {
-            return false;
-        };
-        // SAFETY: caller guarantees `out` holds 16 writable bytes.
-        unsafe { ptr::copy_nonoverlapping(clamped.as_ptr(), out, 16) };
-        true
+    // SAFETY: read the block before writing, since disk and out may coincide.
+    let mut bounds = unsafe { disk.cast::<[u8; LIVE2_BLKS_PER_SB]>().read() };
+    for (value, limit) in bounds.iter_mut().zip(slice[idx].blk) {
+        *value = (*value).min(limit);
     }
-    #[cfg(feature = "sb-shift-3")]
-    {
-        // SAFETY: caller guarantees `disk` and `out` point to `LIVE2_BLKS_PER_SB` bytes.
-        unsafe {
-            for b in 0..LIVE2_BLKS_PER_SB {
-                *out.add(b) = (*disk.add(b)).min(slice[idx].blk[b]);
-            }
-        }
-        true
-    }
+    unsafe { sift_pg_base::guard::write_slice(out, &bounds) };
+    true
 }

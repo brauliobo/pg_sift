@@ -98,8 +98,7 @@ pub(super) unsafe fn ks_heap_stores(
 ) -> Result<std::vec::Vec<u32>, SiftStatus> {
     let (arr, n) = unsafe { ks_dep_scan(heapoid, true, b'a', true, true, err) }?;
     let mut out = std::vec::Vec::new();
-    for i in 0..n {
-        let oid = unsafe { *arr.add(i) };
+    for &oid in unsafe { sift_pg_base::guard::opt_slice(arr, n) } {
         if unsafe { sift_keystore_is_store(oid) } {
             out.push(oid);
         }
@@ -499,7 +498,7 @@ pub unsafe fn sift_ks_collect_all_drop_heaps_try(
         )
     });
     unsafe {
-        ptr::copy_nonoverlapping(heaps.as_ptr(), arr.cast::<u32>(), heaps.len());
+        sift_pg_base::guard::write_slice(arr.cast::<u32>(), heaps.as_ref());
         *heaps_out = arr.cast();
         *n_out = heaps.len();
     }

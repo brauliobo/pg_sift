@@ -730,9 +730,10 @@ pub unsafe fn sift_rs_granule_point_str_codes(
             // SAFETY: `dict` is valid.
             let dn = unsafe { (*dict).n };
             let mut i = 0usize;
-            for j in 0..nr {
-                // SAFETY: `j < nr`.
-                let nul = unsafe { *isnull.add(j) };
+            for (j, &nul) in unsafe { sift_pg_base::guard::opt_slice(isnull, nr) }
+                .iter()
+                .enumerate()
+            {
                 if nul {
                     // SAFETY: writes `codes[j]`.
                     unsafe { *codes.add(j) = 0 };

@@ -277,8 +277,10 @@ unsafe fn f1_init_rel_impl(
     }
 
     let sc = unsafe { &*view.schema };
-    for i in 0..n {
-        let col = unsafe { &*sc.cols.add(i) };
+    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, n) }
+        .iter()
+        .enumerate()
+    {
         if pagg.count[i] && col.store != SIFT_COLS_STR {
             let nm = unsafe { CStr::from_ptr(*names.add(i)) }
                 .to_str()
@@ -305,8 +307,10 @@ unsafe fn f1_init_rel_impl(
         }
     }
     if !view.count_cols_off {
-        for i in 0..n {
-            let col = unsafe { &*sc.cols.add(i) };
+        for (i, col) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, n) }
+            .iter()
+            .enumerate()
+        {
             if col.store == SIFT_COLS_STR && col.col_type == SIFT_COLT_TEXT && pagg.lookup[i] {
                 pagg.count[i] = true;
             }

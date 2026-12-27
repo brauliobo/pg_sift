@@ -582,7 +582,7 @@ pub(crate) fn ring_start_rs(
                 let pcxt: *const c_void = unsafe { rd_at(ldr, 0) };
                 let launched: c_int = unsafe { rd_at(pcxt, 28) };
                 let dst = unsafe { ring_slot_rows(rg, 0) };
-                unsafe { ptr::copy_nonoverlapping(rows_buf.as_ptr(), dst, rows_buf.len()) };
+                unsafe { sift_pg_base::guard::write_slice(dst, rows_buf.as_ref()) };
                 let rl = LoadRingLeader {
                     ldr,
                     rg,

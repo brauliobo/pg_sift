@@ -528,9 +528,10 @@ pub unsafe extern "C" fn sift_rs_group_gid_fold_slice(
     let mut mapped = false;
     let mut n_fb = 0usize;
 
-    for j in 0..naggs {
-        // SAFETY: `aggs` covers `naggs` entries.
-        let a = unsafe { &*aggs.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(aggs, naggs) }
+        .iter()
+        .enumerate()
+    {
         let kind = a.kind;
         let typid = a.arg.typid;
         let scale = a.arg.scale;

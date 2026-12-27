@@ -221,8 +221,10 @@ pub(super) fn build_par_plan(
             plan.parent_dim_mask |= 1u32 << d;
         }
     }
-    for i in 0..(sp.nkeys as usize) {
-        let c = unsafe { &*sp.key.add(i) };
+    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys as usize) }
+        .iter()
+        .enumerate()
+    {
         let cls = agg_class_of_oid(c.typid);
         if unsafe { sift_agg_key_generic(u.spec, c) } {
             return None;
@@ -240,8 +242,10 @@ pub(super) fn build_par_plan(
     let max_sums = unsafe {
         crate::c_host::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
     } as i32;
-    for j in 0..(sp.naggs as usize) {
-        let a = unsafe { &*sp.agg.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
         if a.fclause != 0 || a.nxcols != 0 {

@@ -834,7 +834,7 @@ pub unsafe fn sift_derived_list_refs_match(
                     Some(v) if !v.is_empty() => {
                         let p = host_alloc_bytes(v.len() * size_of::<i64>(), false).cast::<i64>();
                         if !p.is_null() {
-                            ptr::copy_nonoverlapping(v.as_ptr(), p, v.len());
+                            sift_pg_base::guard::write_slice(p, v.as_ref());
                         }
                         (p, v.len() as c_int, false)
                     }

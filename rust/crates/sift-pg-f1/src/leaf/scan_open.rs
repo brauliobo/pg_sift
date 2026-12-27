@@ -570,8 +570,10 @@ pub(crate) unsafe fn r3_c_open_table_pg_try(
     let segs = unsafe { sift_r3_dir_segs(dir, &mut nsegs) };
     let shash = unsafe { (*schema).hash };
     let mut nseg = 0usize;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let lay = unsafe { *layouts.add(i) };
         if e.kind == SIFT_SEG_IMMUTABLE
             && (e.flags & SIFT_SEG_SCOPE) == 0
@@ -597,8 +599,10 @@ pub(crate) unsafe fn r3_c_open_table_pg_try(
         return st;
     }
     src.seg = seg_raw.cast();
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for (i, e) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let lay = unsafe { *layouts.add(i) };
         if e.kind == SIFT_SEG_IMMUTABLE
             && (e.flags & SIFT_SEG_SCOPE) == 0
@@ -708,8 +712,7 @@ pub(crate) unsafe fn r3_c_open_pg_try(
             )
         });
         src.seg = seg_raw.cast();
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let mut seg_p: *mut SiftColSegmentC = ptr::null_mut();
                 crate::try_status!(unsafe { sift_rs_cseg_open(index, e, mcxt, &mut seg_p, err) });

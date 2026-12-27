@@ -140,7 +140,7 @@ pub(crate) fn href_chain_read_impl(
     for (_, v) in segs.iter().rev() {
         if !v.is_empty() {
             // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(v.as_ptr(), out.add(pos), v.len()) };
+            unsafe { sift_pg_base::guard::write_slice(out.add(pos), v.as_ref()) };
             pos += v.len();
         }
     }

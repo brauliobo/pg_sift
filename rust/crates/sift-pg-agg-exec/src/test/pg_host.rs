@@ -161,12 +161,11 @@ pub fn deconstruct_arr(
     Ok((a.p0.cast(), a.p1.cast(), a.n1.max(0) as usize))
 }
 
-fn read_prim_arr<T: Copy>(
+fn read_arr<T: Default>(
     fcinfo: *mut c_void,
     idx: i32,
     oid: u32,
-    default: T,
-    conv: fn(u64) -> T,
+    conv: impl Fn(u64) -> TestResult<T>,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<T>, Vec<bool>)> {
     let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
@@ -174,20 +173,14 @@ fn read_prim_arr<T: Copy>(
         return Ok((Vec::new(), Vec::new()));
     }
     let (dp, np, n) = deconstruct_arr(d, oid, err)?;
+    // SAFETY: deconstruct_arr returns parallel arrays valid in the current memory context.
+    let datums = unsafe { sift_pg_base::guard::opt_slice(dp, n) };
+    let nulls = unsafe { sift_pg_base::guard::opt_slice(np, n) };
     let mut vals = Vec::with_capacity(n);
-    let mut nulls = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `dp` and `np` cover `n` elements.
-        let nl = unsafe { *np.add(i) };
-        let v = if nl {
-            default
-        } else {
-            conv(unsafe { *dp.add(i) })
-        };
-        vals.push(v);
-        nulls.push(nl);
+    for (&datum, &null) in datums.iter().zip(nulls) {
+        vals.push(if null { T::default() } else { conv(datum)? });
     }
-    Ok((vals, nulls))
+    Ok((vals, nulls.to_vec()))
 }
 
 pub fn read_i64_arr(
@@ -195,7 +188,7 @@ pub fn read_i64_arr(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<i64>, Vec<bool>)> {
-    read_prim_arr(fcinfo, idx, INT8OID, 0, |v| v as i64, err)
+    read_arr(fcinfo, idx, INT8OID, |v| Ok(v as i64), err)
 }
 
 pub fn read_i32_arr(
@@ -203,7 +196,7 @@ pub fn read_i32_arr(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<i32>, Vec<bool>)> {
-    read_prim_arr(fcinfo, idx, INT4OID, 0, |v| v as i32, err)
+    read_arr(fcinfo, idx, INT4OID, |v| Ok(v as i32), err)
 }
 
 pub fn read_f64_arr(
@@ -211,7 +204,7 @@ pub fn read_f64_arr(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<f64>, Vec<bool>)> {
-    read_prim_arr(fcinfo, idx, FLOAT8OID, 0.0, f64::from_bits, err)
+    read_arr(fcinfo, idx, FLOAT8OID, |v| Ok(f64::from_bits(v)), err)
 }
 
 pub fn read_bool_arr(
@@ -219,7 +212,7 @@ pub fn read_bool_arr(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<bool>, Vec<bool>)> {
-    read_prim_arr(fcinfo, idx, BOOLOID, false, |v| v != 0, err)
+    read_arr(fcinfo, idx, BOOLOID, |v| Ok(v != 0), err)
 }
 
 pub fn read_text_arr(
@@ -227,25 +220,7 @@ pub fn read_text_arr(
     idx: i32,
     err: *mut SiftErrBuf,
 ) -> TestResult<(Vec<String>, Vec<bool>)> {
-    let (d, isnull, _) = fc_arg(fcinfo, idx, err)?;
-    if isnull {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let (dp, np, n) = deconstruct_arr(d, TEXTOID, err)?;
-    let mut vals = Vec::with_capacity(n);
-    let mut nulls = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `dp` and `np` cover `n` elements.
-        let nl = unsafe { *np.add(i) };
-        let s = if nl {
-            String::new()
-        } else {
-            datum_to_string(unsafe { *dp.add(i) }, err)?
-        };
-        vals.push(s);
-        nulls.push(nl);
-    }
-    Ok((vals, nulls))
+    read_arr(fcinfo, idx, TEXTOID, |v| datum_to_string(v, err), err)
 }
 
 pub fn read_raw_arr(
@@ -259,14 +234,12 @@ pub fn read_raw_arr(
         return Ok((Vec::new(), Vec::new()));
     }
     let (dp, np, n) = deconstruct_arr(d, oid, err)?;
-    let mut vals = Vec::with_capacity(n);
-    let mut nulls = Vec::with_capacity(n);
-    for i in 0..n {
-        // SAFETY: `dp` and `np` cover `n` elements.
-        nulls.push(unsafe { *np.add(i) });
-        vals.push(unsafe { *dp.add(i) });
+    unsafe {
+        Ok((
+            sift_pg_base::guard::opt_slice(dp, n).to_vec(),
+            sift_pg_base::guard::opt_slice(np, n).to_vec(),
+        ))
     }
-    Ok((vals, nulls))
 }
 
 pub fn init_srf(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<*mut c_void> {

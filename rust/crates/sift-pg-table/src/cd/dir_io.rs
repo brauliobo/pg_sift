@@ -556,7 +556,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
             let p = pg_alloc_in(ptr::null_mut(), dir_blks.len() * size_of::<u32>(), false)?
                 .cast::<u32>();
             // SAFETY: copies collected block numbers into PG allocation.
-            unsafe { ptr::copy_nonoverlapping(dir_blks.as_ptr(), p, dir_blks.len()) };
+            unsafe { sift_pg_base::guard::write_slice(p, dir_blks.as_ref()) };
             p
         };
         // SAFETY: writes outputs.

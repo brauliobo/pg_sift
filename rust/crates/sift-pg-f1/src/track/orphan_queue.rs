@@ -264,8 +264,7 @@ pub(crate) unsafe fn sift_r3_drop_clean_heap_orphans(
     let sc = crate::pg_value!(unsafe { pg::raw::active_snapshot_set(true, eb) });
     let pushed = sc != 0;
     let mut out_st = SiftStatus::Ok;
-    for i in 0..(n.max(0) as usize) {
-        let trig = unsafe { *oids.add(i) };
+    for &trig in unsafe { sift_pg_base::guard::opt_slice(oids, n.max(0) as usize) } {
         let mut still = false;
         let st = unsafe { still_orphan_rs(trig, funcoid, &mut still, eb) };
         if st != SiftStatus::Ok {

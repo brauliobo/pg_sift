@@ -670,10 +670,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     // SAFETY: allocates output buffer in `CurrentMemoryContext`.
     let dst = unsafe { palloc(alloc_n * size_of::<SiftScopeNewestC>(), false) }
         .cast::<SiftScopeNewestC>();
-    if !ties.is_empty() {
-        // SAFETY: copies tie entries.
-        unsafe { ptr::copy_nonoverlapping(ties.as_ptr(), dst, ties.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, ties.as_ref()) };
     // SAFETY: writes outputs.
     unsafe {
         *out = dst;

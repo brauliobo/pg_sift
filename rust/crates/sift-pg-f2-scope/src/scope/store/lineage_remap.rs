@@ -114,13 +114,10 @@ fn concat_host_vecs<T: Copy>(a: &[T], b: &[T]) -> Result<*mut T, sift_host::Sift
         return Ok(ptr::null_mut());
     }
     let p = host_palloc(ntot * size_of::<T>(), false)? as *mut T;
-    if !a.is_empty() {
-        // SAFETY: `p` has capacity `ntot`.
-        unsafe { ptr::copy_nonoverlapping(a.as_ptr(), p, a.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(p, a.as_ref()) };
     if !b.is_empty() {
         // SAFETY: `p.add(a.len())` has capacity `b.len()`.
-        unsafe { ptr::copy_nonoverlapping(b.as_ptr(), p.add(a.len()), b.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p.add(a.len()), b.as_ref()) };
     }
     Ok(p)
 }
@@ -430,9 +427,10 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     let mut opt_parts: Vec<CSiftScopeNewPart> = Vec::new();
     let mut opt_bytes: Vec<u64> = Vec::new();
     let mut nprod = 0u32;
-    for i in 0..(d.nadded as usize) {
-        // SAFETY: `i < d.nadded`.
-        let np = unsafe { *d.added.add(i) };
+    for (i, &np) in unsafe { sift_pg_base::guard::opt_slice(d.added, d.nadded as usize) }
+        .iter()
+        .enumerate()
+    {
         let nb = if want_bytes {
             // SAFETY: `i < d.nadded`.
             unsafe { *d.added_bytes.add(i) }
@@ -503,15 +501,13 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let p = host_palloc(gen_swaps.len() * size_of::<CSiftScopeGenSwap>(), false)?
             as *mut CSiftScopeGenSwap;
         // SAFETY: copies gen swaps.
-        unsafe { ptr::copy_nonoverlapping(gen_swaps.as_ptr(), p, gen_swaps.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p, gen_swaps.as_ref()) };
         p
     } else {
         ptr::null_mut()
     };
     let mut rem_vec: Vec<u64> = Vec::new();
-    for i in 0..(d.nretired as usize) {
-        // SAFETY: `i < d.nretired`.
-        let rg = unsafe { *d.retired.add(i) };
+    for &rg in unsafe { sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize) } {
         if !aff_orig_gens.contains(&rg) || still_retired.contains(&rg) {
             rem_vec.push(rg);
         }
@@ -519,7 +515,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     let rem_ptr = if !rem_vec.is_empty() {
         let p = host_palloc(rem_vec.len() * size_of::<u64>(), false)? as *mut u64;
         // SAFETY: copies remaining retired gens.
-        unsafe { ptr::copy_nonoverlapping(rem_vec.as_ptr(), p, rem_vec.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p, rem_vec.as_ref()) };
         p
     } else {
         ptr::null_mut()

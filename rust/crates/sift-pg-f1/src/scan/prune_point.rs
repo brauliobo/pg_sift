@@ -371,9 +371,7 @@ unsafe fn prune_point_tids(
                     false,
                 )?
                 .cast();
-                if !keys.is_empty() {
-                    ptr::copy_nonoverlapping(keys.as_ptr(), c.pc_keys, keys.len());
-                }
+                sift_pg_base::guard::write_slice(c.pc_keys, keys.as_ref());
                 c.pc_keep = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, false)?.cast();
                 ptr::copy_nonoverlapping(keep, c.pc_keep, nw);
                 c.pc_gen = seg_gen;

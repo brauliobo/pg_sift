@@ -52,8 +52,10 @@ pub unsafe fn dim_push_row(
     let st = unsafe { state_tail(st_ptr) };
     let sp = unsafe { &*st.spec };
     let ncols = sp.ncols.max(0) as usize;
-    for i in 0..ncols {
-        let ci = unsafe { *sp.col.add(i) };
+    for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         if let Some((SCOPE_COL_PERIOD, lidx)) = scope_col_decode(ci) {
             let p_list = unsafe { list_nth(sp.period_labels, st.period) };
             let (cv, cn) = unsafe { list_const(p_list, lidx as i32) };
@@ -79,8 +81,10 @@ pub unsafe fn emit_zero_row(
     let ncols = sp.ncols.max(0) as usize;
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
-    for i in 0..ncols {
-        let c = unsafe { *sp.col.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         let is_cnt = c >= 0 && {
             let k = unsafe { (*sp.agg.add(c as usize)).kind };
             k == SAGG_COUNT_STAR || k == SAGG_COUNT || k == SAGG_COUNT_DISTINCT
@@ -117,8 +121,10 @@ unsafe fn emit_dim_bucket_row(
     let ncols = sp.ncols.max(0) as usize;
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
-    for i in 0..ncols {
-        let c = unsafe { *sp.col.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         if let Some(gr) = grp_rep {
             if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
                 let mlist = unsafe { list_nth(sp.map_slot_vals, gr) };
@@ -255,8 +261,10 @@ pub unsafe fn emit_lookup_bucket(
     let ncols = sp.ncols.max(0) as usize;
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
-    for i in 0..ncols {
-        let c = unsafe { *sp.col.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         if c >= 0 {
             let a = unsafe { &*sp.agg.add(c as usize) };
             if a.kind == SAGG_COUNT_DISTINCT {
@@ -454,8 +462,10 @@ pub unsafe fn emit_map_each_group(
     let ncols = sp.ncols.max(0) as usize;
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
-    for i in 0..ncols {
-        let ci = unsafe { *sp.col.add(i) };
+    for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         let dec = scope_col_decode(ci);
         if let Some((SCOPE_COL_MAP_KEY, mkidx)) = dec {
             let mlist = unsafe { list_nth(sp.map_slot_vals, grp_rep_g) };
@@ -627,8 +637,10 @@ pub unsafe fn emit_row(
     let mut v = vec![0usize; ncols.max(1)];
     let mut n = vec![false; ncols.max(1)];
     let mut res = Ok(());
-    for i in 0..ncols {
-        let ci = unsafe { *sp.col.add(i) };
+    for (i, &ci) in unsafe { sift_pg_base::guard::opt_slice(sp.col, ncols) }
+        .iter()
+        .enumerate()
+    {
         let dec = scope_col_decode(ci);
         let (mut dval, mut is_dist) = (0u64, false);
         if ci >= 0 {

@@ -172,9 +172,7 @@ unsafe extern "C" fn mark_freelist_cb(
         m.status = st;
         return false;
     }
-    for i in 0..(n as usize) {
-        // SAFETY: `exts` has `n` valid entries.
-        let fe = unsafe { *exts.add(i) };
+    for &fe in unsafe { sift_pg_base::guard::opt_slice(exts, n as usize) } {
         let mut pending = false;
         if fxid_is_valid(fe.safexid.value) {
             let mut rem = false;
@@ -232,9 +230,7 @@ fn mark_immutable(m: &mut BlockMap, s: &CSegEntry) -> SiftStatus {
         )
     });
     let mut res = SiftStatus::Ok;
-    for i in 0..(n as usize) {
-        // SAFETY: `ext` has `n` valid entries.
-        let e = unsafe { *ext.add(i) };
+    for &e in unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) } {
         res = mark(
             m,
             e.start,
@@ -513,9 +509,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_segment_blocks_since(
         err,
         status: SiftStatus::Ok,
     };
-    for i in 0..(s_n.max(0) as usize) {
-        // SAFETY: `s_segs` has `s_n` entries.
-        let s = unsafe { *s_segs.add(i) };
+    for &s in unsafe { sift_pg_base::guard::opt_slice(s_segs, s_n.max(0) as usize) } {
         if !listed.contains(&s.gen_id) {
             st_try!(if s.kind == SIFT_SEG_IMMUTABLE {
                 mark_immutable(&mut m, &s)
@@ -558,9 +552,7 @@ pub unsafe extern "C" fn sift_rs_r3_store_orphans(
     // SAFETY: reads snapshot info.
     let (segs, nsegs, ver, next_gen, hwm) = unsafe { read_verify_snap_info(snap) };
     let mut buffers = HashSet::new();
-    for i in 0..(nsegs.max(0) as usize) {
-        // SAFETY: `segs` has `nsegs` valid entries.
-        let s = unsafe { *segs.add(i) };
+    for &s in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if s.kind != SIFT_SEG_IMMUTABLE {
             buffers.insert(s.gen_id);
         }
@@ -731,9 +723,10 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_store_verify(
             return unsafe { set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None) };
         }
         let mut seen = HashSet::with_capacity(nsegs.max(0) as usize);
-        for i in 0..(nsegs.max(0) as usize) {
-            // SAFETY: `segs` has `nsegs` valid entries.
-            let s = unsafe { *segs.add(i) };
+        for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if s.kind < SIFT_SEG_IMMUTABLE
                 || s.kind > SIFT_SEG_VALRUN
                 || s.gen_id == 0

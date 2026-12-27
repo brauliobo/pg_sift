@@ -680,11 +680,14 @@ pub unsafe fn smp_collect_parts_try(
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         let mut at = 0usize;
-        for i in 0..v.npartitions.max(0) as usize {
-            let pl = unsafe { &*v.partlists.add(i) };
+        for (i, pl) in
+            unsafe { sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize) }
+                .iter()
+                .enumerate()
+        {
             let pid = unsafe { (*v.partitions.add(i)).part_id as u32 };
-            for j in 0..pl.nparts.max(0) as usize {
-                let d = unsafe { &*pl.parts.add(j) };
+            for d in unsafe { sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) }
+            {
                 unsafe {
                     *p.cast::<CSamplePartInfo>().add(at) = CSamplePartInfo {
                         part_id: pid,

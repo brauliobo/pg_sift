@@ -691,8 +691,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             return SiftStatus::ErrOom;
         }
         ch.keys = keys;
-        for i in 0..nd as usize {
-            let d = unsafe { &*dirty.add(i) };
+        for d in unsafe { sift_pg_base::guard::opt_slice(dirty, nd as usize) } {
             if d.nmembers > 0 {
                 unsafe {
                     ptr::copy_nonoverlapping(

@@ -427,7 +427,7 @@ pub unsafe fn sift_touched_sub_of(
         if buf.is_null() {
             return ptr::null_mut();
         }
-        ptr::copy_nonoverlapping(indices.as_ptr(), buf, indices.len());
+        sift_pg_base::guard::write_slice(buf, indices.as_ref());
         if !n_out.is_null() {
             *n_out = indices.len() as u32;
         }

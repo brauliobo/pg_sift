@@ -253,9 +253,10 @@ unsafe fn granules_hit(
         &*old
     };
     let mut all: Vec<MemberKey> = Vec::new();
-    for k in 0..(ndirty as usize) {
-        // SAFETY: `k < ndirty`.
-        let dr = unsafe { &*dirty.add(k) };
+    for (k, dr) in unsafe { sift_pg_base::guard::opt_slice(dirty, ndirty as usize) }
+        .iter()
+        .enumerate()
+    {
         for i in 0..(dr.nmembers as usize) {
             // SAFETY: `i < dr.nmembers`.
             all.push(MemberKey {
@@ -685,10 +686,7 @@ unsafe fn plan_dirty_key(
     let mask_v = union_sorted(drops, hits);
     // SAFETY: allocates PG-owned `pr.mask`.
     pr.mask = unsafe { palloc(mask_v.len().max(1) * 4, false) }.cast::<u32>();
-    if !mask_v.is_empty() {
-        // SAFETY: copies unioned mask.
-        unsafe { ptr::copy_nonoverlapping(mask_v.as_ptr(), pr.mask, mask_v.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(pr.mask, mask_v.as_ref()) };
     pr.nmask = mask_v.len() as u32;
     SiftStatus::Ok
 }

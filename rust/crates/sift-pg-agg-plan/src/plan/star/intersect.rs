@@ -370,9 +370,7 @@ unsafe fn build_overlap_ht(b: &CSiftStarDim, bcols: &[usize], budget: u64) -> Op
     }
     let mut ht = vec![0u32; cap as usize];
     let mask = cap - 1;
-    for s in 0..(b.ht_cap as usize) {
-        // SAFETY: `s < b.ht_cap`.
-        let head = unsafe { *b.head.add(s) };
+    for &head in unsafe { sift_pg_base::guard::opt_slice(b.head, b.ht_cap as usize) } {
         if head == 0 {
             continue;
         }
@@ -419,9 +417,7 @@ unsafe fn dim_has_subset_survivor(
     a: &CSiftStarDim,
     subs: &[SubsetFilter],
 ) -> bool {
-    for s in 0..(a.ht_cap as usize) {
-        // SAFETY: `s < a.ht_cap`.
-        let head = unsafe { *a.head.add(s) };
+    for &head in unsafe { sift_pg_base::guard::opt_slice(a.head, a.ht_cap as usize) } {
         if head != 0 {
             // SAFETY: `head - 1 < a.nrows`.
             if unsafe { probe_all_subsets(ctx, a, head - 1, subs) } {
@@ -479,9 +475,7 @@ unsafe fn check_partial_overlap(
             }
         }
     } else {
-        for s in 0..(big.ht_cap as usize) {
-            // SAFETY: `s < big.ht_cap`.
-            let head = unsafe { *big.head.add(s) };
+        for &head in unsafe { sift_pg_base::guard::opt_slice(big.head, big.ht_cap as usize) } {
             if head != 0 {
                 // SAFETY: `head - 1 < big.nrows`.
                 if unsafe { probe_overlap_ht(big, head - 1, bicols, small, scols, &ht) } {

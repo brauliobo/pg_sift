@@ -167,9 +167,10 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
     }
     let total = stage.n as usize;
     let mut ord: Vec<StageOrder> = Vec::with_capacity(total);
-    for i in 0..total {
-        // SAFETY: `i < stage.n` within `stage.items`.
-        let it = unsafe { &*stage.items.add(i) };
+    for (i, it) in unsafe { sift_pg_base::guard::opt_slice(stage.items, total) }
+        .iter()
+        .enumerate()
+    {
         if !it.rec.is_null() {
             // SAFETY: `it.rec` points to a valid staged record.
             let h = unsafe { ptr::read_unaligned(it.rec.cast::<SiftColDeltaEntryHdr>()) };

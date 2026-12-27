@@ -144,9 +144,7 @@ unsafe fn lead_narrow(r: &mut LeadRange, p: &CColPred) {
         SIFT_COLOP_IN => {
             let mut lo = i64::MAX;
             let mut hi = i64::MIN;
-            for j in 0..(p.nvals.max(0) as usize) {
-                // SAFETY: `j < p.nvals`.
-                let cv = unsafe { *p.vals.add(j) };
+            for &cv in unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) } {
                 if !cv.is_null() {
                     let iv = cv.i64_val();
                     lo = lo.min(iv);
@@ -269,9 +267,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
         return true;
     };
     let mut vals = Vec::with_capacity(inp.nvals.max(0) as usize);
-    for j in 0..(inp.nvals.max(0) as usize) {
-        // SAFETY: `j < inp.nvals`.
-        let cv = unsafe { *inp.vals.add(j) };
+    for &cv in unsafe { sift_pg_base::guard::opt_slice(inp.vals, inp.nvals.max(0) as usize) } {
         if !cv.is_null() && cv.i64_val() >= r.lo && cv.i64_val() <= r.hi {
             vals.push(cv.i64_val());
         }
@@ -292,7 +288,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
             return false;
         }
         // SAFETY: copies sorted deduplicated values.
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), buf, vals.len()) };
+        unsafe { sift_pg_base::guard::write_slice(buf, vals.as_ref()) };
         ks.extra.in_vals = buf;
         ks.n_in_vals = vals.len() as u32;
         ks.flags = flags;

@@ -350,8 +350,7 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
             )
         };
         let mut removed = 0i64;
-        for i in 0..nindexes.max(0) as usize {
-            let st = unsafe { *stats.add(i) };
+        for &st in unsafe { sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) } {
             if !st.is_null() {
                 let rem = unsafe { *st.cast::<u8>().add(16).cast::<f64>() };
                 removed += rem as i64;
@@ -398,8 +397,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(arg: *mut c_void, page_p: 
         page.ref_bytes == p.ref_size,
         "unexpected scan reference size"
     );
-    for i in 0..page.nstaged as usize {
-        let id = unsafe { *page.staged_dead.add(i) };
+    for &id in unsafe { sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) } {
         assert!(
             p.refs == 0 && id > p.last && unsafe { sift_rs_test_plan_staged_dead(arg, id) },
             "invalid order or visibility of staged deletes"

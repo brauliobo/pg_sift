@@ -83,9 +83,10 @@ unsafe fn sample_offer(zs: &mut SiftColZonesC) -> bool {
         return false;
     }
     if zs.n == SIFT_COL_ZONE_SAMPLE {
-        for c in 0..(zs.ncols as usize) {
-            // SAFETY: `zs.lo` and `zs.hi` cover `zs.ncols`.
-            let lo = unsafe { *zs.lo.add(c) };
+        for (c, &lo) in unsafe { sift_pg_base::guard::opt_slice(zs.lo, zs.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `zs.hi.add` is valid and within bounds per caller contract.
             let hi = unsafe { *zs.hi.add(c) };
             if !lo.is_null() {

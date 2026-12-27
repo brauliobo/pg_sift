@@ -310,9 +310,10 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         sql.push_str(&qname_s);
         sql.push_str(" USING sift_col (");
 
-        for i in 0..nleaves.max(0) as usize {
-            // SAFETY: `i < nleaves`.
-            let lp = unsafe { *leaves.add(i) };
+        for (i, &lp) in unsafe { sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             let leaf = if lp.is_null() {
                 ""
             } else {

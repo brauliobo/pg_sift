@@ -20,9 +20,7 @@ use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 
 fn find_sec(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<CSecInput> {
-    for i in 0..nsec as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { *secs.add(i) };
+    for &s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
         if s.tag == tag {
             return Some(s);
         }

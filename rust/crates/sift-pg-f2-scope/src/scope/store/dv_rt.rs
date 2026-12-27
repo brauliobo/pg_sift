@@ -166,8 +166,10 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     }
     let out = unsafe { &mut *out_ptr };
     let mut j = 0usize;
-    for i in 0..(ng as usize) {
-        let mi = unsafe { *matches.add(i) };
+    for (i, &mi) in unsafe { sift_pg_base::guard::opt_slice(matches, ng as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut inc = mi >= 0;
         if mi >= 0 {
             unsafe { copy_dv_row(out, &prior, mi as usize) };

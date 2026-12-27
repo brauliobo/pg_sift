@@ -166,15 +166,11 @@ unsafe fn agg_gpu_agg_inner(
         (&*spec, &mut *gpu)
     };
     let mut keys_plain = true;
-    for i in 0..sp.nkeys.max(0) as usize {
-        // SAFETY: `sp.key` covers `sp.nkeys`.
-        let k = unsafe { &*sp.key.add(i) };
+    for k in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
         keys_plain &= k.derive == 0 && k.jleaf == 0;
     }
     let mut aggs_plain = true;
-    for j in 0..sp.naggs.max(0) as usize {
-        // SAFETY: `sp.agg` covers `sp.naggs`.
-        let a = unsafe { &*sp.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         aggs_plain &= a.nxcols == 0 && a.arg.derive == 0 && a.arg.jleaf == 0;
     }
     if !sift_rs_gpu_device_shape(
@@ -281,8 +277,7 @@ unsafe fn agg_gpu_agg_inner(
             return Ok(ptr::null_mut());
         }
     }
-    for j in 0..sp.naggs.max(0) as usize {
-        let a = unsafe { &*sp.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if a.kind != 0 && a.kind != 10 {
             // sift_agg_kind_reads_column: anything other than SAGG_COUNT_STAR (0) and SAGG_GROUPING (10)
             if unsafe { g.slot_of_attno(c_int::from(a.arg.attno)) } < 0 {

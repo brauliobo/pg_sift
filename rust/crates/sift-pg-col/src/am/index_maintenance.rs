@@ -134,8 +134,10 @@ pub unsafe fn sift_r3_lock_collect_auto_parents_try(
             return st;
         }
     };
-    for i in 0..n {
-        let v = unsafe { *packed.add(i) };
+    for (i, &v) in unsafe { sift_pg_base::guard::opt_slice(packed, n) }
+        .iter()
+        .enumerate()
+    {
         unsafe {
             *dst.add(i) = CParentKey {
                 table: (v >> 16) as u32,
@@ -351,9 +353,10 @@ pub unsafe fn sift_r3_lock_get_conflicts_try(
         }
     };
     let dst = arr.cast::<CVxidConflict>();
-    for i in 0..count {
-        let v = unsafe { *raw.add(i) };
-
+    for (i, &v) in unsafe { sift_pg_base::guard::opt_slice(raw, count) }
+        .iter()
+        .enumerate()
+    {
         let pq_i1 = unsafe { access::sift_cm_backend_pid(v.proc_number) };
         unsafe {
             *dst.add(i) = CVxidConflict {

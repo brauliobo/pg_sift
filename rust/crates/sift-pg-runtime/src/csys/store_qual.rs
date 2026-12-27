@@ -316,9 +316,10 @@ fn table_in_list(
     try_status!(unsafe {
         sift_qual_host_deconstruct_datum_array(rdatum, ltype, &mut el, &mut nl, &mut n, err)
     });
-    for i in 0..(n.max(0) as usize) {
-        // SAFETY: `i < n` within arrays returned by `deconstruct_array`.
-        let is_elem_null = unsafe { *nl.add(i) };
+    for (i, &is_elem_null) in unsafe { sift_pg_base::guard::opt_slice(nl, n.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if !is_elem_null {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let elem_datum = unsafe { *el.add(i) };

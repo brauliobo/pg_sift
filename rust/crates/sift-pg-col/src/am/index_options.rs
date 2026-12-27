@@ -281,8 +281,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 } == SiftStatus::Ok
                 {
                     unsafe {
-                        ptr::copy_nonoverlapping(msg.as_ptr(), p.cast::<u8>(), msg.len());
-                        *p.cast::<u8>().add(msg.len()) = 0;
+                        sift_pg_base::guard::write_cstr(p.cast::<u8>(), msg.as_ref());
                     }
                     e = p.cast();
                 } else {

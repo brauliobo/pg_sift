@@ -406,7 +406,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
             let mut p = ptr::null_mut();
             let sz = rel.len() * size_of::<SiftExtent>();
             host_try(|eb| unsafe { sift_cpg_palloc(cx, sz, false, &mut p, eb) })?;
-            unsafe { ptr::copy_nonoverlapping(rel.as_ptr(), p.cast(), rel.len()) };
+            unsafe { sift_pg_base::guard::write_slice(p.cast(), rel.as_ref()) };
             unsafe {
                 *rel_out = p.cast();
                 *nrel_out = rel.len() as c_int;
@@ -607,8 +607,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
         let mut plan: *mut c_void = ptr::null_mut();
         if scope_leaf < 0 {
             let mut cnt = vec![0u64; gn.max(1)];
-            for i in 0..(nheld.max(0) as usize) {
-                let ba = unsafe { *held.add(i) };
+            for &ba in unsafe { sift_pg_base::guard::opt_slice(held, nheld.max(0) as usize) } {
                 for r in 0..unsafe { (*ba).nrows } {
                     let rg = unsafe { sift_rs_colb_range_of_row(g_out, ba, r) }.max(0) as usize;
                     cnt[rg] += 1;
@@ -718,8 +717,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_start_run(
             f_res?;
         }
         let b1 = unsafe { sift_rs_colb_budget(1) };
-        for i in 0..(nheld.max(0) as usize) {
-            let ba = unsafe { *held.add(i) };
+        for &ba in unsafe { sift_pg_base::guard::opt_slice(held, nheld.max(0) as usize) } {
             host_try(|eb| unsafe {
                 sift_rs_colb_spill_batch(
                     g_out,

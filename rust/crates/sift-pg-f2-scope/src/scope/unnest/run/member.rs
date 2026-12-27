@@ -293,9 +293,10 @@ pub(crate) unsafe fn member_col(
         }
         if found < 0 {
             let mut key_leaf = -1i32;
-            for l in 0..(sch.ncols as usize) {
-                // SAFETY: `l < sch.ncols`.
-                let d = unsafe { &*sch.cols.add(l) };
+            for (l, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
+                .iter()
+                .enumerate()
+            {
                 if i32::from(d.parent) == group {
                     // SAFETY: `d.path` is NUL-terminated.
                     let ps = unsafe { CStr::from_ptr(d.path) }.to_bytes();
@@ -328,9 +329,10 @@ pub(crate) unsafe fn member_col(
     };
     // SAFETY: `key` is NUL-terminated.
     let key_bytes = unsafe { slice::from_raw_parts(key.cast::<u8>(), klen as usize) };
-    for i in 0..(u.ncols as usize) {
-        // SAFETY: `i < u.ncols`.
-        let uc = unsafe { &*u.cols.add(i) };
+    for (i, uc) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         if uc.member
             && uc.leaf == leaf
             && uc.jsonb_cast == c.jsonb_cast

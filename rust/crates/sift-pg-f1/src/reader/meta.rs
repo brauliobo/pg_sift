@@ -160,10 +160,7 @@ unsafe fn pg_strdup_bytes(bytes: &[u8]) -> Result<*const c_char, SiftError> {
     let dst = unsafe { pg_alloc(ptr::null_mut(), bytes.len() + 1, 1, false)? } as *mut u8;
     // SAFETY: `dst` has `bytes.len() + 1` bytes.
     unsafe {
-        if !bytes.is_empty() {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-        }
-        *dst.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
     }
     Ok(dst.cast())
 }

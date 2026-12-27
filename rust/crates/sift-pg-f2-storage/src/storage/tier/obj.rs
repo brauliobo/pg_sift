@@ -503,7 +503,7 @@ unsafe fn v2_finalize_tail(o: &mut SiftTierObjC) {
         ptr::copy_nonoverlapping(rmeta_bytes.as_ptr(), p, RemoteRootMeta::WIRE_SIZE);
         p = p.add(RemoteRootMeta::WIRE_SIZE);
         if !ent_bytes.is_empty() {
-            ptr::copy_nonoverlapping(ent_bytes.as_ptr(), p, ent_bytes.len());
+            sift_pg_base::guard::write_slice(p, ent_bytes.as_ref());
             p = p.add(ent_bytes.len());
         }
     }

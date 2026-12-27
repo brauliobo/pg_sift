@@ -196,9 +196,7 @@ pub(super) fn derived_ledger_read_rs(rel: *mut c_void) -> Result<SiftDerivedLedg
 fn first_derived_part(rel: *mut c_void, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
     let ledger = derived_ledger_read_rs(rel)?;
     let pid = derived_part_id(rel)?;
-    for i in 0..ledger.n as usize {
-        // SAFETY: `ledger.records` has `ledger.n` entries.
-        let rec = unsafe { &*ledger.records.add(i) };
+    for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) } {
         if rec.part.part_gen == 0 {
             continue;
         }

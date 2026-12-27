@@ -577,9 +577,7 @@ fn translate_transient_st(
         // SAFETY: replaces old PG allocation with sorted unique codes.
         unsafe {
             super::host_pfree(old_m as *mut c_void);
-            if !combined.is_empty() {
-                ptr::copy_nonoverlapping(combined.as_ptr(), new_m, combined.len());
-            }
+            sift_pg_base::guard::write_slice(new_m, combined.as_ref());
             *changed = new_m;
             *nchanged = combined.len() as u32;
         }
@@ -589,7 +587,7 @@ fn translate_transient_st(
     let new_m = palloc_st(total.max(1) * size_of::<i64>(), false, err)? as *mut i64;
     // SAFETY: writes ascending negative transient codes followed by ascending stored codes.
     unsafe {
-        ptr::copy_nonoverlapping(hits_mut.as_ptr(), new_m, hits_mut.len());
+        sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
             ptr::copy_nonoverlapping(
                 old_slice.as_ptr(),

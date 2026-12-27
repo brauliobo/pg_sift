@@ -491,10 +491,7 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     keys.sort_unstable();
     // SAFETY: allocates PG-owned sorted key array.
     let out_p = unsafe { palloc(keys.len().max(1) * size_of::<i64>(), false) }.cast::<i64>();
-    if !keys.is_empty() {
-        // SAFETY: copies keys into `out_p`.
-        unsafe { ptr::copy_nonoverlapping(keys.as_ptr(), out_p, keys.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(out_p, keys.as_ref()) };
     // SAFETY: writes outputs.
     unsafe {
         *keys_out = out_p;

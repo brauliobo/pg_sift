@@ -315,7 +315,7 @@ pub unsafe extern "C" fn sift_rs_fst_scan_collect(
             let dst = unsafe { crate::host_alloc_checked(core::ptr::null_mut(), nbytes, false)? }
                 .cast::<u64>();
             // SAFETY: `dst` has room for `blocks.len()` `u64`s, disjoint from `blocks`.
-            unsafe { core::ptr::copy_nonoverlapping(blocks.as_ptr(), dst, blocks.len()) };
+            unsafe { sift_pg_base::guard::write_slice(dst, blocks.as_ref()) };
             // SAFETY: output pointers validated non-null above.
             unsafe {
                 *out_blocks = dst;

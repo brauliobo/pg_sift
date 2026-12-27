@@ -68,8 +68,7 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
             return true;
         }
     }
-    for j in 0..(sp.naggs.max(0) as usize) {
-        let a = unsafe { &*sp.agg.add(j) };
+    for a in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if a.kind == SAGG_MIN
             || a.kind == SAGG_MAX
             || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
@@ -226,9 +225,7 @@ unsafe fn prepare_one_dim_join(
             }
             let buf =
                 unsafe { pg_alloc(fk.len().max(1) * size_of::<i64>(), false, err)? }.cast::<i64>();
-            if !fk.is_empty() {
-                unsafe { ptr::copy_nonoverlapping(fk.as_ptr(), buf, fk.len()) };
-            }
+            unsafe { sift_pg_base::guard::write_slice(buf, fk.as_ref()) };
             unsafe {
                 *fkeys.add(s) = buf;
                 *fn_arr.add(s) = fk.len() as i32;
@@ -297,8 +294,10 @@ pub unsafe fn dim_prepare_common(
         }
     }
     if let Some(ex) = ext.as_deref_mut() {
-        for s in 0..ngd {
-            let dg = unsafe { &*sp.dim_groups.add(s) };
+        for (s, dg) in unsafe { sift_pg_base::guard::opt_slice(sp.dim_groups, ngd) }
+            .iter()
+            .enumerate()
+        {
             let (eq, hash, len, byval, ok) = unsafe { type_ops(dg.r#type, err)? };
             if !ok {
                 return Ok(0);
@@ -312,8 +311,10 @@ pub unsafe fn dim_prepare_common(
         }
     }
     let sv = unsafe { scope_view(sc) };
-    for f in 0..ndf {
-        let flt = unsafe { &*sp.dim_filters.add(f) };
+    for (f, flt) in unsafe { sift_pg_base::guard::opt_slice(sp.dim_filters, ndf) }
+        .iter()
+        .enumerate()
+    {
         if flt.op == SDFLT_EQ_STR {
             let (s_p, s_len) = unsafe { list_str(sp.dim_strs, flt.str_idx) };
             let code = unsafe { scope_dict_find(sv.meta, s_p, s_len, err)? };
@@ -341,8 +342,10 @@ pub unsafe fn dim_prepare_common(
                 unsafe { datum_copy(val, g.typbyval, g.typlen, err)?.0 }
             };
         }
-        for k in 0..ndj {
-            let dj = unsafe { &*sp.dim_joins.add(k) };
+        for (k, dj) in unsafe { sift_pg_base::guard::opt_slice(sp.dim_joins, ndj) }
+            .iter()
+            .enumerate()
+        {
             if dj.left && dj.nfilters > 0 {
                 unsafe {
                     (*ex.joins.add(k)).filter_nulls =
@@ -410,8 +413,10 @@ pub unsafe fn dim_prepare_common(
                 };
                 let mut ok = true;
                 let nds = unsafe { list_len(sp.dim_strs) };
-                for s in 0..ngd {
-                    let dg = unsafe { &*sp.dim_groups.add(s) };
+                for (s, dg) in unsafe { sift_pg_base::guard::opt_slice(sp.dim_groups, ngd) }
+                    .iter()
+                    .enumerate()
+                {
                     if dg.join != -2 {
                         continue;
                     }

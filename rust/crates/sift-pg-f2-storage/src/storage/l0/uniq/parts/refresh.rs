@@ -19,9 +19,10 @@ pub(super) fn refresh(
     let pl = plan_partlists(plan);
     let mut now: Vec<Covered> = Vec::new();
     let mut rows = 0u64;
-    for i in 0..np {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let list = unsafe { &*pl.add(i) };
+    for (i, list) in unsafe { sift_pg_base::guard::opt_slice(pl, np) }
+        .iter()
+        .enumerate()
+    {
         for p in 0..list.nparts as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let d = unsafe { list.parts.add(p).cast::<CPartDesc>() };
@@ -119,10 +120,7 @@ pub(super) fn refresh(
     if cbuf.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
-    if !now.is_empty() {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(now.as_ptr(), cbuf, now.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(cbuf, now.as_ref()) };
     f.covered = cbuf;
     f.ncovered = now.len() as c_int;
     f.has_direct = now.iter().any(|c| c.tags.is_null());

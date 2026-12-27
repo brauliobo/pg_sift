@@ -182,10 +182,7 @@ pub unsafe extern "C" fn sift_rs_maint_inputs(
             )?
         }
         .cast::<CSiftExtent>();
-        if !release_vec.is_empty() {
-            // SAFETY: `rel_ptr` has capacity for `release_vec.len()` extents.
-            unsafe { ptr::copy_nonoverlapping(release_vec.as_ptr(), rel_ptr, release_vec.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref()) };
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
             *o = CSiftMaintInputs {

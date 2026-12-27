@@ -329,9 +329,10 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_agg(
                 + slot * (bytes as u64);
             // SAFETY: reads `bytes` into `blk`.
             unsafe { seg_read_impl(seg, off, bytes, blk.cast()) }?;
-            for i in 0..nsu {
-                // SAFETY: `i < nsu`.
-                let l = unsafe { &*blk.add(i) };
+            for (i, l) in unsafe { sift_pg_base::guard::opt_slice(blk, nsu) }
+                .iter()
+                .enumerate()
+            {
                 let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
                     || (l.zflags & !SIFT_COLZ_CONST) != 0
                     || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {

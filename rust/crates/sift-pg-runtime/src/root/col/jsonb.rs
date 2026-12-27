@@ -15,6 +15,7 @@ use crate::root::col::abi::{
     SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TEXT, SiftColDef, SiftColRow, SiftColValue,
 };
 use crate::root::host_alloc_in;
+use sift_pg_table::host_helpers::host_strdup_bytes;
 
 use crate::col::shred::abi::SIFT_SHRED_ASTEXT;
 use crate::col::shred::abi::SIFT_SHRED_BOOL;
@@ -52,21 +53,6 @@ use crate::col::shred::host::{
     sift_flip7_jsonb_shred_row_fill, sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col,
     sift_flip7_jsonb_spec_group, sift_flip7_jsonb_spec_parse,
 };
-
-unsafe fn alloc_cstr(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_char {
-    // SAFETY: allocates NUL-terminated buffer in `cx`.
-    let p = unsafe { host_alloc_in(cx, bytes.len() + 1, 1, false) }.cast::<u8>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    if !bytes.is_empty() {
-        // SAFETY: `p` has `bytes.len() + 1` writable bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
-    }
-    // SAFETY: writes trailing NUL byte.
-    unsafe { *p.add(bytes.len()) = 0 };
-    p.cast::<c_char>()
-}
 
 fn leading_key(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -154,7 +140,7 @@ unsafe fn take_image_marks(
         out.push(b);
     }
     // SAFETY: allocates NUL-terminated string in `cx`.
-    unsafe { alloc_cstr(cx, &out) }
+    unsafe { host_strdup_bytes(cx, &out) }
 }
 
 /// Strips leading `+` array-image marks from a `paths` option string.
@@ -264,7 +250,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
             // SAFETY: `i <= natts_u`.
             let at = unsafe { &mut *a.attr.add(i) };
             // SAFETY: duplicates attribute name in `mcxt`.
-            at.name = unsafe { alloc_cstr(mcxt, name_bytes) };
+            at.name = unsafe { host_strdup_bytes(mcxt, name_bytes) };
             at.attno = i as c_int;
             at.array = is_array;
         }
@@ -321,7 +307,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
                 }
             };
             // SAFETY: duplicates column path in `mcxt`.
-            let path = unsafe { alloc_cstr(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
+            let path = unsafe { host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
             // SAFETY: `idx <= natts_u`.
             let l = unsafe {
                 add_leaf(
@@ -364,7 +350,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
         // SAFETY: `gi.name` is NUL-terminated.
         let gname_bytes = unsafe { CStr::from_ptr(gi.name) }.to_bytes();
         // SAFETY: allocates group path in `mcxt`.
-        let gpath = unsafe { alloc_cstr(mcxt, gname_bytes) };
+        let gpath = unsafe { host_strdup_bytes(mcxt, gname_bytes) };
         // SAFETY: appends group leaf.
         let gl = unsafe { add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g) };
         // SAFETY: `gl` is valid.
@@ -377,7 +363,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
             kbuf.extend_from_slice(gname_bytes);
             kbuf.extend_from_slice(b"#key");
             // SAFETY: allocates map key path in `mcxt`.
-            let kpath = unsafe { alloc_cstr(mcxt, &kbuf) };
+            let kpath = unsafe { host_strdup_bytes(mcxt, &kbuf) };
             // SAFETY: appends map key leaf.
             let kl = unsafe { add_leaf(at, LeafKind::MapKey, gid, SIFT_COLK_SCALAR, kpath, -1, g) };
             // SAFETY: `kl` is valid.
@@ -386,14 +372,12 @@ pub unsafe extern "C" fn sift_rs_col_shred_create_for(
                 (*kl).def.col_type = SIFT_COLT_TEXT;
             }
         }
-        for i in 0..(gi.ncols as usize) {
-            // SAFETY: `gi.cols` holds `gi.ncols` column indices.
-            let c = unsafe { *gi.cols.add(i) };
+        for &c in unsafe { sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) } {
             let mut ci = SpecColInfo::default();
             // SAFETY: reads child column `c`.
             unsafe { sift_flip7_jsonb_spec_col(a.spec, c, &mut ci) };
             // SAFETY: allocates child path in `mcxt`.
-            let cpath = unsafe { alloc_cstr(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
+            let cpath = unsafe { host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes()) };
             // SAFETY: appends child leaf.
             let cl =
                 unsafe { add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g) };
@@ -432,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapt
             pbuf.extend_from_slice(nbytes);
             pbuf.extend_from_slice(b"#present");
             // SAFETY: allocates presence path in `a.mcxt`.
-            let path = unsafe { alloc_cstr(a.mcxt, &pbuf) };
+            let path = unsafe { host_strdup_bytes(a.mcxt, &pbuf) };
             // SAFETY: appends presence leaf.
             let l = unsafe { add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1) };
             // SAFETY: `l` is valid.

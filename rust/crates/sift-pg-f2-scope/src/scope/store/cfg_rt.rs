@@ -236,8 +236,10 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_measure_cuts(c_ptr: *const c_void, lf: i3
 
 unsafe fn find_leaf(st: &CF2Store, nm: *const c_char) -> i32 {
     let cols = unsafe { (*st.schema).cols };
-    for i in 0..(st.ncols.max(0) as usize) {
-        let d = unsafe { &*cols.add(i) };
+    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(cols, st.ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if d.parent < 0
             && d.lane == 0
             && (d.flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)) == 0

@@ -5,7 +5,6 @@
 //! - `src/col/f2/scope/pack_chunk_io.c`
 
 use core::ffi::c_void;
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -233,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
     out_spans.sort_by_key(|s| s.off);
     // SAFETY: `spans` has capacity `SIFT_SCOPE_SECTIONS_CAP >= out_spans.len()`.
     unsafe {
-        ptr::copy_nonoverlapping(out_spans.as_ptr(), spans, out_spans.len());
+        sift_pg_base::guard::write_slice(spans, out_spans.as_ref());
         *count_out = out_spans.len() as i32;
     }
     Ok(())

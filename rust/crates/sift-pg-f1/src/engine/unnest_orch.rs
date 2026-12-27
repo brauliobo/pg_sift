@@ -91,8 +91,10 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
     flag_valid: *const *mut u64,
 ) {
     let words = (n + 63) / 64;
-    for k in 0..(ntests.max(0) as usize) {
-        let need = unsafe { *needs.add(k) };
+    for (k, &need) in unsafe { sift_pg_base::guard::opt_slice(needs, ntests.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let nullable = unsafe { *nullables.add(k) };
         let yes = unsafe { *yes_arr.add(k) };
         let known = unsafe { *known_arr.add(k) };
@@ -106,8 +108,10 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_apply_tests(
             let bit = (unsafe { *yes.add(r >> 6) } >> (r & 63)) & 1;
             unsafe { *fd.add(r) = bit as i64 };
         }
-        for w in 0..(words as usize) {
-            let hv = unsafe { *held.add(w) };
+        for (w, &hv) in unsafe { sift_pg_base::guard::opt_slice(held, words as usize) }
+            .iter()
+            .enumerate()
+        {
             let kv = if nullable {
                 unsafe { *known.add(w) }
             } else {
@@ -340,8 +344,10 @@ pub unsafe extern "C" fn sift_rs_eng_unnest_union_arm(
     for j in 0..(nc.max(0) as usize) {
         cols_tmp.push(unsafe { *in_cols.add(j) });
     }
-    for i in 0..(arm_ncols.max(0) as usize) {
-        let c = unsafe { *arm_cols.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(arm_cols, arm_ncols.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut idx = -1;
         for (j, a) in cols_tmp.iter().enumerate() {
             if a.attno == c.attno
@@ -468,8 +474,7 @@ pub unsafe extern "C" fn sift_rs_eng_un_cube_run_tuples(
     let nel_u = nel.max(0) as usize;
     let naggs_u = naggs.max(0) as usize;
     let zero_valid = || {
-        for e in 0..nel_u {
-            let vp = unsafe { *ev_valid.add(e) };
+        for &vp in unsafe { sift_pg_base::guard::opt_slice(ev_valid, nel_u) } {
             for w in 0..vec_words {
                 unsafe { *vp.add(w) = 0 };
             }

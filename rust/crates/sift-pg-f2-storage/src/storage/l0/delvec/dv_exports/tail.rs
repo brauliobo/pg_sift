@@ -119,9 +119,7 @@ pub unsafe fn sift_r3_dv_gran_bits(
         let g = unsafe { &*g };
         let words = (g.granule_rows as usize).div_ceil(64);
         let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-        for i in 0..g.ndead as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let r = unsafe { *g.rows.add(i) };
+        for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
         }
@@ -219,9 +217,7 @@ pub unsafe fn sift_r3_dv_read_masks(
                     }
                     let words = (g.granule_rows as usize).div_ceil(64);
                     let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-                    for i in 0..g.ndead as usize {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let r = unsafe { *g.rows.add(i) };
+                    for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
                         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                         unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
                     }

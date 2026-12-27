@@ -101,9 +101,10 @@ unsafe fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> 
         return false;
     }
     let acc = &mut w.dict.slots[slot_idx];
-    for i in 0..slots {
-        // SAFETY: `i < slots`.
-        let c = unsafe { *acc.fcnt.add(i) };
+    for (i, &c) in unsafe { sift_pg_base::guard::opt_slice(acc.fcnt, slots) }
+        .iter()
+        .enumerate()
+    {
         if c != 0 {
             // SAFETY: `i < slots`.
             let s = unsafe { *acc.fsum.add(i) };
@@ -168,9 +169,10 @@ unsafe fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -
     let dn = acc.dict_n as usize;
     let slots = dn + 1;
     let has_fsum = acc.has_fsum;
-    for code in 0..slots {
-        // SAFETY: `code < slots`.
-        let cnt = unsafe { *acc.cnt.add(code) };
+    for (code, &cnt) in unsafe { sift_pg_base::guard::opt_slice(acc.cnt, slots) }
+        .iter()
+        .enumerate()
+    {
         if cnt == 0 {
             continue;
         }
@@ -204,9 +206,7 @@ unsafe fn collect_matching_accs(
     let nw = g.nw as usize;
     let mut nact_w = 0usize;
     let mut any_exact = false;
-    for t in 0..nw {
-        // SAFETY: `g.w` covers `t`.
-        let wt = unsafe { &*g.w.add(t) };
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
             if acc.active
@@ -574,9 +574,7 @@ pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Resul
     let mut any_dict = false;
     let mut can_fast = g.sp.topk == 0;
 
-    for t in 0..nw {
-        // SAFETY: `g.w` covers `t`.
-        let wt = unsafe { &*g.w.add(t) };
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         if wt.dict.mixed || wt.local.count > 0 {
             can_fast = false;
         }
@@ -630,9 +628,7 @@ unsafe fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
     }; 16];
     let mut nu = 0usize;
     let nw = g.nw as usize;
-    for t in 0..nw {
-        // SAFETY: `g.w` covers `t`.
-        let wt = unsafe { &*g.w.add(t) };
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
             if !acc.active {

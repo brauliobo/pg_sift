@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 as *mut CSiftPartGidxMap;
             // SAFETY: copies sorted map into PG allocation.
             unsafe {
-                ptr::copy_nonoverlapping(map.as_ptr(), pg_map, map.len());
+                sift_pg_base::guard::write_slice(pg_map, map.as_ref());
                 (*out).part_gidx_map = pg_map as *const CSiftPartGidxMap;
                 (*out).npart_gidx_map = np;
             }

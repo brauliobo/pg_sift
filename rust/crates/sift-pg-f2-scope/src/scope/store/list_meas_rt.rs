@@ -298,8 +298,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
     let cols = unsafe { build_col_metas(store, cfg_ptr) };
     let ncols = store.ncols.max(0) as usize;
     let mut p1 = Vec::with_capacity(ncols.max(1));
-    for i in 0..ncols {
-        let kc = unsafe { &*codecs.scope_cols.add(i) };
+    for kc in unsafe { sift_pg_base::guard::opt_slice(codecs.scope_cols, ncols) } {
         p1.push(ListP1ColFfi {
             dict_overflow: kc.dict_overflow,
             has_exc: kc.has_exc,

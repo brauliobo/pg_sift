@@ -276,9 +276,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         // SAFETY: C-ABI pointers and verified offsets.
         let pred_idx = unsafe { best_preds[0].offset_from(preds) } as c_int;
         let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
-        for j in 0..(p0.nvals.max(0) as usize) {
-            // SAFETY: `j < p0.nvals`.
-            let v = unsafe { *p0.vals.add(j) };
+        for &v in unsafe { sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) } {
             if !v.is_null() {
                 vals_vec.push(v);
             }
@@ -404,10 +402,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         if vals_buf.is_null() {
             return Err(oom_err());
         }
-        if !vals_vec.is_empty() {
-            // SAFETY: copies sorted values.
-            unsafe { ptr::copy_nonoverlapping(vals_vec.as_ptr(), vals_buf, vals_vec.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref()) };
         let ref_buf = if refs_vec.is_empty() {
             ptr::null_mut()
         } else {
@@ -417,7 +412,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                 return Err(oom_err());
             }
             // SAFETY: copies deduplicated refs.
-            unsafe { ptr::copy_nonoverlapping(refs_vec.as_ptr(), buf, refs_vec.len()) };
+            unsafe { sift_pg_base::guard::write_slice(buf, refs_vec.as_ref()) };
             buf
         };
         // SAFETY: populates `pc` and `*found_out`.

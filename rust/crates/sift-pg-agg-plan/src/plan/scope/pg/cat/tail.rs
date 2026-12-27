@@ -240,9 +240,10 @@ pub fn cat_ap_part(
             let mut ks = u2p(g(0)).cast::<i64>();
             let mut cap = g(1) as usize;
             let mut n = 0usize;
-            for idx in 0..ne {
-                // SAFETY: `elems` and `nulls` have `ne` valid entries from `deconstruct_array`.
-                let is_null = unsafe { *nulls.add(idx) };
+            for (idx, &is_null) in unsafe { sift_pg_base::guard::opt_slice(nulls, ne) }
+                .iter()
+                .enumerate()
+            {
                 if !is_null {
                     if n == cap {
                         cap = nitems.max(n + 1);

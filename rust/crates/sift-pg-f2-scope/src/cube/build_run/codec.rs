@@ -59,9 +59,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     let mr = unsafe { &*months };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { put_u32(out, mr.n) };
-    for i in 0..(mr.n as usize) {
-        // SAFETY: `i < mr.n`.
-        let entry = unsafe { &*mr.e.add(i) };
+    for entry in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { put_u32(out, entry.month_id as u32) };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -80,9 +78,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
 }
 
 unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nrings: u32) {
-    for q in 0..(nrings as usize) {
-        // SAFETY: `q < nrings`.
-        let rq = unsafe { &*ring.add(q) };
+    for rq in unsafe { sift_pg_base::guard::opt_slice(ring, nrings as usize) } {
         let dropped = u8::from(rq.dropped);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
@@ -105,9 +101,7 @@ unsafe fn put_mmap(out: *mut StringInfoDataC, m: *const SiftMonthMapAccC) {
     let mr = unsafe { &*m };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { put_u32(out, mr.n) };
-    for i in 0..(mr.n as usize) {
-        // SAFETY: `i < mr.n`.
-        let entry = unsafe { &*mr.e.add(i) };
+    for entry in unsafe { sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             put_u32(out, entry.month_id as u32);

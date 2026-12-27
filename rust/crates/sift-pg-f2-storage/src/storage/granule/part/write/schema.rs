@@ -106,9 +106,7 @@ pub(crate) fn part_encode_schema_impl(
         pad8(&mut eb)?;
         append((&raw const cnt).cast(), 2, &mut eb)?;
         pad8(&mut eb)?;
-        for c in 0..nc as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let p = unsafe { &*promos.add(c) };
+        for p in unsafe { sift_pg_base::guard::opt_slice(promos, nc as usize) } {
             if p.kind != SIFT_PROMO_NONE {
                 append(
                     (p as *const CColPromo).cast(),
@@ -402,9 +400,7 @@ pub unsafe extern "C" fn sift_granule_xid_bounds(
     let mut lo = 0u32;
     let mut hi = 0u32;
     let mut frozen = true;
-    for r in 0..cnt as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let x = unsafe { *xmin.add(r) };
+    for &x in unsafe { sift_pg_base::guard::opt_slice(xmin, cnt as usize) } {
         if xid_is_normal(x) {
             frozen = false;
             lo = if lo != 0 && xid_precedes(lo, x) {
@@ -430,9 +426,10 @@ pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: *mut
     let col = unsafe { &*c };
     let mut cf = 0u16;
     let mut n = 0u32;
-    for r in 0..nv as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let t = unsafe { *col.tag.add(r) };
+    for (r, &t) in unsafe { sift_pg_base::guard::opt_slice(col.tag, nv as usize) }
+        .iter()
+        .enumerate()
+    {
         if t == 0 {
             continue;
         }

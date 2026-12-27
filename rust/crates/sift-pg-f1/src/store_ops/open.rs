@@ -473,9 +473,10 @@ unsafe fn bind_elems(
         (*sp).nelem = n;
         ((*sp).cx, &*(*sp).lay)
     };
-    for a in 0..(n.max(0) as usize) {
-        // SAFETY: `spec[a]` is valid.
-        let esp = unsafe { &*spec.add(a) };
+    for (a, esp) in unsafe { sift_pg_base::guard::opt_slice(spec, n.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: allocates `SiftF1ElemsC` and binds read slots.
         unsafe {
             let elems = f1_elems_new_impl(cx, esp, lay)?;

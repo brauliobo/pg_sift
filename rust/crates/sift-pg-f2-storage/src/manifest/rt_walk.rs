@@ -224,8 +224,7 @@ fn emit_extents(
     n: c_int,
 ) -> Result<(), SiftError> {
     if !ext.is_null() && n > 0 {
-        for i in 0..n as usize {
-            let e = unsafe { *ext.add(i) };
+        for &e in unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) } {
             emit_one(w, kind, gen_v, e.start, e.nblocks)?;
         }
     }

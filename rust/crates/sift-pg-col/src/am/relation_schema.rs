@@ -266,8 +266,10 @@ pub(super) unsafe fn build_rel_with_inner(
     }
     r.schema = schema;
     let names: *mut *mut c_char = unsafe { alloc_arr(mcxt, n as usize, false, err) }?;
-    for i in 0..n as usize {
-        let d = unsafe { &*defs.add(i) };
+    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(defs, n as usize) }
+        .iter()
+        .enumerate()
+    {
         let src = if !d.path.is_null() && unsafe { *d.path } != 0 {
             d.path
         } else {

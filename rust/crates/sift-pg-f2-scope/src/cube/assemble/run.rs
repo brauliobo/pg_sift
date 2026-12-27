@@ -49,9 +49,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
     snap.base_order = base_order;
 
     let mut live_granules = 0u64;
-    for i in 0..(snap.nparts as usize) {
-        // SAFETY: `i < snap.nparts`.
-        let pe = unsafe { &*snap.parts.add(i) };
+    for pe in unsafe { sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) } {
         if pe.part_gen != 0 {
             live_granules += u64::from(pe.ngranules);
         }
@@ -65,9 +63,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         crate::try_status!(unsafe { scope_slice_at(old, i, &mut sl, err) });
         dead[i as usize] = sl.cube_len == 0;
     }
-    for p in 0..(snap.nplans as usize) {
-        // SAFETY: `p < snap.nplans`.
-        let pl = unsafe { &*snap.plans.add(p) };
+    for pl in unsafe { sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) } {
         for i in 0..(pl.ndead as usize) {
             // SAFETY: `i < pl.ndead`.
             let sid = unsafe { *pl.dead_slices.add(i) } as usize;
@@ -322,9 +318,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
 
     if snap.new_l0_slices > 0 {
         let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); snap.new_l0_slices as usize];
-        for p in 0..(snap.nplans as usize) {
-            // SAFETY: `p < snap.nplans`.
-            let pl = unsafe { &*snap.plans.add(p) };
+        for pl in unsafe { sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) } {
             for i in 0..(pl.nslices as usize) {
                 // SAFETY: `i < pl.nslices`.
                 let sw = unsafe { pl.slices.cast::<SiftSliceSwapC>().add(i) };
@@ -442,7 +436,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         && (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0
         && shape_needs_pcontrib(&sinfo.shape)
         // SAFETY: checks whether multiple distinct partition IDs exist.
-        && unsafe { part_ids_has_multi(snap.part_ids, snap.nparts) };
+        && crate::f2::cube::abi::part_ids_has_multi(unsafe { sift_pg_base::guard::opt_slice(snap.part_ids, snap.nparts as usize) });
 
     if oldr.topk_packed {
         let mut tok = false;

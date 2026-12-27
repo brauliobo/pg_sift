@@ -324,9 +324,7 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
     let mut dead: Vec<u64> = Vec::with_capacity(n as usize);
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
     unsafe { cseg_live_impl(seg, u, live.as_mut_ptr())? };
-    for i in 0..(n as usize) {
-        // SAFETY: `rows.add` is valid and within bounds per caller contract.
-        let row = unsafe { *rows.add(i) };
+    for &row in unsafe { sift_pg_base::guard::opt_slice(rows, n as usize) } {
         if ((live[(row / 64) as usize] >> (row % 64)) & 1) != 0 {
             dead.push(r.rank_base + u64::from(row));
         }

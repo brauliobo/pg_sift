@@ -515,10 +515,7 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_lookup(
 fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, SiftError> {
     let n = src.len().max(min_elems);
     let dst = host_palloc(n * size_of::<T>(), false)?.cast::<T>();
-    if !src.is_empty() {
-        // SAFETY: `dst` was freshly allocated for `n >= src.len()` elements.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
     Ok(dst)
 }
 

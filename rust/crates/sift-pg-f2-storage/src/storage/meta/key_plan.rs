@@ -661,9 +661,7 @@ unsafe fn build_ranges(
     let mut con = vec![ColCon::default(); SIFT_KEY_COLS_MAX + 1];
     let ncols = usize::from(spec.ncols);
     if npreds > 0 && !preds.is_null() {
-        for i in 0..(npreds as usize) {
-            // SAFETY: `preds` holds `npreds` valid entries.
-            let p = unsafe { &*preds.add(i) };
+        for p in unsafe { sift_pg_base::guard::opt_slice(preds, npreds as usize) } {
             if usize::from(p.col) < ncols {
                 // SAFETY: `p` is valid.
                 unsafe { add_pred(spec, &mut con[usize::from(p.col)], p) };

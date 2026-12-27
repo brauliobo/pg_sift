@@ -498,9 +498,7 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
 
     let mut entries: Vec<CGranuleState> = Vec::new();
     let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
-    for i in 0..(nstates as usize) {
-        // SAFETY: `i < nstates`.
-        let st = unsafe { &*states.add(i) };
+    for st in unsafe { sift_pg_base::guard::opt_slice(states, nstates as usize) } {
         if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
             continue;
         }

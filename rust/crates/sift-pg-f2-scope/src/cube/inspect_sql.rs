@@ -116,9 +116,7 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
         if res == SiftStatus::Ok {
             let refs = ra.p[1].cast::<SiftManifestScopeRef>();
             let nref = ra.n[1] as usize;
-            for i in 0..nref {
-                // SAFETY: `refs` has `nref` valid entries.
-                let sref = unsafe { *refs.add(i) };
+            for &sref in unsafe { sift_pg_base::guard::opt_slice(refs, nref) } {
                 if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                     // SAFETY: inspects active scope summary row.
                     res = unsafe {

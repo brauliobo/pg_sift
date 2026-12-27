@@ -114,7 +114,7 @@ pub(crate) unsafe extern "C" fn sift_rs_s3_list(
                         let dst = pg_alloc_cur(bytes.len() + 1, false)?;
                         // SAFETY: `dst` holds `bytes.len() + 1` writable bytes.
                         unsafe {
-                            ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                            sift_pg_base::guard::write_slice(dst, bytes.as_ref());
                             dst.add(bytes.len()).write(0);
                         }
                         pg.cursor = dst.cast();

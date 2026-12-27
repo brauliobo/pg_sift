@@ -12,12 +12,8 @@ pub(super) fn pass_list(
 ) -> SiftStatus {
     let nwords = (u64::from(total_granules).div_ceil(64) as usize).max(1);
     let mut bits = vec![0u64; nwords];
-    for p in 0..(nplans as usize) {
-        // SAFETY: `p < nplans`.
-        let pl = unsafe { &*plans.add(p) };
-        for i in 0..(pl.nmask as usize) {
-            // SAFETY: `i < pl.nmask`.
-            let g = unsafe { *pl.mask.add(i) };
+    for pl in unsafe { sift_pg_base::guard::opt_slice(plans, nplans as usize) } {
+        for &g in unsafe { sift_pg_base::guard::opt_slice(pl.mask, pl.nmask as usize) } {
             if g >= total_granules {
                 let msg = format!("scope refresh: granule {g} out of {total_granules}");
                 return set_err(err, SiftStatus::ErrInvariant, &msg);
@@ -482,9 +478,7 @@ unsafe fn retire_parts(
         .map(|p| (unsafe { (*parts.add(p)).part_gen }, p))
         .collect();
     ix.sort_unstable_by_key(|&(g, _)| g);
-    for i in 0..(swap.nold as usize) {
-        // SAFETY: `i < swap.nold`.
-        let pgen = unsafe { *swap.old_gens.add(i) };
+    for &pgen in unsafe { sift_pg_base::guard::opt_slice(swap.old_gens, swap.nold as usize) } {
         let Ok(mut pos) = ix.binary_search_by_key(&pgen, |&(g, _)| g) else {
             let msg = format!("scope refresh: part {pgen} is not in the summary");
             return set_err(err, SiftStatus::ErrInvariant, &msg);
@@ -583,9 +577,7 @@ pub(super) unsafe fn prepare_part_swap(
     let mut nparts = oldr.hdr.nparts;
     let mut max_part_gen = oldr.hdr.max_part_gen;
     let mut total64 = oldr.hdr.total_granules;
-    for i in 0..(swr.nadded as usize) {
-        // SAFETY: `i < swr.nadded`.
-        let add = unsafe { &*swr.added.add(i) };
+    for add in unsafe { sift_pg_base::guard::opt_slice(swr.added, swr.nadded as usize) } {
         if !part_ids.is_null() {
             // SAFETY: `nparts < cap_p`.
             unsafe { *part_ids.add(nparts as usize) = add.part_id };
@@ -619,9 +611,7 @@ pub(super) unsafe fn prepare_part_swap(
     }
 
     let mut live_granules = 0u64;
-    for i in 0..(nparts as usize) {
-        // SAFETY: `i < nparts`.
-        let pe = unsafe { &*parts.add(i) };
+    for pe in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) } {
         if pe.part_gen != 0 {
             live_granules += u64::from(pe.ngranules);
         }

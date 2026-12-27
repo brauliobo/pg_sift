@@ -220,9 +220,10 @@ fn cols_may_raise(
     if child.is_null() || col_idx.is_null() || ops.is_null() {
         return Ok(true);
     }
-    for i in 0..(ncols as usize) {
-        // SAFETY: `col_idx` and `ops` cover `ncols` entries.
-        let att = unsafe { *col_idx.add(i) };
+    for (i, &att) in unsafe { sift_pg_base::guard::opt_slice(col_idx, ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         let op = unsafe { *ops.add(i) };
         let mut a = CoreAArgs::default();
         a.w[0] = 3;

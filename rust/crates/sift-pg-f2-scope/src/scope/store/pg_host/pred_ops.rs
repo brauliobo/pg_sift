@@ -334,8 +334,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
     crate::try_status!(unsafe {
         sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars, err)
     });
-    for i in 0..nvars.max(0) as usize {
-        let att = unsafe { *atts_arr.add(i) };
+    for &att in unsafe { sift_pg_base::guard::opt_slice(atts_arr, nvars.max(0) as usize) } {
         let mut lf = -1i32;
         crate::try_status!(unsafe {
             host_try_copy(err, || {
@@ -524,8 +523,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         let exc_n = oa.i[1].max(0) as usize;
         let mut tg = if !exc_entries.is_null() {
             let mut buf = vec![0u8; ch_nrows.max(1)];
-            for i in 0..exc_n {
-                let ent = unsafe { *exc_entries.add(i) };
+            for &ent in unsafe { sift_pg_base::guard::opt_slice(exc_entries, exc_n) } {
                 if (ent.row_idx as usize) < buf.len() {
                     buf[ent.row_idx as usize] = ent.reserved;
                 }

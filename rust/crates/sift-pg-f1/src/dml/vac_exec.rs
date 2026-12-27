@@ -728,8 +728,7 @@ pub(crate) fn auto_defrag_tick_rs(rel: *mut c_void, st: *mut c_void) -> Result<(
         let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
         let segs: *const CSiftSegEntry = unsafe { ptr_at(dir, dir_off::SEGS).cast() };
         let mut due = false;
-        for i in 0..nsegs {
-            let s = unsafe { &*segs.add(i) };
+        for s in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
             if u32::from(s.kind) == SIFT_SEG_WBUF_SEALED as u32
                 && (u32::from(s.flags) & SIFT_TBL_SEG_WBUF as u32) != 0
             {

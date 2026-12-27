@@ -90,9 +90,10 @@ pub(crate) fn fsst_pred_prepare_impl(
         };
         fc.ht = ht;
         fc.ht_mask = cap - 1;
-        for j in 0..n as usize {
-            // SAFETY: `j < n`.
-            let nd = unsafe { *needles.add(j) };
+        for (j, &nd) in unsafe { sift_pg_base::guard::opt_slice(needles, n as usize) }
+            .iter()
+            .enumerate()
+        {
             let slice = if nd.elen == 0 {
                 &[]
             } else {

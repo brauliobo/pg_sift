@@ -154,9 +154,7 @@ unsafe fn plan_combined_key(
         )
     });
     let mut kept = Vec::with_capacity(pr.ndrop as usize);
-    for i in 0..(pr.ndrop as usize) {
-        // SAFETY: `i < pr.ndrop`.
-        let g = unsafe { *pr.drop.add(i) };
+    for &g in unsafe { sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize) } {
         if !in_ranges(retired, g) {
             kept.push(g);
         }
@@ -167,10 +165,7 @@ unsafe fn plan_combined_key(
     };
     // SAFETY: allocates PG-owned `pr.mask`.
     pr.mask = unsafe { palloc(mask_v.len().max(1) * 4, false) }.cast::<u32>();
-    if !mask_v.is_empty() {
-        // SAFETY: copies mask granules.
-        unsafe { ptr::copy_nonoverlapping(mask_v.as_ptr(), pr.mask, mask_v.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(pr.mask, mask_v.as_ref()) };
     pr.nmask = mask_v.len() as u32;
     *planned_out = true;
     SiftStatus::Ok
@@ -253,9 +248,7 @@ unsafe fn finish_part_swap_job(
             );
         }
         let mut live = 0u64;
-        for i in 0..(snap.nparts as usize) {
-            // SAFETY: `i < snap.nparts`.
-            let pe = unsafe { &*snap.parts.add(i) };
+        for pe in unsafe { sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) } {
             if pe.part_gen != 0 {
                 live += u64::from(pe.ngranules);
             }
@@ -356,9 +349,7 @@ unsafe fn finish_part_swap_job(
         pfree(snap.changed.cast::<c_void>());
         if status.is_ok() && !rebuild && sinfo.has_dirty_keys_out {
             let pg_keys = palloc(keys.len().max(1) * 8, false).cast::<i64>();
-            if !keys.is_empty() {
-                ptr::copy_nonoverlapping(keys.as_ptr(), pg_keys, keys.len());
-            }
+            sift_pg_base::guard::write_slice(pg_keys, keys.as_ref());
             sift_f2a_refresh_set_dirty_out(spec.cast(), pg_keys, nkeys);
         }
     }

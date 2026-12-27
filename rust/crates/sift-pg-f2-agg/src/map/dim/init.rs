@@ -368,7 +368,7 @@ unsafe fn sort_in_vals(dc: &mut CMapDimCtx, p: &SiftColPred) {
         if vals.is_null() {
             return;
         }
-        ptr::copy_nonoverlapping(tmp.as_ptr(), vals, tmp.len());
+        sift_pg_base::guard::write_slice(vals, tmp.as_ref());
         dc.mem_in_nvals = tmp.len() as u32;
         dc.mem_in_vals = vals;
         dc.mem_nkeys = tmp.len() as u32;

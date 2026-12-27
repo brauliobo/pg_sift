@@ -334,9 +334,7 @@ pub fn cache_insert(vk: &mut SiftVk, k: &SiftVkKey, words: u32, woff: &mut u32) 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn job_resident(vk: &mut SiftVk, job: &SiftVkJob) -> bool {
-    for g in 0..job.ngran as usize {
-        // SAFETY: `job.gran` holds `job.ngran` entries.
-        let gr = unsafe { &*job.gran.add(g) };
+    for gr in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) } {
         for c in 0..job.ncols as usize {
             let ch = gr.col[c];
             if ch.is_null() {
@@ -410,9 +408,10 @@ pub unsafe fn sift_vk_resident_batch(
         return 0;
     }
     let mut hit = 0u32;
-    for i in 0..n as usize {
-        // SAFETY: `i < n`.
-        let k = unsafe { &*keys.add(i) };
+    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(keys, n as usize) }
+        .iter()
+        .enumerate()
+    {
         let present = u8::from(cache_find_idx(v, k).is_some());
         // SAFETY: `i < n`.
         unsafe { *resident.add(i) = present };
@@ -754,9 +753,10 @@ pub unsafe fn tab_verify(vk: &mut SiftVk, job: &SiftVkJob, idx: usize) -> bool {
     if vk.tab[idx].host.is_empty() {
         return true;
     }
-    for g in 0..job.ngran as usize {
-        // SAFETY: `job.gran` holds `job.ngran` entries.
-        let gr = unsafe { &*job.gran.add(g) };
+    for (g, gr) in unsafe { sift_pg_base::guard::opt_slice(job.gran, job.ngran as usize) }
+        .iter()
+        .enumerate()
+    {
         for c in 0..job.ncols as usize {
             let ch = gr.col[c];
             let mut want = [0u32, SIFT_VK_DC_ALL_NULL, 0, 0, 0, 0, 0, 0];

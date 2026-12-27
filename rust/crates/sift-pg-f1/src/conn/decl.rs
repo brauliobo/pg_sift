@@ -13,10 +13,7 @@ unsafe fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
     let cx = unsafe { sift_r3_mcxt_current() };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
     let p: *mut u8 = unsafe { host_alloc(cx, bytes.len() + 1, 1, false) }.cast();
-    if !bytes.is_empty() {
-        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(p, bytes.as_ref()) };
     // SAFETY: `p.add` is valid and within bounds per caller contract.
     unsafe { *p.add(bytes.len()) = 0 };
     p.cast()

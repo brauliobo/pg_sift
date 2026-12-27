@@ -312,9 +312,9 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
             unsafe { sift_shred_leave(sh) };
             host_try(|eb| unsafe { sift_rs_shred_finish(sh, eb) })?;
             let sh_ref = unsafe { &*sh };
-            for i in 0..(sh_ref.doc.npay as usize) {
-                // SAFETY: reads payload slot and copies jsonb varlena into current context.
-                let pay_rec = unsafe { &*sh_ref.doc.pay.add(i) };
+            for pay_rec in
+                unsafe { sift_pg_base::guard::opt_slice(sh_ref.doc.pay, sh_ref.doc.npay as usize) }
+            {
                 let mut plen = 0u32;
                 let mut ptag = 0u8;
                 let pay = unsafe {

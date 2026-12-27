@@ -42,6 +42,7 @@ use crate::root::col::abi::{
 };
 use crate::root::col::shape::{sift_col_shape_of, sift_col_shape_values};
 use crate::root::host_alloc_in;
+use sift_pg_table::host_helpers::host_strdup_bytes;
 
 const CIDROID: u32 = 650;
 const MACADDR8OID: u32 = 774;
@@ -134,21 +135,6 @@ fn numeric_form(typmod: i32) -> (NumericForm, u8) {
         NumericForm::Wide
     };
     (form, s as u8)
-}
-
-unsafe fn dup_cstr(cx: *mut HostMemCtx, bytes: &[u8]) -> *mut c_char {
-    // SAFETY: allocates NUL-terminated copy in `cx`.
-    let p = unsafe { host_alloc_in(cx, bytes.len() + 1, 1, false) }.cast::<u8>();
-    if p.is_null() {
-        return ptr::null_mut();
-    }
-    if !bytes.is_empty() {
-        // SAFETY: `p` has `bytes.len() + 1` bytes.
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
-    }
-    // SAFETY: writes NUL terminator.
-    unsafe { *p.add(bytes.len()) = 0 };
-    p.cast::<c_char>()
 }
 
 /// Maps a PostgreSQL type OID to its single-lane `SiftColStore` (`src/col/types.c`).
@@ -263,7 +249,7 @@ pub unsafe extern "C" fn sift_col_leaf_path(
     // SAFETY: `src` is a valid NUL-terminated C string.
     let bytes = unsafe { CStr::from_ptr(src) }.to_bytes();
     // SAFETY: allocates copy in `CurrentMemoryContext`.
-    unsafe { dup_cstr(ptr::null_mut(), bytes) }
+    unsafe { host_strdup_bytes(ptr::null_mut(), bytes) }
 }
 
 /// Returns a `CurrentMemoryContext`-allocated display type string for leaf `def`.
@@ -288,7 +274,7 @@ pub unsafe extern "C" fn sift_col_leaf_type(
     let base_str = unsafe { CStr::from_ptr(base) }.to_str().unwrap_or("");
     let formatted = format!("{base_str} (lane {lane})");
     // SAFETY: allocates copy in `CurrentMemoryContext`.
-    unsafe { dup_cstr(ptr::null_mut(), formatted.as_bytes()) }
+    unsafe { host_strdup_bytes(ptr::null_mut(), formatted.as_bytes()) }
 }
 
 /// Returns the base type's typmod for attribute `att`.
@@ -355,7 +341,7 @@ unsafe fn make_lanes(attname: *const c_char, defs: &mut [SiftColDef], lanes: usi
         } else {
             let p = format!("{name_str}#{k}");
             // SAFETY: allocates path string in `CurrentMemoryContext`.
-            d.path = unsafe { dup_cstr(ptr::null_mut(), p.as_bytes()) };
+            d.path = unsafe { host_strdup_bytes(ptr::null_mut(), p.as_bytes()) };
         }
     }
     lanes as c_int

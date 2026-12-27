@@ -365,8 +365,7 @@ pub(crate) unsafe fn sift_f2b_hook_capture_run(
         return SiftStatus::ErrOom;
     }
     scan.input = inp;
-    for i in 0..(mr.n.max(0) as usize) {
-        let entry = unsafe { &*mr.entries.add(i) };
+    for entry in unsafe { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) } {
         crate::try_status!(unsafe { capture_entry(scan, entry, flags, err) });
     }
     unsafe { sift_pg_fileset_export_close(&mut scan.file, err) }

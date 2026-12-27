@@ -505,8 +505,7 @@ pub(super) fn run_dir_parts(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     let mut parts = ptr::null_mut();
     let mut segs = ptr::null_mut();
     let np = dir_parts_srf_rs(fc, idx, &mut segs, &mut parts, err)?;
-    for i in 0..np.max(0) as usize {
-        let p = unsafe { *parts.add(i) };
+    for &p in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
         let g = unsafe { (*segs.add(p.first as usize)).generation };
         srf_put(
             fc,
@@ -528,8 +527,10 @@ pub(super) fn run_dir_blocks(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     }
     srf_init(fc, err)?;
     let s = unsafe { &*snap };
-    for i in 0..s.nchain.max(0) as usize {
-        let blk = unsafe { *s.chain.add(i) };
+    for (i, &blk) in unsafe { sift_pg_base::guard::opt_slice(s.chain, s.nchain.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         srf_put(fc, &[i as u64, u64::from(blk)], &[false; 2], err)?;
     }
     unsafe { sift_dir_free(snap) };
@@ -541,8 +542,7 @@ pub(super) fn run_dir_part_bounds(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let mut parts = ptr::null_mut();
     let mut segs = ptr::null_mut();
     let np = dir_parts_srf_rs(fc, idx, &mut segs, &mut parts, err)?;
-    for i in 0..np.max(0) as usize {
-        let p = unsafe { *parts.add(i) };
+    for &p in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) } {
         let want = part_key(unsafe { (*segs.add(p.first as usize)).generation });
         let mut b: SiftBound = unsafe { core::mem::zeroed() };
         let stored = unsafe { sift_bound_unpack(p.lo.as_ptr(), &mut b) };
@@ -617,8 +617,10 @@ pub(super) fn run_dir_nested(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     let mut parts = ptr::null_mut();
     let mut segs = ptr::null_mut();
     let np = dir_parts_srf_rs(fc, idx, &mut segs, &mut parts, err)?;
-    for i in 0..np.max(0) as usize {
-        let p = unsafe { *parts.add(i) };
+    for (i, &p) in unsafe { sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let mut b: SiftBound = unsafe { core::mem::zeroed() };
         if !unsafe { sift_bound_unpack(p.lo.as_ptr(), &mut b) } {
             let _ = close_rel(idx, PG_ACCESS_SHARE_LOCK, err);

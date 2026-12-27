@@ -132,10 +132,7 @@ pub unsafe fn sift_r3_stage_del_pages(
     blks.sort_unstable();
     blks.dedup();
     let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-    if !blks.is_empty() {
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(blks.as_ptr(), pages, blks.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(pages, blks.as_ref()) };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         *n_out = blks.len() as c_int;

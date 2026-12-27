@@ -416,8 +416,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_preagg_map_injective(
                 wr_off(bs, OFF_BS_NRAW, cnt as u16);
             }
             let bs_mask = unsafe { bs.cast::<u8>().add(OFF_BS_MASK).cast::<u64>() };
-            for w in 0..nwords {
-                let kw = unsafe { *keep.add(w) };
+            for (w, &kw) in unsafe { sift_pg_base::guard::opt_slice(keep, nwords) }
+                .iter()
+                .enumerate()
+            {
                 unsafe { *bs_mask.add(w) = kw };
                 nact += kw.count_ones();
             }

@@ -72,8 +72,10 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.outer_key_type[k] = unsafe { (*spec.key.add(k)).typid };
         meta.key_source[k] = p.key_source[k];
     }
-    for j in 0..(spec.naggs.max(0) as usize) {
-        let a = unsafe { &*spec.agg.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         meta.outer_agg_arg_attno[j] = a.arg.attno;
         meta.outer_agg_arg_type[j] = a.arg.typid;
         // SAGG_SUM / SAGG_AVG on float8 use SIFT_NAN_ACC8 = 0

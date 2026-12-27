@@ -280,9 +280,10 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
         (tag, part_idx, res_base, null_base)
     };
     let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
-    for f in 0..nf {
-        // SAFETY: `f < nf`.
-        let isnull = unsafe { *null_base.add(f) };
+    for (f, &isnull) in unsafe { sift_pg_base::guard::opt_slice(null_base, nf) }
+        .iter()
+        .enumerate()
+    {
         if isnull {
             strs.push(None);
         } else {

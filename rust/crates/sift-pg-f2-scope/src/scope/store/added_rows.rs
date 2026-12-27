@@ -156,9 +156,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         let mut own_n = 0usize;
         let mut lo = i64::MAX;
         let mut hi = i64::MIN;
-        for i in 0..(nmembers as usize) {
-            // SAFETY: `i < nmembers`.
-            let m = unsafe { *member_ids.add(i) };
+        for &m in unsafe { sift_pg_base::guard::opt_slice(member_ids, nmembers as usize) } {
             let mut owns = false;
             crate::guard::host_try(|eb| {
                 // SAFETY: tests `sift_f2s_owns_any`.
@@ -265,9 +263,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
             unsafe { sift_f2b_hook_key_runs(p, added, key, &mut nruns, &mut runs, eb) }
         })?;
         let mut has_null = false;
-        for r in 0..(nruns as usize) {
-            // SAFETY: `r < nruns`.
-            let run = unsafe { *runs.add(r) };
+        for &run in unsafe { sift_pg_base::guard::opt_slice(runs, nruns as usize) } {
             let (mut first, mut last) = (0u32, 0u32);
             let mut time_null: *const u8 = ptr::null();
             // SAFETY: reads run range and `time_null`.
@@ -373,7 +369,7 @@ pub unsafe fn sift_rs_f2b_added_keys(
         let out = host_palloc(buf.len() * size_of::<i64>(), false)? as *mut i64;
         // SAFETY: copies sorted unique keys into PG allocation.
         unsafe {
-            ptr::copy_nonoverlapping(buf.as_ptr(), out, buf.len());
+            sift_pg_base::guard::write_slice(out, buf.as_ref());
             *keys = out;
             *n_out = buf.len() as u32;
         }
@@ -521,10 +517,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         picked.sort_by_key(|a| Reverse(a.time));
         let out_ptr = host_palloc(picked.len().max(1) * size_of::<CSiftF2ScopeAdded>(), false)?
             as *mut CSiftF2ScopeAdded;
-        if !picked.is_empty() {
-            // SAFETY: copies sorted entries to PG allocation.
-            unsafe { ptr::copy_nonoverlapping(picked.as_ptr(), out_ptr, picked.len()) };
-        }
+        unsafe { sift_pg_base::guard::write_slice(out_ptr, picked.as_ref()) };
         // SAFETY: writes outputs.
         unsafe {
             *out = out_ptr;

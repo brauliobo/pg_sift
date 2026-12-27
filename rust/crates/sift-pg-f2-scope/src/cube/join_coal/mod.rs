@@ -154,9 +154,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             let blen = (nb as usize) * 32;
             let mut bits = vec![0u8; blen];
             dr.bloom_off = blkr.len as u32;
-            for i in 0..(nmembers as usize) {
-                // SAFETY: `i < nmembers`.
-                let mem = unsafe { *members.add(i) };
+            for &mem in unsafe { sift_pg_base::guard::opt_slice(members, nmembers as usize) } {
                 // SAFETY: `bits` has `nb * 32` bytes.
                 unsafe { sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem) };
             }

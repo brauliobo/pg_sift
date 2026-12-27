@@ -422,8 +422,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     let ranges = ranges_raw;
     let rout = rout_raw;
     let mut nest = 0i32;
-    for r in 0..nranges.max(0) as usize {
-        let ro = unsafe { &*rout.add(r) };
+    for ro in unsafe { sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) } {
         if ro.has_part {
             nest += if ro.nparts > 0 { ro.nparts } else { 1 };
         }
@@ -450,8 +449,10 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     }
     let mut bs = 0u32;
     let mut st_loop = SiftStatus::Ok;
-    for r in 0..nranges.max(0) as usize {
-        let ro = unsafe { &*rout.add(r) };
+    for (r, ro) in unsafe { sift_pg_base::guard::opt_slice(rout, nranges.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if !ro.has_part {
             continue;
         }
@@ -536,8 +537,10 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             match unsafe { super::pg_alloc_raw::<CSiftScopePartMapEntry>(n, false, err) } {
                 Err(st) => st_loop = st,
                 Ok(arr) => {
-                    for i in 0..n {
-                        let sl = unsafe { &*p.s.add(i) };
+                    for (i, sl) in unsafe { sift_pg_base::guard::opt_slice(p.s, n) }
+                        .iter()
+                        .enumerate()
+                    {
                         unsafe {
                             *arr.add(i) = CSiftScopePartMapEntry {
                                 part_gen: sl.part_gen,

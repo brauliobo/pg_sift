@@ -184,8 +184,8 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         })?;
         let mut row: SiftColRowC = unsafe { MaybeUninit::zeroed().assume_init() };
         let step = (|| -> Result<(), SiftError> {
-            for bi in 0..(nbatches.max(0) as usize) {
-                let ba = unsafe { *batches.add(bi) };
+            for &ba in unsafe { sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) }
+            {
                 let nrows = unsafe { (*ba).nrows };
                 for r in 0..nrows {
                     let cur = seen;
@@ -400,8 +400,7 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     out_bytes: *mut f64,
 ) -> Result<(), SiftError> {
     let mut bytes = 0.0f64;
-    for i in 0..(nsegs.max(0) as usize) {
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind != SIFT_SEG_IMMUTABLE {
             continue;
         }
@@ -451,8 +450,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         let mut nin: usize = 0;
         let mut nbufs: usize = 0;
         let mut rows: u64 = 0;
-        for i in 0..(nsegs.max(0) as usize) {
-            let e = unsafe { &*segs.add(i) };
+        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 unsafe { *in_out.add(nin) = *e };
                 nin += 1;

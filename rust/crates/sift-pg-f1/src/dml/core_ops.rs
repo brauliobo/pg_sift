@@ -194,8 +194,10 @@ fn is_wbuf_seg(kind: u32, flags: u32) -> bool {
 pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32)> {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
     let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
-    for i in 0..nsegs {
-        let s = unsafe { &*segs.add(i) };
+    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) }
+        .iter()
+        .enumerate()
+    {
         if u32::from(s.kind) == SIFT_SEG_WBUF_OPEN as u32
             && is_wbuf_seg(u32::from(s.kind), u32::from(s.flags))
         {
@@ -309,8 +311,10 @@ pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), S
     let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
     let mut new_indices = Vec::new();
     let mut new_gens = Vec::new();
-    for i in 0..nsegs {
-        let s = unsafe { &*segs_p.add(i) };
+    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs) }
+        .iter()
+        .enumerate()
+    {
         if is_wbuf_seg(u32::from(s.kind), u32::from(s.flags)) {
             new_indices.push(i);
             new_gens.push(s.generation);

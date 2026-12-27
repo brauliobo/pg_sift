@@ -327,9 +327,10 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         buf.add(core::mem::size_of::<AggTotalsHdr>())
             .cast::<AggTotalsCol>()
     };
-    for k in 0..(br.ncols as usize) {
-        // SAFETY: `k < br.ncols`.
-        let tc = unsafe { &*br.cols.add(k) };
+    for (k, tc) in unsafe { sift_pg_base::guard::opt_slice(br.cols, br.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         let off = hdr_bytes + (k as u64) * col_bytes;
         // SAFETY: `tc.sums` holds `ngranules` `GranSum`s and `buf + off` is writable.
         unsafe {

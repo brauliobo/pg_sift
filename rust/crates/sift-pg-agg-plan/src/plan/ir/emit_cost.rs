@@ -392,9 +392,10 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
     sh.hi_inc = true;
     // SAFETY: calls PG type metadata via `pg_rs_call`.
     sh.kcls[0] = unsafe { sift_star_cls_of_type(ktype) };
-    for c in 0..(npay as usize) {
-        // SAFETY: `ptypes` has `npay` elements.
-        let pt = unsafe { *ptypes.add(c) };
+    for (c, &pt) in unsafe { sift_pg_base::guard::opt_slice(ptypes, npay as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: calls PG type metadata via `pg_rs_call`.
         sh.pcls[c] = unsafe { sift_star_cls_of_type(pt) };
         sh.pwidth[c] = sift_star_int_width(pt);

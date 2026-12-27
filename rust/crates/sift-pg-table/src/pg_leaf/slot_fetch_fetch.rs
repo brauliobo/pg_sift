@@ -182,8 +182,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
     let f = unsafe { &mut *p.f };
     let rel = f.rel;
     let pin = unsafe { &*pin_p };
-    for i in 0..nh.max(0) as usize {
-        let h = unsafe { &*hits.add(i) };
+    for h in unsafe { sift_pg_base::guard::opt_slice(hits, nh.max(0) as usize) } {
         let blk = unsafe {
             sift_f2_gcache_row_pack_block(rel, pin_p.cast(), h.row_idx / SIFT_ROW_PACK_ROWS)
         };

@@ -378,8 +378,10 @@ pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
     let ru = r as usize;
     let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
     let cnt = i64::from(unsafe { *hr.count.add(ru) });
-    for j in 0..(naggs.max(0) as usize) {
-        let g = unsafe { &*aggs.add(j) };
+    for (j, g) in unsafe { sift_pg_base::guard::opt_slice(aggs, naggs.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let o = unsafe { out.add(j) };
         unsafe { *o = AggAccC::default() };
         let mut passes = true;

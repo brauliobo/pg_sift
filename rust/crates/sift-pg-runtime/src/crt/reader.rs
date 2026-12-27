@@ -102,9 +102,10 @@ pub unsafe extern "C" fn sift_rs_r3_sr_init(
         sr.pagestart = pagestart;
     }
     let mut total = 0u64;
-    for i in 0..(nextents.max(0) as usize) {
-        // SAFETY: `extents[i]` is valid.
-        let e = unsafe { *extents.add(i) };
+    for (i, &e) in unsafe { sift_pg_base::guard::opt_slice(extents, nextents.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if e.nblocks == 0
             || e.start < FIRST_DATA_BLKNO
             || u64::from(e.start) + u64::from(e.nblocks) > u64::from(MAX_BLOCK_NUMBER)
@@ -547,9 +548,7 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_sr_prefetch_multi(
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
     let count = n.max(0) as usize;
-    for i in 0..count {
-        // SAFETY: `ranges[i]` and `ranges[i].sr` are valid.
-        let mr = unsafe { *ranges.add(i) };
+    for &mr in unsafe { sift_pg_base::guard::opt_slice(ranges, count) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let sr = unsafe { &*mr.sr };
         let size = u64::from(sr.npages) * (SIFT_PAGE_PAYLOAD as u64);

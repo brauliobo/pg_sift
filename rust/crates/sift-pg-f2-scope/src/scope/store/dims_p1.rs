@@ -181,7 +181,7 @@ pub(super) fn dim_cand_dict(
     } else {
         let p = host_palloc(size_of_val(items), false)? as *mut CSiftDimStrItem;
         // SAFETY: `p` has room for all `items`.
-        unsafe { ptr::copy_nonoverlapping(items.as_ptr(), p, items.len()) };
+        unsafe { sift_pg_base::guard::write_slice(p, items.as_ref()) };
         p
     };
     Ok(CSiftDimCand {
@@ -263,9 +263,10 @@ pub(super) fn dim_vec_add_impl(
         -1
     };
     if seen.is_null() && c < 0 {
-        for i in 0..(v.n as usize) {
-            // SAFETY: `i < v.n`.
-            let it = unsafe { &*v.items.add(i) };
+        for (i, it) in unsafe { sift_pg_base::guard::opt_slice(v.items, v.n as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: item bytes valid.
             if it.len == len && (len == 0 || unsafe { item_bytes(it) } == s_bytes) {
                 c = i as i64;
@@ -341,9 +342,10 @@ pub(crate) unsafe fn sift_f2s_dim_plan_pack(
     // SAFETY: `plan` is valid.
     let pl = unsafe { &*plan };
     let mut off = 0usize;
-    for k in 0..(pl.ndict as usize) {
-        // SAFETY: `k < pl.ndict`.
-        let len = unsafe { *pl.dict_len.add(k) };
+    for (k, &len) in unsafe { sift_pg_base::guard::opt_slice(pl.dict_len, pl.ndict as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: `k < pl.ndict`.
         unsafe { *lens_out.add(k) = len };
         if len > 0 {
@@ -379,9 +381,10 @@ pub(crate) unsafe fn sift_rs_f2b_dim_plan_unpack(
         ptr::null_mut()
     };
     let mut off = 0usize;
-    for k in 0..nu {
-        // SAFETY: `k < nu`.
-        let l = unsafe { *lens.add(k) };
+    for (k, &l) in unsafe { sift_pg_base::guard::opt_slice(lens, nu) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: writes unpacked pointers and lengths.
         unsafe {
             *dict_len.add(k) = l;
@@ -460,9 +463,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             true
         };
         if c.desc.kind == SIFT_SDIM_DICT {
-            for k in 0..(c.ndict as usize) {
-                // SAFETY: `k < c.ndict`.
-                let it = unsafe { &*c.dict.add(k) };
+            for it in unsafe { sift_pg_base::guard::opt_slice(c.dict, c.ndict as usize) } {
                 if it.len > SIFT_F2S_DIM_STR_MAX {
                     // SAFETY: writes output.
                     unsafe { *ok_out = false };
@@ -498,10 +499,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         let dict_len = host_palloc(all_strs.len() * size_of::<u32>(), false)? as *mut u32;
         for (k, s) in all_strs.iter().enumerate() {
             let cp = host_palloc(s.len() + 1, false)? as *mut u8;
-            if !s.is_empty() {
-                // SAFETY: copies string bytes.
-                unsafe { ptr::copy_nonoverlapping(s.as_ptr(), cp, s.len()) };
-            }
+            unsafe { sift_pg_base::guard::write_slice(cp, s.as_ref()) };
             // SAFETY: NUL terminates and stores pointer/len.
             unsafe {
                 *cp.add(s.len()) = 0;

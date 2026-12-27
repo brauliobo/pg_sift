@@ -111,9 +111,7 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
             rb.ngroups += 1;
         }
     }
-    for c in 0..nc {
-        // SAFETY: `rb.parent` has `nc` entries.
-        let p = unsafe { *rb.parent.add(c) };
+    for &p in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) } {
         if p >= 0 && group_of[p as usize] >= 0 {
             let gi = group_of[p as usize] as usize;
             // SAFETY: `gi + 1 <= nc`.
@@ -129,9 +127,10 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
         // SAFETY: `i <= rb.ngroups`.
         *slot = unsafe { *rb.child_off.add(i) };
     }
-    for c in 0..nc {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { *rb.parent.add(c) };
+    for (c, &p) in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) }
+        .iter()
+        .enumerate()
+    {
         if p >= 0 && group_of[p as usize] >= 0 {
             let gi = group_of[p as usize] as usize;
             let pos = next[gi] as usize;
@@ -194,9 +193,7 @@ pub(super) fn rowbuf_new_named_impl(
             rb.estart = rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
             rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
             rb.ecap = rb_alloc(cx, nc * 4, true, false)?.cast();
-            for c in 0..nc {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let p = unsafe { *rb.parent.add(c) };
+            for &p in unsafe { sift_pg_base::guard::opt_slice(rb.parent, nc) } {
                 if p >= 0 {
                     let es = rb_alloc(cx, 2 * 4, true, false)?.cast::<u32>();
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

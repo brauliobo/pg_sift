@@ -171,8 +171,10 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
         }
         let mut flags = [false; 128];
         let mut ks = [0u16; 128];
-        for i in 0..n as usize {
-            let c = unsafe { &*cols.add(i) };
+        for (i, c) in unsafe { sift_pg_base::guard::opt_slice(cols, n as usize) }
+            .iter()
+            .enumerate()
+        {
             flags[i] = c.kll;
             ks[i] = c.k;
         }

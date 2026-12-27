@@ -103,8 +103,10 @@ unsafe fn probe_skips(
     if pp.sq.is_null() {
         return Ok(true);
     }
-    for k in 0..info.npreds.max(0) as usize {
-        let sqk = unsafe { *pp.sq.add(k) };
+    for (k, &sqk) in unsafe { sift_pg_base::guard::opt_slice(pp.sq, info.npreds.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         if sqk.is_null() || decided[k] || exceptions[k] {
             continue;
         }
@@ -156,8 +158,10 @@ unsafe fn granule_ruled_out(
     }
     let np = info.npreds.max(0) as usize;
     if pp.npatch > 0 || pp.nexc > 0 {
-        for k in 0..np {
-            let p = unsafe { &*info.preds.add(k) };
+        for (k, p) in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) }
+            .iter()
+            .enumerate()
+        {
             let mut has_exc =
                 pp.npatch > 0 && unsafe { sift_f2_exc_has(pp.patch, pp.npatch, g, p.col) };
             if !has_exc && pp.nexc > 0 && p.op != COLOP_KEY_EXISTS {
@@ -508,8 +512,12 @@ unsafe fn scan_granules(
             } else {
                 let ep = pg_alloc_in(gcx, np, true)?.cast::<bool>();
                 if ppr.npatch > 0 || ppr.nexc > 0 {
-                    for k in 0..info.npreds.max(0) as usize {
-                        let p = unsafe { &*info.preds.add(k) };
+                    for (k, p) in unsafe {
+                        sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize)
+                    }
+                    .iter()
+                    .enumerate()
+                    {
                         let mut he = ppr.npatch > 0
                             && unsafe { sift_f2_exc_has(ppr.patch, ppr.npatch, g, p.col) };
                         if !he && ppr.nexc > 0 && p.op != COLOP_KEY_EXISTS {

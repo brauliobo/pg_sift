@@ -268,8 +268,10 @@ impl UnParState {
         } else {
             ptr::null()
         };
-        for i in 0..self.ncols {
-            let src_col = unsafe { &*self.cursor.cols.add(i) };
+        for (i, src_col) in unsafe { sift_pg_base::guard::opt_slice(self.cursor.cols, self.ncols) }
+            .iter()
+            .enumerate()
+        {
             let w = self.widths[i];
             unsafe {
                 ptr::copy_nonoverlapping(

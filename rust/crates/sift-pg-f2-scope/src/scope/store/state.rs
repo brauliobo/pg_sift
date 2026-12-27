@@ -62,16 +62,13 @@ pub(super) fn alloc_copy_host<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::S
     }
     let raw = host_palloc(core::mem::size_of_val(src), false)?.cast::<T>();
     // SAFETY: `raw` has space for `src.len()` elements of `T`.
-    unsafe { ptr::copy_nonoverlapping(src.as_ptr(), raw, src.len()) };
+    unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
     Ok(raw)
 }
 
 pub(super) fn alloc_copy_min1<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     let raw = host_palloc(src.len().max(1) * size_of::<T>(), false)?.cast::<T>();
-    if !src.is_empty() {
-        // SAFETY: `raw` has space for `src.len()` elements of `T`.
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr(), raw, src.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
     Ok(raw)
 }
 
@@ -140,7 +137,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
             let ls = opt_slice(lens, nr as usize);
             let nl = opt_slice(len_null, nr as usize);
             let eoff = compute_elem_offsets(ls, nl);
-            ptr::copy_nonoverlapping(eoff.as_ptr(), eoff_out, eoff.len());
+            sift_pg_base::guard::write_slice(eoff_out, eoff.as_ref());
         }
         Ok(())
     })

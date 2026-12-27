@@ -630,8 +630,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                     d.replace_blks.push(a.blk);
                 }
                 if !a.blks.is_null() && a.i32_a > 0 {
-                    for i in 0..a.i32_a as usize {
-                        let b = unsafe { *a.blks.add(i) };
+                    for &b in unsafe { sift_pg_base::guard::opt_slice(a.blks, a.i32_a as usize) } {
                         if b != INVALID_BLOCK_NUMBER {
                             d.alloc_blks.push(b);
                         }

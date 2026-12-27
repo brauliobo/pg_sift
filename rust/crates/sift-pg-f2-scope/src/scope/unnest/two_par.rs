@@ -217,9 +217,10 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
             return SiftStatus::Ok;
         }
     }
-    for j in 0..naggs {
-        // SAFETY: `args[j]` is null or valid.
-        let ap = unsafe { *args.add(j) };
+    for (j, &ap) in unsafe { sift_pg_base::guard::opt_slice(args, naggs) }
+        .iter()
+        .enumerate()
+    {
         if !ap.is_null() {
             // SAFETY: `ap` is non-null.
             let av = unsafe { &*ap };

@@ -661,7 +661,7 @@ pub unsafe fn sift_rs_hyb_splice_col_stats_full(
         }
         // SAFETY: copies `wire` into allocated buffer.
         unsafe {
-            ptr::copy_nonoverlapping(wire.as_ptr(), ptr, wire.len());
+            sift_pg_base::guard::write_slice(ptr, wire.as_ref());
             *out_ptr = ptr;
             *len_out = wire.len() as u64;
         }

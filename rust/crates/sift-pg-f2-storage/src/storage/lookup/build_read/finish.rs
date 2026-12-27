@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                     let sec = assemble_derived_list_section(hb, ws, dicts_sl, dep_sl, pa_sl);
                     let p = host_alloc_bytes(sec.len(), false);
                     if !sec.is_empty() && !p.is_null() {
-                        ptr::copy_nonoverlapping(sec.as_ptr(), p, sec.len());
+                        sift_pg_base::guard::write_slice(p, sec.as_ref());
                     }
                     (p, sec.len() as u64)
                 };

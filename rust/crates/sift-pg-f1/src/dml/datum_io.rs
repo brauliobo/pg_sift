@@ -360,7 +360,7 @@ pub(crate) fn row_in_rs(
     } else {
         let ep = pg_alloc_in(ptr::null_mut(), exc.len(), false)?.cast::<u8>();
         unsafe {
-            ptr::copy_nonoverlapping(exc.as_ptr(), ep, exc.len());
+            sift_pg_base::guard::write_slice(ep, exc.as_ref());
             wr_at::<*const u8>(exc_v, col_off::VAL_V, ep);
             wr_at::<u32>(exc_v, VAL_LEN_OFF, exc.len() as u32);
         }

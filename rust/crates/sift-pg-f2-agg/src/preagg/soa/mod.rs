@@ -510,9 +510,10 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     }
     // SAFETY: `o` is valid.
     let or = unsafe { &*o };
-    for k in 0..or.npreds.max(0) as usize {
-        // SAFETY: `k < or.npreds`.
-        let d = unsafe { *pred_dim.add(k) };
+    for (k, &d) in unsafe { sift_pg_base::guard::opt_slice(pred_dim, or.npreds.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let dec = if or.decided.is_null() {
             false
         } else {

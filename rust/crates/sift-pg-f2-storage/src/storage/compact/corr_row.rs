@@ -215,7 +215,7 @@ fn push_corr_record(
             ptr::copy_nonoverlapping(vals.as_ptr().cast::<u8>(), dst.add(8), vals.len() * 16);
         }
         if !strs.is_empty() {
-            ptr::copy_nonoverlapping(strs.as_ptr(), dst.add(8 + vals.len() * 16), strs.len());
+            sift_pg_base::guard::write_slice(dst.add(8 + vals.len() * 16), strs.as_ref());
         }
         if stride > total {
             ptr::write_bytes(dst.add(total as usize), 0, (stride - total) as usize);

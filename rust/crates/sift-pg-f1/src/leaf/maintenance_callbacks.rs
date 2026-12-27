@@ -477,9 +477,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         }
     };
     let mut out_st = SiftStatus::Ok;
-    for i in 0..(nsegs.max(0) as usize) {
-        // SAFETY: `segs[i]` within `[0, nsegs)`.
-        let e = unsafe { &*segs.add(i) };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind != SIFT_SEG_IMMUTABLE {
             continue;
         }

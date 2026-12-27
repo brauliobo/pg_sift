@@ -133,9 +133,7 @@ pub(crate) unsafe fn sift_rs_granule_has_wide_str(
         // SAFETY: `in_` is readable.
         let ir = unsafe { &*in_ };
         let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        for c in 0..(ir.ncols as usize) {
-            // SAFETY: `c < ir.ncols`.
-            let col = unsafe { &*ir.cols.add(c) };
+        for col in unsafe { sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) } {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let n = unsafe { chunk_rows(ir, col)? };
             // SAFETY: computes column payload size.

@@ -132,9 +132,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
         return ptr::null();
     }
     let mut found: *const SiftSrcLeafC = ptr::null();
-    for i in 0..(lay_ref.nleaves as usize) {
-        // SAFETY: `i < nleaves`.
-        let l = unsafe { &*lay_ref.leaf.add(i) };
+    for l in unsafe { sift_pg_base::guard::opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) } {
         if l.attno != att || l.typid == 0 || l.scope {
             continue;
         }
@@ -252,9 +250,7 @@ fn elem_list(l: &SiftSrcLeafC) -> bool {
 
 unsafe fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     let mut found: *const SiftSrcLeafC = ptr::null();
-    for i in 0..(lay.nleaves as usize) {
-        // SAFETY: `i < nleaves`.
-        let l = unsafe { &*lay.leaf.add(i) };
+    for l in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) } {
         if l.attno != att || l.typid == 0 || l.scope || l.arrlen != 0 || elem_list(l) {
             continue;
         }
@@ -474,9 +470,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_schema(
                 (*sc).ncols = lay.nleaves;
                 (*sc).cols = cols;
             }
-            for i in 0..nleaves {
-                // SAFETY: `lay.leaf[i]` is valid.
-                let l = unsafe { &*lay.leaf.add(i) };
+            for (i, l) in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, nleaves) }
+                .iter()
+                .enumerate()
+            {
                 let store = if l.wide {
                     SIFT_COLS_STR
                 } else if l.vtype == SCV_F64 {

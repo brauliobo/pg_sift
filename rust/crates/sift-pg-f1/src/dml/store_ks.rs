@@ -93,10 +93,7 @@ pub unsafe fn sift_rs_f1_dirchain_parts(
         unsafe { *out_parts = core::ptr::null_mut() };
         return 0;
     }
-    if !parts.is_empty() {
-        // SAFETY: `dst` has room for `parts.len()` elements.
-        unsafe { core::ptr::copy_nonoverlapping(parts.as_ptr(), dst, parts.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(dst, parts.as_ref()) };
     // SAFETY: `out_parts` is valid.
     unsafe { *out_parts = dst };
     parts.len() as i32

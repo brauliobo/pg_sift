@@ -395,9 +395,7 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     if entries.is_null() {
         return exact;
     }
-    for i in 0..(nmaps.max(0) as usize) {
-        // SAFETY: `i < nmaps`.
-        let m = unsafe { &*entries.add(i) };
+    for m in unsafe { sift_pg_base::guard::opt_slice(entries, nmaps.max(0) as usize) } {
         let sl = u32::from(m.slot);
         // SAFETY: checks slab tag exactness for `m`.
         if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {

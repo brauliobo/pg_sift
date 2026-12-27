@@ -309,9 +309,10 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_cells_ok(
     let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
     let mut nu = 0usize;
 
-    for j in 0..naggs as usize {
-        // SAFETY: `j < naggs`.
-        let d = unsafe { *dist.add(j) };
+    for (j, &d) in unsafe { sift_pg_base::guard::opt_slice(dist, naggs as usize) }
+        .iter()
+        .enumerate()
+    {
         if d < 0 {
             continue;
         }

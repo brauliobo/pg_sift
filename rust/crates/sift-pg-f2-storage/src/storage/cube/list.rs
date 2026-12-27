@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
         *offs_p = 0;
         for (i, s) in dict.iter().enumerate() {
             if !s.is_empty() {
-                ptr::copy_nonoverlapping(s.as_ptr(), data_p.add(off), s.len());
+                sift_pg_base::guard::write_slice(data_p.add(off), s.as_ref());
             }
             off += s.len();
             *offs_p.add(i + 1) = off as u32;

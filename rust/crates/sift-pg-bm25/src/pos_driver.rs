@@ -2,7 +2,6 @@
 //! filtering through `#![forbid(unsafe_code)]` `sift_bm25::posting::pos_driver`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::pos_driver::{
@@ -365,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_pos_get(
         let dst = unsafe { cb(out_arg, tmp.len() as u32) };
         if !tmp.is_empty() && !dst.is_null() {
             // SAFETY: `dst` has `tmp.len()` writable `u32` entries.
-            unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), dst, tmp.len()) };
+            unsafe { sift_pg_base::guard::write_slice(dst, tmp.as_ref()) };
         }
         Ok(())
     })

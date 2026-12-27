@@ -110,9 +110,10 @@ pub(crate) unsafe fn vet_rows(
 }
 
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
-    for i in 0..(u.ncols as usize) {
-        // SAFETY: `i < u.ncols`.
-        let c = unsafe { &*u.cols.add(i) };
+    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         if c.leaf == leaf && !c.member && c.mask == 0 && !c.month && !c.json && !c.jtype {
             return i as c_int;
         }
@@ -292,9 +293,10 @@ pub(crate) unsafe fn pre_vet_add(
             return status_from_err(err);
         }
         p.set.values = vp.cast();
-        for j in 0..(pred.nvals as usize) {
-            // SAFETY: `j < pred.nvals`.
-            let vj = unsafe { &*pred.vals.add(j) };
+        for (j, vj) in unsafe { sift_pg_base::guard::opt_slice(pred.vals, pred.nvals as usize) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `j < pred.nvals`.
             let dst = unsafe { &mut *p.set.values.add(j) };
             if kind == SPK_INT {
@@ -736,9 +738,10 @@ pub(crate) unsafe fn scope_filter(
 pub(crate) unsafe fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     // SAFETY: `u.spec` is valid.
     let nf = unsafe { (*u.spec).nfcols.max(0) as usize };
-    for i in 0..nf {
-        // SAFETY: `u.wcol` and `u.wvecs` have `nf` entries.
-        let wc = unsafe { *u.wcol.add(i) };
+    for (i, &wc) in unsafe { sift_pg_base::guard::opt_slice(u.wcol, nf) }
+        .iter()
+        .enumerate()
+    {
         if wc >= 0 {
             // SAFETY: `wc < u.ncols`.
             unsafe { *u.wvecs.add(i) = b.col.add(wc as usize).cast_mut() };

@@ -621,9 +621,7 @@ pub unsafe fn sift_agg_totals_try_granule(
 
     // SAFETY: non-throwing accessor.
     let nrows = unsafe { crate::abi_readers::gd_nrows(or.gd.cast()) };
-    for k in 0..tr.nleaf.max(0) as usize {
-        // SAFETY: `k < tr.nleaf`.
-        let b = unsafe { &*tr.bind.add(k) };
+    for b in unsafe { sift_pg_base::guard::opt_slice(tr.bind, tr.nleaf.max(0) as usize) } {
         // SAFETY: `or.g` indexes `b.zones`.
         let z = unsafe { &*b.zones.add(or.g as usize) };
         if tr.nexc > 0 {
@@ -637,9 +635,11 @@ pub unsafe fn sift_agg_totals_try_granule(
         }
     }
 
-    for j in 0..tr.naggs.max(0) as usize {
-        // SAFETY: `j < tr.naggs`.
-        let kind = unsafe { *tr.agg_kinds.add(j) };
+    for (j, &kind) in
+        unsafe { sift_pg_base::guard::opt_slice(tr.agg_kinds, tr.naggs.max(0) as usize) }
+            .iter()
+            .enumerate()
+    {
         let mut acc = CAggAcc::default();
         if kind == SAGG_COUNT_STAR {
             acc.n = i64::from(nrows);

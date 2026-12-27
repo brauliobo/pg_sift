@@ -297,8 +297,10 @@ pub(crate) unsafe fn sift_f2b_hook_dims_finalize_apply(
         cfg.dim_desc[d] = dd;
         spec.dim_desc[d] = dd;
     }
-    for r in 0..(nrollups as usize) {
-        let rp = unsafe { *rollups.add(r) };
+    for (r, &rp) in unsafe { sift_pg_base::guard::opt_slice(rollups, nrollups as usize) }
+        .iter()
+        .enumerate()
+    {
         cfg.shape.rollup[r] = SiftScopeRollupDefC {
             nd: 2,
             dim: [rp[0], rp[1], 0, 0, 0, 0],

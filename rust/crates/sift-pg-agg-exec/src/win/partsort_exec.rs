@@ -7,7 +7,7 @@ use crate::spill::rows_abi::SIFT_VEC_PAD;
 use core::cell::Cell;
 use core::cmp::Ordering;
 use core::mem::size_of;
-use core::ptr;
+use core::{ptr, slice};
 use sift_abi::float::f8_cmp;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -176,17 +176,16 @@ unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: *mut SiftErrBuf) -> Si
     }
 }
 
-unsafe fn retain(ps: &mut CPartSort, take: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
     let old = ps.chunks;
-    let before = ps.n as usize;
     let nc = ps.spec.ncols as usize;
     let mut o = 0usize;
     let mut strings = 0u64;
     ps.chunks = ptr::null_mut();
     // SAFETY: compacts retained rows in-place and re-copies long strings into fresh chunks.
     unsafe {
-        for i in 0..before {
-            if *take.add(i) == 0 {
+        for (i, &keep) in take.iter().enumerate() {
+            if keep == 0 {
                 continue;
             }
             for c in 0..nc {
@@ -254,8 +253,9 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
                 return st;
             }
         }
-        *take = 1;
-        let st = retain(ps, take, err);
+        let selected = slice::from_raw_parts_mut(take, ps.n as usize);
+        selected[0] = 1;
+        let st = retain(ps, selected, err);
         sift_host_free(take.cast());
         if !st.is_ok() {
             return st;
@@ -397,10 +397,11 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
             sift_host_free(take.cast());
             return st;
         }
-        for i in 0..(ps.spec.keep as usize) {
-            *take.add(*ps.perm.add(i) as usize) = 1;
+        let selected = slice::from_raw_parts_mut(take, ps.n as usize);
+        for &row in slice::from_raw_parts(ps.perm, ps.spec.keep as usize) {
+            selected[row as usize] = 1;
         }
-        let st = retain(ps, take, err);
+        let st = retain(ps, selected, err);
         sift_host_free(take.cast());
         st
     }
@@ -544,25 +545,34 @@ unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
 unsafe fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
     // SAFETY: builds `ovalid`/`onan` bitmaps and `ovec[c]` for `m` rows.
     unsafe {
-        let valid = (*ps.ovalid.add(c)).as_mut_ptr();
-        let nan = (*ps.onan.add(c)).as_mut_ptr();
-        ptr::write_bytes(valid, 0, VEC_WORDS);
-        ptr::write_bytes(nan, 0, VEC_WORDS);
+        let valid = (&mut *ps
+            .ovalid
+            .add(c)
+            .cast::<core::mem::MaybeUninit<[u64; VEC_WORDS]>>())
+            .write([0; VEC_WORDS]);
+        let nan = (&mut *ps
+            .onan
+            .add(c)
+            .cast::<core::mem::MaybeUninit<[u64; VEC_WORDS]>>())
+            .write([0; VEC_WORDS]);
         let mut has_nan = false;
-        let ost = ps.ostate[c];
-        for i in 0..(m as usize) {
-            let st = *ost.add(i);
+        let states = sift_pg_base::guard::opt_slice(ps.ostate[c], m as usize);
+        for (i, &st) in states.iter().enumerate() {
             if st == SIFT_CELL_STATE_VALUE {
-                *valid.add(i >> 6) |= 1u64 << (i & 63);
+                valid[i >> 6] |= 1u64 << (i & 63);
             } else if st == SIFT_CELL_STATE_NAN {
-                *nan.add(i >> 6) |= 1u64 << (i & 63);
+                nan[i >> 6] |= 1u64 << (i & 63);
                 has_nan = true;
             }
         }
         let mut v: CSiftVec = core::mem::zeroed();
         v.data = (*ps.obuf.add(c)).cast();
-        v.valid = valid;
-        v.nan = if has_nan { nan } else { ptr::null_mut() };
+        v.valid = valid.as_mut_ptr();
+        v.nan = if has_nan {
+            nan.as_mut_ptr()
+        } else {
+            ptr::null_mut()
+        };
         v.len = m;
         v.all_valid = false;
         v.dense = true;

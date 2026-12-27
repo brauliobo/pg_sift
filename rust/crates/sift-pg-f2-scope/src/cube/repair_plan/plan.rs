@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     // SAFETY: allocates PG-owned `rebuilt_parts`.
     let rparts = unsafe { palloc(rparts_vec.len().max(1) * size_of::<u64>(), false) }.cast::<u64>();
     // SAFETY: copies sorted unique partition ids.
-    unsafe { ptr::copy_nonoverlapping(rparts_vec.as_ptr(), rparts, rparts_vec.len()) };
+    unsafe { sift_pg_base::guard::write_slice(rparts, rparts_vec.as_ref()) };
     pr.rebuilt_parts = rparts;
     pr.nrebuilt_parts = rparts_vec.len() as u32;
     if !patched_vec.is_empty() {
@@ -609,7 +609,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         }
         .cast::<SiftPatchedPartContribC>();
         // SAFETY: copies patched entries.
-        unsafe { ptr::copy_nonoverlapping(patched_vec.as_ptr(), patched, patched_vec.len()) };
+        unsafe { sift_pg_base::guard::write_slice(patched, patched_vec.as_ref()) };
         pr.patched_pcontrib = patched;
         pr.npatched_pcontrib = patched_vec.len() as u32;
     }

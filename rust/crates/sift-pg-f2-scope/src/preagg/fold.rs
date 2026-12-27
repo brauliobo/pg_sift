@@ -783,9 +783,7 @@ pub unsafe fn sift_rs_preagg_image_finish_leaf(
         let l_arr = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
         let rc_arr = host_alloc_bytes(n * size_of::<u32>(), false).cast::<u32>();
         let b_arr = host_alloc_bytes(sorted_bytes.len().max(1), false);
-        if !sorted_bytes.is_empty() {
-            ptr::copy_nonoverlapping(sorted_bytes.as_ptr(), b_arr, sorted_bytes.len());
-        }
+        sift_pg_base::guard::write_slice(b_arr, sorted_bytes.as_ref());
         ptr::copy_nonoverlapping(remap.as_ptr(), rc_arr, n);
         let p_sl = opt_slice_mut(p_arr, n);
         let l_sl = opt_slice_mut(l_arr, n);

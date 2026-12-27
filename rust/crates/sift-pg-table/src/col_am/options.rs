@@ -577,8 +577,7 @@ pub unsafe fn sift_rs_col_amoptions(
                 let ubytes = unquoted.as_bytes();
                 // SAFETY: `ubytes.len() <= s.len()`, writing in-place into `track_str`.
                 unsafe {
-                    ptr::copy_nonoverlapping(ubytes.as_ptr(), track_str.cast::<u8>(), ubytes.len());
-                    *track_str.cast::<u8>().add(ubytes.len()) = 0;
+                    sift_pg_base::guard::write_cstr(track_str.cast::<u8>(), ubytes.as_ref());
                 }
             }
         }

@@ -137,8 +137,7 @@ fn to_pg_cstr(mcxt: *mut HostMemCtx, s: Option<String>) -> *mut c_char {
     }
     // SAFETY: `dst` has `bytes.len() + 1` writable bytes.
     unsafe {
-        core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
-        *dst.add(bytes.len()) = 0;
+        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
     }
     dst.cast::<c_char>()
 }

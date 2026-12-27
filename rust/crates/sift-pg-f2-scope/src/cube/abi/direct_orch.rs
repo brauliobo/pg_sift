@@ -638,9 +638,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     }
     let mut runs = Vec::with_capacity(nparts as usize);
     let mut cur = 0u32;
-    for i in 0..nparts as usize {
-        // SAFETY: `parts` has `nparts` entries.
-        let pe = unsafe { *parts.add(i) };
+    for &pe in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) } {
         if pe.part_gen == 0 {
             continue;
         }
@@ -686,9 +684,10 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     crate::try_status!(unsafe {
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(b, old, err)
     });
-    for i in 0..nparts as usize {
-        // SAFETY: reads part descriptor.
-        let pe = unsafe { *parts.add(i) };
+    for (i, &pe) in unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
+        .iter()
+        .enumerate()
+    {
         if pe.part_gen == 0 {
             continue;
         }

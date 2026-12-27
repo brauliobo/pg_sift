@@ -311,9 +311,10 @@ pub unsafe fn sift_rs_sweep_plan_new(
         u: 0,
     };
 
-    for i in 0..n_u {
-        // SAFETY: `zones`, `unit_refs`, `unit_gs` cover `n`.
-        let z = unsafe { &*zones.add(i) };
+    for (i, z) in unsafe { sift_pg_base::guard::opt_slice(zones, n_u) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: reads `unit_refs[i]` and `unit_gs[i]`.
         let r = unsafe { *unit_refs.add(i) };
         // SAFETY: reads `unit_gs[i]`.
@@ -686,9 +687,10 @@ pub unsafe fn sift_rs_sweep_dist_agg(
     }
     let naggs = spec.naggs as usize;
     let mut found = -1i32;
-    for j in 0..naggs {
-        // SAFETY: `spec.agg` covers `naggs` entries.
-        let a = unsafe { &*spec.agg.add(j) };
+    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }
+        .iter()
+        .enumerate()
+    {
         if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
             found = j as i32;
         } else {

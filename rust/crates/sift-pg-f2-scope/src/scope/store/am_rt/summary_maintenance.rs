@@ -663,8 +663,10 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                     .add(1)
                     .cast::<CScopeCowSpan>()
             };
-            for i in 0..old_n as usize {
-                let sp = unsafe { &*spans.add(i) };
+            for (i, sp) in unsafe { sift_pg_base::guard::opt_slice(spans, old_n as usize) }
+                .iter()
+                .enumerate()
+            {
                 unsafe {
                     *old_refs.add(i) = CCowBlockRef {
                         header_blk: sp.header_blk,

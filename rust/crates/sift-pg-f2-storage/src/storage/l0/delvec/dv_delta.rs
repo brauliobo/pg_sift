@@ -554,9 +554,10 @@ fn bare_need(bytes: *const c_char, len: u32, e: &CDvGranuleEntry) -> u32 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let bm = unsafe { bytes.add(e.payload_off as usize).cast::<u8>() };
         let mut need = 0u32;
-        for i in 0..SIFT_DV_BITMAP_BYTES {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let b = unsafe { *bm.add(i) };
+        for (i, &b) in unsafe { sift_pg_base::guard::opt_slice(bm, SIFT_DV_BITMAP_BYTES) }
+            .iter()
+            .enumerate()
+        {
             if b != 0 {
                 need = (i as u32) * 8 + (8 - b.leading_zeros());
             }

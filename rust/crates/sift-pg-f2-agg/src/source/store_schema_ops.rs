@@ -209,8 +209,10 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
         let att_first: *const c_int = unsafe { rd_off(st, OFF_ST_ATT_FIRST) };
         let key_cols = unsafe { st.cast::<u8>().add(OFF_ST_KEY_COLS).cast::<i16>() };
         let sort_flags = unsafe { st.cast::<u8>().add(OFF_ST_SPEC_SORT_FLAGS) };
-        for i in 0..(n.max(0) as usize) {
-            let a = unsafe { *atts.add(i) };
+        for (i, &a) in unsafe { sift_pg_base::guard::opt_slice(atts, n.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
             if unsafe { scalar_leaf(st, a) }.is_null()
                 || unsafe { *att_first.add(a as usize) } != c_int::from(unsafe { *key_cols.add(i) })
                 || unsafe { *sort_flags.add(i) } != 0

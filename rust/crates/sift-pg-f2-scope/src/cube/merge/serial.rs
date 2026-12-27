@@ -88,9 +88,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         }
         let mut nhave = 0u32;
         let mut only = 0usize;
-        for s in 0..nsrc {
-            // SAFETY: `s < nsrc`.
-            let jsrc = unsafe { &*jr.src.add(s) };
+        for (s, jsrc) in unsafe { sift_pg_base::guard::opt_slice(jr.src, nsrc) }
+            .iter()
+            .enumerate()
+        {
             // SAFETY: `s < nsrc`.
             let sb = unsafe { *slice_base.add(s) };
             js[s] = SiftJoinSrcC {

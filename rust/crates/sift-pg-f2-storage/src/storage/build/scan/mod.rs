@@ -362,8 +362,10 @@ pub(crate) unsafe fn scan_part_preds_impl(
     pg_op(6, &mut op)?;
     ppr.skip = op.p0;
     if !ppr.skip.is_null() {
-        for k in 0..np {
-            let p = unsafe { &*info.preds.add(k) };
+        for (k, p) in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) }
+            .iter()
+            .enumerate()
+        {
             let mut qop = CScanOp {
                 s: s.cast_mut(),
                 schema,
@@ -392,8 +394,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
     let np = info.npreds.max(0) as usize;
     let mut pcols = Vec::with_capacity(np);
     let mut pnleaves = Vec::with_capacity(np);
-    for k in 0..np {
-        let p = unsafe { &*info.preds.add(k) };
+    for p in unsafe { sift_pg_base::guard::opt_slice(info.preds, np) } {
         pcols.push(p.col);
         let mut mop = CScanOp {
             schema,

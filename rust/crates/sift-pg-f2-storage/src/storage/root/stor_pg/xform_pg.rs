@@ -401,8 +401,10 @@ struct UniqFilterPgInfo {
 }
 
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
-    for c in 0..schema.ncols as usize {
-        let d = unsafe { &*schema.cols.add(c) };
+    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
         let empty_path = d.path.is_null() || unsafe { *(d.path.cast::<u8>()) } == 0;
         if d.attno == attno
             && empty_path

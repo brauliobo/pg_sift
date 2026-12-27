@@ -385,9 +385,10 @@ unsafe fn layout_blobs(
     }
     at += size_of::<SetsHeaderC>() + count * size_of::<SetsLeafC>();
     let mut sl = Vec::with_capacity(count);
-    for c in 0..ncols {
-        // SAFETY: `acc` has `ncols` entries.
-        let a = unsafe { &*acc.add(c) };
+    for (c, a) in unsafe { sift_pg_base::guard::opt_slice(acc, ncols) }
+        .iter()
+        .enumerate()
+    {
         if a.any {
             at = align8(at);
             sl.push(SetsLeafC {

@@ -206,9 +206,7 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
     let gends = rows.granule_ends;
     if !gends.is_null() {
         let ngends = rows.ngranule_ends as usize;
-        for i in 0..ngends {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ge = unsafe { *gends.add(i) };
+        for &ge in unsafe { sift_pg_base::guard::opt_slice(gends, ngends) } {
             if ge > from as u32 {
                 cap = cap.min(ge as c_int);
                 break;
@@ -260,9 +258,7 @@ fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
     let n = unsafe { (*adopt).n } as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let d = unsafe { (*adopt).d };
-    for i in 0..n {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pd = unsafe { &*d.add(i) };
+    for pd in unsafe { sift_pg_base::guard::opt_slice(d, n) } {
         if pd.col as c_int == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0 {
             return core::ptr::from_ref(pd).cast();
         }
@@ -463,9 +459,10 @@ fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
     let x0 = unsafe { *xmin };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let c0 = unsafe { *cmin };
-    for r in 0..cnt as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let xr = unsafe { *xmin.add(r) };
+    for (r, &xr) in unsafe { sift_pg_base::guard::opt_slice(xmin, cnt as usize) }
+        .iter()
+        .enumerate()
+    {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         if !xid_is_normal(xr) || xr != x0 || unsafe { *cmin.add(r) } != c0 {
             return false;

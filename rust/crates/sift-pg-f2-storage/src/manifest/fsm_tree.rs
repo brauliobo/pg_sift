@@ -450,7 +450,7 @@ pub(crate) unsafe fn format_list_page(
     unsafe {
         sift_fsm_init_list_page(img, cls as u16, 0, next_blk);
         if !exts.is_empty() {
-            ptr::copy_nonoverlapping(exts.as_ptr(), list_ext_ptr(img), exts.len());
+            sift_pg_base::guard::write_slice(list_ext_ptr(img), exts.as_ref());
         }
         list_page_mut(img).nentries = exts.len() as u32;
         sift_fsm_list_seal(img);

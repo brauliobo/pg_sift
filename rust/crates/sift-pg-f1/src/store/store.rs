@@ -378,10 +378,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
             let out_p =
                 unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<CSiftSbRange>(), false) }?
                     .cast::<CSiftSbRange>();
-            if !ranges.is_empty() {
-                // SAFETY: copies range elements into `out_p`.
-                unsafe { ptr::copy_nonoverlapping(ranges.as_ptr(), out_p, ranges.len()) };
-            }
+            unsafe { sift_pg_base::guard::write_slice(out_p, ranges.as_ref()) };
             // SAFETY: `ranges_out` is writable.
             unsafe { *ranges_out = out_p };
         }

@@ -404,8 +404,11 @@ pub unsafe fn sc_validate_window_try(
         }
         let v = unsafe { &*s.view };
         let mut parts = Vec::new();
-        for p in 0..v.npartitions.max(0) as usize {
-            let pl = unsafe { &*v.partlists.add(p) };
+        for (p, pl) in
+            unsafe { sift_pg_base::guard::opt_slice(v.partlists, v.npartitions.max(0) as usize) }
+                .iter()
+                .enumerate()
+        {
             for i in 0..pl.nparts.max(0) as usize {
                 parts.push(ValidatePart {
                     desc: unsafe { pl.parts.add(i) },

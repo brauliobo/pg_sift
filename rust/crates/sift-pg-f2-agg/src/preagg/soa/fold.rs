@@ -1,6 +1,7 @@
 use core::ffi::c_void;
-use core::mem::size_of;
+use core::mem::MaybeUninit;
 use core::{ptr, slice};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -44,7 +45,7 @@ unsafe fn soa_cell_acc_rs(
     soa: &CSiftPreaggSoaGran,
     aggs: &[CCellsAggInfo],
     r: usize,
-    out: *mut CAggAcc,
+    out: &mut [MaybeUninit<CAggAcc>],
 ) -> bool {
     let nm = if !soa.dim_null_mask.is_null() {
         // SAFETY: `r < soa.ncells`.
@@ -54,10 +55,8 @@ unsafe fn soa_cell_acc_rs(
     };
     // SAFETY: `r < soa.ncells`.
     let rc = unsafe { *soa.row_count.add(r) };
-    for (j, info) in aggs.iter().enumerate() {
-        // SAFETY: `j < aggs.len()` within `out`.
-        let dst = unsafe { &mut *out.add(j) };
-        *dst = CAggAcc::default();
+    for (j, (info, slot)) in aggs.iter().zip(out).enumerate() {
+        let dst = slot.write(CAggAcc::default());
         match info.src {
             SOA_ASRC_ROWS => dst.n = rc as i64,
             SOA_ASRC_DIM => {
@@ -432,9 +431,10 @@ unsafe fn soa_eval_chunk_mask(
     }
 
     let mut pred_bits = [0u64; VEC_WORDS];
-    for k in 0..o.npreds.max(0) as usize {
-        // SAFETY: `k < o.npreds`.
-        let d = unsafe { *fv.pred_dim.add(k) };
+    for (k, &d) in unsafe { opt_slice(fv.pred_dim, o.npreds.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
         let dec = if o.decided.is_null() {
             false
         } else {
@@ -635,6 +635,9 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         }
         let nwords = chunk.div_ceil(64);
         let mut nout = 0usize;
+        // SAFETY: prepare reserves a vector of accumulator rows, each with naggs lanes.
+        let acc =
+            unsafe { opt_slice_mut(fv.fold_acc.cast::<MaybeUninit<CAggAcc>>(), chunk * naggs) };
         for (w, &orig) in mask[..nwords].iter().enumerate() {
             let mut bits = orig;
             while bits != 0 {
@@ -643,7 +646,14 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 let r = base + (w << 6) + bit;
                 // SAFETY: computes cell accumulators for row `r` directly in Rust.
                 if !unsafe {
-                    soa_cell_acc_rs(pb, cdr, soar, agg_infos, r, fv.fold_acc.add(nout * naggs))
+                    soa_cell_acc_rs(
+                        pb,
+                        cdr,
+                        soar,
+                        agg_infos,
+                        r,
+                        &mut acc[nout * naggs..][..naggs],
+                    )
                 } {
                     return false;
                 }
@@ -658,29 +668,32 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let all_pass = nout == chunk;
         let mut used_dict32 = false;
 
-        for i in 0..nkeys {
-            // SAFETY: `i < nkeys` within `fv.kb_valid` and `fv.kb_any_null`.
-            unsafe {
-                (*fv.kb_valid.add(i)).fill(0);
-                *fv.kb_any_null.add(i) = false;
-            }
-            // SAFETY: `i < nkeys`.
-            let d = unsafe { *fv.key_dim.add(i) };
-            // SAFETY: `i < nkeys`.
-            let ktype = unsafe { *fv.key_type.add(i) };
-            // SAFETY: `i < nkeys`.
-            let kscale = unsafe { *fv.key_scale.add(i) } as i16;
-            // SAFETY: `i < nkeys`.
-            let kdata = unsafe { *fv.kb_data.add(i) };
+        // SAFETY: prepare exposes nkeys entries in each key array and disjoint output buffers.
+        let dims = unsafe { opt_slice(fv.key_dim, nkeys) };
+        let types = unsafe { opt_slice(fv.key_type, nkeys) };
+        let scales = unsafe { opt_slice(fv.key_scale, nkeys) };
+        let data = unsafe { opt_slice(fv.kb_data, nkeys) };
+        let vectors = unsafe { opt_slice_mut(fv.kb_vec.cast::<MaybeUninit<CSiftVec>>(), nkeys) };
+        let pointers =
+            unsafe { opt_slice_mut(fv.kb_vp.cast::<MaybeUninit<*mut CSiftVec>>(), nkeys) };
+        let validity =
+            unsafe { opt_slice_mut(fv.kb_valid.cast::<MaybeUninit<[u64; VEC_WORDS]>>(), nkeys) };
+        let null_flags =
+            unsafe { opt_slice_mut(fv.kb_any_null.cast::<MaybeUninit<bool>>(), nkeys) };
+        let nulls = unsafe { opt_slice(soar.dim_null_mask, total) };
+        for (i, &d) in dims.iter().enumerate() {
+            let valid = validity[i].write([0; VEC_WORDS]);
+            let any_null = null_flags[i].write(false);
+            let ktype = types[i];
+            let kscale = scales[i] as i16;
+            let kdata = data[i];
             let dict_ptr = if d >= 0 && ktype == SVEC_DICT32 {
                 // SAFETY: `d < cd.ndims` within `fv.dict`.
                 unsafe { &raw const (*fv.dict.add(d as usize)).d }.cast::<c_void>()
             } else {
                 ptr::null()
             };
-            // SAFETY: `i < nkeys`.
-            let vec_i = unsafe { &mut *fv.kb_vec.add(i) };
-            *vec_i = CSiftVec {
+            let vec_i = vectors[i].write(CSiftVec {
                 data: kdata,
                 valid: ptr::null_mut(),
                 sel: ptr::null_mut(),
@@ -694,14 +707,22 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 typid: 0,
                 typlen: 0,
                 typbyval: false,
-            };
-            // SAFETY: `i < nkeys`.
-            unsafe { *fv.kb_vp.add(i) = vec_i };
+            });
+            pointers[i].write(vec_i);
             if d < 0 {
                 continue;
             }
             let du = d as usize;
-            let _ = size_of::<CSiftGranuleDict>();
+            let selected = sel[..nout].iter().enumerate().map(|(m, &row)| {
+                let r = row as usize;
+                let is_null = !nulls.is_empty() && (nulls[r] >> du) & 1 != 0;
+                if is_null {
+                    *any_null = true;
+                } else {
+                    valid[m >> 6] |= 1u64 << (m & 63);
+                }
+                (m, (!is_null).then_some(r))
+            });
             if ktype == SVEC_DICT32 {
                 used_dict32 = true;
                 // SAFETY: `du < cd.ndims` within `fv.dict`.
@@ -718,48 +739,18 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                         continue;
                     }
                 }
-                let dst = kdata.cast::<u32>();
-                let mut any_null = false;
-                for (m, &r_u32) in sel[..nout].iter().enumerate() {
-                    let r = r_u32 as usize;
-                    // SAFETY: `r < soar.ncells` within `soar.dim_null_mask` when non-null.
-                    let is_null = !soar.dim_null_mask.is_null()
-                        && ((unsafe { *soar.dim_null_mask.add(r) } >> du) & 1) != 0;
-                    if !is_null {
-                        // SAFETY: `r < soar.ncells` and `m < nout`.
-                        unsafe {
-                            *dst.add(m) = *soar.dim_u32[du].add(r);
-                            (*fv.kb_valid.add(i))[m >> 6] |= 1u64 << (m & 63);
-                        }
-                    } else {
-                        // SAFETY: `m < nout` within `dst`.
-                        unsafe { *dst.add(m) = dict.n };
-                        any_null = true;
-                    }
+                let dst = unsafe { opt_slice_mut(kdata.cast::<MaybeUninit<u32>>(), nout) };
+                for (m, row) in selected {
+                    dst[m].write(row.map_or(dict.n, |r| unsafe { *soar.dim_u32[du].add(r) }));
                 }
-                // SAFETY: `i < nkeys`.
-                unsafe { *fv.kb_any_null.add(i) = any_null };
             } else if ktype == SVEC_UUID || ktype == SVEC_STRVIEW {
                 // SAFETY: `du < cd.ndims` within `fv.dict`.
                 let dict = unsafe { &(*fv.dict.add(du)).d };
-                let mut any_null = false;
-                for (m, &r_u32) in sel[..nout].iter().enumerate() {
-                    let r = r_u32 as usize;
-                    // SAFETY: `r < soar.ncells` within `soar.dim_null_mask` when non-null.
-                    let is_null = !soar.dim_null_mask.is_null()
-                        && ((unsafe { *soar.dim_null_mask.add(r) } >> du) & 1) != 0;
-                    if is_null {
-                        any_null = true;
-                        continue;
-                    }
-                    // SAFETY: `r < soar.ncells`; writes image/UUID into lane `m`.
-                    unsafe {
-                        soa_put_image(vec_i, dict, *soar.dim_u32[du].add(r), m);
-                        (*fv.kb_valid.add(i))[m >> 6] |= 1u64 << (m & 63);
+                for (m, row) in selected {
+                    if let Some(r) = row {
+                        unsafe { soa_put_image(vec_i, dict, *soar.dim_u32[du].add(r), m) };
                     }
                 }
-                // SAFETY: `i < nkeys`.
-                unsafe { *fv.kb_any_null.add(i) = any_null };
             } else {
                 // SAFETY: `i < nkeys`.
                 let has_bin = unsafe { *fv.has_bin_out.add(i) };
@@ -770,41 +761,21 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     vec_i.valid = ptr::null_mut();
                     continue;
                 }
-                let dst = kdata.cast::<i64>();
-                let mut any_null = false;
-                for (m, &r_u32) in sel[..nout].iter().enumerate() {
-                    let r = r_u32 as usize;
-                    let is_null = if soar.dim_null_mask.is_null() {
-                        false
-                    } else {
-                        // SAFETY: `r < soar.ncells` within `soar.dim_null_mask`.
-                        ((unsafe { *soar.dim_null_mask.add(r) } >> du) & 1) != 0
-                    };
-                    if !is_null {
-                        // SAFETY: `r < soar.ncells` and `m < nout`.
-                        unsafe {
-                            *dst.add(m) = *soar.dim_i64[du].add(r);
-                            (*fv.kb_valid.add(i))[m >> 6] |= 1u64 << (m & 63);
-                        }
-                    } else {
-                        any_null = true;
+                let dst = unsafe { opt_slice_mut(kdata.cast::<MaybeUninit<i64>>(), nout) };
+                for (m, row) in selected {
+                    if let Some(r) = row {
+                        dst[m].write(unsafe { *soar.dim_i64[du].add(r) });
                     }
                 }
-                // SAFETY: `i < nkeys`.
-                unsafe { *fv.kb_any_null.add(i) = any_null };
             }
-            // SAFETY: `i < nkeys`.
-            let any_null = unsafe { *fv.kb_any_null.add(i) };
-            vec_i.all_valid = !any_null;
-            vec_i.valid = if any_null {
-                // SAFETY: `i < nkeys`.
-                unsafe { (*fv.kb_valid.add(i)).as_mut_ptr() }
+            vec_i.all_valid = !*any_null;
+            vec_i.valid = if *any_null {
+                valid.as_mut_ptr()
             } else {
                 ptr::null_mut()
             };
         }
 
-        let _ = is_dict_dim(0);
         // SAFETY: PG_TRY-guarded C hook applies optional key binning, stats, and calls `sift_agg_preagg_cells_to`.
         unsafe {
             sift_f2e_pg_soa_finish_batch(

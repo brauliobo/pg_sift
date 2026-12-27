@@ -274,8 +274,9 @@ unsafe fn two_reset(st_ptr: *mut c_void) {
         let _ = unsafe { two_call(TWO_OP_TSORT, &mut tio, ptr::null_mut()) };
         st.sorted = ptr::null_mut();
     }
-    for i in 0..st.n_arm_groups.max(0) as usize {
-        let g = unsafe { *st.arm_groups.add(i) };
+    for &g in
+        unsafe { sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) }
+    {
         if !g.is_null() {
             let mut fio = CTgvIo::default();
             fio.i[0] = 15;

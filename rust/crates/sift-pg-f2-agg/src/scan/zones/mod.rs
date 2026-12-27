@@ -442,9 +442,7 @@ unsafe fn zone_admits(
         }
     }
 
-    for i in 0..z.nkids.max(0) as usize {
-        // SAFETY: `i < z.nkids` within `z.kids`.
-        let kid = unsafe { &*z.kids.add(i) };
+    for kid in unsafe { sift_pg_base::guard::opt_slice(z.kids, z.nkids.max(0) as usize) } {
         // SAFETY: recursive call on kid.
         if unsafe { zone_admits(src, schema, kid, g, nrows, exc, nexc, phys) } == z.any {
             return z.any;

@@ -23,9 +23,10 @@ pub unsafe extern "C" fn sift_part_inline_sections(
         - (nsec as u64) * core::mem::size_of::<CSecDirEntry>() as u64
         - extent_reserve_bytes;
     let mut cand: Vec<usize> = Vec::with_capacity(nsec.max(0) as usize);
-    for i in 0..nsec as usize {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*secs.add(i) };
+    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) }
+        .iter()
+        .enumerate()
+    {
         if s.inline_in_header {
             room -= room.min(maxalign_u64(s.len));
         } else if s.fill.is_none() && section_inlinable(s.tag) {

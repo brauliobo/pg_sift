@@ -321,9 +321,10 @@ pub unsafe extern "C" fn sift_defaults_encode(
     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
     let vals_ptr = unsafe { buf.add(at as usize) };
     let mut off = 0u64;
-    for i in 0..n {
-        // SAFETY: `i < n`.
-        let v = unsafe { &*dr.e.add(i) };
+    for (i, v) in unsafe { sift_pg_base::guard::opt_slice(dr.e, n) }
+        .iter()
+        .enumerate()
+    {
         let vlen = value_len(v);
         let ent = CDefaultsEnt {
             attnum: v.attnum,
@@ -594,9 +595,7 @@ pub unsafe extern "C" fn sift_defaults_check(
 ) -> c_int {
     // SAFETY: pointers are valid.
     let (pr, cr) = unsafe { (&*part, &*catalog) };
-    for i in 0..(pr.n as usize) {
-        // SAFETY: `i < pr.n`.
-        let pe = unsafe { &*pr.e.add(i) };
+    for pe in unsafe { sift_pg_base::guard::opt_slice(pr.e, pr.n as usize) } {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         if let Some(ce) = unsafe { find_default(cr, pe.attnum) }
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
@@ -607,9 +606,7 @@ pub unsafe extern "C" fn sift_defaults_check(
             return SIFT_DEFAULTS_MISMATCH;
         }
     }
-    for i in 0..(pr.ndropped as usize) {
-        // SAFETY: `i < pr.ndropped`.
-        let att = unsafe { *pr.dropped.add(i) };
+    for &att in unsafe { sift_pg_base::guard::opt_slice(pr.dropped, pr.ndropped as usize) } {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         if !unsafe { is_dropped(cr, att) } {
             // SAFETY: `bad_attnum` is writable.

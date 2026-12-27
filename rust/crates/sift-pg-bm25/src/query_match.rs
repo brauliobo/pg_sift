@@ -295,6 +295,15 @@ impl RsDoc {
         false
     }
 
+    fn children(n: &SiftQNode) -> impl Iterator<Item = &SiftQNode> {
+        // SAFETY: the query owns the child array and all nodes for its lifetime.
+        unsafe {
+            opt_slice(n.child, n.nchild.max(0) as usize)
+                .iter()
+                .map(|&p| &*p)
+        }
+    }
+
     fn eval_node(&mut self, n: &SiftQNode, max_term_bytes: usize) -> Result<bool, SiftError> {
         let kind = u32_to_qkind(n.kind);
         if n.field > 0 && kind != QKind::Phrase {
@@ -309,34 +318,19 @@ impl RsDoc {
             return Ok(false);
         }
         match kind {
-            QKind::And => {
-                for i in 0..n.nchild.max(0) as usize {
-                    // SAFETY: `n.child` holds `n.nchild` valid pointers.
-                    let ch = unsafe { &*(*n.child.add(i)) };
-                    if !self.eval_node(ch, max_term_bytes)? {
-                        return Ok(false);
+            QKind::And | QKind::Or => {
+                let all = kind == QKind::And;
+                for child in Self::children(n) {
+                    if self.eval_node(child, max_term_bytes)? != all {
+                        return Ok(!all);
                     }
                 }
-                Ok(true)
+                Ok(all)
             }
-            QKind::Or => {
-                for i in 0..n.nchild.max(0) as usize {
-                    // SAFETY: `n.child` holds `n.nchild` valid pointers.
-                    let ch = unsafe { &*(*n.child.add(i)) };
-                    if self.eval_node(ch, max_term_bytes)? {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            }
-            QKind::Not => {
-                if n.nchild > 0 && !n.child.is_null() {
-                    // SAFETY: `n.child[0]` is a valid `SiftQNode`.
-                    let ch = unsafe { &*(*n.child) };
-                    return Ok(!self.eval_node(ch, max_term_bytes)?);
-                }
-                Ok(true)
-            }
+            QKind::Not => match Self::children(n).next() {
+                Some(child) => Ok(!self.eval_node(child, max_term_bytes)?),
+                None => Ok(true),
+            },
             QKind::Nothing => Ok(false),
             QKind::All => Ok(true),
             QKind::Term => {
@@ -362,17 +356,7 @@ impl RsDoc {
     }
 
     fn has_phrase(n: &SiftQNode) -> bool {
-        if u32_to_qkind(n.kind) == QKind::Phrase {
-            return true;
-        }
-        for i in 0..n.nchild.max(0) as usize {
-            // SAFETY: `n.child` holds `n.nchild` valid pointers.
-            let ch = unsafe { &*(*n.child.add(i)) };
-            if Self::has_phrase(ch) {
-                return true;
-            }
-        }
-        false
+        u32_to_qkind(n.kind) == QKind::Phrase || Self::children(n).any(Self::has_phrase)
     }
 
     fn recheck(&mut self, q: &SiftQuery, max_term_bytes: usize) -> Result<bool, SiftError> {
@@ -384,9 +368,7 @@ impl RsDoc {
         if u32_to_qkind(r.kind) != QKind::And {
             return self.eval_node(r, max_term_bytes);
         }
-        for i in 0..r.nchild.max(0) as usize {
-            // SAFETY: `r.child` holds `r.nchild` valid pointers.
-            let ch = unsafe { &*(*r.child.add(i)) };
+        for ch in Self::children(r) {
             if Self::has_phrase(ch) && !self.eval_node(ch, max_term_bytes)? {
                 return Ok(false);
             }

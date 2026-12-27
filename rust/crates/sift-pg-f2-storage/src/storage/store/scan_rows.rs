@@ -14,7 +14,6 @@ use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::build::scan::sift_f2_scan_active_rows;
 use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::meta::lazy::sift_lf_count;
 
@@ -32,8 +31,8 @@ use super::scan_views::{
 use super::types::{
     CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, CSiftStoreScan, SIFT_COLOP_IIN,
     SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_POINT_ROWS_MAX, SIFT_PRED_SET_BYTES,
-    SIFT_SEL_SLACK, SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store,
-    scan_mask_empty, scan_mask_intersect,
+    SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store, scan_mask_empty,
+    scan_mask_intersect,
 };
 
 use super::op_dispatch::{
@@ -61,15 +60,6 @@ pub(crate) fn store_filter_chunks(
         u64::from(unsafe { (*gf.gb).nrows }),
     )?;
     Ok(op_count as u32)
-}
-
-pub(crate) fn store_extract_sparse_rows(
-    mask: &[u64; SIFT_DV_MASK_WORDS],
-    live: u32,
-    n: c_int,
-    rows: &mut [u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK],
-) -> c_int {
-    unsafe { sift_f2_scan_active_rows(mask.as_ptr(), live, n, rows.as_mut_ptr()) }
 }
 
 // ---- `PointRows`, `RowEval`, `PendingDeletes` direct Rust implementations ----
@@ -144,14 +134,7 @@ impl RowEval for StoreRowHost {
         let nw = (self.n.max(0) as usize).div_ceil(64);
         let live: u32 = self.cand[..nw].iter().map(|w| w.count_ones()).sum();
         store_ensure_want_chunks(self.p, want.as_ptr(), false)?;
-        let mut sparse = [0u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
-        let nsparse = store_extract_sparse_rows(&self.cand, live, self.n, &mut sparse);
-        let sp_ptr = if nsparse > 0 {
-            sparse.as_ptr()
-        } else {
-            ptr::null()
-        };
-        store_scan_load_views(self.p, want.as_ptr(), self.cand.as_ptr(), sp_ptr, nsparse)
+        store_scan_load_views(self.p, &want[..ncols], &self.cand, live)
     }
 
     fn refine(&mut self, pred: usize) -> Result<bool, SiftError> {
@@ -302,8 +285,10 @@ pub(crate) fn store_eval_undecided(
     let (s, o, r) = unsafe { (&*(*p).s, &*(*(*p).s).o, &mut *(*p).r) };
     let np = o.npreds.max(0) as usize;
     let mut preds = Vec::with_capacity(np);
-    for k in 0..np {
-        let pr = unsafe { &*o.preds.add(k) };
+    for (k, pr) in unsafe { sift_pg_base::guard::opt_slice(o.preds, np) }
+        .iter()
+        .enumerate()
+    {
         preds.push(RowPred {
             decided: unsafe { *r.decided.add(k) },
             relaxed: o.ext_recheck && (pr.op == SIFT_COLOP_IIN as c_int || pr.exc_pass),
@@ -581,14 +566,8 @@ pub(crate) fn granule_batch(
     } else {
         pg_gbuf_tids(r.gb)?
     };
-    let mut sparse = [0u16; SIFT_POINT_ROWS_MAX + SIFT_SEL_SLACK];
-    let nsparse = store_extract_sparse_rows(&keep, any, n as c_int, &mut sparse);
-    let sp_ptr = if nsparse > 0 {
-        sparse.as_ptr()
-    } else {
-        ptr::null()
-    };
-    store_scan_load_views(p, s.out_want, keep.as_ptr(), sp_ptr, nsparse)?;
+    let want = unsafe { crate::guard::opt_slice(s.out_want, (*s.store).ncols.max(0) as usize) };
+    store_scan_load_views(p, want, &keep, any)?;
     store_scan_refuse_unsure(p)?;
     write_batch(b, p, r, bscores, n, false);
     Ok(true)
@@ -640,10 +619,7 @@ pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftErro
         ranks.get(g as usize).copied().unwrap_or(i64::MIN)
     });
     let raw = pg_alloc(pcx, size_of::<u32>() * order.len().max(1))?.cast::<u32>();
-    if !order.is_empty() {
-        // SAFETY: `raw` holds `order.len()` writable `u32`s.
-        unsafe { ptr::copy_nonoverlapping(order.as_ptr(), raw, order.len()) };
-    }
+    unsafe { sift_pg_base::guard::write_slice(raw, order.as_ref()) };
     // SAFETY: `p` and `(*p).r` are valid.
     unsafe {
         (*(*p).r).order = raw;
