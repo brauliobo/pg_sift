@@ -27,7 +27,7 @@ use crate::guard::host_try;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::externs::sift_ile_pg_op;
+use crate::shared::externs::planner_leaf;
 use crate::shared::plan_consts::TAG_VAR;
 use crate::shared::plan_consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR};
 use crate::shared::plan_pb_gsets::F_FLOAT8EQ;
@@ -60,16 +60,15 @@ const BOP_GE: i32 = 5;
 const BOP_GT: i32 = 6;
 const BOP_NE: i32 = 7;
 
-// Node tag code returned by `sift_agg_pg_host_op(9, ...)` for SubqueryScan:
 const HTAG_SUBQUERY_SCAN: u64 = 81;
 
 #[inline]
 pub(super) fn ile_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut inp = [0u64; 8];
-    let n = args.len().min(8);
+    let mut inp = [0u64; 10];
+    let n = args.len().min(inp.len());
     inp[..n].copy_from_slice(&args[..n]);
     let mut out = [0u64; 8];
-    host_try(|eb| unsafe { sift_ile_pg_op(op, inp.as_ptr(), out.as_mut_ptr(), eb) })?;
+    host_try(|eb| unsafe { planner_leaf(op, &inp, out.as_mut_ptr(), eb) })?;
     Ok(out)
 }
 
@@ -348,7 +347,7 @@ pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -
 /* ---- 3. sift_agg_pct_cont_of, sift_agg_pct_disc_of ---- */
 
 fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {
-    let r = ile_op(37, &[a, 9])?;
+    let r = crate::shared::fields::aggregate(a);
     let dargs = r[0];
     let ord = r[1];
     if pg_list_len(dargs) != 1 || pg_list_len(ord) != 1 {
@@ -377,9 +376,9 @@ unsafe fn agg_pct_of(
         if fnoid != expected_fnoid || !pct_frac_ok(p_u64(a))? {
             return Ok(false);
         }
-        let ord = ile_op(37, &[p_u64(a), 9])?[1];
+        let ord = crate::shared::fields::aggregate(p_u64(a))[1];
         let sgc = pg_list_nth(ord, 0);
-        let sortop = ile_op(37, &[sgc, 8])?[0] as u32;
+        let sortop = crate::shared::fields::sort_group(sgc)[0] as u32;
         let mut is_desc = false;
         if !require_float8 || sortop != PG_FLOAT8_LESS_OP {
             let eqop = c_try(|| get_equality_op_for_ordering_op(sortop, &raw mut is_desc))?;

@@ -21,7 +21,7 @@ use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children, pg_op, pg_slice};
+use crate::hooks::{pg_bool, pg_children, pg_node_list, pg_op};
 use crate::plan::s1::host::{
     S1Io, pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_q,
     s1_special_vars, s1_tree_mut,
@@ -421,7 +421,7 @@ impl JqHost for S1JqHost<'_> {
         let path = if path_nodes.is_empty() {
             0
         } else {
-            pg_slice(1, 0, 0, 0, &path_nodes, &[])?
+            pg_node_list(&path_nodes, false)?
         };
         let Some(att) = doc_of(self.rel, doc.0)? else {
             return Ok(JqLeafMeta {

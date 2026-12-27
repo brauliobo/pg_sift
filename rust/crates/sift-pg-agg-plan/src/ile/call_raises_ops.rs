@@ -4,6 +4,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{BOOLOID, FIRST_NORMAL_OID, INT4OID, TEXTOID};
 use sift_agg_vexpr::agg_root::is_raising_builtin_name as call_is_raising_name;
@@ -142,7 +143,7 @@ pub fn hashed_test_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sp: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let te = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(sp), 13])?[4]);
+    let te = u64_ptr::<c_void>(fields::subplan(ptr_u64(sp))[4]);
     hashed_test_raises_with(te, |fid, args, ty, ic| {
         planned_support_call_may_raise_impl(root, fid, args, ty, ic)
     })
@@ -216,7 +217,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
     }
     match node_tag(n)? {
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
-            let w = ile_op_raw(37, &[ptr_u64(n), 0])?;
+            let w = fields::from_expr(ptr_u64(n));
             let fl = u64_ptr::<c_void>(w[0]);
             for i in 0..list_len(fl)? {
                 collect_merge_ops(list_nth(fl, i)?, ops)?;
@@ -224,7 +225,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
             collect_merge_ops(u64_ptr(w[1]), ops)?;
         }
         CALL_RAISES_OPS_TAG_JOIN_EXPR => {
-            let w = ile_op_raw(37, &[ptr_u64(n), 1])?;
+            let w = fields::join_expr(ptr_u64(n));
             collect_merge_ops(u64_ptr(w[1]), ops)?;
             collect_merge_ops(u64_ptr(w[2]), ops)?;
             collect_merge_ops(u64_ptr(w[3]), ops)?;
@@ -256,7 +257,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
 }
 
 pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
-    let jt = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[3]);
+    let jt = u64_ptr::<c_void>(fields::query(ptr_u64(q))[3]);
     let mut ops = Vec::new();
     collect_merge_ops(jt, &mut ops)?;
     if ops.len() < 2 {
@@ -446,7 +447,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     let mut q: *mut c_void = ptr::null_mut();
     match node_tag(n)? {
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
-            let w = ile_op_raw(37, &[ptr_u64(n), 0])?;
+            let w = fields::from_expr(ptr_u64(n));
             q = append_and_quals_impl(q, u64_ptr(w[1]))?;
             let fl = u64_ptr::<c_void>(w[0]);
             for i in 0..list_len(fl)? {
@@ -455,7 +456,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
             }
         }
         CALL_RAISES_OPS_TAG_JOIN_EXPR => {
-            let w = ile_op_raw(37, &[ptr_u64(n), 1])?;
+            let w = fields::join_expr(ptr_u64(n));
             if w[0] == 0 {
                 let lq = inner_quals_impl(u64_ptr(w[1]))?;
                 let rq = inner_quals_impl(u64_ptr(w[2]))?;

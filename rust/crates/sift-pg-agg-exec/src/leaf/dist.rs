@@ -30,9 +30,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group::group_keys_take;
 
-use crate::leaf::{
-    LOP_DIST_CALLBACK_OP, LQ_GENKEYS_IS, LQ_HASH_BUDGET, LQ_OWN_DROP, LQ_OWN_REG, leaf_q,
-};
+use crate::leaf::{LOP_DIST_CALLBACK_OP, LQ_GENKEYS_IS, LQ_HASH_BUDGET, LQ_OWN_DROP, leaf_q};
 
 // ---- Internal Rust handle for `SiftDistinct` (zero external C callers) ----
 
@@ -338,7 +336,7 @@ pub(crate) unsafe fn dist_create_for_set(
             grouped,
             has_visit,
         }));
-        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), distinct_wrap_drop);
+        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), distinct_wrap_drop)?;
         *out = wrap.cast();
         Ok(())
     }
@@ -528,15 +526,16 @@ pub unsafe fn register_owned_wrap(
     cx: *mut HostMemCtx,
     wrap: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> *mut c_void {
-    unsafe {
-        leaf_q(
-            LQ_OWN_REG,
-            cx.cast(),
-            wrap,
-            drop_fn as *const () as usize as i64,
-        ) as usize as *mut c_void
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let mut owned = ptr::null_mut();
+    let result = crate::guard::host_try(|err| unsafe {
+        super::direct_q::sift_leaf_own(cx, wrap, drop_fn, &mut owned, err)
+    });
+    if let Err(error) = result {
+        unsafe { drop_fn(wrap) };
+        return Err(error);
     }
+    Ok(owned)
 }
 
 struct FlatMoveCtx {

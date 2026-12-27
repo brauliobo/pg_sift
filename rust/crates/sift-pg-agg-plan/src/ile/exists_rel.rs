@@ -9,6 +9,7 @@ use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERM
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
@@ -283,7 +284,7 @@ pub fn exists_plain_rel_dim_impl(
 ) -> Result<bool, SiftError> {
     let r_id = ile_op_raw(204, &[ptr_u64(rel)])?[0] as u32;
     let rte = ile_op_ptr(207, &[ptr_u64(sub_home), u64::from(r_id)])?;
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     if rw[0] != u64::from(RTE_RELATION)
         || (rw[2] & 4) != 0
         || (rw[2] & 8) != 0
@@ -341,8 +342,8 @@ pub fn exists_plain_rel_dim_impl(
     fd_set(qrte, FD_RANGETBLENTRY_INFROMCL, 1);
     let perms = if rw[3] > 0 {
         fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
-        let sp = ile_op_raw(37, &[ptr_u64(sub_home), 18])?[1];
-        let rps = u64_ptr::<c_void>(ile_op_raw(37, &[sp, 17])?[2]);
+        let sp = fields::planner(ptr_u64(sub_home))[1];
+        let rps = u64_ptr::<c_void>(fields::query(sp)[2]);
         list_append(
             ptr::null_mut(),
             copy_object(list_nth(rps, (rw[3] as i32) - 1)?)?,

@@ -88,7 +88,6 @@ pub use crate::leaf::{
     sift_r3_rows_datum_value_fn, sift_r3_rows_init_pg, sift_r3_rows_int_key_datum,
     sift_r3_rows_key_datum, sift_r3_rows_sort_end, sift_r3_rows_sort_finish,
     sift_r3_rows_sort_next, sift_r3_rows_sort_put, sift_r3_rows_sort_skip, sift_r3_rows_text_datum,
-    sift_r3_rows_text_worst_bytes,
 };
 
 #[inline]
@@ -421,7 +420,14 @@ pub unsafe fn sift_rs_agg_rows_update(
         let coded = r.by_code && k0.r#type == SVEC_DICT32;
         let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
         let (mut lo, mut hi) = if coded {
-            code_range(r, k0)
+            match code_range(r, k0, err) {
+                Ok(range) => range,
+                Err(st) => {
+                    crate::shared::externs::sift_cpg_mcxt_switch(old);
+                    sift_r3_mcxt_reset(r.tmp);
+                    return st;
+                }
+            }
         } else {
             (0, u32::MAX)
         };
@@ -493,7 +499,13 @@ pub unsafe fn sift_rs_agg_rows_update(
                     break 'outer;
                 }
                 if coded {
-                    (lo, hi) = code_range(r, k0);
+                    match code_range(r, k0, err) {
+                        Ok(range) => (lo, hi) = range,
+                        Err(st) => {
+                            fail = st;
+                            break 'outer;
+                        }
+                    }
                 }
             }
         }

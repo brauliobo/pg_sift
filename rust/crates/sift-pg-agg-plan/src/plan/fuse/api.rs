@@ -8,11 +8,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::plan::fuse::safety::{CFuseIo, sift_rs_fuse_run};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::externs::{sift_tgv_fuse_cb, sift_tgv_gpu_op};
-use sift_pg_agg_abi::pg_host::{CTgvIo, GPU_OP_FUSE_CURSOR_BITS};
+use sift_pg_agg_abi::externs::sift_gpu_pg_cursor;
+
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 
-/// Context passed from direct Rust entrypoints into `sift_tgv_fuse_cb`.
+/// Context passed from direct Rust entrypoints into the fusion checks.
 #[repr(C)]
 #[derive(Debug)]
 struct CFuseCtx {
@@ -39,14 +39,98 @@ impl Default for CFuseCtx {
     }
 }
 
+unsafe extern "C" {
+    fn sift_fuse_raises(
+        p: *mut *const c_void,
+        i: *mut i64,
+        b: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_ordering(
+        p: *mut *const c_void,
+        i: *mut i64,
+        b: *mut bool,
+        u: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_arm(
+        cx: *const CFuseCtx,
+        b: *mut bool,
+        u: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_derived(
+        cx: *const CFuseCtx,
+        p: *mut *const c_void,
+        i: *mut i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_paths(
+        cx: *const CFuseCtx,
+        p: *mut *const c_void,
+        i: *mut i64,
+        b: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_unconditional(
+        cx: *const CFuseCtx,
+        b: *mut bool,
+        u: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_compatible(cx: *const CFuseCtx, b: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_fuse_exact(
+        cx: *const CFuseCtx,
+        p: *mut *const c_void,
+        i: *mut i64,
+        b: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_fuse_root(cx: *const CFuseCtx, p: *mut *const c_void) -> SiftStatus;
+    fn sift_fuse_children(p: *mut *const c_void, i: *mut i64) -> SiftStatus;
+    fn sift_fuse_params(p: *mut *const c_void, i: *mut i64, b: *mut bool) -> SiftStatus;
+    fn sift_fuse_subplan(
+        cx: *const CFuseCtx,
+        p: *mut *const c_void,
+        i: *mut i64,
+        b: *mut bool,
+    ) -> SiftStatus;
+    fn sift_fuse_source(p: *mut *const c_void) -> SiftStatus;
+    fn sift_fuse_flags(cx: *const CFuseCtx, b: *mut bool) -> SiftStatus;
+    fn sift_fuse_item(p: *mut *const c_void, i: *mut i64) -> SiftStatus;
+}
 unsafe extern "C" fn fuse_cb_shim(
     op: c_int,
     vctx: *const c_void,
     io: *mut CFuseIo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `SIFT_HOST_TRY`-guarded `sift_tgv_fuse_cb`.
-    unsafe { sift_tgv_fuse_cb(op, vctx, io.cast(), err) }
+    // SAFETY: The caller owns the context and all four output arrays for the duration of the call.
+    unsafe {
+        let p = (*io).p.as_mut_ptr();
+        let i = (*io).i.as_mut_ptr();
+        let b = (*io).b.as_mut_ptr();
+        let u = (*io).u.as_mut_ptr();
+        match op {
+            0 => sift_fuse_raises(p, i, b, err),
+            1 => sift_fuse_ordering(p, i, b, u, err),
+            2 => sift_fuse_arm(vctx.cast(), b, u, err),
+            3 => sift_fuse_derived(vctx.cast(), p, i, err),
+            4 => sift_fuse_paths(vctx.cast(), p, i, b, err),
+            5 => sift_fuse_unconditional(vctx.cast(), b, u, err),
+            6 => sift_fuse_compatible(vctx.cast(), b, err),
+            7 => sift_fuse_exact(vctx.cast(), p, i, b, err),
+            8 => sift_fuse_root(vctx.cast(), p),
+            9 => sift_fuse_children(p, i),
+            10 => sift_fuse_params(p, i, b),
+            11 if (*io).b[0] => sift_fuse_subplan(vctx.cast(), p, i, b),
+            11 => sift_fuse_item(p, i),
+            12 => sift_fuse_source(p),
+            13 => sift_fuse_flags(vctx.cast(), b),
+
+            _ => unreachable!(),
+        }
+    }
 }
 
 unsafe fn run_fuse_entry(
@@ -218,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_fuse_probe_spec_may_raise(
             if !fact.is_null() {
                 let mut fio = CFuseIo::default();
                 fio.p[0] = fact;
-                let st = sift_tgv_fuse_cb(12, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
+                let st = fuse_cb_shim(12, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
                 if st != SiftStatus::Ok {
                     return st;
                 }
@@ -341,7 +425,7 @@ pub unsafe extern "C" fn sift_agg_fuse_const_params(
                 ..CFuseCtx::default()
             };
             let mut fio = CFuseIo::default();
-            let st = sift_tgv_fuse_cb(13, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
+            let st = fuse_cb_shim(13, (&raw const cx).cast(), (&raw mut fio).cast(), eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -375,16 +459,9 @@ pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(estate: *const c_void, eflags
     // SAFETY: reads ActivePortal / eflags bitmask via PG leaf and checks via `fuse_cursor_exec_check`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.p[0] = estate.cast_mut();
-            io.i[0] = i64::from(eflags);
-            let st = sift_tgv_gpu_op(GPU_OP_FUSE_CURSOR_BITS, &mut io, eb);
-            if st != SiftStatus::Ok {
-                return st;
-            }
             sift_rs_fuse_run(
                 5,
-                io.u[0] as u32,
+                sift_gpu_pg_cursor(estate, eflags),
                 0,
                 false,
                 false,

@@ -1,11 +1,8 @@
-//! Direct Rust implementations of `sift_cb_scan_op` sub-ops using `CSiftAggStateTail`,
-//! moving non-leaf scan/star/group/par/col-scan orchestration out of `agg_exec_pg_two_level.c`.
-
+//! PostgreSQL scan state operations.
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::sys::pg_layout;
 
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::{
@@ -18,13 +15,13 @@ use crate::abi::state::agg_state_tail;
 use crate::gpu::query_api::sift_agg_gpu_agg;
 use crate::group::abi::CSiftAggGroup;
 use crate::group::summary::sift_agg_group_set_budget;
-use crate::host::agg_planned_qual_may_raise;
+
 use crate::host::exec_agg_bind_params;
+use crate::host::sift_agg_bq_open;
 use crate::host::sift_agg_explain_index;
 use crate::host::sift_agg_rel_open;
 use crate::host::sift_agg_source_enter;
 use crate::host::sift_agg_star_open_deferred;
-use crate::host::{sift_agg_bq_open, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param};
 use crate::host::{
     sift_agg_group_finish, sift_agg_group_free, sift_agg_group_next, sift_agg_star_close,
     sift_agg_star_one_pass, sift_agg_star_open, sift_agg_star_scan_keys, sift_mem_allocset_create,
@@ -40,9 +37,8 @@ use crate::par::node_exec::{
 use crate::pg::externs::MemoryContextReset;
 use crate::pg::externs::bms_free;
 use crate::scan::exec::{SSO_DONE, SSO_SCAN};
-use crate::shared::externs::bms_copy;
+
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
 
 #[inline]
 unsafe fn css_info(css: *mut c_void) -> [u64; 9] {
@@ -646,84 +642,6 @@ pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), Si
                     );
                 })?;
             }
-            Ok(())
-        })()),
-        _ => None,
-    }
-}
-
-#[inline]
-pub fn try_cb_prune_extra(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
-    match op {
-        5 => Some((|| unsafe {
-            unsafe extern "C" {
-                fn list_make1_impl(t: c_int, d: *mut c_void) -> *mut c_void;
-            }
-            let ri = crate::abi::pg_leaves::list_nth_ptr(a.p1, a.i0 as c_int);
-            let rf = crate::abi::pg_leaves::node_fields(13, ri)?;
-            let pseudo = rf[0] != 0;
-            let cl = u64_p::<c_void>(rf[1]);
-            let mut guard = ptr::null_mut();
-            if !pseudo && c_try(|| agg_planned_qual_may_raise(a.p0.cast(), cl))? {
-                a.i0 = 1;
-            } else {
-                let other = c_try(|| sift_agg_qual_optional_param(cl, &raw mut guard))?;
-                if other.is_null() {
-                    a.i0 = 0;
-                } else {
-                    a.i0 = 2;
-                    a.p0 = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard))?;
-                    let tag = host_op(9, p_u64(other), 0, 0)?;
-                    #[repr(C)]
-                    struct CBoolExpr {
-                        _tag: c_int,
-                        boolop: c_int,
-                        args: *mut c_void,
-                    }
-                    let is_and = tag == 6 && (*other.cast::<CBoolExpr>()).boolop == 0;
-                    a.p1 = if is_and {
-                        (*other.cast::<CBoolExpr>()).args
-                    } else {
-                        c_try(|| list_make1_impl(pg_layout().t_list, other))?
-                    };
-                }
-            }
-            Ok(())
-        })()),
-        13 => Some((|| unsafe {
-            #[repr(C)]
-            struct CPruneKeepCx {
-                prune_cxt: *mut sift_abi::HostMemCtx,
-                scratch: *mut sift_abi::HostMemCtx,
-                old: *mut sift_abi::HostMemCtx,
-                slot: *mut c_void,
-                values: *mut c_void,
-                nulls: *mut c_void,
-                n: c_int,
-                keep: *mut c_void,
-            }
-            let kc = &*a.p0.cast::<CPruneKeepCx>();
-            mcxt_switch(kc.old);
-            let res = if a.b0 {
-                c_try(|| bms_copy(kc.keep))?
-            } else {
-                ptr::null_mut()
-            };
-            c_try(|| MemoryContextDelete(kc.prune_cxt.cast()))?;
-            a.p0 = res;
-            Ok(())
-        })()),
-        15 => Some((|| unsafe {
-            let opt = crate::abi::pg_leaves::list_nth_ptr(a.p0, a.i0 as c_int);
-            let mut css_i = [0u64; 9];
-            let _ = fast(18, p_u64(a.p1), p_u64(css_i.as_mut_ptr()), 0);
-            let params = u64_p::<c_void>(css_i[7]);
-            let mut guard = false;
-            let nt = crate::abi::pg_leaves::list_nth_ptr(opt, 0);
-            a.b0 = c_try(|| sift_agg_qual_eval_null_test(nt, params, &raw mut guard))? && !guard;
-            a.p0 = crate::abi::pg_leaves::list_nth_ptr(opt, 1);
-            a.p1 = crate::abi::pg_leaves::list_nth_ptr(opt, 2);
-            a.p2 = crate::abi::pg_leaves::list_nth_ptr(opt, 3);
             Ok(())
         })()),
         _ => None,

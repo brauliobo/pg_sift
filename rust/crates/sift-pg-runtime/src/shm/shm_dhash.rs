@@ -164,6 +164,25 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
     }
 }
 
+#[inline]
+unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
+    // SAFETY: both byte ranges cover the configured key size, with no alignment requirement.
+    unsafe {
+        match ks {
+            12 => {
+                nkey.cast::<[u8; 12]>().read_unaligned() == key.cast::<[u8; 12]>().read_unaligned()
+            }
+            8 => nkey.cast::<u64>().read_unaligned() == key.cast::<u64>().read_unaligned(),
+            16 => nkey.cast::<u128>().read_unaligned() == key.cast::<u128>().read_unaligned(),
+            32 => {
+                nkey.cast::<[u128; 2]>().read_unaligned()
+                    == key.cast::<[u128; 2]>().read_unaligned()
+            }
+            _ => core::slice::from_raw_parts(nkey, ks) == core::slice::from_raw_parts(key, ks),
+        }
+    }
+}
+
 #[inline(always)]
 unsafe fn find_locked(
     area: *mut c_void,
@@ -182,19 +201,11 @@ unsafe fn find_locked(
         let buckets = sift_shm_host_dsa_addr(area, bdp).cast::<u64>();
         let mut dp = *buckets.add(bucket_idx(hash, nb));
         let ks = cv.key_size as usize;
-        let kslice = core::slice::from_raw_parts(key.cast::<u8>(), ks);
+        let key = key.cast::<u8>();
         while dp != INVALID_DSA_POINTER {
             let n = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
-            if (*n).hash == hash {
-                let nk = node_key(cv, n);
-                let equal = match ks {
-                    32 => *nk.cast::<[u8; 32]>() == *key.cast::<[u8; 32]>(),
-                    12 => *nk.cast::<[u8; 12]>() == *key.cast::<[u8; 12]>(),
-                    _ => core::slice::from_raw_parts(nk, ks) == kslice,
-                };
-                if equal {
-                    return n;
-                }
+            if (*n).hash == hash && key_equal(node_key(cv, n), key, ks) {
+                return n;
             }
             dp = (*n).next_dp;
         }
@@ -232,14 +243,10 @@ pub unsafe fn sift_shm_dhash_lookup_copy(
 ) -> bool {
     // SAFETY: acquires shared shard lock.
     unsafe {
-        let l = &*loc;
-        if l.area.is_null() || l.ctrl.is_null() {
+        let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
-        }
-        let cv = ctrl_view(l.ctrl);
-        let sh = shard_view(l.ctrl, shard_idx(hash));
-        sift_shm_host_lwlock_acq(sh.lock, false);
-        let n = find_locked(l.area, &cv, &sh, key, hash);
+        };
+        let n = find_locked(area, &cv, &sh, key, hash);
         let found = !n.is_null();
         if found && !out_val.is_null() && cv.val_size > 0 {
             ptr::copy_nonoverlapping(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
@@ -424,12 +431,11 @@ pub(crate) unsafe extern "C" fn sift_shm_dhash_take(
             let buckets = sift_shm_host_dsa_addr(l.area, *sh.buckets_dp).cast::<u64>();
             let mut link = buckets.add(bucket_idx(hash, *sh.nbuckets));
             let ks = cv.key_size as usize;
-            let kslice = core::slice::from_raw_parts(key.cast::<u8>(), ks);
+            let key = key.cast::<u8>();
             while *link != INVALID_DSA_POINTER {
                 let victim = *link;
                 let n = sift_shm_host_dsa_addr(l.area, victim).cast::<DHashNode>();
-                if (*n).hash == hash && core::slice::from_raw_parts(node_key(&cv, n), ks) == kslice
-                {
+                if (*n).hash == hash && key_equal(node_key(&cv, n), key, ks) {
                     if !out_val.is_null() && cv.val_size > 0 {
                         ptr::copy_nonoverlapping(
                             node_val(&cv, n),

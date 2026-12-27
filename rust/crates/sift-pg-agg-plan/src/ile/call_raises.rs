@@ -6,6 +6,7 @@ use crate::abi::consts::{RELKIND_MATVIEW, RTE_RELATION};
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::F_TIMESTAMP_DATE;
 
 use sift_abi::pg::{
@@ -420,12 +421,12 @@ fn series_ts_safe(
         return Ok(false);
     }
     let rte = list_nth(rtable, vno - 1)?;
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     let fns = u64_ptr::<c_void>(rw[4]);
     if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
         return Ok(false);
     }
-    let f = ile_op_ptr(37, &[ptr_u64(list_nth(fns, 0)?), 15])?;
+    let f = fields::range_function(ptr_u64(list_nth(fns, 0)?))[0] as *mut core::ffi::c_void;
     if node_tag(f)? != TAG_FUNCEXPR {
         return Ok(false);
     }
@@ -657,13 +658,13 @@ pub fn node_raises_itself_impl(n: *mut c_void) -> Result<bool, SiftError> {
         TAG_COERCE_TO_DOMAIN | TAG_JSON_EXPR | TAG_JSON_CTOR_EXPR | TAG_XML_EXPR
         | TAG_TABLE_FUNC | TAG_NEXT_VALUE_EXPR => Ok(true),
         TAG_COERCE_VIA_IO => cast_raises_impl(n),
-        CALL_RAISES_TAG_ARRAY_EXPR => ile_op_bool(37, &[ptr_u64(n), 2]),
+        CALL_RAISES_TAG_ARRAY_EXPR => Ok(fields::array_expr(ptr_u64(n))[0] != 0),
         TAG_SUBSCRIPTING_REF => {
-            let sw = ile_op_raw(37, &[ptr_u64(n), 3])?;
+            let sw = fields::subscript(ptr_u64(n));
             Ok(sw[0] != 0 || (ile_op(111, &[6, sw[1]])? as u32) >= FIRST_NORMAL_OID)
         }
         TAG_JSON_IS_PRED => {
-            let ex = ile_op_ptr(37, &[ptr_u64(n), 4])?;
+            let ex = fields::json_predicate(ptr_u64(n))[0] as *mut core::ffi::c_void;
             let et = expr_type(ex)?;
             Ok((ile_op(111, &[8, u64::from(et)])? as u32) == BYTEAOID)
         }
@@ -684,7 +685,7 @@ pub unsafe extern "C" fn agg_volatile_call_quiet(src: *const c_char, args: *mut 
 }
 
 pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     if rw[0] != u64::from(RTE_RELATION) {
         return Ok(rw[0] == RTE_TABLEFUNC);
     }

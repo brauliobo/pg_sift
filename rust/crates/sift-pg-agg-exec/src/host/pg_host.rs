@@ -5,7 +5,6 @@
 //! All PostgreSQL throwing calls in `agg_exec_pg_tgv.c` are wrapped in `SIFT_HOST_TRY`
 //! so zero `siglongjmp` ever unwinds across a Rust stack frame.
 
-use crate::shared::{externs::sift_tgv_order_op, pg_host::CTgvIo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
@@ -13,32 +12,45 @@ use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::c_host::{sift_host_alloc, sift_host_free};
 
 unsafe extern "C" {
-    fn sift_tgv_explain_op(
-        op: u32,
+    pub fn sift_crt_pg_explain_text(
+        es: *mut c_void,
+        label: *const c_char,
+        val: *const c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_crt_pg_explain_int(
         es: *mut c_void,
         label: *const c_char,
         unit: *const c_char,
-        text: *const c_char,
-        ival: i64,
-        uval: u64,
-        bval: bool,
+        val: i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_crt_pg_explain_uint(
+        es: *mut c_void,
+        label: *const c_char,
+        unit: *const c_char,
+        val: u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_explain_open_group(
+        es: *mut c_void,
+        grp: *const c_char,
+        label: *const c_char,
+        labeled: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_explain_close_group(
+        es: *mut c_void,
+        grp: *const c_char,
+        label: *const c_char,
+        labeled: bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-// ---- Order / BlockSort / RankSort opcodes ----
 
-const ORD_BUFFILE_TELL: u32 = 4;
-const ORD_BUFFILE_CREATE: u32 = 5;
-const ORD_PHASE_VISIT: u32 = 6;
-const ORD_WORK_MEM_BYTES: u32 = 17;
-
-// ---- Explain opcodes ----
-
-const EXP_TEXT: u32 = 1;
-const EXP_INT: u32 = 2;
-const EXP_UINT: u32 = 3;
-const EXP_OPEN_GROUP: u32 = 4;
-const EXP_CLOSE_GROUP: u32 = 5;
+pub use sift_crt_pg_explain_int as explain_int;
+pub use sift_crt_pg_explain_text as explain_text;
+pub use sift_crt_pg_explain_uint as explain_uint;
 
 #[inline]
 pub unsafe fn mcxt_alloc(
@@ -75,109 +87,27 @@ pub unsafe fn mcxt_pfree(ptr: *mut c_void) {
     }
 }
 
-#[inline]
-pub unsafe fn mcxt_reset(cx: *mut c_void) {
-    if !cx.is_null() {
-        let mut io = CTgvIo::default().ptrs((cx,));
-        let _ = unsafe { sift_tgv_order_op(25, &mut io, ptr::null_mut()) };
-    }
+unsafe extern "C" {
+    pub fn sift_ord_reset(cx: *mut c_void);
+    pub fn sift_ord_delete(cx: *mut c_void);
+    pub fn sift_ord_ctx_mem(cx: *mut c_void, recurse: bool) -> u64;
+    pub fn sift_ord_work_mem_bytes() -> usize;
+    pub fn sift_ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64);
+    pub fn sift_ord_buffile_create(
+        cx: *mut c_void,
+        out: *mut *mut HostBufFile,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_ord_phase_visit(which: u32);
 }
 
-#[inline]
-pub unsafe fn mcxt_delete(cx: *mut c_void) {
-    if !cx.is_null() {
-        let mut io = CTgvIo::default().ptrs((cx,));
-        let _ = unsafe { sift_tgv_order_op(26, &mut io, ptr::null_mut()) };
-    }
-}
-
-#[inline]
-pub unsafe fn ord_ctx_mem(cx: *mut c_void, recurse: bool) -> u64 {
-    unsafe { crate::pg::externs::MemoryContextMemAllocated(cx.cast(), recurse) as u64 }
-}
-
-#[inline]
-pub unsafe fn ord_work_mem_bytes() -> usize {
-    let mut io = CTgvIo::default();
-    // SAFETY: `ORD_WORK_MEM_BYTES` reads PG `work_mem`.
-    let _ = unsafe { sift_tgv_order_op(ORD_WORK_MEM_BYTES, &mut io, ptr::null_mut()) };
-    let [work_mem_bytes, ..] = io.u;
-    work_mem_bytes as usize
-}
-
-#[inline]
-pub unsafe fn ord_buffile_tell(f: *mut HostBufFile, fileno: *mut c_int, offset: *mut i64) {
-    let mut io = CTgvIo::default().ptrs((f,));
-    // SAFETY: `ORD_BUFFILE_TELL` calls `BufFileTell`.
-    let _ = unsafe { sift_tgv_order_op(ORD_BUFFILE_TELL, &mut io, ptr::null_mut()) };
-    // SAFETY: output pointers are writable.
-    unsafe {
-        let [file_number, position, ..] = io.i;
-        *fileno = file_number as c_int;
-        *offset = position;
-    }
-}
-
-#[inline]
-pub unsafe fn ord_buffile_create(
-    cx: *mut c_void,
-    out: *mut *mut HostBufFile,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default().ptrs((cx,));
-    // SAFETY: `ORD_BUFFILE_CREATE` runs under `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_BUFFILE_CREATE, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe {
-            let [_, file, ..] = io.p;
-            *out = file.cast::<HostBufFile>()
-        };
-    }
-    st
-}
-
-#[inline]
-pub unsafe fn ord_phase_visit(which: u32) {
-    let mut io = CTgvIo::default().unsigned(&[u64::from(which)]);
-    // SAFETY: `ORD_PHASE_VISIT` invokes `sift_phase_visit`.
-    let _ = unsafe { sift_tgv_order_op(ORD_PHASE_VISIT, &mut io, ptr::null_mut()) };
-}
-
-#[inline]
-pub unsafe fn explain_text(
-    es: *mut c_void,
-    label: *const c_char,
-    val: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: wrapped in `SIFT_HOST_TRY` in `agg_exec_pg_tgv.c`.
-    unsafe { sift_tgv_explain_op(EXP_TEXT, es, label, ptr::null(), val, 0, 0, false, err) }
-}
-
-#[inline]
-pub unsafe fn explain_int(
-    es: *mut c_void,
-    label: *const c_char,
-    unit: *const c_char,
-    val: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: wrapped in `SIFT_HOST_TRY` in `agg_exec_pg_tgv.c`.
-    unsafe { sift_tgv_explain_op(EXP_INT, es, label, unit, ptr::null(), val, 0, false, err) }
-}
-
-#[inline]
-pub unsafe fn explain_uint(
-    es: *mut c_void,
-    label: *const c_char,
-    unit: *const c_char,
-    val: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: wrapped in `SIFT_HOST_TRY` in `agg_exec_pg_tgv.c`.
-    unsafe { sift_tgv_explain_op(EXP_UINT, es, label, unit, ptr::null(), 0, val, false, err) }
-}
+pub use sift_ord_buffile_create as ord_buffile_create;
+pub use sift_ord_buffile_tell as ord_buffile_tell;
+pub use sift_ord_ctx_mem as ord_ctx_mem;
+pub use sift_ord_delete as mcxt_delete;
+pub use sift_ord_phase_visit as ord_phase_visit;
+pub use sift_ord_reset as mcxt_reset;
+pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;
 
 #[inline]
 pub unsafe fn explain_group(
@@ -188,13 +118,13 @@ pub unsafe fn explain_group(
     labeled: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let op = if open {
-        EXP_OPEN_GROUP
+    let group = if open {
+        sift_explain_open_group
     } else {
-        EXP_CLOSE_GROUP
+        sift_explain_close_group
     };
-    // SAFETY: wrapped in `SIFT_HOST_TRY` in `agg_exec_pg_tgv.c`.
-    unsafe { sift_tgv_explain_op(op, es, grp, label, ptr::null(), 0, 0, labeled, err) }
+    // SAFETY: the caller supplies live ExplainState and group strings.
+    unsafe { group(es, grp, label, labeled, err) }
 }
 
 pub use sift_pg_base::pg::pg_special_vars;

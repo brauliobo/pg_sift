@@ -107,7 +107,7 @@ pub(super) unsafe fn find_arm_agg_st(mut p: *mut c_void) -> Result<*mut c_void, 
 pub(super) unsafe fn state_op(io: &mut CTgvIo) -> Result<(), SiftError> {
     // SAFETY: The custom-scan state operation executes under the C host error boundary.
     crate::guard::host_try(|err| unsafe {
-        crate::shared::externs::sift_tgv_two_op(crate::shared::pg_host::TWO_OP_STATE_CSS, io, err)
+        crate::shared::externs::two_host(crate::shared::pg_host::TWO_OP_STATE_CSS, io, err)
     })
 }
 

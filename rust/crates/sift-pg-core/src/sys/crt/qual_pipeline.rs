@@ -4,13 +4,13 @@ pub use sift_col_am::qual_pipeline::{
 
 use sift_host::SiftError;
 
-use super::host_cb::pg_slice;
+use super::host_cb::pg_node_list;
 
 /// PG `List` of `items`; an empty slice is `NIL` without a host call.
 pub fn pg_list(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() {
         Ok(0)
     } else {
-        pg_slice(1, 0, 0, 0, items, &[])
+        pg_node_list(items, false)
     }
 }

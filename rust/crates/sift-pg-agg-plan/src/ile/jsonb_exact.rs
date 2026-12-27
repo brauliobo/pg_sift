@@ -5,6 +5,7 @@ use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_vexpr::ast_host::PgPtr;
@@ -336,7 +337,7 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
         }
         w.seen.push(n);
         w.stack.insert(0, n);
-        let stk_l = crate::hooks::pg_slice(1, 0, 0, 0, &w.stack, &[])?;
+        let stk_l = crate::hooks::pg_node_list(&w.stack, false)?;
         let mut h = IleExactBridge(PgAstBridge);
         let res = check_cte_body_query(&mut h, n, ptr_u64(w.top), stk_l)?;
         ile_op(38, &[stk_l, 11])?;
@@ -383,7 +384,7 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
         if top.is_null() || cte.is_null() {
             return Ok(false);
         }
-        let cteq = ile_op_raw(37, &[ptr_u64(cte), 14])?[2];
+        let cteq = fields::cte(ptr_u64(cte))[2];
         if node_tag(u64_ptr(cteq))? != TAG_QUERY {
             return Ok(false);
         }
@@ -407,9 +408,9 @@ fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
     let is_table = (pw[6] & 1) != 0;
     let ix = u64_ptr::<c_void>(pw[4]);
     let host = ile_op_ptr(125, &[12, pw[3], (ACCESS_SHARE_LOCK as u64)])?;
-    if !is_table && !ix.is_null() && ile_op_raw(37, &[ptr_u64(ix), 21])?[1] != 0 {
+    if !is_table && !ix.is_null() && fields::index(ptr_u64(ix))[1] != 0 {
         let rw = ile_op_raw(204, &[pw[1]])?;
-        let parse = ile_op_raw(37, &[pw[0], 18])?[1];
+        let parse = fields::planner(pw[0])[1];
         let actual = ile_op_ptr(27, &[rw[6]])?;
         let quals = u64_ptr::<c_void>(pg_op(7, ptr_u64(actual), 0, 1)?);
         if !indpred_checked_before(host, rw[0] as u32, u64_ptr(parse), quals)? {
@@ -549,12 +550,12 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if sub == 0 {
         return Ok(0);
     }
-    let mut n = ile_op_raw(37, &[sub, 17])?[4];
+    let mut n = fields::query(sub)[4];
     if n == 0 {
         return Ok(sub);
     }
     while node_tag(u64_ptr(n))? == TAG_SETOP_STMT {
-        let w = ile_op_raw(37, &[n, 24])?;
+        let w = fields::set_operation(n);
         if w[0] != SETOP_UNION || w[1] == 0 {
             return Ok(0);
         }

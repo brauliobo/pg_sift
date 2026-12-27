@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 
 use crate::abi::spec::CSiftAggSpec;
-use crate::shared::externs::{sift_tgv_two_op, sift_tgv_two_state_tail};
+use crate::shared::externs::{sift_tgv_two_state_tail, two_host};
 use crate::shared::pg_host::{CTgvIo, TWO_OP_CAT, TWO_OP_NODE};
 
 pub const TWO_DIM_INNER: c_int = 0;
@@ -170,8 +170,8 @@ pub unsafe fn state_tail<'a>(st: *mut c_void) -> &'a mut CTwoStateTail {
 
 #[inline]
 pub unsafe fn two_call(op: u32, io: &mut CTgvIo, eb: *mut SiftErrBuf) -> Result<(), SiftStatus> {
-    // SAFETY: `sift_tgv_two_op` wraps all PG calls in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_two_op(op, io, eb) };
+    // SAFETY: `two_host` wraps all PG calls in `SIFT_HOST_TRY`.
+    let st = unsafe { two_host(op, io, eb) };
     check(st)
 }
 

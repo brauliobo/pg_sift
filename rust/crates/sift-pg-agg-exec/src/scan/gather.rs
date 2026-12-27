@@ -48,29 +48,22 @@ pub unsafe extern "C" fn sift_vec_gather(
     let n_usize = n as usize;
     // SAFETY: `out_valid` has at least `VEC_WORDS` writable `u64`s.
     let valid_out = unsafe { slice::from_raw_parts_mut(out_valid, VEC_WORDS) };
-    valid_out.fill(0);
+    valid_out[n_usize.div_ceil(64)..].fill(0);
 
     if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
-        let dst = out_data.cast::<u8>();
-        let from = s.data.cast::<u8>();
-        // SAFETY: `idx` has at least `n_usize` readable `u32` elements.
-        let indices = unsafe { slice::from_raw_parts(idx, n_usize) };
-        for (i, &src_r) in indices.iter().enumerate() {
-            // SAFETY: when `src_r != SIFT_GATHER_NONE`, `src_r` is a valid row of `s`.
-            let ok = src_r != SIFT_GATHER_NONE && unsafe { s.valid_at(src_r as usize) };
-            // SAFETY: `dst` has room for `n_usize * w` bytes; `from` covers `src_r * w` when `ok`.
-            unsafe {
-                let d_ptr = dst.add(i * w);
-                if ok && !from.is_null() {
-                    ptr::copy_nonoverlapping(from.add((src_r as usize) * w), d_ptr, w);
-                } else {
-                    ptr::write_bytes(d_ptr, 0, w);
-                }
-            }
-            if ok {
-                valid_out[i >> 6] |= 1u64 << (i & 63);
+        // SAFETY: the input indices and output buffers cover n rows of the vector's width.
+        unsafe {
+            let indices = slice::from_raw_parts(idx, n_usize);
+            match w {
+                1 => gather::<1>(s, indices, out_data, valid_out),
+                4 => gather::<4>(s, indices, out_data, valid_out),
+                8 => gather::<8>(s, indices, out_data, valid_out),
+                16 => gather::<16>(s, indices, out_data, valid_out),
+                _ => gather::<32>(s, indices, out_data, valid_out),
             }
         }
+    } else {
+        valid_out[..n_usize.div_ceil(64)].fill(0);
     }
 
     // SAFETY: `out` is a valid writable `CSiftVec`.
@@ -90,6 +83,35 @@ pub unsafe extern "C" fn sift_vec_gather(
             typlen: s.typlen,
             typbyval: s.typbyval,
         };
+    }
+}
+
+unsafe fn gather<const W: usize>(
+    s: &CSiftVec,
+    indices: &[u32],
+    dst: *mut c_void,
+    valid: &mut [u64],
+) {
+    let from = s.data.cast::<[u8; W]>();
+    let mut dst = dst.cast::<[u8; W]>();
+    for (word, rows) in valid.iter_mut().zip(indices.chunks(64)) {
+        let mut bits = 0;
+        for (i, &r) in rows.iter().enumerate() {
+            // SAFETY: non-sentinel indices address source rows. The output has one lane per index.
+            unsafe {
+                let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
+                let lane = dst.add(i);
+                if ok && !from.is_null() {
+                    ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
+                } else {
+                    lane.write([0; W]);
+                }
+                bits |= u64::from(ok) << i;
+            }
+        }
+        *word = bits;
+        // SAFETY: advance by the number of rows written, at most to the end of the buffer.
+        dst = unsafe { dst.add(rows.len()) };
     }
 }
 

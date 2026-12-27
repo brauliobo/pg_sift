@@ -62,7 +62,7 @@ unsafe extern "C" fn per_step_cmp_cb(
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
     let mut o = [0u64; 8];
     let inp = [ptr_u64(s.f), s.operand, x as u64, 0, 0, 0, 0, 0, 0, 0];
-    // SAFETY: `sift_ile_pg_op` wraps PG call in `SIFT_HOST_TRY`.
+    // SAFETY: `planner_leaf` wraps PG call in `SIFT_HOST_TRY`.
     let st = unsafe { crate::ile::pg_leaf::ile_op_raw_err(316, &inp, &mut o, err) };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
@@ -94,7 +94,7 @@ unsafe fn per_win_step(
         0,
         0,
     ];
-    // SAFETY: `sift_ile_pg_op` wraps PG call in `SIFT_HOST_TRY`.
+    // SAFETY: `planner_leaf` wraps PG call in `SIFT_HOST_TRY`.
     let st = unsafe { crate::ile::pg_leaf::ile_op_raw_err(317, &inp, &mut o, err) };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.

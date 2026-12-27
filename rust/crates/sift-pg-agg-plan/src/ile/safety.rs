@@ -6,6 +6,7 @@
 use crate::abi::consts::RTE_RELATION;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
 use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
@@ -78,7 +79,7 @@ fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
 }
 
 fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
-    let w = ile_op_raw(37, &[ptr_u64(sgc), 8])?;
+    let w = fields::sort_group(ptr_u64(sgc));
     Ok(!builtin_scalar(t)?
         || (w[0] as u32) >= FIRST_NORMAL_OID
         || (w[1] as u32) >= FIRST_NORMAL_OID)
@@ -117,7 +118,7 @@ fn set_op_sorts_raise(n: *const c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tag(n)? == TAG_RANGETBLREF {
         return Ok(false);
     }
-    let w = ile_op_raw(37, &[ptr_u64(n), 6])?;
+    let w = fields::set_columns(ptr_u64(n));
     let ct = u64_ptr::<c_void>(w[0]);
     let gc = u64_ptr::<c_void>(w[1]);
     let nitems = list_len(ct)?.min(list_len(gc)?);
@@ -135,7 +136,7 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
     let wcs = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 4)?);
     for i in 0..list_len(wcs)? {
         let wc = list_nth(wcs, i)?;
-        let w = ile_op_raw(37, &[ptr_u64(wc), 7])?;
+        let w = fields::window_clause(ptr_u64(wc));
         if window_frame_raises_impl(w[0] as u32 as i32, u64_ptr(w[1]), u64_ptr(w[2]))?
             || sort_raises_impl(u64_ptr(w[3]), tl)?
             || sort_raises_impl(u64_ptr(w[4]), tl)?
@@ -146,7 +147,7 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
     let grp = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 7)?);
     let dst = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 5)?);
     let srt = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 6)?);
-    let sop = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[4]);
+    let sop = u64_ptr::<c_void>(fields::query(ptr_u64(q))[4]);
     Ok(sort_raises_impl(grp, tl)?
         || sort_raises_impl(dst, tl)?
         || sort_raises_impl(srt, tl)?
@@ -164,7 +165,7 @@ pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
     let kind = flags & 0xff;
     let star = ((flags >> 8) & 1) != 0;
     let variadic = ((flags >> 9) & 1) != 0;
-    let aw = ile_op_raw(37, &[ptr_u64(a), 9])?;
+    let aw = fields::aggregate(ptr_u64(a));
     let args = u64_ptr::<c_void>(aw[3]);
     let arg = if list_len(args)? == 1 {
         u64_ptr::<c_void>(pg_op(18, ptr_u64(list_nth(args, 0)?), 0, 0)?)
@@ -218,7 +219,7 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
             return aggref_raises_impl(a);
         }
         let kind = pg_op(16, ptr_u64(a), 0, 3)? & 0xff;
-        let aw = ile_op_raw(37, &[ptr_u64(a), 9])?;
+        let aw = fields::aggregate(ptr_u64(a));
         let args = u64_ptr::<c_void>(aw[3]);
         Ok(kind != AGGKIND_NORMAL
             || sort_raises_impl(u64_ptr(aw[1]), args)?
@@ -227,7 +228,7 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const c_void) -> bool {
 }
 
 pub fn winfunc_raises_impl(w: *const c_void) -> Result<bool, SiftError> {
-    let ww = ile_op_raw(37, &[ptr_u64(w), 10])?;
+    let ww = fields::window_func(ptr_u64(w));
     let fid = ww[0] as u32;
     if sift_rs_agg_winfunc_always_safe(fid) {
         return Ok(false);
@@ -257,7 +258,7 @@ pub fn rte_has_rls_impl(
     if rte.is_null() {
         return Ok(true);
     }
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     if (rw[2] & 1) != 0 || (rw[2] & 8) != 0 {
         return Ok(true);
     }
@@ -265,7 +266,7 @@ pub fn rte_has_rls_impl(
         return Ok(false);
     }
     let perm_idx = rw[3] as i32;
-    let perms = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[2]);
+    let perms = u64_ptr::<c_void>(fields::query(ptr_u64(q))[2]);
     let owner = if perm_idx > 0 && perm_idx <= list_len(perms)? {
         ile_op(117, &[1, ptr_u64(perms), ptr_u64(rte)])?
     } else {
@@ -288,7 +289,7 @@ pub fn root_rte_has_rls_impl(
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[1]);
+    let parse = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[1]);
     if parse.is_null() {
         return Ok(true);
     }
@@ -309,13 +310,13 @@ pub fn rel_security_ok_impl(
 ) -> Result<bool, SiftError> {
     let rel_id = ile_op_raw(204, &[ptr_u64(rel)])?[0];
     let rte = ile_op_ptr(207, &[ptr_u64(root), rel_id])?;
-    let qsl = ile_op_raw(37, &[ptr_u64(root), 18])?[5];
+    let qsl = fields::planner(ptr_u64(root))[5];
     if root_rte_has_rls_impl(root, rte)? || qsl > 0 {
         return Ok(false);
     }
     let br = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[6]);
     for i in 0..list_len(br)? {
-        if ile_op_raw(37, &[ptr_u64(list_nth(br, i)?), 23])?[0] > 0 {
+        if fields::restriction(ptr_u64(list_nth(br, i)?))[0] > 0 {
             return Ok(false);
         }
     }
@@ -334,7 +335,7 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[1]);
+    let parse = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[1]);
     if parse.is_null() {
         return Ok(true);
     }
@@ -418,11 +419,11 @@ pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,
     prm: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let inits = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(root), 18])?[3]);
+    let inits = u64_ptr::<c_void>(fields::planner(ptr_u64(root))[3]);
     let pid = ((pg_op(19, ptr_u64(prm), 0, 0)? >> 8) & 0xffff) as i16 as i32;
     for i in 0..list_len(inits)? {
         let sp = list_nth(inits, i)?;
-        let set_p = ile_op_raw(37, &[ptr_u64(sp), 13])?[7];
+        let set_p = fields::subplan(ptr_u64(sp))[7];
         if ile_op_bool(38, &[set_p, 9, pid as i64 as u64])? {
             return Ok(sp);
         }

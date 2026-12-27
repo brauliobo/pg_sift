@@ -1,6 +1,3 @@
-//! Direct Rust-to-Rust and `c_try`-guarded PG-exported implementations of
-//! `sift_ca_op` sub-ops, reducing `src/host_pg/agg_exec_pg_core.c`.
-
 use crate::plan::pb::exports::part3::sift_agg_marker_explain;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

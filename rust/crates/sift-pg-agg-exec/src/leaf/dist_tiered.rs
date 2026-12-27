@@ -23,7 +23,7 @@ use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
-use crate::leaf::{LOP_DU64G_OP, LOP_FUSED_OP, LQ_CHECK_INTERRUPTS, SiftAggLeafArgs, leaf_q};
+use crate::leaf::{LOP_DU64G_OP, LOP_FUSED_OP, SiftAggLeafArgs};
 
 // ---- `agg_exec_host_first.c` tiered & fused distinct replacements ----
 
@@ -203,7 +203,7 @@ unsafe fn ensure_fused_spill(
             own: ptr::null_mut(),
             rs,
         }));
-        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), fused_spill_wrap_drop);
+        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), fused_spill_wrap_drop)?;
         *slot_p = wrap.cast();
         Ok(wrap.cast())
     }
@@ -498,7 +498,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
         let mut nparts = 0u32;
         let mut part = 0u32;
         loop {
-            leaf_q(LQ_CHECK_INTERRUPTS, ptr::null(), ptr::null(), 0);
+            crate::abi::pg_leaves::check_interrupts()?;
             crate::distinct::fused_spill::fused_spill_finish_part(w.rs, part, avail, &mut nparts)?;
             let (mut prefix, mut plen, mut mask) = (ptr::null(), 0u32, 0u64);
             while sift_rs_fused_spill_next_emit(w.rs, &mut prefix, &mut plen, &mut mask) {

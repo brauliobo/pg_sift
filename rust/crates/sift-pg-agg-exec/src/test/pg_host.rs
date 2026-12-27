@@ -1,4 +1,4 @@
-//! Thin PG host callback wrapper (`sift_test_pg_op`) and unified SQL test dispatcher
+//! PostgreSQL test helpers and SQL test dispatcher
 //! (`sift_rs_test_sql_dispatch`) for all 35 `sift._test_*` SQL functions (`testing` only).
 
 use core::ffi::{CStr, c_char, c_void};
@@ -25,7 +25,6 @@ use crate::test::suites_topn::{
 use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
 use crate::test::win::{run_window, run_window_stats};
 
-#[repr(C)]
 #[derive(Default, Copy, Clone, Debug)]
 pub struct SiftTestPgArgs {
     pub p0: *mut c_void,
@@ -46,18 +45,8 @@ pub struct SiftTestPgArgs {
     pub b1: bool,
 }
 
-unsafe extern "C" {
-    pub fn sift_test_pg_op(op: u32, a: *mut SiftTestPgArgs, err: *mut SiftErrBuf) -> SiftStatus;
-}
-
 pub type TestResult<T> = Result<T, SiftStatus>;
-
-#[inline]
-pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResult<()> {
-    // SAFETY: `sift_test_pg_op` wraps PG calls inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_test_pg_op(op, a, err) };
-    if st.is_ok() { Ok(()) } else { Err(st) }
-}
+pub use super::leaves::pg_op;
 
 pub fn fc_arg(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -329,14 +318,8 @@ pub fn make_i64_array(vals: &[u64], err: *mut SiftErrBuf) -> TestResult<u64> {
 
 pub fn pg_raise(errcode: i32, msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
     let cs = CString::new(msg).unwrap_or_else(|_| CString::new("error").unwrap_or_default());
-    let mut a = SiftTestPgArgs {
-        p0: cs.as_ptr().cast_mut().cast(),
-        n0: 1,
-        n1: errcode,
-        ..Default::default()
-    };
-    // SAFETY: `sift_test_pg_op(9)` catches PG `ereport(ERROR)` in `SIFT_HOST_TRY`.
-    unsafe { sift_test_pg_op(9, &mut a, err) }
+    // SAFETY: The message remains live until the guarded call returns.
+    unsafe { super::leaves::sift_check_error(errcode, cs.as_ptr().cast_mut().cast(), err) }
 }
 
 pub fn pg_check_interrupts(err: *mut SiftErrBuf) -> TestResult<()> {

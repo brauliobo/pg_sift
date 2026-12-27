@@ -536,18 +536,14 @@ impl HybPlanHost for S1HybPlanHost {
         quals: &[HybPtr],
         clauses: &[HybPtr],
     ) -> Result<(bool, f64), SiftError> {
-        let args = pg_slice(
-            1,
-            0,
-            0,
-            0,
+        let args = pg_node_list(
             &[
                 keyset_clause.0,
                 ptrs_to_pg_list(queries)?,
                 ptrs_to_pg_list(quals)?,
                 ptrs_to_pg_list(clauses)?,
             ],
-            &[],
+            false,
         )?;
         let fl = u64::from(disjunct) | (u64::from(ranked) << 1);
         let ok = s1_ast_6(50, [self.root, self.rel, args, fl, 0, 0], 9, k)?[0] != 0;
@@ -579,11 +575,7 @@ impl HybPlanHost for S1HybPlanHost {
                 0,
             ],
         )?;
-        let priv_l = pg_slice(
-            1,
-            0,
-            0,
-            0,
+        let priv_l = pg_node_list(
             &[
                 ints_to_pg_list(&ch.ints)?,
                 ints_to_pg_list(qinfo)?,
@@ -591,7 +583,7 @@ impl HybPlanHost for S1HybPlanHost {
                 ptrs_to_pg_list(clauses)?,
                 f64s_to_pg_list(est_consts)?,
             ],
-            &[],
+            false,
         )?;
         let fl = i64::from(ranked) | (i64::from(par_safe) << 1) | (i64::from(ch.add_partial) << 2);
         let mut io = S1Io {
@@ -611,7 +603,7 @@ impl HybPlanHost for S1HybPlanHost {
         colrel: HybPtr,
         disjunct: bool,
     ) -> Result<HybAggCompiled, SiftError> {
-        let args = pg_slice(1, 0, 0, 0, &[col_ix.0, colrel.0, self.extra], &[])?;
+        let args = pg_node_list(&[col_ix.0, colrel.0, self.extra], false)?;
         let r = s1_ast_6(
             50,
             [self.root, self.rel, self.out, self.scratch, args, 0],
@@ -744,19 +736,15 @@ impl HybPlanHost for S1HybPlanHost {
             }
         }
         let hv = s1_ast_6(50, [self.root, self.rel, self.extra, 0, 0, 0], 4, 0)?[2];
-        let priv_base = pg_slice(
-            1,
-            0,
-            0,
-            0,
+        let priv_base = pg_node_list(
             &[
                 ints_to_pg_list(&ch.ints)?,
                 qi,
                 f64s_to_pg_list(&calc.est_consts)?,
             ],
-            &[],
+            false,
         )?;
-        let pack = pg_slice(1, 0, 0, 0, &[priv_base, exprs, atlist, hv], &[])?;
+        let pack = pg_node_list(&[priv_base, exprs, atlist, hv], false)?;
         let mut io = S1Io {
             a: [self.out, self.scratch, pack, 0, 0, 0],
             i: [13, i64::from(ch.emit_serial), 0, 0],

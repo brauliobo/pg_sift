@@ -33,10 +33,23 @@ use crate::vexpr::eval::{
 use crate::vexpr::types::{CSiftVexprProg, VOP_DATE_TRUNC, VOP_FLAG_CONST_B};
 use sift_ht::hash::canon_f64_bits;
 
-use crate::abi::core_args::{
-    CB_DETOAST_VARLENA, CB_MISC_LEAF, CB_NUMERIC_OP, CB_VEXPR_EXT_OP, CB_VEXPR_RAISE_SPECIAL,
-    SiftCoreBArgs, cb_core,
-};
+use crate::abi::core_args::SiftCoreBArgs;
+use crate::abi::pg_leaves::c_try;
+unsafe extern "C" {
+    fn sift_distinct_varlena(
+        d: u64,
+        trim: bool,
+        data: *mut *mut c_void,
+        copy: *mut *mut c_void,
+    ) -> u32;
+    fn sift_distinct_wire(d: u64, data: *mut *mut c_void, len: *mut u32) -> *mut c_void;
+    fn sift_distinct_decimal(d: u64, text: *mut *mut c_char) -> c_int;
+    fn sift_vector_arithmetic(req: *mut VexprExtReq);
+    fn sift_vector_cast(req: *mut VexprExtReq);
+    fn sift_vector_numeric(req: *mut VexprExtReq);
+    fn sift_vector_string(req: *mut VexprExtReq);
+    fn sift_vector_run(req: *mut VexprExtReq);
+}
 use crate::common::{ERRCODE_DATETIME_RANGE, ERRCODE_DIV_ZERO, ERRCODE_SUBSTRING, pg_run_void};
 use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::pipe::pg_exec::{vcal_date_to_ts_impl, vcal_date_trunc_impl, vcal_extract_impl};
@@ -65,13 +78,9 @@ pub extern "C" fn sift_distinct_numeric_wire(d: u64) -> *mut c_void {
     let mut out = ptr::null_mut();
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            u0: d,
-            b0: true,
-            ..SiftCoreBArgs::default()
-        };
-        cb_core(CB_NUMERIC_OP, &mut a)?;
-        out = a.p0;
+        let mut data = ptr::null_mut();
+        let mut len = 0;
+        out = unsafe { c_try(|| sift_distinct_wire(d, &mut data, &mut len))? };
         Ok(())
     });
     out
@@ -82,29 +91,19 @@ unsafe fn dkey_varlena_inner(
     d: u64,
     trim_blanks: bool,
 ) -> Result<(), SiftError> {
-    let mut a = SiftCoreBArgs {
-        u0: d,
-        b0: trim_blanks,
-        ..SiftCoreBArgs::default()
-    };
-    cb_core(CB_DETOAST_VARLENA, &mut a)?;
-    let res = unsafe { key::bytes(&mut *k, a.p0, a.u0 as u32) };
-    if !a.p1.is_null() {
-        // SAFETY: `a.p1` is a freshly detoasted copy.
-        unsafe { sift_host_free(a.p1) };
+    let mut data = ptr::null_mut();
+    let mut copy = ptr::null_mut();
+    let len = unsafe { c_try(|| sift_distinct_varlena(d, trim_blanks, &mut data, &mut copy))? };
+    let res = unsafe { key::bytes(&mut *k, data, len) };
+    if !copy.is_null() {
+        unsafe { sift_host_free(copy) };
     }
     res
 }
 
 unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
     if typid == UUIDOID {
-        let mut a = SiftCoreBArgs {
-            u0: d,
-            u1: 0,
-            ..SiftCoreBArgs::default()
-        };
-        cb_core(CB_MISC_LEAF, &mut a)?;
-        return unsafe { key::fixed16(&mut *k, &*a.p0.cast()) };
+        return unsafe { key::fixed16(&mut *k, &*(d as *const [u8; 16])) };
     }
     if typid == BYTEAOID {
         return unsafe { dkey_varlena_inner(k, d, false) };
@@ -114,15 +113,11 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
             msg: format!("count distinct: a key from a datum of type {typid}"),
         });
     }
-    let mut a = SiftCoreBArgs {
-        u0: d,
-        b0: true,
-        ..SiftCoreBArgs::default()
-    };
-    cb_core(CB_NUMERIC_OP, &mut a)?;
-    let res = unsafe { key::bytes(&mut *k, a.p1, a.u0 as u32) };
-    // SAFETY: `a.p0` was allocated by `numeric_send`.
-    unsafe { sift_host_free(a.p0) };
+    let mut data = ptr::null_mut();
+    let mut len = 0;
+    let wire = unsafe { c_try(|| sift_distinct_wire(d, &mut data, &mut len))? };
+    let res = unsafe { key::bytes(&mut *k, data, len) };
+    unsafe { sift_host_free(wire) };
     res
 }
 
@@ -163,27 +158,14 @@ pub unsafe extern "C" fn sift_distinct_row_key(
                 INT8OID | TIMEOID | TIMESTAMPOID | TIMESTAMPTZOID => {
                     key::integer(&mut *k, d as i64)?
                 }
-                FLOAT4OID => {
-                    let mut a = SiftCoreBArgs {
-                        u0: d,
-                        u1: 1,
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_core(CB_MISC_LEAF, &mut a)?;
-                    key::integer(&mut *k, canon_f64_bits(a.d0) as i64)?;
-                }
+                FLOAT4OID => key::integer(
+                    &mut *k,
+                    canon_f64_bits(crate::host::sift_f4_datum_wide(d as usize)) as i64,
+                )?,
                 FLOAT8OID => key::integer(&mut *k, canon_f64_bits(f64::from_bits(d)) as i64)?,
                 TEXTOID | VARCHAROID | BYTEAOID => dkey_varlena_inner(k, d, false)?,
                 BPCHAROID => dkey_varlena_inner(k, d, true)?,
-                UUIDOID => {
-                    let mut a = SiftCoreBArgs {
-                        u0: d,
-                        u1: 0,
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_core(CB_MISC_LEAF, &mut a)?;
-                    key::bytes(&mut *k, a.p0, 16)?;
-                }
+                UUIDOID => key::bytes(&mut *k, d as *const c_void, 16)?,
                 NUMERICOID => dkey_datum_inner(k, NUMERICOID, d)?,
                 _ => {
                     return Err(SiftError::Unsupported {
@@ -210,16 +192,12 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
         let s = &mut *set;
-        let mut a = SiftCoreBArgs {
-            u0: num,
-            b0: false,
-            ..SiftCoreBArgs::default()
-        };
-        cb_core(CB_NUMERIC_OP, &mut a)?;
-        match a.i0 {
+        let mut text = ptr::null_mut();
+        let kind = c_try(|| sift_distinct_decimal(num, &mut text))?;
+        match kind {
             1 => s.has_nan = true,
             2 | 3 => {
-                let neg = a.i0 == 3;
+                let neg = kind == 3;
                 let slot = s.values.add(s.n as usize);
                 s.n += 1;
                 if s.kind == SPK_INT {
@@ -234,7 +212,6 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
                 }
             }
             _ => {
-                let text = a.p0.cast::<c_char>();
                 let mut raw_w128 = crate::shared::table_col_ktab::SiftW128C { lo: 0, hi: 0 };
                 let st = sift_col_decimal_to_w128(text, scale, &mut raw_w128);
                 sift_host_free(text.cast::<c_void>());
@@ -269,7 +246,6 @@ pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64,
 const E_TSRANGE: u8 = 7;
 const E_DATERANGE: u8 = 8;
 
-/// Flat pointer bundle for `CB_VEXPR_EXT_OP` (avoids mirroring `SiftVexprCtx`/`VMaskRs`/`VexprRunC` in C).
 #[repr(C)]
 struct VexprExtReq {
     cxt: *mut c_void,
@@ -335,7 +311,7 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
                 u0: u64::from(fail.kind),
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_VEXPR_RAISE_SPECIAL, &mut a)
+            crate::pipe::callbacks::vexpr_raise_special(&mut a)
         }
     }
 }
@@ -503,11 +479,13 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         act,
                         n,
                     };
-                    let mut a = SiftCoreBArgs {
-                        p0: (&raw mut req).cast::<c_void>(),
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_core(CB_VEXPR_EXT_OP, &mut a)?;
+                    c_try(|| match act {
+                        5 => sift_vector_arithmetic(&mut req),
+                        6 => sift_vector_cast(&mut req),
+                        7 => sift_vector_numeric(&mut req),
+                        8 => sift_vector_string(&mut req),
+                        _ => sift_vector_run(&mut req),
+                    })?;
                     if act == 7 || act == 8 {
                         sift_rs_vexpr_cmp_finish(c, op, &run);
                     }

@@ -257,7 +257,6 @@ extern bool sift_agg_collect_queries_walker(Node *n, List **out);
 
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #define SIFT_OUT2(o, a, b) do { (o)[0] = (a); (o)[1] = (b); } while (0)
-#define SIFT_OUT3(o, a, b, c) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); } while (0)
 #define SIFT_OUT4(o, a, b, c, d) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); (o)[3] = (d); } while (0)
 
 typedef struct CteKey

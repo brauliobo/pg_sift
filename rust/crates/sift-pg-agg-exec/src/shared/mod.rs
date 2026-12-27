@@ -29,6 +29,8 @@ pub mod f2_storage_abi_base;
 #[cfg(feature = "host-pg")]
 pub mod f2_two_core;
 #[cfg(feature = "host-pg")]
+pub mod fields;
+#[cfg(feature = "host-pg")]
 pub mod ile_keys_src;
 #[cfg(feature = "host-pg")]
 pub mod pg_host;

@@ -90,7 +90,7 @@ pub use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 pub const SIFT_CMP_LT: i32 = 1;
 pub const SIFT_CMP_GT: i32 = 5;
 
-/// Portable node tag codes returned by `sift_pwt_fast(10, ...)`.
+/// Portable node tag codes returned by `sift_fast_tag`.
 pub const PWT_TAG_VAR: u64 = 1;
 pub const PWT_TAG_CONST: u64 = 2;
 pub const PWT_TAG_PARAM: u64 = 3;

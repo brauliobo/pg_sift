@@ -15,7 +15,7 @@ use sift_ht::hybrid_plan::{HYB_OID_INT4ARRAY, HYB_OID_INT8ARRAY};
 use sift_planner::hybrid_scan::{hybrid_btree_op, hybrid_key_set_scale};
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_children, pg_op, pg_slice};
+use crate::hooks::{pg_children, pg_node_list, pg_op};
 use crate::plan::s1::host::{s1_ast_6, s1_exec_6, s1_exec_q, s1_special_vars, s1_tree_mut};
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValUnion, SiftColValue};
 
@@ -606,7 +606,7 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
         if v.is_empty() {
             Ok(0)
         } else {
-            pg_slice(1, 0, 0, 0, v, &[])
+            pg_node_list(v, false)
         }
     };
     let hl = to_l(&heap_forms)?;

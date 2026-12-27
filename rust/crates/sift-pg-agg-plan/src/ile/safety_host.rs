@@ -4,6 +4,7 @@
 use crate::abi::consts::RTE_SUBQUERY;
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::BOOLOID;
 use sift_col_am::agg_heavy::may_raise::{
@@ -13,7 +14,7 @@ use sift_col_am::agg_heavy::may_raise::{
 use sift_col_am::agg_heavy::tree::{CteRef, QueryWalk, RteSecurity, TreeHost};
 use sift_host::SiftError;
 
-use crate::hooks::{pg_children, pg_op, pg_slice};
+use crate::hooks::{pg_children, pg_node_list, pg_op};
 use crate::ile_pg_entry;
 
 use super::call_raises::{
@@ -79,26 +80,26 @@ impl TreeHost for IleSafetyHost {
         Ok(ile_op(39, &[node, 5])? as u32)
     }
     fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
-        let w = ile_op_raw(37, &[rte, 16])?;
+        let w = fields::rte(rte);
         Ok((w[0] == RTE_CTE).then_some(CteRef {
             levels_up: w[7] as u32,
             self_reference: (w[2] & 2) != 0,
         }))
     }
     fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(ile_op_raw(37, &[root, 18])?[0])
+        Ok(fields::planner(root)[0])
     }
     fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(ile_op_raw(37, &[root, 18])?[1])
+        Ok(fields::planner(root)[1])
     }
     fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        Ok((ile_op_raw(37, &[query, 17])?[7] & 1) != 0)
+        Ok((fields::query(query)[7] & 1) != 0)
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
         let rts = list_to_u64s(u64_ptr(pg_op(21, query, 0, 0)?))?;
         let mut out = Vec::with_capacity(rts.len());
         for rte in rts {
-            let rw = ile_op_raw(37, &[rte, 16])?;
+            let rw = fields::rte(rte);
             let sub = if rw[0] == u64::from(RTE_SUBQUERY) {
                 pg_op(22, rte, 0, 3)?
             } else {
@@ -112,10 +113,10 @@ impl TreeHost for IleSafetyHost {
         Ok(out)
     }
     fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let cl = u64_ptr::<c_void>(ile_op_raw(37, &[query, 17])?[0]);
+        let cl = u64_ptr::<c_void>(fields::query(query)[0]);
         let mut out = Vec::new();
         for i in 0..list_len(cl)? {
-            out.push(ile_op_raw(37, &[ptr_u64(list_nth(cl, i)?), 14])?[2]);
+            out.push(fields::cte(ptr_u64(list_nth(cl, i)?))[2]);
         }
         Ok(out)
     }
@@ -150,7 +151,7 @@ impl RaiseHost for IleSafetyHost {
         ile_op(38, &[0, 4]).map(drop)
     }
     fn query_refused(&self, query: u64, check_permissions: bool) -> Result<bool, SiftError> {
-        let qw = ile_op_raw(37, &[query, 17])?;
+        let qw = fields::query(query);
         let fl = qw[7];
         if (fl & 16) == 0 || (fl & 4) != 0 || (fl & 8) != 0 || (fl & 2) != 0 {
             return Ok(true);
@@ -165,7 +166,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(query_sorts_raise_impl(u64_ptr(query))? || query_derives_raising_impl(u64_ptr(query))?)
     }
     fn query_parts(&self, query: u64) -> Result<QueryParts, SiftError> {
-        let qw = ile_op_raw(37, &[query, 17])?;
+        let qw = fields::query(query);
         Ok(QueryParts {
             jointree: qw[3],
             set_operations: qw[4],
@@ -185,7 +186,7 @@ impl RaiseHost for IleSafetyHost {
         pg_op(7, left, right, 2)
     }
     fn subplan(&self, node: u64) -> Result<SubPlanInfo, SiftError> {
-        let w = ile_op_raw(37, &[node, 13])?;
+        let w = fields::subplan(node);
         Ok(SubPlanInfo {
             plan_id: w[0] as u32,
             kind: w[1] as u32,
@@ -195,11 +196,11 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn subroot(&self, glob: u64, plan_id: u32) -> Result<u64, SiftError> {
-        let srs = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
+        let srs = u64_ptr::<c_void>(fields::global(glob)[0]);
         Ok(ptr_u64(list_nth(srs, (plan_id as i32) - 1)?))
     }
     fn root_glob(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(ile_op_raw(37, &[root, 18])?[2])
+        Ok(fields::planner(root)[2])
     }
     fn sublink(&self, node: u64) -> Result<SubLinkInfo, SiftError> {
         Ok(SubLinkInfo {
@@ -253,7 +254,7 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn row_compare_calls(&self, node: u64) -> Result<Vec<Call>, SiftError> {
-        let w = ile_op_raw(37, &[node, 11])?;
+        let w = fields::row_compare(node);
         let (opnos, opfs, colls, largs, rargs) = (
             u64_ptr::<c_void>(w[0]),
             u64_ptr::<c_void>(w[1]),
@@ -288,7 +289,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(out)
     }
     fn min_max_call(&self, node: u64) -> Result<Call, SiftError> {
-        let w = ile_op_raw(37, &[node, 12])?;
+        let w = fields::min_max(node);
         let cmp_proc = ile_op_raw(112, &[w[0]])?[2] as u32;
         Ok(Call {
             fid: cmp_proc,
@@ -377,7 +378,7 @@ impl RaiseHost for IleSafetyHost {
         scope: CallScope<'_>,
         walk: &RaiseWalk,
     ) -> Result<Option<bool>, SiftError> {
-        let queries = pg_slice(1, 0, 0, 0, scope.queries, &[])?;
+        let queries = pg_node_list(scope.queries, false)?;
         let rtable = match scope.queries.last() {
             Some(&q) => pg_op(21, q, 0, 0)?,
             None => 0,
@@ -410,7 +411,7 @@ impl RaiseHost for IleSafetyHost {
         scope: CallScope<'_>,
         walk: &RaiseWalk,
     ) -> Result<bool, SiftError> {
-        let queries = pg_slice(1, 0, 0, 0, scope.queries, &[])?;
+        let queries = pg_node_list(scope.queries, false)?;
         let rtable = match scope.queries.last() {
             Some(&q) => pg_op(21, q, 0, 0)?,
             None => 0,
@@ -523,7 +524,7 @@ impl RaiseHost for IleSafetyHost {
         Ok(expr_type(ex)? == pg_op(13, call_expr, 0, 3)? as u32)
     }
     fn planned_rtes(&self, root: u64) -> Result<Option<Vec<PlannedRte>>, SiftError> {
-        let rw = ile_op_raw(37, &[root, 18])?;
+        let rw = fields::planner(root);
         if rw[6] == 0 {
             return Ok(None);
         }
@@ -531,7 +532,7 @@ impl RaiseHost for IleSafetyHost {
         let rtable = u64_ptr::<c_void>(pg_op(21, parse, 0, 0)?);
         let len = list_len(rtable)?;
         let all_base = ile_op_raw(206, &[root])?[0];
-        let has_setop = ile_op_raw(37, &[parse, 17])?[4] != 0;
+        let has_setop = fields::query(parse)[4] != 0;
         let base_empty = ile_op_bool(38, &[all_base, 8])?;
         let arr = u64_ptr::<*mut c_void>(rw[6]);
         let arr_sz = rw[7] as i32;
@@ -548,12 +549,12 @@ impl RaiseHost for IleSafetyHost {
                 rtes.push(PlannedRte::Skipped);
                 continue;
             }
-            let rte_w = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+            let rte_w = fields::rte(ptr_u64(rte));
             if rte_w[0] != u64::from(RTE_SUBQUERY) {
                 rtes.push(PlannedRte::Scan(ptr_u64(rte)));
                 continue;
             }
-            let rel_w = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+            let rel_w = fields::relation(ptr_u64(rel));
             let is_dummy = rel_w[1] != 0;
             let skip = if has_setop || base_empty {
                 rel_w[0] != RELOPT_BASEREL || is_dummy
@@ -589,13 +590,13 @@ impl RaiseHost for IleSafetyHost {
         Ok(Some(rtes))
     }
     fn append_children(&self, root: u64, rti: u32) -> Result<Vec<AppendChild>, SiftError> {
-        let rw = ile_op_raw(37, &[root, 18])?;
+        let rw = fields::planner(root);
         let apps = u64_ptr::<c_void>(rw[4]);
         let arr = u64_ptr::<*mut c_void>(rw[6]);
         let arr_sz = rw[7] as u32;
         let mut out = Vec::new();
         for i in 0..list_len(apps)? {
-            let aw = ile_op_raw(37, &[ptr_u64(list_nth(apps, i)?), 20])?;
+            let aw = fields::append_rel(ptr_u64(list_nth(apps, i)?));
             let (parent, child) = (aw[0] as u32, aw[1] as u32);
             if parent != rti || child >= arr_sz {
                 continue;
@@ -605,7 +606,7 @@ impl RaiseHost for IleSafetyHost {
             if c.is_null() {
                 continue;
             }
-            let cw = ile_op_raw(37, &[ptr_u64(c), 22])?;
+            let cw = fields::relation(ptr_u64(c));
             if cw[1] != 0 {
                 continue;
             }
@@ -626,11 +627,11 @@ impl RaiseHost for IleSafetyHost {
         pg_children(rte, 2, 0, false)
     }
     fn find_cte(&self, owner: u64, rte: u64) -> Result<u64, SiftError> {
-        let want = cstr_ref(u64_ptr(ile_op_raw(37, &[rte, 16])?[6]));
-        let cl = u64_ptr::<c_void>(ile_op_raw(37, &[owner, 17])?[0]);
+        let want = cstr_ref(u64_ptr(fields::rte(rte)[6]));
+        let cl = u64_ptr::<c_void>(fields::query(owner)[0]);
         let mut body = 0u64;
         for i in 0..list_len(cl)? {
-            let cw = ile_op_raw(37, &[ptr_u64(list_nth(cl, i)?), 14])?;
+            let cw = fields::cte(ptr_u64(list_nth(cl, i)?));
             if cstr_ref(u64_ptr(cw[0])) == want {
                 body = cw[2];
             }

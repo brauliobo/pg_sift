@@ -6,6 +6,7 @@ use crate::plan::host::client::bitmap;
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_SPAN;
 use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_VATT;
 
@@ -324,7 +325,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
             return Ok(ptr::null_mut());
         }
         if !ix.is_null() {
-            let ixw = ile_op_raw(37, &[ptr_u64(ix), 21])?;
+            let ixw = fields::index(ptr_u64(ix));
             let indpred = u64_ptr::<c_void>(ixw[1]);
             if !indpred.is_null() {
                 if ixw[2] == 0 {
@@ -433,7 +434,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         heap_att = if is_table {
             col.attno as i16
         } else {
-            let iks = ile_op_raw(37, &[ptr_u64(ix), 21])?[4];
+            let iks = fields::index(ptr_u64(ix))[4];
             // SAFETY: `col.attno - 1` is valid index key (`IndexOptInfo.indexkeys` is `int *`).
             unsafe { *u64_ptr::<i32>(iks).add((col.attno - 1) as usize) as i16 }
         };
@@ -444,7 +445,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
         heap_att = if is_table {
             d_att
         } else {
-            let iks = ile_op_raw(37, &[ptr_u64(ix), 21])?[4];
+            let iks = fields::index(ptr_u64(ix))[4];
             // SAFETY: `d_att - 1` is valid index key (`IndexOptInfo.indexkeys` is `int *`).
             unsafe { *u64_ptr::<i32>(iks).add((d_att - 1) as usize) as i16 }
         };

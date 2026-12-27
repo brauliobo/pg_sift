@@ -4,14 +4,15 @@ use core::ffi::c_void;
 use core::ptr;
 
 use crate::plan::host::client::slot_has_row;
-use sift_abi::HostMemCtx;
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
     KEYED_SCOPE_WAYS, ScopeKey, ScopeSlot, apply_scope_install, find_scope, plan_scope_upsert,
 };
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_hash_bytes_ext;
-use crate::hooks::pg_op;
+use crate::guard::host_try;
+
 use crate::hooks::sift_cache_resync_context;
 use crate::hooks::sift_dsm_note_mapped_bytes;
 use crate::hooks::sift_shm_mem_pressure;
@@ -20,13 +21,12 @@ use crate::hooks::{
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
     caches_sift_cache_room as sift_cache_room, sift_cache_cx_bytes,
 };
-use crate::hooks::{sift_shm_dhash_insert_capped, sift_shm_dhash_lookup_copy};
+use crate::hooks::{sift_shm_dhash_insert_capped, sift_shm_dhash_visit};
 use crate::plan::dim::keyed_driver::{
     CDkArgs, CShmKeyedProbeVal, CShmKeyedScope, keyed_local_drop,
 };
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use sift_abi::ffi::CSiftConnStamp;
-use sift_pg_agg_abi::externs::sift_r3_mcxt_reset;
 
 use crate::plan::dim::cache::{
     DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
@@ -35,9 +35,7 @@ use crate::plan::dim::cache::{
 use crate::plan::dim::plan::{
     dimcache_ent_find, dimcache_ent_new, dimcache_ent_publish, dimcache_read_cx_res,
 };
-use crate::plan::node::{
-    CoreAArgs, OwnedSlot, SIFT_FIB64, ca_op, pg_list_len, pg_list_nth, pg_mcxt_register,
-};
+use crate::plan::node::{OwnedSlot, SIFT_FIB64, pg_mcxt_register};
 
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
@@ -93,58 +91,145 @@ unsafe extern "C" fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: 
     if !created || val.is_null() || arg.is_null() {
         return;
     }
-    // SAFETY: `arg` points to a `CShmKeyedProbeVal`, `val` has capacity `size_of::<CShmKeyedProbeVal>()`.
-    let src = unsafe { &*arg.cast::<CShmKeyedProbeVal>() };
-    let n = 8usize + usize::from(src.key_len) + usize::from(src.row_len);
-    unsafe { ptr::copy_nonoverlapping(arg.cast::<u8>(), val.cast::<u8>(), n) };
+    // SAFETY: a new hash entry has space for the entire probe.
+    unsafe { keyed_probe_read_cb(arg, val) };
+}
+
+unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
+    // SAFETY: the source is a hash entry or a local probe. Both store the header and both byte ranges.
+    unsafe {
+        let probe = src.cast::<CShmKeyedProbeVal>();
+        let n = core::mem::offset_of!(CShmKeyedProbeVal, data)
+            + usize::from((*probe).key_len)
+            + usize::from((*probe).row_len);
+        ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), n);
+    }
+}
+
+unsafe extern "C" {
+    pub(super) fn sift_keyed_slots(
+        params: *mut c_void,
+        inner: *mut c_void,
+        key: *mut *mut c_void,
+        hit: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_table(
+        ctx: *mut c_void,
+        table: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_find(
+        table: *mut c_void,
+        bytes: *const u8,
+        slot: *mut c_void,
+        found: *mut bool,
+        result: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_insert(
+        table: *mut c_void,
+        ctx: *mut c_void,
+        bytes: *const u8,
+        len: u32,
+        row: *const u8,
+        size: u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_build(
+        loop_ps: *mut c_void,
+        outer: *mut c_void,
+        key: *mut c_void,
+        scratch: *mut c_void,
+        bytes: *mut *const u8,
+        len: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_restore(
+        scratch: *mut c_void,
+        bytes: *const u8,
+        len: u32,
+        slot: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_rescan(
+        loop_ps: *mut c_void,
+        inner: *mut c_void,
+        key: *mut c_void,
+        result: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_flatten(
+        slot: *mut c_void,
+        scratch: *mut c_void,
+        bytes: *mut *const u8,
+        len: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_attach(create: bool, attached: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_keyed_bump_expr();
+    fn sift_keyed_bump_type();
+    fn sift_keyed_probes() -> *mut c_void;
+    fn sift_keyed_size(bytes: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_keyed_epochs(expr: *mut u64, typ: *mut u64) -> bool;
+    fn sift_keyed_generation(generation: *mut u64, tick: *mut u64);
+    fn sift_keyed_scope_lock(
+        set: u32,
+        exclusive: bool,
+        ways: *mut *mut CShmKeyedScope,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_scope_unlock();
+    fn sift_keyed_start(
+        ps: *mut c_void,
+        wrappers: *const *mut c_void,
+        count: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_outer(
+        ps: *mut c_void,
+        hit: *mut c_void,
+        outer: *mut *mut c_void,
+        empty: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_keyed_project(
+        ps: *mut c_void,
+        wrappers: *const *mut c_void,
+        count: usize,
+        slot: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
 pub fn shm_bump_expr() {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 5;
-    a.b[0] = true;
-    let _ = ca_op(12, &mut a);
+    // SAFETY: the host owns the atomic epoch and checks attachment.
+    unsafe { sift_keyed_bump_expr() }
 }
 
 pub fn shm_bump_type() {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 5;
-    a.b[0] = false;
-    let _ = ca_op(12, &mut a);
+    // SAFETY: the host owns the atomic epoch and checks attachment.
+    unsafe { sift_keyed_bump_type() }
 }
 
 pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
-    let a =
-        crate::plan::node::ca_call_b(12, 0, 0, ptr::null_mut(), ptr::null_mut(), create, false)?;
-    Ok(a.b[1])
+    let mut attached = false;
+    // SAFETY: attached receives the result of the backend-local attachment.
+    host_try(|eb| unsafe { sift_keyed_attach(create, &mut attached, eb) })?;
+    Ok(attached)
 }
 
-fn shm_lock(exclusive: bool) -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.b[0] = exclusive;
-    a.b[1] = false;
-    ca_op(12, &mut a)
+fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
+    let mut ways = ptr::null_mut();
+    // SAFETY: set is a valid scope set in the attached cache.
+    host_try(|eb| unsafe { sift_keyed_scope_lock(set, exclusive, &mut ways, eb) })?;
+    Ok(ways)
 }
 
-fn shm_unlock() -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.b[1] = true;
-    ca_op(12, &mut a)
-}
-
-pub fn shm_epochs() -> Result<(u64, u64), SiftError> {
-    let a = crate::plan::node::ca_call(12, 2, 0, ptr::null_mut(), ptr::null_mut())?;
-    Ok((a.u[0], a.u[1]))
-}
-
-fn shm_scopes_ptr(set: u32) -> Result<(*mut CShmKeyedScope, *mut c_void, bool), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 4;
-    a.w[1] = set;
-    ca_op(12, &mut a)?;
-    Ok((a.p[2].cast::<CShmKeyedScope>(), a.p[1], a.b[2]))
+pub fn shm_epochs() -> Option<(u64, u64)> {
+    let (mut expr, mut typ) = (0, 0);
+    // SAFETY: both outputs are writable, and the host checks attachment.
+    unsafe { sift_keyed_epochs(&mut expr, &mut typ) }.then_some((expr, typ))
 }
 
 /// Direct Rust host dispatcher for `dim::keyed_driver::run` (replaces the C host switch).
@@ -153,14 +238,14 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
     let k = unsafe { &mut *a.k.cast::<RsKeyedDim>() };
     match op {
         1 => {
-            let (ways_ptr, _, _) = shm_scopes_ptr(a.u32_a)?;
-            shm_lock(false)?;
+            let ways_ptr = shm_lock(a.u32_a, false)?;
             // SAFETY: `ways_ptr` points to `KEYED_SCOPE_WAYS` `CShmKeyedScope` slots under lock.
             let ways_c = unsafe { core::slice::from_raw_parts(ways_ptr, KEYED_SCOPE_WAYS) };
             let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
             let skey: ScopeKey = a.skey.into();
             let found = find_scope(&ways, &skey, a.u64_a, a.u64_b, a.flag_a);
-            shm_unlock()?;
+            // SAFETY: this branch holds the scope lock.
+            unsafe { sift_keyed_scope_unlock() };
             if let Some((generation, stamp)) = found {
                 a.u64_c = generation;
                 a.stamp = CSiftConnStamp {
@@ -180,8 +265,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             a.flag_b = dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?;
         }
         4 => {
-            let (ways_ptr, _, _) = shm_scopes_ptr(a.u32_a)?;
-            shm_lock(true)?;
+            let ways_ptr = shm_lock(a.u32_a, true)?;
             // SAFETY: `ways_ptr` points to `KEYED_SCOPE_WAYS` mutable slots under exclusive lock.
             let ways_c = unsafe { core::slice::from_raw_parts_mut(ways_ptr, KEYED_SCOPE_WAYS) };
             let ways: [ScopeSlot; KEYED_SCOPE_WAYS] = core::array::from_fn(|i| ways_c[i].into());
@@ -202,10 +286,9 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 }
                 sift_agg_vexpr::dim_cache_keyed::ScopeUpsertPlan::Install { way, replace_key } => {
                     a.flag_b = false;
-                    let aa =
-                        crate::plan::node::ca_call(12, 3, 0, ptr::null_mut(), ptr::null_mut())?;
-                    let new_gen = aa.u[0];
-                    let tick = aa.u[1];
+                    let (mut new_gen, mut tick) = (0, 0);
+                    // SAFETY: the exclusive scope lock is held.
+                    unsafe { sift_keyed_generation(&mut new_gen, &mut tick) };
                     a.u64_c = new_gen;
                     a.stamp = k.t.stamp;
                     let mut slot: ScopeSlot = ways_c[way].into();
@@ -226,26 +309,26 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                     ways_c[way] = slot.into();
                 }
             }
-            shm_unlock()?;
+            // SAFETY: this branch holds the scope lock.
+            unsafe { sift_keyed_scope_unlock() };
         }
         5 => {
-            let (_, loc, _) = shm_scopes_ptr(0)?;
             // SAFETY: `loc` is valid `SiftShmDHashLocal`, `pkey` and `pval` are valid.
             a.flag_b = unsafe {
-                sift_shm_dhash_lookup_copy(
-                    loc.cast(),
+                sift_shm_dhash_visit(
+                    sift_keyed_probes(),
                     (&raw const a.pkey).cast(),
                     a.u64_a,
+                    Some(keyed_probe_read_cb),
                     (&raw mut a.pval).cast(),
                 )
             };
         }
         6 => {
-            let (_, loc, _) = shm_scopes_ptr(0)?;
             // SAFETY: `loc` is valid `SiftShmDHashLocal`.
             let _ = unsafe {
                 sift_shm_dhash_insert_capped(
-                    loc.cast(),
+                    sift_keyed_probes(),
                     (&raw const a.pkey).cast(),
                     a.u64_a,
                     KEYED_PROBE_SHARD_CAP,
@@ -255,22 +338,26 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             };
         }
         7 => {
-            let sa = crate::plan::node::ca_call(12, 4, 0, ptr::null_mut(), ptr::null_mut())?;
+            let mut bytes = 0;
+            // SAFETY: the host writes the current DSA size into bytes.
+            host_try(|eb| unsafe { sift_keyed_size(&mut bytes, eb) })?;
             // SAFETY: static C string name.
-            unsafe { sift_dsm_note_mapped_bytes(c"sift_keyed_dim_1".as_ptr(), sa.u[2]) };
+            unsafe { sift_dsm_note_mapped_bytes(c"sift_keyed_dim_1".as_ptr(), bytes) };
         }
         8 => {
             // SAFETY: `k.ent` is valid.
             let probes = unsafe { (*k.ent).probes };
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 3;
-            ca.p[0] = probes;
-            ca.p[1] = a.bytes_a.cast_mut().cast();
-            ca.p[2] = k.hit_slot;
-            ca.b[1] = false;
-            ca_op(30, &mut ca)?;
-            a.flag_b = ca.b[0];
-            a.ptr_a = ca.p[3];
+            // SAFETY: The entry owns the probes and the hit slot is live.
+            host_try(|eb| unsafe {
+                sift_keyed_find(
+                    probes,
+                    a.bytes_a,
+                    k.hit_slot,
+                    &mut a.flag_b,
+                    &mut a.ptr_a,
+                    eb,
+                )
+            })?;
         }
         9 => {
             // SAFETY: `k.ent` is valid.
@@ -279,16 +366,10 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             let limit = unsafe { sift_cache_limit_bytes() };
             if (a.u32_a as usize + a.u32_b as usize) <= limit && before <= limit {
                 k.dirty = true;
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 3;
-                ca.p[0] = e.probes;
-                ca.p[1] = a.bytes_a.cast_mut().cast();
-                ca.p[2] = a.bytes_b.cast_mut().cast();
-                ca.p[3] = e.cx;
-                ca.w[1] = a.u32_a;
-                ca.w[2] = a.u32_b;
-                ca.b[1] = true;
-                ca_op(30, &mut ca)?;
+                // SAFETY: Both byte ranges remain live until insertion completes.
+                host_try(|eb| unsafe {
+                    sift_keyed_insert(e.probes, e.cx, a.bytes_a, a.u32_a, a.bytes_b, a.u32_b, eb)
+                })?;
                 let after = unsafe { sift_cache_cx_bytes(e.cx.cast::<HostMemCtx>()) };
                 if before != after {
                     if !k.pin.is_null() {
@@ -301,83 +382,43 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             }
         }
         10 => {
-            let params = nestloop_params(k.loop_ps)?;
-            unsafe { sift_r3_mcxt_reset(k.scratch.cast::<HostMemCtx>()) };
-            let np = pg_list_len(params)?;
-            for i in 0..np {
-                let nlp = pg_list_nth(params, i)?;
-                let (_, var) = crate::plan::node::nlp_param(nlp)?;
-                let vpacked = pg_op(10, var as usize as u64, 0, 0)?;
-                let varattno = ((vpacked >> 16) & 0xffff) as i16;
-                let _ = crate::plan::node::ca_call3_b(
-                    30,
-                    4,
-                    i as i32,
-                    i32::from(varattno),
-                    true,
+            // SAFETY: The validated nest loop defines the key slot in parameter order.
+            host_try(|eb| unsafe {
+                sift_keyed_build(
+                    k.loop_ps,
                     a.ptr_a,
                     k.key_slot,
-                    ptr::null_mut(),
-                )?;
-            }
-            let mut fa = CoreAArgs::default();
-            fa.w[0] = 4;
-            fa.p[1] = k.key_slot;
-            fa.p[2] = k.scratch;
-            ca_op(30, &mut fa)?;
-            a.bytes_a = fa.p[3].cast::<u8>();
-            a.u32_a = fa.w[1];
+                    k.scratch,
+                    &mut a.bytes_a,
+                    &mut a.u32_a,
+                    eb,
+                )
+            })?;
         }
         11 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 4;
-            ca.b[3] = true;
-            ca.p[0] = k.scratch;
-            ca.p[1] = a.bytes_a.cast_mut().cast();
-            ca.p[2] = k.hit_slot;
-            ca.w[1] = a.u32_a;
-            ca_op(30, &mut ca)?;
+            // SAFETY: The row is copied into scratch before the probe is released.
+            host_try(|eb| unsafe {
+                sift_keyed_restore(k.scratch, a.bytes_a, a.u32_a, k.hit_slot, eb)
+            })?;
             a.ptr_a = k.hit_slot;
         }
         12 => {
-            let params = nestloop_params(k.loop_ps)?;
-            let np = pg_list_len(params)?;
-            for i in 0..np {
-                let nlp = pg_list_nth(params, i)?;
-                let mut pa = CoreAArgs::default();
-                pa.w[0] = 5;
-                pa.b[1] = true;
-                pa.p[3] = nlp;
-                ca_op(24, &mut pa)?;
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 4;
-                ca.b[1] = true;
-                ca.p[0] = k.inner;
-                ca.p[1] = k.key_slot;
-                ca.s[0] = i as i32;
-                ca.s[1] = pa.s[0];
-                ca_op(30, &mut ca)?;
-            }
-            let ra = crate::plan::node::ca_call(30, 5, 0, k.inner, ptr::null_mut())?;
-            let slot = ra.p[1];
-            a.ptr_a = slot;
+            // SAFETY: The key slot matches the validated inner parameters.
+            host_try(|eb| unsafe {
+                sift_keyed_rescan(k.loop_ps, k.inner, k.key_slot, &mut a.ptr_a, eb)
+            })?;
             a.flag_b = !k.shm_active && !k.ent.is_null() && unsafe { (*k.ent).dead };
-            if slot_has_row(slot) && !a.flag_b {
-                let mut fa = CoreAArgs::default();
-                fa.w[0] = 4;
-                fa.b[2] = true;
-                fa.p[1] = slot;
-                fa.p[2] = k.scratch;
-                ca_op(30, &mut fa)?;
-                a.bytes_a = fa.p[3].cast::<u8>();
-                a.u32_a = fa.w[1];
+            if slot_has_row(a.ptr_a) && !a.flag_b {
+                // SAFETY: The scan owns the result slot and tuple scratch context.
+                host_try(|eb| unsafe {
+                    sift_keyed_flatten(a.ptr_a, k.scratch, &mut a.bytes_a, &mut a.u32_a, eb)
+                })?;
             }
         }
         13 => {
-            let (_, _, ready) = shm_scopes_ptr(0)?;
-            a.flag_a = ready;
-            if ready {
-                let (se, st) = shm_epochs()?;
+            let epochs = shm_epochs();
+            a.flag_a = epochs.is_some();
+            if let Some((se, st)) = epochs {
                 a.u64_a = se;
                 a.u64_b = st;
                 a.u64_c = expr_epoch();
@@ -409,52 +450,29 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a)?;
         }
         17 => {
-            for &w in &k.wrappers {
-                let inst = ps_inst(w)?;
-                if !inst.is_null() {
-                    instr_start(inst)?;
-                }
-            }
-            let inst = ps_inst(k.loop_ps)?;
-            if !inst.is_null() {
-                instr_start(inst)?;
-            }
+            // SAFETY: the plan and wrapper array stay live for this probe.
+            host_try(|eb| unsafe {
+                sift_keyed_start(k.loop_ps, k.wrappers.as_ptr(), k.wrappers.len(), eb)
+            })?;
         }
         18 => {
-            sift_pg_base::pg::check_interrupts()?;
-            let ec = ps_ec(k.loop_ps)?;
-            reset_ec(ec)?;
-            clear_slot(k.hit_slot)?;
-            let oa = crate::plan::node::ca_call(30, 5, 1, k.loop_ps, ptr::null_mut())?;
-            a.flag_a = slot_has_row(oa.p[1]);
-            a.ptr_a = oa.p[1];
-            a.ptr_b = oa.p[2];
+            // SAFETY: the loop owns the two returned slots.
+            host_try(|eb| unsafe {
+                sift_keyed_outer(k.loop_ps, k.hit_slot, &mut a.ptr_a, &mut a.ptr_b, eb)
+            })?;
+            a.flag_a = slot_has_row(a.ptr_a);
         }
         19 => {
-            let mut slot = a.ptr_a;
-            if slot_has_row(slot) {
-                let pa = crate::plan::node::ca_call_b(30, 5, 2, k.loop_ps, slot, true, false)?;
-                slot = pa.p[2];
-            }
-            let linst = ps_inst(k.loop_ps)?;
-            if !linst.is_null() {
-                let cnt = if slot_has_row(slot) { 1.0 } else { 0.0 };
-                instr_stop(linst, cnt)?;
-            }
-            for &w in &k.wrappers {
-                let wec = ps_ec(w)?;
-                reset_ec(wec)?;
-                if slot_has_row(slot) {
-                    let pa = crate::plan::node::ca_call_b(30, 5, 2, w, slot, false, false)?;
-                    slot = pa.p[2];
-                }
-                let winst = ps_inst(w)?;
-                if !winst.is_null() {
-                    let cnt = if slot_has_row(slot) { 1.0 } else { 0.0 };
-                    instr_stop(winst, cnt)?;
-                }
-            }
-            a.ptr_a = slot;
+            // SAFETY: each wrapper projects the preceding plan's result slot.
+            host_try(|eb| unsafe {
+                sift_keyed_project(
+                    k.loop_ps,
+                    k.wrappers.as_ptr(),
+                    k.wrappers.len(),
+                    &mut a.ptr_a,
+                    eb,
+                )
+            })?;
         }
         20 => {
             let mut e = dimcache_ent_find(&k.t);
@@ -484,8 +502,8 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
                 }
                 let rcx = dimcache_read_cx_res(&mut k.t)?;
                 e = dimcache_ent_new(&k.t)?;
-                let ha = crate::plan::node::ca_call(30, 2, 0, rcx, ptr::null_mut())?;
-                unsafe { (*e).probes = ha.p[1] };
+                // SAFETY: e is a newly allocated entry owned by rcx.
+                host_try(|eb| unsafe { sift_keyed_table(rcx, &raw mut (*e).probes, eb) })?;
             }
             k.ent = e;
             pg_mcxt_register(k.t.mcx, probe_abort_cb, (k as *mut RsKeyedDim).cast())?;
@@ -501,58 +519,16 @@ unsafe extern "C" fn keyed_local_drop_cb(p: *mut c_void) {
     unsafe { keyed_local_drop(p) };
 }
 
-fn ps_inst(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = crate::plan::node::ca_call(30, 5, 3, ps, ptr::null_mut())?;
-    Ok(a.p[1])
-}
-
-fn ps_ec(ps: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = crate::plan::node::ca_call(30, 5, 3, ps, ptr::null_mut())?;
-    Ok(a.p[2])
-}
-
-fn clear_slot(slot: *mut c_void) -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 6;
-    a.s[0] = 0;
-    a.p[0] = slot;
-    ca_op(30, &mut a)
-}
-
-fn reset_ec(ec: *mut c_void) -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 6;
-    a.s[0] = 2;
-    a.p[0] = ec;
-    ca_op(30, &mut a)
-}
-
-fn instr_start(inst: *mut c_void) -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 6;
-    a.s[0] = 3;
-    a.p[0] = inst;
-    ca_op(30, &mut a)
-}
-
-fn instr_stop(inst: *mut c_void, n: f64) -> Result<(), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 6;
-    a.s[0] = 4;
-    a.p[0] = inst;
-    a.f[0] = n;
-    ca_op(30, &mut a)
-}
-
 pub fn drop_slot(slot: *mut c_void) -> Result<(), SiftError> {
     if slot.is_null() {
         return Ok(());
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 6;
-    a.s[0] = 5;
-    a.p[0] = slot;
-    ca_op(30, &mut a)
+    // SAFETY: The caller owns the single tuple slot.
+    unsafe {
+        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
+            sift_pg_agg_exec::abi::pg_sys::ExecDropSingleTupleTableSlot(slot)
+        })
+    }
 }
 
 pub fn nestloop_params(loop_ps: *mut c_void) -> Result<*mut c_void, SiftError> {

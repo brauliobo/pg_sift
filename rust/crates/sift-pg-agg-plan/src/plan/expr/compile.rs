@@ -15,7 +15,7 @@ use sift_host::SiftError;
 use crate::hooks::expr_eval_dispatch;
 use crate::hooks::expr_plan_run;
 use crate::hooks::{expr_num_derive, expr_num_rewrite};
-use crate::hooks::{pg_bool, pg_op, pg_slice};
+use crate::hooks::{pg_bool, pg_node_list, pg_op};
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
@@ -307,7 +307,7 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
     for d in 0..(x.ndims.max(0) as usize).min(x.on.len()) {
         nodes.push(x.on[d] as usize as u64);
     }
-    pg_slice(1, 0, 0, 0, &nodes, &[])
+    pg_node_list(&nodes, false)
 }
 
 fn spec_expr_serial_why(root: u64, s: &CSiftAggSpec) -> Result<u64, SiftError> {
@@ -921,7 +921,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 };
                 out_nodes.push(s1_ast_q(21, te, new_expr, 0, 0, 5)?[0]);
             }
-            r.out[0] = pg_slice(1, 0, 0, 0, &out_nodes, &[])?;
+            r.out[0] = pg_node_list(&out_nodes, false)?;
         }
         // 52: sift_vn_rewrite_target_opts(target, rewrite)
         52 => {
@@ -939,7 +939,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     vn_rewrite_aggs(e, rewrite)?
                 });
             }
-            r.out[0] = pg_slice(1, 0, 0, 0, &out_nodes, &[])?;
+            r.out[0] = pg_node_list(&out_nodes, false)?;
         }
         _ => {
             return Err(SiftError::InvalidParam {

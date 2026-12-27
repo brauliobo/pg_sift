@@ -548,7 +548,7 @@ pub unsafe extern "C" fn agg_osa_take(
                 Ok(())
             })();
             unsafe { sift_r3_mcxt_switch(old) };
-            let _ = crate::plan::node::ca_call(30, 6, 2, tmp_ec, ptr::null_mut())?;
+            crate::plan::node::reset_expr(tmp_ec)?;
             step?;
         }
         Ok(tail)

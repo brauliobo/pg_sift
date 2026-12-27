@@ -7,7 +7,7 @@ fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
     if items.is_empty() {
         Ok(0)
     } else {
-        pg_slice(1, 0, 0, 0, items, &[])
+        pg_node_list(items, false)
     }
 }
 
@@ -185,7 +185,7 @@ impl JqVarsHost for S1JqHost<'_> {
             } else if tests.len() == 1 {
                 tests[0]
             } else {
-                let tl = pg_slice(1, 0, 0, 0, &tests, &[])?;
+                let tl = pg_node_list(&tests, false)?;
                 if kind == 1 {
                     pg_list_op(10, [tl, 0, 0, 0, 0, 0])?
                 } else {
@@ -313,7 +313,7 @@ impl JqVarsHost for S1JqHost<'_> {
         let alist = if out_args.is_empty() {
             0
         } else {
-            pg_slice(1, 0, 0, 0, &out_args, &[])?
+            pg_node_list(&out_args, false)?
         };
         Ok(JqNodeId(pg_make_node(3, [cty, alist, ccoll, 0, 0, 0], -1)?))
     }
@@ -426,7 +426,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     make_pg_string(&p.keys[0])?,
                     make_pg_int(i64::from(p.mask as i32))?,
                 ];
-                r.out[0] = pg_slice(1, 0, 0, 0, &nodes, &[])?;
+                r.out[0] = pg_node_list(&nodes, false)?;
             }
         }
         128 => {

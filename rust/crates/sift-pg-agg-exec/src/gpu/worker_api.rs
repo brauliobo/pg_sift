@@ -3,7 +3,6 @@
 //!
 //! All worker protocol loops, slot management, retry/abandon state machines,
 //! wire paging, and local/remote connection dispatch run in Rust. Irreducible
-//! PG bgworker/DSM/latch/timestamp/madvise calls go through `sift_tgv_gpu_op`.
 
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -36,12 +35,8 @@ use crate::gpu::worker::{
     sift_rs_gpu_worker_read_wire, sift_rs_gpu_worker_settle, sift_rs_gpu_worker_wire_limit,
     sift_rs_gpu_worker_write_result,
 };
-use crate::shared::externs::{sift_tgv_gpu_built, sift_tgv_gpu_op, sift_tgv_order_op};
-use crate::shared::pg_host::{
-    CTgvIo, GPU_OP_CANCELLED, GPU_OP_DSM_TRY, GPU_OP_IDLE_RELEASE, GPU_OP_MCXT_RELEASE_DEL,
-    GPU_OP_NOW_US, GPU_OP_WAIT_LATCH, GPU_OP_WORKER_EXIT, GPU_OP_WORKER_INIT, GPU_OP_WORKER_LOG,
-    GPU_OP_WORKER_SERVE_TRY, ORD_RANK_CXT_NEW,
-};
+use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
+use crate::shared::pg_host::CTgvIo;
 
 pub use crate::consts::MAX_ALLOC_SIZE;
 pub use crate::consts::WAIT_SLICE_MS;
@@ -141,18 +136,16 @@ pub unsafe fn stage_ptr(shm: *mut CSiftGpuShm, slot_idx: c_int) -> *mut c_char {
 #[inline]
 pub fn now_us() -> i64 {
     let mut io = CTgvIo::default();
-    // SAFETY: `GPU_OP_NOW_US` calls `GetCurrentTimestamp()`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_NOW_US, &mut io, ptr::null_mut()) };
-    let [timestamp, ..] = io.i;
-    timestamp
+    // SAFETY: `` calls `GetCurrentTimestamp()`.
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_now(&raw mut io.i[0]) };
+    io.i[0]
 }
 
 pub unsafe extern "C" fn query_cancelled() -> bool {
     let mut io = CTgvIo::default().integers(&[0]);
     // SAFETY: checks `QueryCancelPending || ProcDiePending`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_CANCELLED, &mut io, ptr::null_mut()) };
-    let [cancelled, ..] = io.b;
-    cancelled
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_cancelled(io.i[0], &raw mut io.b[0]) };
+    io.b[0]
 }
 
 unsafe extern "C" fn account_to(arg: *mut c_void, delta: i64) {
@@ -195,9 +188,8 @@ unsafe extern "C" fn worker_cancelled() -> bool {
     }
     let mut io = CTgvIo::default().integers(&[1]); // ProcDiePending
     // SAFETY: checks `ProcDiePending`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_CANCELLED, &mut io, ptr::null_mut()) };
-    let [cancelled_value, ..] = io.b;
-    cancelled_value
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_cancelled(io.i[0], &raw mut io.b[0]) };
+    io.b[0]
 }
 
 unsafe extern "C" fn shm_init_cb(ptr: *mut c_void, _size: usize) {
@@ -210,9 +202,10 @@ pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftS
     if !cur.is_null() {
         return Ok(cur);
     }
-    let mut io = CTgvIo::default().ptrs((shm_init_cb as *mut c_void,));
-    // SAFETY: `GPU_OP_DSM_TRY` attaches or creates `SIFT_GPU_SHM_NAME` under `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_gpu_op(GPU_OP_DSM_TRY, &mut io, err) };
+    let mut io = CTgvIo::default();
+    io.p[0] = shm_init_cb as *mut c_void;
+    // SAFETY: `` attaches or creates `SIFT_GPU_SHM_NAME` under `SIFT_HOST_TRY`.
+    let st = unsafe { crate::shared::externs::sift_gpu_pg_attach(io.p[0], &raw mut io.p[1], err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -232,15 +225,21 @@ unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
     let shm = arg as usize as *mut CSiftGpuShm;
     let mut io = CTgvIo::default().integers(&[0]); // query MyProcPid
     // SAFETY: reads `MyProcPid`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_INIT, &mut io, ptr::null_mut()) };
-    let [process_id, ..] = io.u;
-    let my_pid = process_id as u32;
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_pid(&raw mut io.u[0]) };
+    let my_pid = io.u[0] as u32;
     // SAFETY: cleans up active slot and resets worker state in DSM.
     unsafe { sift_rs_gpu_worker_exit_cleanup(shm, my_pid, w.cur, w.gen_id) };
     if !w.jobcx.is_null() {
-        let mut del = CTgvIo::default().ptrs((w.basecx, w.jobcx));
+        let del = CTgvIo::default().ptrs((w.basecx, w.jobcx));
         // SAFETY: switches back to `basecx` and deletes `jobcx`.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_MCXT_RELEASE_DEL, &mut del, ptr::null_mut()) };
+        let _ = unsafe {
+            crate::shared::externs::sift_gpu_pg_release(
+                del.p[0],
+                del.p[1],
+                del.b[0],
+                ptr::null_mut(),
+            )
+        };
         w.jobcx = ptr::null_mut();
     }
     // SAFETY: closes Vulkan seat.
@@ -452,14 +451,20 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
 }
 
 unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *mut c_char) {
-    let mut cx_io = CTgvIo::default().ptrs((w.basecx, c"sift gpu job".as_ptr().cast_mut()));
+    let mut context = core::ptr::null_mut();
     // SAFETY: creates `jobcx` under `basecx`.
-    if unsafe { sift_tgv_order_op(ORD_RANK_CXT_NEW, &mut cx_io, ptr::null_mut()) } != SiftStatus::Ok
+    if unsafe {
+        sift_apc_rank_cxt_new(
+            w.basecx.cast(),
+            c"sift gpu job".as_ptr(),
+            &mut context,
+            ptr::null_mut(),
+        )
+    } != SiftStatus::Ok
     {
         return;
     }
-    let [_, job_context, ..] = cx_io.p;
-    w.jobcx = job_context.cast::<HostMemCtx>();
+    w.jobcx = context.cast::<HostMemCtx>();
     w.cur = s;
     w.gen_id = gen_id;
     // SAFETY: resets slot fields before serving.
@@ -476,9 +481,17 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         (&raw mut eb),
     ));
     // SAFETY: runs `serve_body_cb` in `jobcx` under `SIFT_PG_TRY_QUIET`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_SERVE_TRY, &mut try_io, ptr::null_mut()) };
-    let [failed, ..] = try_io.b;
-    if failed {
+    let _ = unsafe {
+        crate::shared::externs::sift_gpu_pg_serve(
+            try_io.p[0],
+            try_io.p[1],
+            try_io.p[2],
+            try_io.p[3],
+            &raw mut try_io.p[4],
+            &raw mut try_io.b[0],
+        )
+    };
+    if try_io.b[0] {
         // Caught PG error or non-OK SiftStatus.
         // SAFETY: moves slot out of page states and records failure message.
         unsafe {
@@ -495,14 +508,18 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
             copy_cstr((*s).error.as_mut_ptr(), (*s).error.len(), msg_ptr);
             let cancelled = (*s).cancelled.load(Ordering::Acquire) == gen_id;
             if !cancelled {
-                let mut log_io = CTgvIo::default().ptrs(((*s).error.as_ptr().cast_mut(),));
-                let _ = sift_tgv_gpu_op(GPU_OP_WORKER_LOG, &mut log_io, ptr::null_mut());
+                let _ = crate::shared::externs::sift_gpu_pg_log(
+                    (*s).error.as_ptr().cast_mut().cast(),
+                    ptr::null_mut(),
+                );
             }
         }
     }
-    let mut del = CTgvIo::default().ptrs((w.basecx, w.jobcx)).flags(&[true]); // release_os
+    let del = CTgvIo::default().ptrs((w.basecx, w.jobcx)).flags(&[true]); // release_os
     // SAFETY: switches back to `basecx`, releases OS memory, and deletes `jobcx`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_MCXT_RELEASE_DEL, &mut del, ptr::null_mut()) };
+    let _ = unsafe {
+        crate::shared::externs::sift_gpu_pg_release(del.p[0], del.p[1], del.b[0], ptr::null_mut())
+    };
     w.jobcx = ptr::null_mut();
     w.cur = ptr::null();
     // SAFETY: marks slot finished.
@@ -520,9 +537,9 @@ unsafe fn worker_idle_release(w: &mut WorkerState) {
             free_mask |= 1u64 << i;
         }
     }
-    let mut io = CTgvIo::default().ptrs((w.shm,)).unsigned(&[free_mask]);
+    let io = CTgvIo::default().ptrs((w.shm,)).unsigned(&[free_mask]);
     // SAFETY: advises MADV_DONTNEED on free staging buffers and trims OS heap.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_IDLE_RELEASE, &mut io, ptr::null_mut()) };
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_idle(io.p[0], io.u[0]) };
 }
 
 unsafe fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
@@ -555,9 +572,9 @@ unsafe fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
     }
     loop {
         let mut did = false;
-        let mut latch = CTgvIo::default().integers(&[0]); // ResetLatch
+
         // SAFETY: resets worker latch.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WAIT_LATCH, &mut latch, ptr::null_mut()) };
+        let _ = unsafe { crate::shared::externs::sift_gpu_pg_reset() };
         // SAFETY: refreshes heartbeat.
         unsafe { heartbeat(shm) };
         for i in 0..SIFT_GPU_SLOTS {
@@ -591,9 +608,9 @@ unsafe fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
                 unsafe { worker_idle_release(w) };
                 released = true;
             }
-            let mut wio = CTgvIo::default().integers(&[1, 1000]);
+            let wio = CTgvIo::default().integers(&[1, 1000]);
             // SAFETY: sleeps on PG latch.
-            let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WAIT_LATCH, &mut wio, ptr::null_mut()) };
+            let _ = unsafe { crate::shared::externs::sift_gpu_pg_wait(wio.i[1], ptr::null_mut()) };
         }
     }
     // SAFETY: closes Vulkan seat on worker exit.
@@ -608,9 +625,9 @@ unsafe fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
 pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
     // SAFETY: checks whether this build has Vulkan support.
     if !unsafe { sift_tgv_gpu_built() } {
-        let mut io = CTgvIo::default().integers(&[0]);
+        let io = CTgvIo::default().integers(&[0]);
         // SAFETY: terminates bgworker with code 0.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_EXIT, &mut io, ptr::null_mut()) };
+        let _ = unsafe { crate::shared::externs::sift_gpu_pg_exit(io.i[0]) };
         return;
     }
     let mut w = WorkerState::zeroed();
@@ -624,47 +641,54 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
         .ptrs(((&raw mut extra),))
         .unsigned(&[size_of::<WorkerExtra>() as u64]);
     // SAFETY: runs PG bgworker initialization.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_INIT, &mut init, ptr::null_mut()) };
-    let [process_id, ..] = init.u;
-    let my_pid = process_id as u32;
-    let [_, process_number, ..] = init.i;
-    let my_procno = process_number as c_int;
-    let [_, base_context, ..] = init.p;
-    w.basecx = base_context.cast::<HostMemCtx>();
+    let _ = unsafe {
+        crate::shared::externs::sift_gpu_pg_worker(
+            init.p[0],
+            init.u[0],
+            &raw mut init.u[0],
+            &raw mut init.i[1],
+            &raw mut init.p[1],
+            ptr::null_mut(),
+        )
+    };
+    let my_pid = init.u[0] as u32;
+    let my_procno = init.i[1] as c_int;
+    w.basecx = init.p[1].cast::<HostMemCtx>();
     let mut eb = SiftErrBuf::zeroed();
     let Ok(shm) = (unsafe { attach_shm(&mut eb) }) else {
-        let mut ex = CTgvIo::default().integers(&[1]);
+        let ex = CTgvIo::default().integers(&[1]);
         // SAFETY: exits worker with status 1 on DSM failure.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_EXIT, &mut ex, ptr::null_mut()) };
+        let _ = unsafe { crate::shared::externs::sift_gpu_pg_exit(ex.i[0]) };
         return;
     };
     if shm.is_null() {
-        let mut ex = CTgvIo::default().integers(&[1]);
+        let ex = CTgvIo::default().integers(&[1]);
         // SAFETY: exits worker with status 1.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_EXIT, &mut ex, ptr::null_mut()) };
+        let _ = unsafe { crate::shared::externs::sift_gpu_pg_exit(ex.i[0]) };
         return;
     }
     w.shm = shm;
     WORKER_PTR.with(|c| c.set(&raw mut w));
     // SAFETY: claims worker slot in DSM.
     if !unsafe { sift_rs_gpu_worker_claim(shm, my_pid) } {
-        let mut ex = CTgvIo::default().integers(&[0]);
+        let ex = CTgvIo::default().integers(&[0]);
         // SAFETY: exits cleanly when another worker already claimed it.
-        let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_EXIT, &mut ex, ptr::null_mut()) };
+        let _ = unsafe { crate::shared::externs::sift_gpu_pg_exit(ex.i[0]) };
         return;
     }
-    let mut reg = CTgvIo::default()
+    let reg = CTgvIo::default()
         .integers(&[2])
         .ptrs((worker_exit_cb as *mut c_void, shm));
     // SAFETY: registers before_exit handler.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_INIT, &mut reg, ptr::null_mut()) };
+    let _ =
+        unsafe { crate::shared::externs::sift_gpu_pg_on_exit(reg.p[0], reg.p[1], ptr::null_mut()) };
     // SAFETY: publishes procno and heartbeat, then runs loop.
     unsafe {
         (*shm).worker_procno = my_procno;
         heartbeat(shm);
         worker_loop(&mut w, &extra);
     }
-    let mut ex = CTgvIo::default().integers(&[0]);
+    let ex = CTgvIo::default().integers(&[0]);
     // SAFETY: exits bgworker cleanly.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_WORKER_EXIT, &mut ex, ptr::null_mut()) };
+    let _ = unsafe { crate::shared::externs::sift_gpu_pg_exit(ex.i[0]) };
 }

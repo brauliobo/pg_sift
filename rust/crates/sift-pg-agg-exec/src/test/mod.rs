@@ -1,4 +1,6 @@
 #[cfg(all(feature = "host-pg", feature = "testing"))]
+mod leaves;
+#[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod pg_host;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod radix;

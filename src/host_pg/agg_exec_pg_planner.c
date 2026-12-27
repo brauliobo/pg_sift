@@ -1,0 +1,877 @@
+#include "postgres.h"
+#include "host_pg/agg_exec_pg_ile.h"
+static uint64
+ile_create_index_paths(PlannerInfo *root, RelOptInfo *rel, bool pg17_all_dis)
+{
+#if PG_VERSION_NUM < 180000
+	if (pg17_all_dis)
+	{
+		enable_indexscan = enable_bitmapscan = enable_indexonlyscan = true;
+		PG_TRY();
+		{
+			create_index_paths(root, rel);
+		}
+		PG_FINALLY();
+		{
+			enable_indexscan = enable_bitmapscan = enable_indexonlyscan = false;
+		}
+		PG_END_TRY();
+		return 1;
+	}
+#endif
+	return create_index_paths(root, rel), 0;
+}
+static uint64
+ile_dim_sample_entries(Oid relid, Oid idxoid, Datum arr_d, Oid opno, Oid collid, double cutoff, int samples,
+					   double lim)
+{
+	ArrayType *keys = DatumGetArrayTypeP(arr_d);
+	Relation heap = table_open(relid, NoLock), index = index_open(idxoid, AccessShareLock);
+	IndexScanDesc scan = sift_index_beginscan(heap, index, GetActiveSnapshot(), 1);
+	TypeCacheEntry *tp = lookup_type_cache(ARR_ELEMTYPE(keys), 0);
+	Datum *vals;
+	bool *nulls;
+	int nk;
+	double entries = 0;
+	deconstruct_array(keys, tp->type_id, tp->typlen, tp->typbyval, tp->typalign, &vals, &nulls, &nk);
+	for (int i = 0; i < samples && entries <= lim; i++)
+	{
+		int idx = ((2 * (int64)i + 1) * nk) / (2 * samples);
+		ScanKeyData skey;
+		if (nulls[idx])
+			continue;
+		ScanKeyEntryInitialize(&skey, 0, 1, BTEqualStrategyNumber, tp->type_id, collid, get_opcode(opno),
+							   vals[idx]),
+			index_rescan(scan, &skey, 1, NULL, 0);
+		while (entries <= lim && index_getnext_tid(scan, ForwardScanDirection) != NULL)
+			entries++;
+	}
+	return index_endscan(scan), index_close(index, AccessShareLock), table_close(heap, NoLock), pfree(nulls),
+		   pfree(vals), F64U(entries > lim ? cutoff : entries * nk / samples);
+}
+
+extern SiftStatus sift_ile_path_cost(Path *arg0, uint64 *out);
+SiftStatus
+sift_ile_path_cost(Path *arg0, uint64 *out)
+{
+#if PG_VERSION_NUM < 180000
+	{
+		out[0] = (p5(out, F64U(arg0->startup_cost), F64U(arg0->total_cost),
+					 F64U(sift_strip_disable_cost(arg0->startup_cost)),
+					 F64U(sift_strip_disable_cost(arg0->total_cost)), 1));
+		goto done;
+	}
+#else
+	{
+		out[0] = (p5(out, F64U(arg0->startup_cost), F64U(arg0->total_cost), F64U(arg0->startup_cost),
+					 F64U(arg0->total_cost), 0));
+		goto done;
+	}
+#endif
+
+done:
+	(void)0;
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_set_cost(Path *arg0, uint64 arg1, uint64 arg2, uint64 *out);
+SiftStatus
+sift_ile_set_cost(Path *arg0, uint64 arg1, uint64 arg2, uint64 *out)
+{
+	out[0] = (((arg0->startup_cost = U64F(arg1)), (arg0->total_cost = U64F(arg2)), 0));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_cost_params(uint64 *out);
+SiftStatus
+sift_ile_cost_params(uint64 *out)
+{
+	out[0] = (p6(
+		out, F64U(cpu_operator_cost), F64U(cpu_tuple_cost), F64U(seq_page_cost), F64U(sift_f2_granule_rows()),
+		((uint64)enable_indexscan) | ((uint64)enable_bitmapscan << 1) | ((uint64)enable_indexonlyscan << 2) |
+			((uint64)parallel_leader_participation << 3) | ((uint64)sift_planning_without_sift_agg << 4) |
+			((uint64)(uint32)max_parallel_workers_per_gather << 32),
+		(uint64)(int64)work_mem));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_index_info(const IndexOptInfo *arg0, uint64 *out);
+SiftStatus
+sift_ile_index_info(const IndexOptInfo *arg0, uint64 *out)
+{
+	out[0] = (p6(out, arg0->relam, arg0->indexoid, arg0->pages, (uint64)(int64)arg0->indexkeys[0],
+				 arg0->opfamily != NULL ? arg0->opfamily[0] : 0,
+				 (uint64)arg0->hypothetical | ((uint64)(arg0->indpred != NIL) << 1) |
+					 ((uint64)arg0->predOK << 2)));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_rel_info(const RelOptInfo *arg0, uint64 *out);
+SiftStatus
+sift_ile_rel_info(const RelOptInfo *arg0, uint64 *out)
+{
+	out[0] = (p8(out, arg0->relid, arg0->pages, arg0->reltablespace,
+				 (uint64)(arg0->reloptkind == RELOPT_BASEREL) | ((uint64)arg0->consider_parallel << 1),
+				 F64U(arg0->tuples), F64U(arg0->rows), U(arg0->baserestrictinfo), U(arg0->joininfo)));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_rel_paths(const RelOptInfo *arg0, uint64 *out);
+SiftStatus
+sift_ile_rel_paths(const RelOptInfo *arg0, uint64 *out)
+{
+	out[0] = (p3(out, U(arg0->indexlist), arg0->reltarget != NULL ? U(arg0->reltarget->exprs) : 0,
+				 U(arg0->reltarget)));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_planner(const PlannerInfo *arg0, uint64 *out);
+SiftStatus
+sift_ile_planner(const PlannerInfo *arg0, uint64 *out)
+{
+	out[0] = (p6(out, U(arg0->all_baserels), U(arg0->join_info_list), U(arg0->eq_classes),
+				 arg0->glob->parallelModeOK, U(arg0->simple_rel_array), (uint64)arg0->simple_rel_array_size));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_rte(PlannerInfo *arg0, uint64 arg1, uint64 *out);
+SiftStatus
+sift_ile_rte(PlannerInfo *arg0, uint64 arg1, uint64 *out)
+{
+	out[0] = (U(planner_rt_fetch((Index)arg1, arg0)));
+	return SIFT_STATUS_OK;
+}
+
+extern SiftStatus sift_ile_selectivity(PlannerInfo *arg0, List *arg1, uint64 arg2, uint64 *out,
+									   SiftErrBuf *err);
+SiftStatus
+sift_ile_selectivity(PlannerInfo *arg0, List *arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = (F64U(clauselist_selectivity(arg0, arg1, (int)arg2, JOIN_INNER, NULL)));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_dict_cost(IndexOptInfo *arg0, List *arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_dict_cost(IndexOptInfo *arg0, List *arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = (F64U(sift_dict_cost(arg0, arg1)));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_distinct(PlannerInfo *root, Node *expr, bool require_stats, bool allow_default,
+									uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_distinct(PlannerInfo *root, Node *expr, bool require_stats, bool allow_default, uint64 *out,
+				  SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		VariableStatData vd;
+		bool is_default = false;
+		double nd;
+		examine_variable(root, expr, 0, &vd);
+		nd = (!require_stats || HeapTupleIsValid(vd.statsTuple)) ? get_variable_numdistinct(&vd, &is_default)
+																 : 0.0;
+		ReleaseVariableStats(vd);
+		out[0] = F64U(!allow_default && is_default ? 0.0 : nd);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+extern SiftStatus sift_ile_match(Node *arg0, IndexOptInfo *arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_match(Node *arg0, IndexOptInfo *arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		Expr *q = NULL;
+		uint64 rv = 0;
+		out[0] = (((rv = sift_match_clause(arg0, arg1, &q)), p2(out, rv, U(q))));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_excess(PlannerInfo *arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4,
+								  uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_excess(PlannerInfo *arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out,
+				SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = (F64U(sift_agg_key_top_excess(arg0, arg1, (AttrNumber)arg2, U64F(arg3), U64F(arg4))));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_page_cost(uint64 arg0, uint64 arg1, RelOptInfo *arg2, IndexOptInfo *arg3,
+									 List *arg4, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_page_cost(uint64 arg0, uint64 arg1, RelOptInfo *arg2, IndexOptInfo *arg3, List *arg4, uint64 *out,
+				   SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		Cost a = 0;
+		out[0] = ((arg0 == 5 ? (get_tablespace_page_costs((Oid)arg1, &a, NULL), F64U(a))
+							 : F64U(arg0 == 0	? clamp_row_est(U64F(arg1))
+									: arg0 == 1 ? sift_agg_index_prune(P(PlannerInfo, arg1), arg2, arg3, arg4)
+									: arg0 == 2 ? sift_agg_cold_share((BlockNumber)arg1)
+									: arg0 == 3 ? sift_agg_fetch_cost(arg1 != 0)
+												: sift_agg_rel_read_cost(P(RelOptInfo, arg1)))));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_source_cost(uint64 arg0, PlannerInfo *arg1, RelOptInfo *arg2,
+									   const SiftAggRelSource *arg3, uint64 arg4, uint64 *out,
+									   SiftErrBuf *err);
+SiftStatus
+sift_ile_source_cost(uint64 arg0, PlannerInfo *arg1, RelOptInfo *arg2, const SiftAggRelSource *arg3,
+					 uint64 arg4, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		Cost a = 0, b = 0;
+		out[0] = (((arg0 == 0 ? sift_agg_source_scan_price
+							  : sift_agg_source_filter_price)(arg1, arg2, arg3, (AttrNumber)arg4, &a, &b),
+				   p2(out, F64U(a), F64U(b))));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_sources(PlannerInfo *arg0, RelOptInfo *arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_sources(PlannerInfo *arg0, RelOptInfo *arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		int n = 0;
+		uint64 rv = 0;
+		out[0] = (((rv = U(sift_agg_rel_sources_alloc(arg0, arg1, &n))), p2(out, rv, (uint64)n)));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_source(const SiftAggRelSource *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_source(const SiftAggRelSource *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] =
+			(p6(out, arg0[(int)arg1].reloid, arg0[(int)arg1].heapoid,
+				(uint64)arg0[(int)arg1].is_table | ((uint64)sift_agg_source_usable(&arg0[(int)arg1]) << 1),
+				U(arg0[(int)arg1].ix), U(&arg0[(int)arg1].input),
+				arg0[(int)arg1].ix != NULL ? (uint64)(int64)sift_agg_lead_heap_att(arg0[(int)arg1].ix) : 0));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_path(uint64 arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4,
+								List *arg5, uint64 arg6, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_path(uint64 arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4, List *arg5, uint64 arg6,
+			  uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] =
+			(((arg0 == 0 ? sift_agg_add_path(arg1, &sift_agg_sip_path_methods, U64F(arg2), U64F(arg3),
+											 U64F(arg4), NIL, arg5, NIL)
+						 : add_partial_path(arg1, sift_agg_make_parallel_path(
+													  arg1, &sift_agg_sip_path_methods, U64F(arg2),
+													  U64F(arg3), U64F(arg4), (int)arg6, NIL, arg5, NIL))),
+			  0));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_worker_count(RelOptInfo *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_worker_count(RelOptInfo *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = ((uint64)compute_parallel_worker(arg0, (double)Max((BlockNumber)arg1, (BlockNumber)1), -1,
+												  max_parallel_workers_per_gather));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_custom_scan(RelOptInfo *arg0, CustomPath *arg1, List *arg2, List *arg3,
+									   const CustomScanMethods *arg4, uint64 arg5, uint64 arg6, uint64 *out,
+									   SiftErrBuf *err);
+SiftStatus
+sift_ile_custom_scan(RelOptInfo *arg0, CustomPath *arg1, List *arg2, List *arg3,
+					 const CustomScanMethods *arg4, uint64 arg5, uint64 arg6, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		CustomPath *best = arg1;
+		CustomScan *cs =
+			ile_nd(sizeof(*cs), &(CustomScan){.scan.plan.type = T_CustomScan,
+											  .scan.plan.targetlist = arg2,
+											  .scan.plan.qual = extract_actual_clauses(arg3, false),
+											  .scan.plan.parallel_aware = best->path.parallel_aware,
+											  .scan.plan.parallel_safe = best->path.parallel_safe,
+											  .scan.scanrelid = arg0->relid,
+											  .flags = best->flags,
+											  .custom_private = best->custom_private,
+											  .methods = arg4});
+		if (list_length(best->custom_private) > Max((int)arg5, (int)arg6))
+			sift_agg_collect_params((Node *)list_nth(best->custom_private, (int)arg5), &cs->custom_exprs),
+				sift_agg_collect_params((Node *)list_nth(best->custom_private, (int)arg6), &cs->custom_exprs);
+		out[0] = (U(cs));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_may_raise(PlannerInfo *arg1, uint64 arg2, RangeTblEntry *arg3, uint64 *out,
+									 SiftErrBuf *err);
+SiftStatus
+sift_ile_may_raise(PlannerInfo *arg1, uint64 arg2, RangeTblEntry *arg3, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		PlannerInfo *kr = arg1, kc = *kr;
+		Query qc = *kr->parse;
+		RangeTblEntry *fc = copyObject(arg3);
+		qc.rtable = list_copy(kr->parse->rtable), fc->functions = NIL,
+		lfirst(list_nth_cell(qc.rtable, (int)arg2 - 1)) = fc, kc.parse = &qc;
+		out[0] = (agg_planned_query_may_raise(&kc));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_callback(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_callback(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		MemoryContextCallback *cb = MemoryContextAllocZero(P(PlannerInfo, arg0)->planner_cxt, sizeof(*cb));
+		out[0] = ((*cb = (MemoryContextCallback){.func = (MemoryContextCallbackFunction)(uintptr_t)arg1,
+												 .arg = P(void, arg0)}),
+				  MemoryContextRegisterResetCallback(P(PlannerInfo, arg0)->planner_cxt, cb), 0);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_private(PlannerInfo *arg0, CustomPath *arg1, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_private(PlannerInfo *arg0, CustomPath *arg1, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = (((arg1->custom_private != NIL && list_length(linitial(arg1->custom_private)) > 2
+						? (arg0->glob->relationOids =
+							   lappend_oid(lappend_oid(arg0->glob->relationOids,
+													   (Oid)list_nth_int(linitial(arg1->custom_private), 0)),
+										   (Oid)list_nth_int(linitial(arg1->custom_private), 2)))
+						: NIL),
+				   U(&sift_agg_sip_plan_methods)));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_eligible(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_eligible(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = ((arg0 == 0   ? sift_agg_base_rel_ok(P(PlannerInfo, arg1), P(RelOptInfo, arg2))
+				   : arg0 == 1 ? agg_rinfos_may_raise(P(const List, arg1))
+							   : agg_rte_has_rls(P(PlannerInfo, arg1), P(const RangeTblEntry, arg2))));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_checked(uint64 arg0, uint64 arg1, const RelOptInfo *arg2, uint64 arg3,
+								   const char *arg4, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_checked(uint64 arg0, uint64 arg1, const RelOptInfo *arg2, uint64 arg3, const char *arg4, uint64 *out,
+				 SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		out[0] = ((
+			arg0 == 3
+				? (IsA(P(const Path, arg1), NestPath)
+					   ? p4(out, (uint64)((const NestPath *)P(const Path, arg1))->jpath.jointype,
+							U(((const NestPath *)P(const Path, arg1))->jpath.joinrestrictinfo),
+							U(((const NestPath *)P(const Path, arg1))->jpath.innerjoinpath),
+							U(((const NestPath *)P(const Path, arg1))->jpath.outerjoinpath))
+					   : p2(out,
+							IsA(P(const Path, arg1), MemoizePath)
+								? U(((const MemoizePath *)P(const Path, arg1))->subpath)
+								: 0,
+							P(const Path, arg1)->parent != NULL ? U(P(const Path, arg1)->parent->relids) : 0))
+			: arg0 == 0 ? U(sift_agg_join_whole_input(P(Path, arg1)))
+			: arg0 == 1 ? U(sift_agg_guarded_qual(P(PlannerInfo, arg1), arg2, P(const RestrictInfo, arg3)))
+			: arg0 == 2
+				? U(fetch_upper_rel(P(PlannerInfo, arg1), UPPERREL_FINAL, NULL) != NULL
+						? fetch_upper_rel(P(PlannerInfo, arg1), UPPERREL_FINAL, NULL)->cheapest_total_path
+						: NULL)
+				: sift_agg_jsonb_expr_typeof_checked(P(PlannerInfo, arg1), arg2, 1, P(const Expr, arg3),
+													 arg4)));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_scan_cost(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4,
+									 uint64 arg5, uint64 arg6, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_scan_cost(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6,
+				   uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		{
+			if (arg0 >= 1 && arg0 <= 3)
+			{
+				Cost a = 0, b = 0;
+				QualCost qc;
+				PathTarget empty = {.exprs = NIL};
+				RelOptInfo filt = arg0 == 2 ? *P(RelOptInfo, arg2) : (RelOptInfo){0};
+				if (arg0 == 3)
+				{
+					out[0] = (cost_qual_eval_node(&qc, P(Node, arg1), P(PlannerInfo, arg2)),
+							  p2(out, F64U(qc.startup), F64U(qc.per_tuple)));
+					goto done;
+				}
+				{
+					out[0] = ((arg0 == 1 ? sift_agg_scan_cost(P(const SiftAggCostIn, arg1), &a, &b)
+										 : ((filt.reltarget = &empty),
+											sift_agg_scan_price(
+												P(PlannerInfo, arg1), arg6 != 0 ? &filt : P(RelOptInfo, arg2),
+												P(IndexOptInfo, arg3), (AttrNumber)arg4, NIL, &a, &b))),
+							  p2(out, F64U(a), F64U(b)));
+					goto done;
+				}
+			}
+			{
+				out[0] =
+					(arg0 == 4 ? (sift_store_order_ops((Oid)arg1, true) != NULL
+									  ? (uint64)(int64)sift_store_order_ops((Oid)arg1, true)
+											->lead_att((Oid)arg1, true)
+									  : 0)
+					 : arg0 == 5
+						 ? F64U(arg1 == 0	? sift_agg_table_prune(P(PlannerInfo, arg2), (Index)arg3,
+																   P(List, arg4), (AttrNumber)arg5)
+								: arg1 == 1 ? sift_agg_open_cost(P(PlannerInfo, arg2), P(RelOptInfo, arg3),
+																 P(const SiftAggSpec, arg4), (Oid)arg5, true)
+								: arg1 == 2 ? sift_agg_range_join_prune(
+												  P(PlannerInfo, arg2), P(RelOptInfo, arg3), NULL,
+												  P(const SiftAggSpec, arg4), NULL, U64F(arg5))
+								: arg1 == 3 ? sift_agg_in_lists_cost(NULL, P(List, arg2))
+								: arg1 == 4
+									? sift_agg_off_key_sel(P(PlannerInfo, arg2), P(RelOptInfo, arg3),
+														   (AttrNumber)arg4, U64F(arg5))
+									: sift_agg_dim_cost(P(PlannerInfo, arg2), P(const Path, arg3), NULL))
+					 : arg0 == 0  ? sift_agg_index_owned(P(const IndexOptInfo, arg1))
+					 : arg0 == 6  ? (uint64)sift_agg_spec_ncols_read(P(const SiftAggSpec, arg1))
+					 : arg0 == 7  ? sift_agg_bq_runs_pg(P(const SiftAggInput, arg1), P(const Expr, arg2))
+					 : arg0 == 8  ? predicate_implied_by(P(List, arg1), P(List, arg2), false)
+					 : arg0 == 9  ? U(find_nonnullable_vars(P(Node, arg1)))
+					 : arg0 == 10 ? sift_bm25_scans_only(P(Path, arg1))
+								  : sift_nestloop_allowed(P(const RelOptInfo, arg1)));
+				goto done;
+			}
+		}
+	done:
+		(void)0;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_join_path(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4,
+									 uint64 arg5, uint64 arg6, uint64 arg7, uint64 arg8, uint64 *out,
+									 SiftErrBuf *err);
+SiftStatus
+sift_ile_join_path(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6,
+				   uint64 arg7, uint64 arg8, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		{
+			if (arg0 == 7)
+			{
+				SpecialJoinInfo sj;
+				JoinPathExtraData ex = {0};
+				JoinCostWorkspace ws;
+				PlannerInfo *root = P(PlannerInfo, arg1);
+				RelOptInfo *jrel = P(RelOptInfo, arg2);
+				Path *o = P(Path, arg3), *ip = P(Path, arg4);
+				init_dummy_sjinfo(&sj, o->parent->relids, ip->parent->relids);
+				ex.sjinfo = &sj,
+				ex.restrictlist =
+					generate_join_implied_equalities(root, jrel->relids, o->parent->relids, ip->parent, &sj);
+				foreach_node (RestrictInfo, ri, list_concat_copy(o->parent->joininfo, ip->parent->joininfo))
+					if (bms_is_subset(ri->required_relids, jrel->relids))
+						ex.restrictlist = list_append_unique_ptr(ex.restrictlist, ri);
+				{
+					out[0] = (sift_initial_cost_nestloop(root, &ws, jrel, o, ip, &ex),
+							  U(create_nestloop_path(root, jrel, JOIN_INNER, &ws, &ex, o, ip, ex.restrictlist,
+													 NIL, NULL)));
+					goto done;
+				}
+			}
+			{
+				out[0] =
+					(arg0 == 8
+						 ? (P(RangeTblEntry, arg2)->perminfoindex
+								? U(list_make1(copyObject(getRTEPermissionInfo(
+									  P(PlannerInfo, arg1)->parse->rteperminfos, P(RangeTblEntry, arg2)))))
+								: 0)
+					 : arg0 == 11
+						 ? (SS_make_initplan_from_plan(
+								P(PlannerInfo, arg1), P(PlannerInfo, arg2),
+								create_plan(P(PlannerInfo, arg2),
+											fetch_upper_rel(P(PlannerInfo, arg2), UPPERREL_FINAL, NULL)
+												->cheapest_total_path),
+								P(Param, arg3)),
+							(llast_node(SubPlan, P(PlannerInfo, arg1)->init_plans)->subLinkType =
+								 ARRAY_SUBLINK),
+							0)
+					 : arg0 == 0
+						 ? p8(out, (uint64)P(const RelOptInfo, arg1)->max_attr,
+							  U(P(const RelOptInfo, arg1)->notnullattnums),
+							  U(P(const RelOptInfo, arg1)->pathlist), U(P(const RelOptInfo, arg1)->subroot),
+							  U(P(const RelOptInfo, arg1)->cheapest_total_path),
+							  U(P(const RelOptInfo, arg1)->lateral_relids),
+							  F64U(P(const RelOptInfo, arg1)->baserestrictcost.per_tuple),
+							  U(P(const RelOptInfo, arg1)->relids))
+					 : arg0 == 1
+						 ? p8(out,
+							  (uint64)P(const IndexOptInfo, arg1)->unique |
+								  ((uint64)P(const IndexOptInfo, arg1)->immediate << 1) |
+								  ((uint64)P(const IndexOptInfo, arg1)->hypothetical << 2) |
+								  ((uint64)sift_index_nulls_not_distinct(P(const IndexOptInfo, arg1)) << 3),
+							  (uint64)P(const IndexOptInfo, arg1)->nkeycolumns,
+							  U(P(const IndexOptInfo, arg1)->indpred),
+							  U(P(const IndexOptInfo, arg1)->indexprs),
+							  U(P(const IndexOptInfo, arg1)->opfamily),
+							  U(P(const IndexOptInfo, arg1)->indexcollations),
+							  U(P(const IndexOptInfo, arg1)->rel), U(P(const IndexOptInfo, arg1)->indexkeys))
+					 : arg0 == 2
+						 ? p8(out,
+							  (uint64)(P(const Path, arg1)->param_info != NULL) |
+								  ((uint64)(P(const Path, arg1)->pathtype == T_Gather ||
+											P(const Path, arg1)->pathtype == T_GatherMerge)
+								   << 1) |
+								  ((uint64)sift_path_disabled(P(const Path, arg1)) << 2),
+							  F64U(P(const Path, arg1)->startup_cost),
+							  F64U(sift_strip_disable_cost(P(const Path, arg1)->total_cost)),
+							  F64U(disable_cost), F64U(P(const Path, arg1)->total_cost),
+							  F64U(P(const Path, arg1)->rows),
+							  P(const Path, arg1)->param_info != NULL ? U(PATH_REQ_OUTER(P(const Path, arg1)))
+																	  : 0,
+							  U(P(const Path, arg1)->parent))
+					 : arg0 == 3
+						 ? ile_create_index_paths(P(PlannerInfo, arg1), P(RelOptInfo, arg2), arg3 != 0)
+					 : arg0 == 4 ? U(create_seqscan_path(P(PlannerInfo, arg1), P(RelOptInfo, arg2), NULL, 0))
+					 : arg0 == 5 ? (uint64)(int64)compare_path_costs(P(Path, arg1), P(Path, arg2), TOTAL_COST)
+					 : arg0 == 6 ? ile_dim_sample_entries((Oid)arg1, (Oid)arg2, (Datum)arg3, (Oid)arg4,
+														  (Oid)arg5, U64F(arg6), (int)arg7, U64F(arg8))
+					 : arg0 == 9 ? U(sift_subquery_planner(P(PlannerInfo, arg1)->glob, P(Query, arg2),
+														   P(PlannerInfo, arg1), P(const char, arg3)))
+					 : arg0 == 10
+						 ? U(SS_make_initplan_output_param(P(PlannerInfo, arg1), (Oid)arg2, -1, (Oid)arg3))
+					 : arg0 == 12 ? ((P(RelOptInfo, arg1)->rows = U64F(arg2)), 0)
+					 : arg0 == 13 ? ((P(RelOptInfo, arg1)->subroot = P(PlannerInfo, arg2)), 0)
+								  : (uint64)(int64)ArrayGetNItems(ARR_NDIM(P(ArrayType, arg1)),
+																  ARR_DIMS(P(ArrayType, arg1))));
+				goto done;
+			}
+		}
+	done:
+		(void)0;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_json(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5,
+								uint64 arg6, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_json(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6,
+			  uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		{
+			if (arg0 == 2 || (arg0 == 3 && arg2 == 4) || arg0 == 9)
+			{
+				SiftStoreSchema sc = {0};
+				if (arg0 == 2)
+				{
+					SiftAggRel rel = sift_agg_plan_rel(P(AggPlan, arg1));
+					List *path = NIL;
+					{
+						out[0] =
+							((rel.numeric_paths = true),
+							 (sift_agg_json_read(&rel, P(Expr, arg2), P(SiftAggCol, arg3)) ||
+							  sift_agg_json_map_member(&rel, P(Expr, arg2), P(SiftAggCol, arg3), &path)));
+						goto done;
+					}
+				}
+				if (arg0 == 3)
+				{
+					bool ok = P(const SiftStoreOps, arg1)->schema != NULL &&
+							  P(const SiftStoreOps, arg1)->jsonb != NULL &&
+							  P(const SiftStoreOps, arg1)->jsonb->paths_exact != NULL &&
+							  P(const SiftStoreOps, arg1)->jsonb->float8_paths_bounded != NULL &&
+							  P(const SiftStoreOps, arg1)->jsonb->recordset_exact != NULL &&
+							  P(const SiftStoreOps, arg1)->schema((Oid)arg3, false, &sc) && sc.leaves != NULL;
+					{
+						out[0] = (p2(out, ok, U(sc.leaves)));
+						goto done;
+					}
+				}
+				AggPlan *p = P(AggPlan, arg1);
+				const SiftAggRelSource *s = P(const SiftAggRelSource, arg2);
+				{
+					out[0] = ((p->relid = s->reloid), (p->index = s->ix), (p->tab_att = s->part_att),
+							  (s->is_table ? sift_agg_plan_table(p, s->reloid)
+							   : !sift_agg_index_owned(s->ix)
+								   ? 0
+								   : (sift_agg_plan_index(p, P(RelationData, arg3)), p->ops != NULL)));
+					goto done;
+				}
+			}
+			{
+				out[0] =
+					(arg0 == 0 ? p8(out, U(P(const AggPlan, arg1)->root), U(P(const AggPlan, arg1)->rel),
+									U(P(const AggPlan, arg1)->pg_input), P(const AggPlan, arg1)->relid,
+									U(P(const AggPlan, arg1)->index), U(P(const AggPlan, arg1)->ops),
+									(uint64)P(const AggPlan, arg1)->is_table |
+										((uint64)(P(const AggPlan, arg1)->ops != NULL &&
+												  P(const AggPlan, arg1)->ops->jsonb != NULL &&
+												  P(const AggPlan, arg1)->ops->jsonb->paths_exact != NULL)
+										 << 1) |
+										((uint64)(P(const AggPlan, arg1)->ops != NULL &&
+												  P(const AggPlan, arg1)->ops->jsonb != NULL &&
+												  P(const AggPlan, arg1)->ops->jsonb->recordset_exact != NULL)
+										 << 2),
+									U(P(const AggPlan, arg1)->leaves.schema))
+					 : arg0 == 1
+						 ? p4(out, U(&P(const AggPlan, arg1)->spec), U(P(const AggPlan, arg1)->spec.ext),
+							  U(P(const AggPlan, arg1)->xseed), U(P(const AggPlan, arg1)->test_dims))
+					 : arg0 == 3
+						 ? (arg2 == 0 ? P(const SiftStoreOps, arg1)
+											->jsonb->paths_exact(P(RelationData, arg3), arg4 != 0,
+																 P(const Bitmapset, arg5))
+							: arg2 == 1
+								? P(const SiftStoreOps, arg1)
+									  ->jsonb->float8_paths_bounded(P(RelationData, arg3), arg4 != 0,
+																	P(const Bitmapset, arg5), U64F(arg6))
+							: arg2 == 2 ? P(const SiftStoreOps, arg1)
+											  ->jsonb->recordset_exact(P(RelationData, arg3), arg4 != 0,
+																	   (int)arg5, P(const Bitmapset, arg6))
+										: (P(const SiftStoreOps, arg1)->jsonb->path_declared != NULL &&
+										   P(const SiftStoreOps, arg1)
+											   ->jsonb->path_declared((Oid)arg3, false, (int)arg4,
+																	  P(const List, arg5))))
+					 : arg0 == 4 ? U(sift_agg_member_path(P(const SiftAggSpec, arg1), (int)arg2))
+					 : arg0 == 5 ? ((*P(SiftAggCol, arg3) =
+										 sift_agg_member_col(P(const SiftAggSpec, arg1), (int)arg2)),
+									0)
+					 : arg0 == 6 ? ((*P(SiftAggCol, arg5) =
+										 sift_agg_vatt_col((int)arg1, (int)arg2, (Oid)arg3, (int)arg4)),
+									0)
+					 : arg0 == 7
+						 ? U(sift_agg_plan_json_vars(P(AggPlan, arg1), P(const Expr, arg2), true))
+						 : p4(out, (uint64)P(const SiftColSchema, arg1)->ncols,
+							  (uint64)(int64)P(const SiftColSchema, arg1)->cols[(int)arg2].attno,
+							  (uint64)P(const SiftColSchema, arg1)->cols[(int)arg2].kind |
+								  ((uint64)P(const SiftColSchema, arg1)->cols[(int)arg2].type << 8) |
+								  ((uint64)(P(const SiftColSchema, arg1)->cols[(int)arg2].parent >= 0)
+								   << 16) |
+								  ((uint64)(int64)P(const SiftColSchema, arg1)->cols[(int)arg2].parent << 24),
+							  U(P(const SiftColSchema, arg1)->cols[(int)arg2].path)));
+				goto done;
+			}
+		}
+	done:
+		(void)0;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+extern SiftStatus sift_ile_upper(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5,
+								 uint64 arg6, uint64 arg7, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_upper(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6,
+			   uint64 arg7, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		{
+			if (arg0 <= 4 || arg0 == 6)
+			{
+				List *l = NIL;
+				bool ns = false;
+				uint64 rv = 0;
+				if (arg0 == 3)
+				{
+					MemoryContextCallback *cb =
+						MemoryContextAllocZero(P(MemoryContextData, arg1), sizeof(*cb));
+					{
+						out[0] = ((*cb =
+									   (MemoryContextCallback){
+										   .func = (MemoryContextCallbackFunction)(uintptr_t)arg2,
+										   .arg = P(void, arg3)}),
+								  MemoryContextRegisterResetCallback(P(MemoryContextData, arg1), cb), 0);
+						goto done;
+					}
+				}
+				if (arg0 == 4)
+				{
+					RelOptInfo *fin = fetch_upper_rel(P(PlannerInfo, arg1), UPPERREL_FINAL, NULL);
+					if (arg2 != 0)
+						set_cheapest(fin);
+					{
+						out[0] = (p3(out, U(fin), U(fin->pathlist), U(fin->cheapest_total_path)));
+						goto done;
+					}
+				}
+				if (arg0 == 6)
+				{
+					out[0] =
+						(sift_agg_arm_refused_cat(
+							 SIFT_AGG_ARM_SINGLE,
+							 ((const AggRefusal[]){AGG_REFUSE_JOIN, AGG_REFUSE_JSON_ORDER,
+												   AGG_REFUSE_WHERE})[arg1],
+							 ((const SiftAggRefusalCat[]){SAGG_RCAT_BUDGET, SAGG_RCAT_EVAL_ORDER,
+														  SAGG_RCAT_CHILD_UNAVAIL, SAGG_RCAT_SHAPE})[arg2],
+							 P(const char, arg3)),
+						 0);
+					goto done;
+				}
+				{
+					out[0] =
+						(arg0 == 0
+							 ? ((rv = U(sift_agg_doc_chain(P(const Expr, arg1), &l))), p2(out, rv, U(l)))
+						 : arg0 == 1
+							 ? ((void)query_tree_walker(P(Query, arg1), sift_agg_collect_queries_walker, &l,
+														QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES),
+								U(l))
+							 : ((rv = U(sift_agg_join_key_op(P(const RestrictInfo, arg1), &ns))),
+								p2(out, rv, ns)));
+					goto done;
+				}
+			}
+			{
+				out[0] =
+					(arg0 == 5
+						 ? (arg1 == 0	? U(create_empty_pathtarget())
+							: arg1 == 1 ? (add_column_to_pathtarget(P(PathTarget, arg2), P(Expr, arg3), 0), 0)
+							: arg1 == 2
+								? (add_new_column_to_pathtarget(P(PathTarget, arg2), P(Expr, arg3)), 0)
+								: (set_pathtarget_cost_width(P(PlannerInfo, arg2), P(PathTarget, arg3)), 0))
+					 : arg0 == 7  ? (sift_agg_lateral_register(P(PlannerInfo, arg1), P(RelOptInfo, arg2),
+															   P(Plan, arg3)),
+									 0)
+					 : arg0 == 8  ? (uint64)(int64)sift_agg_join_role(P(const SiftAggJoinShape, arg1),
+																	  P(const Var, arg2))
+					 : arg0 == 9  ? (uint64)(int64)sift_agg_join_expr_role(P(const SiftAggJoinShape, arg1),
+																		   P(const Node, arg2))
+					 : arg0 == 10 ? (uint64)(int64)sift_agg_join_closing_dim(P(const SiftAggJoinShape, arg1))
+					 : arg0 == 11 ? sift_agg_join_add_dim(P(SiftAggJoinShape, arg1), P(Bitmapset, arg2),
+														  (SiftAggJoinMode)arg3)
+					 : arg0 == 12 ? sift_agg_join_add_key_expr_mode(
+										P(SiftAggJoinDim, arg1), P(const Node, arg2), P(const Var, arg3),
+										P(const Node, arg4), (Oid)arg5, (Oid)arg6, arg7 != 0)
+					 : arg0 == 13
+						 ? sift_agg_join_unique_on_keys(P(PlannerInfo, arg1), P(const SiftAggJoinDim, arg2))
+					 : arg0 == 14 ? U(sift_agg_make_query(P(List, arg1), P(List, arg2), P(List, arg3),
+														  P(Node, arg4), P(List, arg5)))
+					 : arg0 == 15 ? U(sift_agg_single_rel_query(P(RangeTblEntry, arg1), P(List, arg2),
+																P(Node, arg3), P(List, arg4)))
+					 : arg0 == 16 ? U(sift_agg_rtr((Index)arg1))
+					 : arg0 == 17
+						 ? U(sift_agg_tlist_add(P(List *, arg1), P(Expr, arg2),
+												arg3 != 0 ? pstrdup(P(const char, arg3)) : NULL, arg4 != 0))
+					 : arg0 == 18 ? U(sift_agg_sort_clause(P(Query, arg1), P(TargetEntry, arg2)))
+					 : arg0 == 19 ? sift_agg_key_types_agree((Oid)arg1, (Oid)arg2, (Oid)arg3)
+					 : arg0 == 20 ? sift_agg_dim_rel_ok(P(PlannerInfo, arg1), P(RelOptInfo, arg2), (int)arg3)
+					 : arg0 == 21 ? F64U(sift_agg_read_cost(P(PlannerInfo, arg1), P(const Path, arg2),
+															P(const RelOptInfo, arg3)))
+					 : arg0 == 22 ? F64U(sift_agg_dim_cost(P(PlannerInfo, arg1), P(const Path, arg2),
+														   P(const RelOptInfo, arg3)))
+					 : arg0 == 23 ? F64U(sift_agg_probe_run_cost(P(const Path, arg1)))
+					 : arg0 == 24 ? sift_agg_pgexpr_plan_ok(P(PlannerInfo, arg1), P(const Expr, arg2))
+					 : arg0 == 25
+						 ? sift_agg_unnest_exists_rte(P(const RangeTblEntry, arg1), P(const SubPlan, arg2),
+													  P(SiftAggElemRte, arg3))
+					 : arg0 == 26 ? sift_agg_unnest_array_ok(P(PlannerInfo, arg1), P(const RelOptInfo, arg2),
+															 P(const Expr, arg3))
+					 : arg0 == 27
+						 ? sift_agg_exists_has_subplan_param(P(const Node, arg1), P(const SubPlan, arg2))
+					 : arg0 == 28 ? U(create_projection_path(P(PlannerInfo, arg1), P(RelOptInfo, arg2),
+															 P(Path, arg3), P(PathTarget, arg4)))
+					 : arg0 == 29
+						 ? U(sift_create_sorted_unique_path(P(PlannerInfo, arg1), P(RelOptInfo, arg2),
+															P(Path, arg3), (int)arg4, U64F(arg5)))
+					 : arg0 == 30 ? F64U((double)tbm_calculate_entries((Size)work_mem * 1024))
+					 : arg0 == 31 ? U(GetMemoryChunkContext(P(void, arg1)))
+								  : U(generate_join_implied_equalities(P(PlannerInfo, arg1),
+																	   P(Bitmapset, arg2), P(Bitmapset, arg3),
+																	   P(RelOptInfo, arg4), NULL)));
+				goto done;
+			}
+		}
+	done:
+		(void)0;
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}

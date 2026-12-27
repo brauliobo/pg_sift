@@ -101,7 +101,7 @@ use sift_pg_agg_abi::externs::ExplainPropertyUInteger;
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
-    fn ExecStoreVirtualTuple(sl: *mut c_void) -> *mut c_void;
+    pub(crate) fn ExecStoreVirtualTuple(sl: *mut c_void) -> *mut c_void;
     fn InstrEndLoop(ins: *mut c_void);
     fn planstate_tree_walker_impl(ps: *mut c_void, cb: *mut c_void, ctx: *mut c_void) -> bool;
     fn BlessTupleDesc(td: *mut c_void) -> *mut c_void;

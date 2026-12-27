@@ -222,8 +222,7 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
     let mut out_n = 0usize;
 
     if packed {
-        for i in 0..nk {
-            let k = set.kidx[i];
+        for (i, &k) in set.kidx[..nk].iter().enumerate() {
             if ((want >> (k as u32)) & 1) == 0 {
                 continue;
             }
@@ -282,8 +281,7 @@ pub unsafe extern "C" fn sift_rs_group_decode_keys(
     // SAFETY: `slot.key[0]` points to `{ len: u32, bytes: [u8] }`.
     let mut p = unsafe { (slot.key[0] as usize as *const u8).add(4) };
     let key_nulls = slot.key[1];
-    for i in 0..nk {
-        let k = set.kidx[i];
+    for (i, &k) in set.kidx[..nk].iter().enumerate() {
         // SAFETY: reads `spec->key[k].typid`.
         let typid = unsafe { (*keys.add(k as usize)).typid };
         let is_null = ((key_nulls >> i) & 1) != 0;

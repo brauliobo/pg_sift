@@ -17,49 +17,112 @@ use sift_planner::analytical_plan::part_prune_outcome;
 use crate::abi::pg_leaves::check_interrupts;
 use crate::abi::spec::CSiftAggSpec;
 
-use crate::abi::core_args::{SiftCoreBArgs, cb_prune};
+use crate::abi::pg_leaves::{c_try, fast, p_u64, u64_p};
+use crate::abi::pg_sys::lappend;
 use crate::common::{pg_bms_count, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
+use crate::host::{
+    agg_planned_qual_may_raise, sift_agg_qual_eval_null_test, sift_agg_qual_optional_param,
+};
+use sift_pg_base::sys::pg_layout;
+use sift_pg_core::sys::crt::host_cb::pg_op as host_op;
 
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 const EXEC_FLAG_EXPLAIN_GENERIC: c_int = 0x0002;
 const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
 
-// `sift_cb_prune_op` flat PG leaf opcodes
-pub const PRUNE_OP_PLAN_INIT: u32 = 1;
-pub const PRUNE_OP_PLAN_QUAL_REWRITE: u32 = 2;
-pub const PRUNE_OP_MAKE_PRUNEINFO: u32 = 3;
-pub const PRUNE_OP_FINISH_PRUNE_REL: u32 = 4;
-pub const PRUNE_OP_PLAN_OPT_NEXT: u32 = 5;
-pub const PRUNE_OP_PLAN_OPT_APPEND: u32 = 6;
-pub const PRUNE_OP_KEEP_CAN_RUN: u32 = 7;
-pub const PRUNE_OP_KEEP_BEGIN: u32 = 8;
-pub const PRUNE_OP_KEEP_OPEN_LEVELS: u32 = 9;
-pub const PRUNE_OP_KEEP_INIT_LEVEL: u32 = 10;
-pub const PRUNE_OP_KEEP_MATCH_STEP: u32 = 11;
-pub const PRUNE_OP_KEEP_ARRAY_PREP: u32 = 12;
-pub const PRUNE_OP_KEEP_END: u32 = 13;
-pub const PRUNE_OP_OPT_EVAL: u32 = 15;
-pub const PRUNE_OP_BMS_OP: u32 = 16;
-pub const PRUNE_OP_PACK: u32 = 18;
-pub const PRUNE_OP_AT_START: u32 = 20;
-pub const PRUNE_OP_START_SHARE_INFO: u32 = 21;
-
+unsafe extern "C" {
+    fn sift_prune_paths(
+        root: *mut sift_abi::HostPlannerInfo,
+        parent: *mut c_void,
+        leaves: *mut c_void,
+        subpaths: *mut *mut c_void,
+        ordered: *mut *mut c_void,
+    ) -> *mut c_void;
+    fn sift_prune_rewrite(
+        root: *mut sift_abi::HostPlannerInfo,
+        parent: *mut c_void,
+        quals: *mut c_void,
+        idx: c_int,
+        clauses: *mut c_void,
+        array: *mut *mut c_void,
+    ) -> *mut c_void;
+    fn sift_prune_make(
+        root: *mut sift_abi::HostPlannerInfo,
+        parent: *mut c_void,
+        paths: *mut c_void,
+        quals: *mut c_void,
+        count: *mut c_int,
+    ) -> *mut c_void;
+    fn sift_prune_relations(
+        root: *mut sift_abi::HostPlannerInfo,
+        pr: *mut c_void,
+        idx: c_int,
+        rels: *mut c_void,
+        uses_array: *mut bool,
+        initial: *mut bool,
+    ) -> *mut c_void;
+    fn sift_prune_literal(node: *mut c_void) -> bool;
+    fn sift_prune_begin(
+        pr: *mut c_void,
+        array: *mut c_void,
+        ps: *mut c_void,
+        groups: *mut c_int,
+        length: *mut c_int,
+    ) -> *mut c_void;
+    fn sift_prune_levels(
+        kc: *mut c_void,
+        pr: *mut c_void,
+        rels: *mut c_void,
+        ps: *mut c_void,
+        group: c_int,
+        offset: *mut c_int,
+        count: *mut c_int,
+        kept: *mut c_int,
+    ) -> *mut c_void;
+    fn sift_prune_init(
+        kc: *mut c_void,
+        levels: *mut c_void,
+        ps: *mut c_void,
+        idx: c_int,
+        array: bool,
+    ) -> ();
+    fn sift_prune_prepare(
+        kc: *mut c_void,
+        lv: *mut c_void,
+        ps: *mut c_void,
+        idx: c_int,
+        count: c_int,
+    ) -> bool;
+    fn sift_prune_match(kc: *mut c_void, levels: *mut c_void, ps: *mut c_void) -> c_int;
+    fn sift_prune_end(kc: *mut c_void, success: bool) -> *mut c_void;
+    fn sift_prune_startup(pr: *mut c_void) -> bool;
+    fn sift_prune_share(
+        root: *mut sift_abi::HostPlannerInfo,
+        pr: *mut c_void,
+        array: *mut c_void,
+        equal: *mut bool,
+        length: *mut f64,
+    ) -> bool;
+    fn bms_int_members(a: *mut c_void, b: *const c_void) -> *mut c_void;
+    fn list_make4_impl(
+        t: c_int,
+        d1: *mut c_void,
+        d2: *mut c_void,
+        d3: *mut c_void,
+        d4: *mut c_void,
+    ) -> *mut c_void;
+}
 fn bms_is_empty(bms: *mut c_void) -> Result<bool, SiftError> {
     Ok(pg_bms_count(bms)? == 0)
 }
 
 fn bms_intersect(a_bms: *mut c_void, b_bms: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftCoreBArgs {
-        p0: a_bms,
-        p1: b_bms,
-        ..SiftCoreBArgs::default()
-    };
-    cb_prune(PRUNE_OP_BMS_OP, &mut a)?;
-    Ok(a.p0)
+    // SAFETY: Both sets are live in the current query context.
+    unsafe { c_try(|| bms_int_members(a_bms, b_bms)) }
 }
 
 unsafe fn plan_prune_unit_rs(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     parent: *mut c_void,
     subpaths: *mut c_void,
     quals: *mut c_void,
@@ -69,53 +132,28 @@ unsafe fn plan_prune_unit_rs(
     let mut array = ptr::null_mut();
     let mut q_list = ptr::null_mut();
     for idx in 0..nq {
-        let mut rw = SiftCoreBArgs {
-            p0: root,
-            p1: parent,
-            p2: quals,
-            p3: q_list,
-            p4: array,
-            i0: idx as i64,
-            ..SiftCoreBArgs::default()
+        // SAFETY: idx is bounded by the number of quals.
+        q_list = unsafe {
+            c_try(|| sift_prune_rewrite(root, parent, quals, idx as c_int, q_list, &mut array))?
         };
-        cb_prune(PRUNE_OP_PLAN_QUAL_REWRITE, &mut rw)?;
-        q_list = rw.p3;
-        array = rw.p4;
     }
-
-    let mut mp = SiftCoreBArgs {
-        p0: root,
-        p1: parent,
-        p2: subpaths,
-        p3: q_list,
-        ..SiftCoreBArgs::default()
-    };
-    cb_prune(PRUNE_OP_MAKE_PRUNEINFO, &mut mp)?;
-    // p0 = prune, i0 = n_levels
-    let prune = mp.p0;
+    let mut n_levels = 0;
+    // SAFETY: The planner owns the paths and clauses.
+    let prune =
+        unsafe { c_try(|| sift_prune_make(root, parent, subpaths, q_list, &mut n_levels))? };
     if prune.is_null() {
         return Ok((false, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()));
     }
-    let n_levels = mp.i0.max(0) as usize;
     let mut rels = ptr::null_mut();
-    let mut used_array = ptr::null_mut();
+    let mut used = false;
     let mut has_initial = false;
-    for l_idx in 0..n_levels {
-        let mut fr = SiftCoreBArgs {
-            p0: root,
-            p1: prune,
-            p2: rels,
-            p3: array,
-            i0: l_idx as i64,
-            ..SiftCoreBArgs::default()
+    for idx in 0..n_levels {
+        // SAFETY: idx is bounded by the number of prune levels.
+        rels = unsafe {
+            c_try(|| sift_prune_relations(root, prune, idx, rels, &mut used, &mut has_initial))?
         };
-        cb_prune(PRUNE_OP_FINISH_PRUNE_REL, &mut fr)?;
-        rels = fr.p2;
-        if fr.b0 {
-            used_array = array;
-        }
-        has_initial |= fr.b1;
     }
+    let used_array = if used { array } else { ptr::null_mut() };
     Ok((has_initial, prune, rels, used_array))
 }
 
@@ -124,28 +162,20 @@ unsafe fn plan_prune_unit_rs(
 /// # Safety
 /// `root`, `parent`, `leaves`, and `spec` must be valid.
 pub unsafe extern "C" fn sift_agg_part_prune_plan(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     parent: *mut c_void,
     leaves: *mut c_void,
     spec: *mut CSiftAggSpec,
 ) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| unsafe {
-        let mut init = SiftCoreBArgs {
-            p0: root,
-            p1: parent,
-            p2: leaves,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_PLAN_INIT, &mut init)?;
-        if !init.b0 {
+        let mut subpaths = ptr::null_mut();
+        let mut ordered = ptr::null_mut();
+        let quals = c_try(|| sift_prune_paths(root, parent, leaves, &mut subpaths, &mut ordered))?;
+        if quals.is_null() {
             return Ok(());
         }
-        let quals = init.p0;
-        let subpaths = init.p1;
-        let ordered = init.p2;
-        let n_ord = init.i0.max(0) as usize;
-
+        let n_ord = pg_list_len(ordered)? as c_int;
         let (_, prune, rels, arr) = plan_prune_unit_rs(root, parent, subpaths, quals)?;
         let sp = &mut *spec;
         sp.prune = prune;
@@ -153,32 +183,45 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         sp.prune_array = arr;
 
         for idx in 0..n_ord {
-            let mut opt = SiftCoreBArgs {
-                p0: root,
-                p1: ordered,
-                i0: idx as i64,
-                ..SiftCoreBArgs::default()
-            };
-            cb_prune(PRUNE_OP_PLAN_OPT_NEXT, &mut opt)?;
-            if opt.i0 == 1 {
+            unsafe extern "C" {
+                fn list_make1_impl(t: c_int, d: *mut c_void) -> *mut c_void;
+            }
+            let ri = crate::abi::pg_leaves::list_nth_ptr(ordered, idx);
+            let rf = crate::abi::pg_leaves::node_fields(13, ri)?;
+            let pseudo = rf[0] != 0;
+            let cl = u64_p::<c_void>(rf[1]);
+            let mut guard = ptr::null_mut();
+            if !pseudo && c_try(|| agg_planned_qual_may_raise(root, cl))? {
                 break;
-            }
-            if opt.i0 != 2 {
-                continue;
-            }
-            let (has_init, opt_prune, opt_rels, opt_arr) =
-                plan_prune_unit_rs(root, parent, subpaths, opt.p1)?;
-            if has_init {
-                let mut app = SiftCoreBArgs {
-                    p0: sp.prune_opt,
-                    p1: opt.p0,
-                    p2: opt_prune,
-                    p3: opt_rels,
-                    p4: opt_arr,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_prune(PRUNE_OP_PLAN_OPT_APPEND, &mut app)?;
-                sp.prune_opt = app.p0;
+            } else {
+                let other = c_try(|| sift_agg_qual_optional_param(cl, &raw mut guard))?;
+                if other.is_null() {
+                    continue;
+                } else {
+                    let condition = c_try(|| crate::abi::pg_sys::copyObjectImpl(guard))?;
+                    let tag = host_op(9, p_u64(other), 0, 0)?;
+                    #[repr(C)]
+                    struct CBoolExpr {
+                        _tag: c_int,
+                        boolop: c_int,
+                        args: *mut c_void,
+                    }
+                    let is_and = tag == 6 && (*other.cast::<CBoolExpr>()).boolop == 0;
+                    let clauses = if is_and {
+                        (*other.cast::<CBoolExpr>()).args
+                    } else {
+                        c_try(|| list_make1_impl(pg_layout().t_list, other))?
+                    };
+
+                    let (has_init, plan, rels, arr) =
+                        plan_prune_unit_rs(root, parent, subpaths, clauses)?;
+                    if has_init {
+                        let quad = c_try(|| {
+                            list_make4_impl(pg_layout().t_list, condition, plan, rels, arr)
+                        })?;
+                        sp.prune_opt = c_try(|| lappend(sp.prune_opt, quad))?;
+                    }
+                }
             }
         }
         Ok(())
@@ -197,116 +240,57 @@ unsafe fn part_prune_keep_unit(
         return Ok(None);
     }
     if (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 && !prune_array.is_null() {
-        let mut chk = SiftCoreBArgs {
-            p0: prune_array,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_KEEP_CAN_RUN, &mut chk)?;
-        if !chk.b0 {
+        // SAFETY: prune_array is a non-null planner expression.
+        if !unsafe { sift_prune_literal(prune_array) } {
             return Ok(None);
         }
     }
-    let mut bg = SiftCoreBArgs {
-        p0: prune,
-        p1: prune_array,
-        p2: ps,
-        ..SiftCoreBArgs::default()
-    };
-    cb_prune(PRUNE_OP_KEEP_BEGIN, &mut bg)?;
-    // p0 = keep_ctx, i0 = n_groups, i1 = arr_len, b0 = has_slot
-    let kctx = bg.p0;
-    let n_groups = bg.i0.max(0) as usize;
-    let arr_len = bg.i1.max(0) as usize;
-    let has_slot = bg.b0;
-
-    let run_res: Result<*mut c_void, SiftError> = (|| {
-        let mut rel_idx: usize = 0;
-        for g_idx in 0..n_groups {
-            let mut ol = SiftCoreBArgs {
-                p0: kctx,
-                p1: prune,
-                p2: prune_rels,
-                p3: ps,
-                i0: g_idx as i64,
-                i1: rel_idx as i64,
-                ..SiftCoreBArgs::default()
-            };
-            cb_prune(PRUNE_OP_KEEP_OPEN_LEVELS, &mut ol)?;
-            // p0 = lv, i0 = nlv, i1 = next_rel_idx, u0 = keep_count
-            let lv = ol.p0;
-            let nlv = ol.i0.max(0) as usize;
-            rel_idx = ol.i1.max(0) as usize;
-            if (ol.u0 as c_int) >= nparts {
-                continue;
-            }
-            for j in 0..nlv {
-                let mut il = SiftCoreBArgs {
-                    p0: kctx,
-                    p1: lv,
-                    p2: ps,
-                    i0: j as i64,
-                    b0: !prune_array.is_null(),
-                    ..SiftCoreBArgs::default()
-                };
-                cb_prune(PRUNE_OP_KEEP_INIT_LEVEL, &mut il)?;
-            }
-            if prune_array.is_null() {
-                let mut ms = SiftCoreBArgs {
-                    p0: kctx,
-                    p1: lv,
-                    b0: false,
-                    ..SiftCoreBArgs::default()
-                };
-                cb_prune(PRUNE_OP_KEEP_MATCH_STEP, &mut ms)?;
-            } else if has_slot {
-                for i in 0..arr_len {
-                    check_interrupts()?;
-                    let mut ap = SiftCoreBArgs {
-                        p0: kctx,
-                        p1: lv,
-                        p2: ps,
-                        i0: i as i64,
-                        i1: nlv as i64,
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_prune(PRUNE_OP_KEEP_ARRAY_PREP, &mut ap)?;
-                    if !ap.b0 {
-                        continue;
-                    }
-                    let mut ms = SiftCoreBArgs {
-                        p0: kctx,
-                        p1: lv,
-                        p2: ps,
-                        b0: true,
-                        ..SiftCoreBArgs::default()
-                    };
-                    cb_prune(PRUNE_OP_KEEP_MATCH_STEP, &mut ms)?;
-                    if (ms.u0 as c_int) >= nparts {
-                        break;
+    // SAFETY: The pruning context owns levels and elements until end.
+    unsafe {
+        let mut groups = 0;
+        let mut length = 0;
+        let ctx = c_try(|| sift_prune_begin(prune, prune_array, ps, &mut groups, &mut length))?;
+        let run = (|| -> Result<(), SiftError> {
+            let mut offset = 0;
+            for group in 0..groups {
+                let mut count = 0;
+                let mut kept = 0;
+                let levels = c_try(|| {
+                    sift_prune_levels(
+                        ctx,
+                        prune,
+                        prune_rels,
+                        ps,
+                        group,
+                        &mut offset,
+                        &mut count,
+                        &mut kept,
+                    )
+                })?;
+                if kept >= nparts {
+                    continue;
+                }
+                for j in 0..count {
+                    c_try(|| sift_prune_init(ctx, levels, ps, j, !prune_array.is_null()))?;
+                }
+                if prune_array.is_null() {
+                    c_try(|| sift_prune_match(ctx, levels, ptr::null_mut()))?;
+                } else {
+                    for i in 0..length {
+                        check_interrupts()?;
+                        if c_try(|| sift_prune_prepare(ctx, levels, ps, i, count))?
+                            && c_try(|| sift_prune_match(ctx, levels, ps))? >= nparts
+                        {
+                            break;
+                        }
                     }
                 }
             }
-        }
-        let mut end_a = SiftCoreBArgs {
-            p0: kctx,
-            b0: true,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_KEEP_END, &mut end_a)?;
-        Ok(end_a.p0)
-    })();
-
-    match run_res {
-        Ok(kept) => Ok(Some(kept)),
-        Err(e) => {
-            let mut end_a = SiftCoreBArgs {
-                p0: kctx,
-                b0: false,
-                ..SiftCoreBArgs::default()
-            };
-            let _ = cb_prune(PRUNE_OP_KEEP_END, &mut end_a);
-            Err(e)
-        }
+            Ok(())
+        })();
+        let result = c_try(|| sift_prune_end(ctx, run.is_ok()));
+        run?;
+        result.map(Some)
     }
 }
 
@@ -336,18 +320,26 @@ unsafe fn part_prune_keep_all_rs(
             if ran && bms_is_empty(keep)? {
                 break;
             }
-            let mut ev = SiftCoreBArgs {
-                p0: prune_opt,
-                p1: ps,
-                i0: idx as i64,
-                ..SiftCoreBArgs::default()
+            // SAFETY: idx is bounded by nopt and ps is a live scan state.
+            let (enabled, plan, rels, array) = unsafe {
+                let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt, idx as c_int);
+                let mut css_i = [0u64; 9];
+                let _ = fast(18, p_u64(ps), p_u64(css_i.as_mut_ptr()), 0);
+                let params = u64_p::<c_void>(css_i[7]);
+                let mut guard = false;
+                let nt = crate::abi::pg_leaves::list_nth_ptr(opt, 0);
+                let enabled =
+                    c_try(|| sift_agg_qual_eval_null_test(nt, params, &raw mut guard))? && !guard;
+                let plan = crate::abi::pg_leaves::list_nth_ptr(opt, 1);
+                let rels = crate::abi::pg_leaves::list_nth_ptr(opt, 2);
+                let array = crate::abi::pg_leaves::list_nth_ptr(opt, 3);
+                (enabled, plan, rels, array)
             };
-            cb_prune(PRUNE_OP_OPT_EVAL, &mut ev)?;
-            if !ev.b0 {
+            if !enabled {
                 continue;
             }
             if let Some(ok) =
-                unsafe { part_prune_keep_unit(nparts, ev.p0, ev.p1, ev.p2, ps, eflags)? }
+                unsafe { part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? }
             {
                 keep = if ran { bms_intersect(keep, ok)? } else { ok };
                 ran = true;
@@ -432,15 +424,15 @@ pub unsafe extern "C" fn sift_agg_part_prune_pack(s: *const CSiftAggSpec) -> *mu
         if sp.prune.is_null() && sp.prune_opt.is_null() {
             return Ok(());
         }
-        let mut a = SiftCoreBArgs {
-            p0: sp.prune,
-            p1: sp.prune_rels,
-            p2: sp.prune_array,
-            p3: sp.prune_opt,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_PACK, &mut a)?;
-        out = a.p0;
+        out = c_try(|| {
+            list_make4_impl(
+                pg_layout().t_list,
+                sp.prune,
+                sp.prune_rels,
+                sp.prune_array,
+                sp.prune_opt,
+            )
+        })?;
         Ok(())
     });
     out
@@ -529,18 +521,8 @@ pub unsafe extern "C" fn sift_agg_part_prune_at_start(spec: *const CSiftAggSpec)
     if sp.prune.is_null() {
         return false;
     }
-    let mut ok = false;
-    // SAFETY: runs under `pg_rs_call`.
-    pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: sp.prune,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_AT_START, &mut a)?;
-        ok = a.b0;
-        Ok(())
-    });
-    ok
+    // SAFETY: The spec owns the live pruning plan.
+    unsafe { sift_prune_startup(sp.prune) }
 }
 
 /// Estimates surviving partition share at scan startup (`sift_agg_part_prune_start_share`).
@@ -549,7 +531,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_at_start(spec: *const CSiftAggSpec)
 /// `root` and `spec` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_part_prune_start_share(
-    root: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
     spec: *const CSiftAggSpec,
     nparts: c_int,
 ) -> f64 {
@@ -561,22 +543,20 @@ pub unsafe extern "C" fn sift_agg_part_prune_start_share(
     let mut share = 1.0;
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: root,
-            p1: sp.prune,
-            p2: sp.prune_array,
-            ..SiftCoreBArgs::default()
-        };
-        cb_prune(PRUNE_OP_START_SHARE_INFO, &mut a)?;
-        share = if !a.b0 {
+        let mut equal = false;
+        let mut length = 0.0;
+        // SAFETY: root and the pruning plan belong to this planner.
+        share = if !unsafe {
+            c_try(|| sift_prune_share(root, sp.prune, sp.prune_array, &mut equal, &mut length))?
+        } {
             1.0
         } else {
             part_prune_start_share(
                 true,
                 nparts,
-                a.b1,
+                equal,
                 !sp.prune_array.is_null(),
-                a.d0,
+                length,
                 DEFAULT_INEQ_SEL,
             )
         };

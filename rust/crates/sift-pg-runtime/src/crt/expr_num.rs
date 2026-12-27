@@ -10,7 +10,7 @@ use sift_col_am::expr_num::{
 };
 use sift_host::SiftError;
 
-use super::host_cb::{pg_bool, pg_i64, pg_op, pg_slice};
+use super::host_cb::{pg_bool, pg_i64, pg_node_list, pg_op};
 use sift_abi::pg::{BOOLOID, INT8OID, NUMERICOID};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::expr::numeric::sift_rs_vn_parse_scaled;
@@ -236,7 +236,7 @@ impl ExprNumHost for CNumHost {
         if nodes.len() == 1 {
             return pg_op(4, nodes[0], 0, 0);
         }
-        let list = pg_slice(1, 0, 0, 0, nodes, &[])?;
+        let list = pg_node_list(nodes, false)?;
         let cp = pg_op(4, list, 0, 0)?;
         pg_op(7, cp, 0, 1)
     }

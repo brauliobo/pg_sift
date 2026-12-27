@@ -2,8 +2,6 @@
 //! `datum`, `dim_cache`, `dim_keyed`, `explain_bounds`, `first_latest`,
 //! `fuse_safety`, `group_ht`, `misc`, and `node`.
 //!
-//! Every throwing PostgreSQL C-API call goes through `sift_ca_op` (`SIFT_HOST_TRY`
-//! in `src/host_pg/agg_exec_pg_core_a.c`) or `sift_agg_pg_host_op` / `sift_host_*`.
 //! Every C-ABI entrypoint executes inside `pg_rs_call` + `run_ffi` so zero
 //! `siglongjmp` unwinds ever cross a live Rust `Drop` frame.
 
@@ -80,18 +78,33 @@ pub use sift_pg_agg_exec::consts::SSO_SCAN;
 
 pub use sift_pg_agg_exec::shared::plan_node::CoreAArgs;
 
-unsafe extern "C" {
-    fn sift_ca_op(op: u32, a: *mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus;
+mod ca;
+
+pub fn reset_expr(ctx: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: The expression context belongs to the executing node.
+    unsafe {
+        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
+            sift_pg_agg_exec::abi::pg_sys::sift_plan_reset(ctx)
+        })
+    }
 }
 
-/// Calls `try_ca_direct` first, then falls back to C `sift_ca_op`, returning `SiftStatus`.
+pub fn clear_slot(slot: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: The scan owns the tuple slot.
+    unsafe {
+        sift_pg_agg_abi::pwt_pg_leaves::c_try(|| {
+            sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)
+        })
+    }
+}
+
 #[inline]
 pub unsafe fn ca_op_raw(op: u32, a: &mut CoreAArgs, err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     if let Some(res) = direct::try_ca_direct(op, a) {
         return unsafe { crate::guard::run_ffi(err, || res) };
     }
-    unsafe { sift_ca_op(op, a, err) }
+    unsafe { ca::call(op, a, err) }
 }
 
 /// Calls a `SIFT_HOST_TRY`-guarded PG leaf in `src/host_pg/agg_exec_pg_core_a.c`.
@@ -101,13 +114,9 @@ pub fn ca_op(op: u32, a: &mut CoreAArgs) -> Result<(), SiftError> {
     if let Some(res) = direct::try_ca_direct(op, a) {
         return res;
     }
-    host_try(|eb| {
-        // SAFETY: `sift_ca_op` wraps all throwing PG C-API calls in `SIFT_HOST_TRY`.
-        unsafe { sift_ca_op(op, a, eb) }
-    })
+    host_try(|eb| unsafe { ca::call(op, a, eb) })
 }
 
-/// Compact one-line `sift_ca_op` helper eliminating repeated `CoreAArgs` boilerplate.
 #[inline]
 pub fn ca_call(
     op: u32,
@@ -125,7 +134,6 @@ pub fn ca_call(
     Ok(a)
 }
 
-/// Compact one-line `sift_ca_op` helper with two boolean flags.
 #[inline]
 pub fn ca_call_b(
     op: u32,
@@ -147,7 +155,6 @@ pub fn ca_call_b(
     Ok(a)
 }
 
-/// Compact `sift_ca_op` helper with `(w0, s0, s1, b0, p0, p1, p2)`.
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub fn ca_call3_b(
@@ -172,7 +179,6 @@ pub fn ca_call3_b(
     Ok(a)
 }
 
-/// Compact `sift_ca_op` helper with `(w0, s0, s1, p0, p1, p2)`.
 #[inline]
 pub fn ca_call3(
     op: u32,
@@ -198,7 +204,6 @@ pub fn hbytes_put(buf: *mut c_void, src: *const c_void, len: u32) -> Result<(), 
     ca_op(34, &mut a)
 }
 
-/// Compact `sift_ca_op` helper with `(w0, s0, w1, p0, p1, p2)`.
 #[inline]
 pub fn ca_call_w1(
     op: u32,

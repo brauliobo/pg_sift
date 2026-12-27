@@ -250,7 +250,9 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
     ha.p[4] = (&raw mut loc_h).cast();
     ha.p[5] = (&raw mut loc_b).cast();
     ca_op(23, &mut ha)?;
-    if shm_attach(true)? {
+    if shm_attach(true)?
+        && let Some((se, st)) = shm_epochs()
+    {
         k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
         let natts = ha.s[0].max(0) as usize;
         let desc = ha.p[3];
@@ -295,7 +297,6 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
                 rel_number: k.t.index_loc.rel_number,
             },
         );
-        let (se, st) = shm_epochs()?;
         k.shm_expr_epoch = se;
         k.shm_type_epoch = st;
         let c_skey: CShmKeyedScopeKey = skey.into();
@@ -332,30 +333,10 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         }
     }
     k.scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
-    let np = pg_list_len(params)?;
-    let sa = crate::plan::node::ca_call(30, 0, np as i32, ptr::null_mut(), k.inner)?;
-    let desc = sa.p[2];
-    k.hit_slot = sa.p[3];
-    for i in 0..np {
-        let nlp = pg_list_nth(params, i)?;
-        let mut pa = CoreAArgs::default();
-        pa.w[0] = 5;
-        pa.b[1] = true;
-        pa.p[3] = nlp;
-        ca_op(24, &mut pa)?;
-        let var = pa.p[2];
-        let vtype = pg_op(6, var as usize as u64, 0, 0)? as u32;
-        let vmod = pg_op(6, var as usize as u64, 0, 1)? as i32;
-        let mut ta = CoreAArgs::default();
-        ta.w[0] = 1;
-        ta.p[0] = desc;
-        ta.s[0] = (i + 1) as i32;
-        ta.w[1] = vtype;
-        ta.s[1] = vmod;
-        ca_op(30, &mut ta)?;
-    }
-    let fa = crate::plan::node::ca_call_b(30, 1, 0, desc, ptr::null_mut(), true, false)?;
-    k.key_slot = fa.p[1];
+    // SAFETY: params is the validated nest loop parameter list.
+    crate::guard::host_try(|eb| unsafe {
+        super::keyed::sift_keyed_slots(params, k.inner, &mut k.key_slot, &mut k.hit_slot, eb)
+    })?;
     Ok(true)
 }
 

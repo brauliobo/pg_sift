@@ -15,8 +15,8 @@ use crate::leaf::{
     LOP_EXEC_PROC_NODE, LOP_ROWS_BSORT, LOP_ROWS_DATUM, LOP_ROWS_INIT, LOP_TH_EQ,
     LOP_TH_EVAL_SPINE, LOP_TH_INIT, LOP_TH_PROBE_EVAL, LOP_TH_PUT_CELL, LOP_TH_RESTORE_ROW,
     LOP_TH_SAVE_ROW, LOP_TH_SPILL_ROW, LQ_BSORT_END, LQ_DROP_SLOT, LQ_F4_DATUM_WIDE,
-    LQ_INT_KEY_DATUM, LQ_ROWS_TEXT_WORST, LQ_STORE_MIN_TUP, LQ_TH_CLOSE_PG, LQ_TH_FINISH_EVAL,
-    LQ_TH_PLAN_ROWS, LQ_TH_SPILL_DROP, LQ_TH_STORE_SLOT, SiftAggLeafArgs, leaf_op, leaf_q,
+    LQ_INT_KEY_DATUM, LQ_STORE_MIN_TUP, LQ_TH_CLOSE_PG, LQ_TH_FINISH_EVAL, LQ_TH_PLAN_ROWS,
+    LQ_TH_SPILL_DROP, LQ_TH_STORE_SLOT, SiftAggLeafArgs, leaf_op, leaf_q,
 };
 
 // ---- 0. `agg1_exec_ffi` helpers (`group_ext`, `spill_set`) ----
@@ -231,16 +231,9 @@ pub unsafe fn sift_r3_rows_text_worst_bytes(
     worst: u64,
     ptr_out: *mut *const u8,
     len_out: &mut u32,
-) {
-    let len = unsafe {
-        leaf_q(
-            LQ_ROWS_TEXT_WORST,
-            worst as usize as *const c_void,
-            ptr_out.cast(),
-            0,
-        )
-    };
-    *len_out = len as u32;
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { super::direct_q::sift_leaf_text(worst, ptr_out, len_out, err) }
 }
 
 unsafe extern "C" {

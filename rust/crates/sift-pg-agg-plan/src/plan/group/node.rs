@@ -168,11 +168,7 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 false,
                 true,
             )?;
-            let mut ra = CoreAArgs::default();
-            ra.w[0] = 6;
-            ra.s[0] = 2;
-            ra.p[0] = ga.p[2];
-            ca_op(30, &mut ra)
+            crate::plan::node::reset_expr(ga.p[2])
         }
         11 => {
             let _ = crate::plan::node::ca_call_w1(

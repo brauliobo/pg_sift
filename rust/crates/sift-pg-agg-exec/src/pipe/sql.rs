@@ -63,7 +63,6 @@ use crate::common::{
 const STATS_MISSES: usize = 256;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
 
-// `sift_cb_sql_stream_op` opcodes for SQL stats & approx (1..=49)
 pub const SQL_OP_STATS_SHARE: u32 = 1;
 pub const SQL_OP_STATS_REFUSAL: u32 = 2;
 pub const SQL_OP_STATS_RESET: u32 = 3;

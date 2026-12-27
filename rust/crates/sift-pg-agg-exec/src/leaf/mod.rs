@@ -1,11 +1,3 @@
-//! Unified PG host leaf dispatcher and direct Rust-to-Rust replacements for
-//! `agg_exec_host_*.c`.
-//!
-//! All PG-throwing leaf operations run through a single `SIFT_HOST_TRY` boundary
-//! (`sift_agg_leaf_op`), and non-throwing PG queries/teardowns run through
-//! `sift_agg_leaf_query`. Every former Rust->C->Rust bounce now calls sibling
-//! Rust modules directly inside `sift-ffi`.
-
 #[cfg(feature = "host-pg")]
 pub(crate) mod direct;
 #[cfg(feature = "host-pg")]
@@ -16,6 +8,7 @@ pub mod dist_tiered;
 pub mod first_cells;
 pub mod grp_compact;
 pub mod grp_rec_out;
+mod leaves;
 pub mod rows_th;
 pub mod spill_stream;
 pub mod win_topk;
@@ -31,8 +24,6 @@ pub use rows_th::*;
 pub use spill_stream::*;
 pub use win_topk::*;
 
-/// Unified argument carrier for `sift_agg_leaf_op` (`src/host_pg/agg_exec_leaf_ops.c`).
-#[repr(C)]
 #[derive(Default, Debug, Copy, Clone)]
 pub struct SiftAggLeafArgs {
     pub p: [*mut c_void; 10],
@@ -50,14 +41,9 @@ impl SiftAggLeafArgs {
     }
     unsafe fn dispatch(mut self, op: u32) -> Result<Self, sift_host::SiftError> {
         // SAFETY: Each typed leaf supplies the fields required by its C operation.
-        crate::guard::host_try(|err| unsafe { sift_agg_leaf_op(op, &mut self, err) })?;
+        crate::guard::host_try(|err| unsafe { leaves::run(op, &mut self, err) })?;
         Ok(self)
     }
-}
-
-unsafe extern "C" {
-    fn sift_agg_leaf_op(op: u32, a: *mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_agg_leaf_query(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 }
 
 /// Runs leaf opcode `op` and hands its results to `take` when it succeeds.
@@ -80,17 +66,12 @@ pub unsafe fn leaf_take(
 
 #[inline]
 pub unsafe fn leaf_op(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_agg_leaf_op(op, a, err) }
+    unsafe { leaves::run(op, a, err) }
 }
 
 #[inline]
 pub unsafe fn leaf_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    #[cfg(feature = "host-pg")]
-    if let Some(v) = unsafe { direct_q::try_direct_q(op, p0, p1, i0) } {
-        return v;
-    }
-    // SAFETY: `sift_agg_leaf_query` executes non-throwing PG queries/teardowns.
-    unsafe { sift_agg_leaf_query(op, p0, p1, i0) }
+    unsafe { direct_q::query(op, p0, p1, i0) }
 }
 
 #[inline]
@@ -235,7 +216,6 @@ pub unsafe fn resolve_genkeys_if_any(
     }
 }
 
-// ---- Non-throwing query / teardown opcodes (`sift_agg_leaf_query`) ----
 pub const LQ_HASH_BUDGET: u32 = 1;
 pub const LQ_WORK_BUDGET: u32 = 2;
 pub const LQ_SPILL_ARENA_LIMIT: u32 = 3;
@@ -270,12 +250,10 @@ pub const LQ_TH_STORE_SLOT: u32 = 34;
 pub const LQ_GTOPK_SORT_END: u32 = 35;
 pub const LQ_DROP_SLOT: u32 = 36;
 pub const LQ_BSORT_END: u32 = 37;
-pub const LQ_OWN_REG: u32 = 38;
 pub const LQ_OWN_DROP: u32 = 39;
 pub const LQ_TX_LIVE: u32 = 40;
 pub const LQ_TARENA_RESET: u32 = 41;
 pub const LQ_INSTALL_OWN_CBS: u32 = 42;
-pub const LQ_ROWS_TEXT_WORST: u32 = 43;
 pub const LQ_TH_SPILL_DROP: u32 = 44;
 pub const LQ_GROUP_ACC_OP: u32 = 46;
 pub const LQ_SPEC_NVEC: u32 = 47;
@@ -283,9 +261,7 @@ pub const LQ_GROUP_ROW_TAKES: u32 = 48;
 pub const LQ_FMASKS_ROWS: u32 = 49;
 pub const LQ_GROUP_SET_NEEDS_CHECK: u32 = 50;
 pub const LQ_AGG_SET_BYTES: u32 = 51;
-pub const LQ_CHECK_INTERRUPTS: u32 = 52;
 
-// ---- Throwing PG leaf opcodes (`sift_agg_leaf_op`) ----
 pub const LOP_MCXT_CREATE: u32 = 1;
 
 pub const LOP_EXEC_PROC_NODE: u32 = 12;

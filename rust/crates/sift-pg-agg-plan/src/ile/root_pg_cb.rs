@@ -3,6 +3,7 @@ use crate::plan::host::client::{bitmap, fd_get, fd_set};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_void};
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
@@ -124,7 +125,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[1] = w[1];
         }
         45 => {
-            let qw = ile_op_raw(37, &[a, 17])?;
+            let qw = fields::query(a);
             out[0] = qw[1];
             out[1] = pg_op(21, a, 0, 1)?;
             out[2] = qw[0];
@@ -132,7 +133,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[4] = (pg_op(21, a, 0, 9)? >> 4) & 1;
         }
         46 => {
-            let rw = ile_op_raw(37, &[b, 16])?;
+            let rw = fields::rte(b);
             let rfl = pg_op(22, b, 0, 1)?;
             let is_lat = ((rfl >> 19) & 1) != 0;
             let has_rls = a != 0 && root_rte_has_rls_impl(u64_ptr(a), u64_ptr(b))?;
@@ -155,14 +156,15 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         }
         47 => {
             if list_len(u64_ptr(a))? == 1 {
-                let fe = ile_op_ptr(37, &[ptr_u64(list_nth(u64_ptr(a), 0)?), 15])?;
+                let fe = fields::range_function(ptr_u64(list_nth(u64_ptr(a), 0)?))[0]
+                    as *mut core::ffi::c_void;
                 if node_tag(fe)? == TAG_FUNCEXPR {
                     out[0] = ptr_u64(fe);
                 }
             }
         }
         48 => {
-            let cw = ile_op_raw(37, &[a, 14])?;
+            let cw = fields::cte(a);
             out[0] = cw[0];
             out[1] = cw[1];
             out[2] = if node_tag(u64_ptr(cw[2]))? == TAG_QUERY {
@@ -186,7 +188,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         62 => out[0] = ile_op(207, &[a, b])?,
         63 => out[0] = ile_op(227, &[1, a])?,
         70 => {
-            let rw = ile_op_raw(37, &[a, 18])?;
+            let rw = fields::planner(a);
             let r2 = ile_op_raw(45, &[11, a])?;
             let parse = rw[1];
             out[0] = rw[7];
@@ -199,20 +201,20 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[3] = r2[3];
             out[4] = rw[0];
             out[5] = if parse != 0 {
-                ile_op_raw(37, &[parse, 17])?[0]
+                fields::query(parse)[0]
             } else {
                 0
             };
         }
         71 => {
-            let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[a, 18])?[6]);
+            let arr = u64_ptr::<*mut c_void>(fields::planner(a)[6]);
             // SAFETY: caller ensures `b < simple_rel_array_size`.
             out[0] = ptr_u64(unsafe { *arr.add(b as usize) });
         }
         72 => {
             let r1 = ile_op_raw(204, &[a])?;
             let r2 = ile_op_raw(225, &[0, a])?;
-            let r3 = ile_op_raw(37, &[a, 22])?;
+            let r3 = fields::relation(a);
             out[0] = r1[0];
             out[1] = r2[7];
             out[2] = (r3[3] << 32) | (r1[3] & 1) | (u64::from(r2[5] != 0) << 1);
@@ -308,7 +310,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         }
         84 => out[0] = u64::from(ile_op_ptr(116, &[0, a])?.is_null() == false),
         85 => {
-            let qfl = ile_op_raw(37, &[a, 17])?[7];
+            let qfl = fields::query(a)[7];
             out[0] = u64::from((qfl & 2) != 0 || (qfl & 8) != 0);
         }
         86 => {

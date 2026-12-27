@@ -66,7 +66,7 @@ pub use crate::plan::order::host::{
     sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_par_threads,
     sift_apc_bsort_par_usable, sift_apc_bsort_pfree, sift_apc_bsort_phase_visit,
     sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot, sift_apc_bsort_tuple_cmp,
-    sift_apc_bsort_tuple_free, sift_apc_bsort_tuple_init,
+    sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
 };
 
 #[inline]
@@ -121,20 +121,30 @@ pub unsafe fn bsort_compare_rows(
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     if s.is_tuple {
+        let key = &s.first_key;
+        let anull = alen_flags & BSORT_K0_NULL_FLAG != 0;
+        let bnull = blen_flags & BSORT_K0_NULL_FLAG != 0;
+        if key.i32_key || key.i64_key || key.unsigned_key {
+            let order = if anull || bnull {
+                (anull ^ key.nulls_first).cmp(&(bnull ^ key.nulls_first))
+            } else {
+                let cmp = if key.i32_key {
+                    (ak0 as i32).cmp(&(bk0 as i32))
+                } else if key.i64_key {
+                    (ak0 as i64).cmp(&(bk0 as i64))
+                } else {
+                    ak0.cmp(&bk0)
+                };
+                if key.reverse { cmp.reverse() } else { cmp }
+            };
+            if !order.is_eq() || (key.single && (anull || !key.abbreviated)) {
+                return Ok(order as i32);
+            }
+        }
         let mut c: c_int = 0;
         // SAFETY: `tuple_ctx` and row pointers are valid; comparator runs in `SIFT_HOST_TRY`.
         check_status(unsafe {
-            sift_apc_bsort_tuple_cmp(
-                s.tuple_ctx,
-                a,
-                ak0,
-                (alen_flags & BSORT_K0_NULL_FLAG) != 0,
-                b,
-                bk0,
-                (blen_flags & BSORT_K0_NULL_FLAG) != 0,
-                &mut c,
-                err,
-            )
+            sift_apc_bsort_tuple_cmp(s.tuple_ctx, a, ak0, anull, b, bk0, bnull, &mut c, err)
         })?;
         return Ok(c);
     }
@@ -400,7 +410,7 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
     sr.is_tuple = true;
     // SAFETY: initializes PG tuple comparator metadata inside `SIFT_HOST_TRY`.
     let st = unsafe {
-        sift_apc_bsort_tuple_init(
+        sift_bsort_tuple_init(
             sr.cx,
             desc,
             nkeys,
@@ -409,6 +419,7 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
             collations,
             nulls_first,
             &mut sr.tuple_ctx,
+            &mut sr.first_key,
             err,
         )
     };

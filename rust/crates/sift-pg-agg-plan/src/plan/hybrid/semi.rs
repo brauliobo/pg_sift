@@ -10,7 +10,7 @@ use sift_host::SiftError;
 use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_children, pg_i64, pg_op, pg_slice};
+use crate::hooks::{pg_bool, pg_children, pg_i64, pg_node_list, pg_op};
 use crate::plan::s1::host::{
     pg_list_op, pg_make_const, pg_make_node, s1_ast_6, s1_ast_q, s1_bms, s1_exec_6, s1_exec_q,
 };
@@ -395,7 +395,7 @@ impl SemiPlanHost for S1SemiHost {
         )?[0] as i64 as i32)
     }
     fn rest_outer_refs_and_quiet(&self, rest_nodes: &[u64]) -> Result<bool, SiftError> {
-        let list = pg_slice(1, 0, 0, 0, rest_nodes, &[])?;
+        let list = pg_node_list(rest_nodes, false)?;
         let mut st = vec![list];
         while let Some(n) = st.pop() {
             if pg_op(9, n, 0, 0)? == TAG_VAR && ((pg_op(10, n, 0, 0)? >> 32) & 0xffff) > 0 {
@@ -468,7 +468,7 @@ impl SemiPlanHost for S1SemiHost {
         let rest_list = if copied.is_empty() {
             0
         } else {
-            pg_slice(1, 0, 0, 0, &copied, &[])?
+            pg_node_list(&copied, false)?
         };
         let te = pg_make_node(6, [pg_op(4, inner_var, 0, 0)?, 0, 0, 0, 0, 0], 1)?;
         let lim = pg_make_const(
@@ -502,7 +502,7 @@ impl SemiPlanHost for S1SemiHost {
                 )?);
             }
         }
-        let ql = pg_slice(1, 0, 0, 0, &qs, &[])?;
+        let ql = pg_node_list(&qs, false)?;
         let _ = s1_ast_6(50, [alt, ql, 0, 0, 0, 0], 16, 7)?;
         Ok(())
     }
@@ -573,22 +573,8 @@ pub fn build_scan_plan(
         stlist = pg_list_op(3, [stlist, te, 0, 0, 0, 0])?;
     }
     let out_tl = s1_ast_6(50, [root, rel, tlist, 0, 0, 0], 16, 8)?[0];
-    let priv_l = pg_slice(
-        1,
-        0,
-        0,
-        0,
-        &[ints, pg_op(2, cp, 0, 1)?, pg_op(2, cp, 0, 4)?],
-        &[],
-    )?;
-    let pack = pg_slice(
-        1,
-        0,
-        0,
-        0,
-        &[ints, out_tl, kept, stlist, exprs, priv_l],
-        &[],
-    )?;
+    let priv_l = pg_node_list(&[ints, pg_op(2, cp, 0, 1)?, pg_op(2, cp, 0, 4)?], false)?;
+    let pack = pg_node_list(&[ints, out_tl, kept, stlist, exprs, priv_l], false)?;
     Ok(s1_ast_6(50, [root, best, pack, relid, 0, 0], 15, 0)?[0])
 }
 
@@ -600,11 +586,7 @@ pub fn build_agg_plan(root: u64, best: u64, tlist: u64) -> Result<u64, SiftError
     let qual = pg_op(2, p4, 0, 0)?;
     let exprs = pg_op(2, cp, 0, 1)?;
     let stlist = pg_op(2, cp, 0, 3)?;
-    let priv_l = pg_slice(
-        1,
-        0,
-        0,
-        0,
+    let priv_l = pg_node_list(
         &[
             ints,
             pg_op(2, priv0, 0, 1)?,
@@ -612,8 +594,8 @@ pub fn build_agg_plan(root: u64, best: u64, tlist: u64) -> Result<u64, SiftError
             pg_op(2, cp, 0, 2)?,
             pg_op(2, p4, 0, 1)?,
         ],
-        &[],
+        false,
     )?;
-    let pack = pg_slice(1, 0, 0, 0, &[ints, tlist, qual, stlist, exprs, priv_l], &[])?;
+    let pack = pg_node_list(&[ints, tlist, qual, stlist, exprs, priv_l], false)?;
     Ok(s1_ast_6(50, [root, best, pack, 0, 0, 0], 15, 1)?[0])
 }

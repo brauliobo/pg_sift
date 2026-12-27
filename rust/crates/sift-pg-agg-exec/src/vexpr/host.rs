@@ -33,7 +33,7 @@ use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_core::sys::runtime::cpu_api::CSiftCpu;
 use sift_pg_core::sys::runtime::cpu_api::sift_cpu_register;
 
-use crate::abi::core_args::{CB_COLL_INFO, CB_INVOKE_DICTSEEN_EMIT, SiftCoreBArgs, cb_core};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::common::{
     CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run_void,
 };
@@ -65,7 +65,7 @@ unsafe fn dictseen_flush_pending(
             u0: u64::from(len),
             ..SiftCoreBArgs::default()
         };
-        cb_core(CB_INVOKE_DICTSEEN_EMIT, &mut a)?;
+        crate::pipe::callbacks::invoke_dictseen_emit(&mut a)?;
     }
     Ok(())
 }
@@ -245,7 +245,7 @@ pub extern "C" fn sift_agg_col_order_ok(typid: u32, collid: u32, total_order: bo
                     u1: 1,
                     ..SiftCoreBArgs::default()
                 };
-                cb_core(CB_COLL_INFO, &mut a)?;
+                crate::pipe::callbacks::coll_info(&mut a)?;
                 ok = a.b0;
                 Ok(())
             });
@@ -274,7 +274,7 @@ pub unsafe fn sift_ht_init_str(
                 u1: 2,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_COLL_INFO, &mut a)?;
+            crate::pipe::callbacks::coll_info(&mut a)?;
             let name = cstr_or_empty(a.p0.cast::<c_char>());
             return Err(SiftError::Unsupported {
                 msg: format!("strings of collation \"{name}\" are not grouped by their bytes"),

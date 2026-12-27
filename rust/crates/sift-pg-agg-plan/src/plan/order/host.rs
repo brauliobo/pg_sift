@@ -1,7 +1,7 @@
 //! Thin Rust wrappers routing `bsort*` / `rank*` PG host calls
 //! through `crate::tgv_host` (`src/host_pg/agg_exec_pg_tgv.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
@@ -13,34 +13,8 @@ use crate::hooks::{
 };
 use sift_pg_agg_abi::externs::{
     sift_tgv_bsort_put_slot_extract, sift_tgv_bsort_tuple_cmp, sift_tgv_clear_slot,
-    sift_tgv_order_op, sift_tgv_store_min_tuple,
+    sift_tgv_store_min_tuple,
 };
-use sift_pg_agg_abi::pg_host::{
-    CTgvIo, ORD_BSORT_CTX_NEW, ORD_BSORT_TUPLE_FREE, ORD_BSORT_TUPLE_INIT, ORD_PAR_RUN,
-    ORD_RANK_APPLY_CMP, ORD_RANK_CXT_NEW, ORD_RANK_DETOAST, ORD_RANK_EXEC_CHILD,
-    ORD_RANK_RSTAT_SKIP, ORD_RANK_SLOT_GETATTR, ORD_RANK_TOAST_RAW_SIZE, ORD_SLOT_DROP,
-    ORD_SLOT_NEW,
-};
-
-pub unsafe fn sift_apc_bsort_ctx_new(
-    parent: *mut c_void,
-    cx_out: *mut *mut c_void,
-    run_rows_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = parent;
-    // SAFETY: `ORD_BSORT_CTX_NEW` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_BSORT_CTX_NEW, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: output pointers are valid writable pointers.
-        unsafe {
-            *cx_out = io.p[1];
-            *run_rows_out = io.u[0] as u32;
-        }
-    }
-    st
-}
 
 #[inline]
 pub unsafe fn sift_apc_bsort_ctx_mem(cx: *mut c_void) -> u64 {
@@ -72,44 +46,83 @@ pub unsafe fn sift_apc_bsort_pfree(ptr: *mut c_void) {
     unsafe { mcxt_pfree(ptr) };
 }
 
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_apc_bsort_tuple_init(
-    cx: *mut c_void,
-    desc: *mut c_void,
-    nkeys: c_int,
-    attnos: *const i16,
-    sortops: *const u32,
-    collations: *const u32,
-    nulls_first: *const bool,
-    tuple_ctx_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = cx;
-    io.p[1] = desc;
-    io.p[2] = attnos.cast_mut().cast();
-    io.p[3] = sortops.cast_mut().cast();
-    io.p[4] = collations.cast_mut().cast();
-    io.p[5] = nulls_first.cast_mut().cast();
-    io.i[0] = i64::from(nkeys);
-    // SAFETY: `ORD_BSORT_TUPLE_INIT` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_BSORT_TUPLE_INIT, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `tuple_ctx_out` is writable.
-        unsafe { *tuple_ctx_out = io.p[0] };
-    }
-    st
-}
-
-pub unsafe fn sift_apc_bsort_tuple_free(tuple_ctx: *mut c_void) {
-    let mut io = CTgvIo::default();
-    io.p[0] = tuple_ctx;
-    // SAFETY: `ORD_BSORT_TUPLE_FREE` drops comparator slots and tuple desc.
-    let _ = unsafe { sift_tgv_order_op(ORD_BSORT_TUPLE_FREE, &mut io, ptr::null_mut()) };
+unsafe extern "C" {
+    pub fn sift_apc_bsort_ctx_new(
+        parent: *mut c_void,
+        cx_out: *mut *mut c_void,
+        run_rows_out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_bsort_tuple_free(tuple_ctx: *mut c_void);
+    pub fn sift_apc_bsort_par_run(
+        nt: c_int,
+        worker: unsafe extern "C" fn(c_int, *mut c_void),
+        stop: unsafe extern "C" fn(*mut c_void),
+        ctx: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_apply_cmp(
+        ssup: *mut c_void,
+        da: usize,
+        db: usize,
+        cmp_out: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_detoast(
+        cxt: *mut c_void,
+        d: usize,
+        out: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_toast_raw_size(
+        d: usize,
+        out: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_slot_new(
+        desc: *mut c_void,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_slot_drop(slot: *mut c_void);
+    pub fn sift_apc_rank_slot_getattr(
+        slot: *mut c_void,
+        tup: *mut u8,
+        att: i16,
+        val_out: *mut usize,
+        null_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_exec_child(
+        child: *mut c_void,
+        maxatt: i16,
+        tupcxt: *mut c_void,
+        ts: *mut CSiftBlockSort,
+        nkeys: c_int,
+        atts: *const i16,
+        tup_out: *mut *mut u8,
+        tup_len_out: *mut u32,
+        vals_out: *mut usize,
+        nulls_out: *mut bool,
+        got_row_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_apc_rank_rstat_skip();
+    pub fn sift_bsort_tuple_init(
+        cx: *mut c_void,
+        desc: *mut c_void,
+        nkeys: c_int,
+        attnos: *const i16,
+        sortops: *const u32,
+        collations: *const u32,
+        nulls_first: *const bool,
+        tuple_ctx_out: *mut *mut c_void,
+        key: *mut sift_pg_agg_exec::shared::plan_order_bsort::BsFirstKey,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_apc_bsort_tuple_cmp(
     tuple_ctx: *mut c_void,
     a: *const u8,
@@ -126,7 +139,6 @@ pub unsafe fn sift_apc_bsort_tuple_cmp(
 }
 
 #[inline]
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_apc_bsort_put_slot_extract(
     tuple_ctx: *mut c_void,
     cx: *mut c_void,
@@ -167,22 +179,6 @@ pub unsafe fn sift_apc_bsort_par_threads() -> c_int {
     sift_par_pool_threads()
 }
 
-pub unsafe fn sift_apc_bsort_par_run(
-    nt: c_int,
-    worker: unsafe extern "C" fn(c_int, *mut c_void),
-    stop: unsafe extern "C" fn(*mut c_void),
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = worker as *mut c_void;
-    io.p[1] = stop as *mut c_void;
-    io.p[2] = ctx;
-    io.i[0] = i64::from(nt);
-    // SAFETY: `ORD_PAR_RUN` wraps `sift_par_pool_start`/`wait` in `SIFT_HOST_TRY`.
-    unsafe { sift_tgv_order_op(ORD_PAR_RUN, &mut io, err) }
-}
-
 #[inline]
 pub unsafe fn sift_apc_bsort_buffile_tell(
     f: *mut HostBufFile,
@@ -209,23 +205,7 @@ pub unsafe fn sift_apc_bsort_buffile_create(
     unsafe { ord_buffile_create(cx, out, err) }
 }
 
-pub unsafe fn sift_apc_rank_cxt_new(
-    parent: *mut c_void,
-    name: *const c_char,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = parent;
-    io.p[1] = name.cast_mut().cast();
-    // SAFETY: `ORD_RANK_CXT_NEW` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_CXT_NEW, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe { *out = io.p[1] };
-    }
-    st
-}
+pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
 
 #[inline]
 pub unsafe fn sift_apc_rank_cxt_alloc(
@@ -268,141 +248,6 @@ pub unsafe fn sift_apc_rank_pfree(ptr: *mut c_void) {
     unsafe { mcxt_pfree(ptr) };
 }
 
-pub unsafe fn sift_apc_rank_apply_cmp(
-    ssup: *mut c_void,
-    da: usize,
-    db: usize,
-    cmp_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = ssup;
-    io.u[0] = da as u64;
-    io.u[1] = db as u64;
-    // SAFETY: `ORD_RANK_APPLY_CMP` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_APPLY_CMP, &mut io, err) };
-    if st == SiftStatus::Ok {
-        *cmp_out = io.i[0] as c_int;
-    }
-    st
-}
-
-pub unsafe fn sift_apc_rank_detoast(
-    cxt: *mut c_void,
-    d: usize,
-    out: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = cxt;
-    io.u[0] = d as u64;
-    // SAFETY: `ORD_RANK_DETOAST` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_DETOAST, &mut io, err) };
-    if st == SiftStatus::Ok {
-        *out = io.u[1] as usize;
-    }
-    st
-}
-
-pub unsafe fn sift_apc_rank_toast_raw_size(
-    d: usize,
-    out: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.u[0] = d as u64;
-    // SAFETY: `ORD_RANK_TOAST_RAW_SIZE` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_TOAST_RAW_SIZE, &mut io, err) };
-    if st == SiftStatus::Ok {
-        *out = io.u[1] as usize;
-    }
-    st
-}
-
-pub unsafe fn sift_apc_rank_slot_new(
-    desc: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = desc;
-    io.b[0] = false;
-    // SAFETY: `ORD_SLOT_NEW` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_SLOT_NEW, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: `out` is writable.
-        unsafe { *out = io.p[1] };
-    }
-    st
-}
-
-pub unsafe fn sift_apc_rank_slot_drop(slot: *mut c_void) {
-    let mut io = CTgvIo::default();
-    io.p[0] = slot;
-    // SAFETY: `ORD_SLOT_DROP` drops a single tuple table slot.
-    let _ = unsafe { sift_tgv_order_op(ORD_SLOT_DROP, &mut io, ptr::null_mut()) };
-}
-
-pub unsafe fn sift_apc_rank_slot_getattr(
-    slot: *mut c_void,
-    tup: *mut u8,
-    att: i16,
-    val_out: &mut usize,
-    null_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = slot;
-    io.p[1] = tup.cast();
-    io.i[0] = i64::from(att);
-    // SAFETY: `ORD_RANK_SLOT_GETATTR` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_SLOT_GETATTR, &mut io, err) };
-    if st == SiftStatus::Ok {
-        *val_out = io.u[0] as usize;
-        *null_out = io.b[0];
-    }
-    st
-}
-
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_apc_rank_exec_child(
-    child: *mut c_void,
-    maxatt: i16,
-    tupcxt: *mut c_void,
-    ts: *mut CSiftBlockSort,
-    nkeys: c_int,
-    atts: *const i16,
-    tup_out: *mut *mut u8,
-    tup_len_out: &mut u32,
-    vals_out: *mut usize,
-    nulls_out: *mut bool,
-    got_row_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = child;
-    io.p[1] = tupcxt;
-    io.p[2] = ts.cast();
-    io.p[4] = atts.cast_mut().cast();
-    io.p[5] = vals_out.cast();
-    io.i[0] = i64::from(maxatt);
-    io.i[1] = i64::from(nkeys);
-    io.u[1] = nulls_out as usize as u64;
-    // SAFETY: `ORD_RANK_EXEC_CHILD` is wrapped in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_order_op(ORD_RANK_EXEC_CHILD, &mut io, err) };
-    if st == SiftStatus::Ok {
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *got_row_out = io.b[0];
-            if io.b[0] && ts.is_null() {
-                *tup_out = io.p[3].cast();
-                *tup_len_out = io.u[0] as u32;
-            }
-        }
-    }
-    st
-}
-
 #[inline]
 pub unsafe fn sift_apc_rank_store_tuple(slot: *mut c_void, tup: *mut u8) {
     // SAFETY: delegates to `sift_tgv_store_min_tuple`.
@@ -419,11 +264,4 @@ pub unsafe fn sift_apc_rank_clear_slot(slot: *mut c_void) {
 pub unsafe fn sift_apc_rank_work_mem_bytes() -> usize {
     // SAFETY: queries PG `work_mem`.
     unsafe { ord_work_mem_bytes() }
-}
-
-#[inline]
-pub unsafe fn sift_apc_rank_rstat_skip() {
-    let mut io = CTgvIo::default();
-    // SAFETY: increments preagg rank-sort-skip rstat.
-    let _ = unsafe { sift_tgv_order_op(ORD_RANK_RSTAT_SKIP, &mut io, ptr::null_mut()) };
 }

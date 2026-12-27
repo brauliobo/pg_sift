@@ -7,6 +7,7 @@ use crate::ile::pg_leaf::set_join_quals;
 use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
@@ -140,7 +141,7 @@ impl IleLatHost {
 
 impl LatPlanHost for IleLatHost {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
-        let lw = ile_op_raw(37, &[ptr_u64(self.lateral), 22])?;
+        let lw = fields::relation(ptr_u64(self.lateral));
         let l2 = ile_op_raw(225, &[0, ptr_u64(self.lateral)])?;
         if lw[3] != u64::from(RTE_SUBQUERY) || l2[5] == 0 {
             return Ok(None);
@@ -176,7 +177,7 @@ impl LatPlanHost for IleLatHost {
             && jquals != 0
             && node_tag(list_nth(flist, 0)?)? == TAG_RANGETBLREF;
         let lim_c = count_of(u64_ptr(pg_op(21, ptr_u64(q), 0, 8)?))?;
-        let loff = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[6]);
+        let loff = u64_ptr::<c_void>(fields::query(ptr_u64(q))[6]);
         let off_c = if loff.is_null() { 0 } else { count_of(loff)? };
         let has_sort = pg_op(21, ptr_u64(q), 0, 6)? != 0;
         let safe_src = if basic {
@@ -188,7 +189,7 @@ impl LatPlanHost for IleLatHost {
                 );
             let relid = pg_op(22, ptr_u64(rte), 0, 2)?;
             let tl = pg_op(21, ptr_u64(q), 0, 1)?;
-            let jt = ile_op_raw(37, &[ptr_u64(q), 17])?[3];
+            let jt = fields::query(ptr_u64(q))[3];
             stored
                 && ((rfl >> 18) & 1) == 0
                 && !rte_has_rls_impl(q, rte, false)?
@@ -385,7 +386,7 @@ impl LatPlanHost for IleLatHost {
             let cl = ile_op_raw(19, &[ptr_u64(list_nth(lji, i)?)])?[0];
             jb |= node_may_raise_impl(u64_ptr(cl))? || pg_op(8, cl, 0, 0)? != 0;
         }
-        let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(self.lateral), 22])?[2]);
+        let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(self.lateral))[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             pg_op(8, ptr_u64(subq), 0, 0)? != 0
                 // SAFETY: calls our own `agg_planned_dim_may_raise`.
@@ -394,8 +395,8 @@ impl LatPlanHost for IleLatHost {
         } else {
             false
         };
-        let lr_kind = ile_op_raw(37, &[ptr_u64(self.lrte), 16])?[0];
-        let loff = ile_op_raw(37, &[ptr_u64(subq), 17])?[6];
+        let lr_kind = fields::rte(ptr_u64(self.lrte))[0];
+        let loff = fields::query(ptr_u64(subq))[6];
         Ok(LatUnreadMeta {
             mode,
             is_subquery: lr_kind == u64::from(RTE_SUBQUERY),
@@ -467,7 +468,7 @@ impl LatPlanHost for IleLatHost {
                     ok_o = false;
                     break;
                 }
-                let eqop = ile_op_raw(37, &[ptr_u64(sgc), 8])?[1] as u32;
+                let eqop = fields::sort_group(ptr_u64(sgc))[1] as u32;
                 let vc = pg_op(10, ptr_u64(v), 0, 2)? as u32;
                 ks.push(CSiftAggKey {
                     expr: v,
@@ -844,7 +845,7 @@ impl LatPlanHost for IleLatHost {
 
     fn keyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(true).rel;
-        let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rel), 22])?[2]);
+        let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
         // SAFETY: calls our own `sift_agg_keyed_dim_may_raise`.
         Ok(unsafe {
             sift_agg_keyed_dim_may_raise(
@@ -861,7 +862,7 @@ impl LatPlanHost for IleLatHost {
 
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
-        let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rel), 22])?[2]);
+        let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
         Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
     }
 

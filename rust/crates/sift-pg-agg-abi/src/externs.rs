@@ -1,6 +1,5 @@
 //! C-ABI data shared by the aggregate planner and `sift-ffi` (externs).
 
-use crate::pg_host::CTgvIo;
 use core::ffi::c_char;
 use core::ffi::c_int;
 use core::ffi::c_void;
@@ -36,26 +35,7 @@ unsafe extern "C" {
         len_out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_tgv_vx_row_try(
-        op: u32,
-        io: *mut CTgvIo,
-        host_err_out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_tgv_jorder_op(
-        op: u32,
-        a: u64,
-        b: u64,
-        c: u64,
-        out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_tgv_fuse_cb(
-        op: c_int,
-        vctx: *const c_void,
-        io: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+
 }
 
 pub use sift_pg_base::pg::externs::{
@@ -120,4 +100,106 @@ pub use sift_pg_table::f2::leaf_fast::ActiveSnapshotSet;
 
 pub use sift_pg_table::lock::ovf_hash::{dsa_free, dsa_get_address};
 
-pub use sift_pg_agg_exec::shared::externs::{sift_tgv_gpu_op, sift_tgv_order_op, sift_tgv_vx_op};
+pub use sift_pg_agg_exec::shared::externs::{
+    sift_apc_rank_cxt_new, sift_gpu_pg_cursor, vector_leaf,
+};
+
+unsafe extern "C" {
+    pub fn sift_row_arithmetic(
+        ctx: *mut c_void,
+        code: u32,
+        x: usize,
+        y: usize,
+        result: *mut usize,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_int4(
+        ctx: *mut c_void,
+        value: i32,
+        result: *mut usize,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_int8(
+        ctx: *mut c_void,
+        value: i64,
+        result: *mut usize,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_parse(
+        ctx: *mut c_void,
+        str: *const c_char,
+        result: *mut usize,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_numeric(
+        str: *const c_char,
+        result: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_numeric_cmp(
+        x: usize,
+        y: usize,
+        result: *mut c_int,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_string_cmp(
+        x: *const u8,
+        nx: c_int,
+        y: *const u8,
+        ny: c_int,
+        coll: u32,
+        result: *mut c_int,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_like(
+        ctx: *mut c_void,
+        data: *const u8,
+        length: u32,
+        pattern: *mut c_void,
+        coll: u32,
+        icase: bool,
+        hit: *mut bool,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_regex(
+        ctx: *mut c_void,
+        data: *const u8,
+        length: u32,
+        pattern: *mut c_void,
+        coll: u32,
+        flags: c_int,
+        cached: *mut *mut c_void,
+        hit: *mut bool,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_json(
+        ctx: *mut c_void,
+        doc: usize,
+        key: *const u8,
+        length: u32,
+        data: *mut *const u8,
+        size: *mut u32,
+        isnull: *mut bool,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_row_case(
+        ctx: *mut c_void,
+        data: *const u8,
+        length: u32,
+        coll: u32,
+        upper: bool,
+        result: *mut *const u8,
+        size: *mut u32,
+        failure: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}

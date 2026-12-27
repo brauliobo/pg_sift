@@ -1,5 +1,6 @@
 //! Dictionary code-range binary search and SIMD leading-key filter for `topn/rows.c`.
 
+use crate::leaf::sift_r3_rows_text_worst_bytes;
 use core::ptr;
 
 use sift_vec::VEC_WORDS;
@@ -13,7 +14,7 @@ use crate::shared::externs::sift_colk;
 use crate::common::aggk;
 use crate::topn::rows::{
     CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, one_key, rows_worst,
-    sift_r3_rows_datum_f4_wide, sift_r3_rows_text_worst_bytes,
+    sift_r3_rows_datum_f4_wide,
 };
 
 unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool) -> u32 {
@@ -51,25 +52,32 @@ unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool
     lo
 }
 
-pub unsafe fn code_range(r: &CSiftAggRows, k0: &CSiftVec) -> (u32, u32) {
+pub unsafe fn code_range(
+    r: &CSiftAggRows,
+    k0: &CSiftVec,
+    err: *mut sift_abi::SiftErrBuf,
+) -> Result<(u32, u32), sift_abi::SiftStatus> {
     let mut worst = 0u64;
     let mut worst_null = false;
     // SAFETY: queries worst string and binary searches `k0->dict`.
     unsafe {
         if !rows_worst(r, 0, &mut worst, &mut worst_null) || worst_null {
-            return (0, u32::MAX);
+            return Ok((0, u32::MAX));
         }
         let mut p = ptr::null();
         let mut len = 0u32;
-        sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len);
+        let st = sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, err);
+        if !st.is_ok() {
+            return Err(st);
+        }
         let d = &*k0.dict.cast::<CSiftGranuleDict>();
         let single = one_key(&*r.spec);
-        if r.desc {
+        Ok(if r.desc {
             (dict_search(d, p, len, single), u32::MAX)
         } else {
             let hi = dict_search(d, p, len, !single);
             if hi == 0 { (1, 0) } else { (0, hi - 1) }
-        }
+        })
     }
 }
 

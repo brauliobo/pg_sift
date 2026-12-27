@@ -4,6 +4,7 @@
 
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_vexpr::ast_host::PgPtr;
@@ -386,7 +387,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         &mut self,
         kld_subroot: PgPtr,
     ) -> Result<(PgPtr, PgPtr, PgPtr, PgPtr), SiftError> {
-        let rw = ile_op_raw(37, &[kld_subroot, 18])?;
+        let rw = fields::planner(kld_subroot);
         if (rw[7] as i32) < 3 {
             return Ok((0, 0, 0, 0));
         }
@@ -398,12 +399,12 @@ impl ExistsRaiseHost for IleExistsBridge {
         if r1.is_null() || r2.is_null() {
             return Ok((0, 0, 0, 0));
         }
-        let s1 = ile_op_raw(37, &[ptr_u64(r1), 22])?[2];
-        let s2 = ile_op_raw(37, &[ptr_u64(r2), 22])?[2];
+        let s1 = fields::relation(ptr_u64(r1))[2];
+        let s2 = fields::relation(ptr_u64(r2))[2];
         if s1 == 0 || s2 == 0 {
             return Ok((0, 0, 0, 0));
         }
-        let s1_parse = ile_op_raw(37, &[s1, 18])?[1];
+        let s1_parse = fields::planner(s1)[1];
         let kld_tl = pg_op(21, rw[1], 0, 1)?;
         Ok((s1, s2, s1_parse, kld_tl))
     }
@@ -456,8 +457,8 @@ impl ExistsRaiseHost for IleExistsBridge {
                     let td_relid = ile_op_raw(204, &[ptr_u64(td.elem_rel)])?[0] as u32;
                     let er1 = ile_op_ptr(207, &[root, u64::from(elem_relid)])?;
                     let er2 = ile_op_ptr(207, &[root, u64::from(td_relid)])?;
-                    let w1 = ile_op_raw(37, &[ptr_u64(er1), 16])?;
-                    let w2 = ile_op_raw(37, &[ptr_u64(er2), 16])?;
+                    let w1 = fields::rte(ptr_u64(er1));
+                    let w2 = fields::rte(ptr_u64(er2));
                     if w1[0] == RTE_FUNCTION
                         && w2[0] == RTE_FUNCTION
                         && ((w1[2] >> 16) & 1) == ((w2[2] >> 16) & 1)
@@ -470,7 +471,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         let elem_has_quals = if s.elem.is_null() {
             false
         } else {
-            let ew = ile_op_raw(37, &[ptr_u64(s.elem), 22])?;
+            let ew = fields::relation(ptr_u64(s.elem));
             ew[4] != 0 || ew[5] != 0
         };
         Ok(ExistsShapeSnap {
@@ -527,7 +528,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         }
         let rti = bitmap(u64_ptr(d.rels)).next(-1) as u64;
         let rte = ile_op_ptr(207, &[root, rti])?;
-        let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+        let rw = fields::rte(ptr_u64(rte));
         if rw[0] != RTE_VALUES {
             return Ok(false);
         }

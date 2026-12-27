@@ -15,7 +15,7 @@ use sift_agg_vexpr::lateral_keys_ops::LateralKeysHost;
 use sift_host::SiftError;
 
 use crate::abi::agg::CAggAcc;
-use crate::abi::core_args::{CB_DU_STATS_PTR, SiftCoreBArgs, cb_core};
+
 use crate::abi::spec::CSiftAggCall;
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{SVEC_BOOL, SVEC_I32};
@@ -153,9 +153,10 @@ pub unsafe fn free_owned_handle<T>(h: *mut CSiftOwnedHandle<T>) {
 /// Returns the `SIFT_TESTING` distinct stats pointer (or null in release builds).
 #[inline]
 pub fn du_stats_ptr() -> *mut c_void {
-    let mut a = SiftCoreBArgs::default();
-    let _ = cb_core(CB_DU_STATS_PTR, &mut a);
-    a.p0
+    unsafe extern "C" {
+        fn sift_du_counters() -> *mut c_void;
+    }
+    unsafe { sift_du_counters() }
 }
 
 /// Queries a `sift_limit(...)` override with fallback `def`.

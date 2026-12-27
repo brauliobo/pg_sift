@@ -20,7 +20,7 @@ use sift_planner::tourn_sched::{
     SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournSpec, SiftTournStats,
 };
 
-use crate::abi::core_args::{CB_TOURN_OPS_CALL, CB_TOURN_PROGRESS, SiftCoreBArgs, cb_core};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::common::{alloc_owned_wrapper, pg_run_void};
 use crate::pg::externs::sift_rs_owned_drop;
 
@@ -36,15 +36,13 @@ pub struct CSiftTournament {
     pub queue: *mut CMorselQueue,
 }
 
-#[inline]
-fn tourn_progress_op(kind: u64, v0: u64, v1: u64) {
-    let mut a = SiftCoreBArgs {
-        u0: kind,
-        u1: v0,
-        u2: v1,
-        ..SiftCoreBArgs::default()
-    };
-    let _ = cb_core(CB_TOURN_PROGRESS, &mut a);
+unsafe extern "C" {
+    fn sift_tourn_note_frontier();
+    fn sift_tourn_note_push();
+    fn sift_tourn_note_tokens(count: u64);
+    fn sift_tourn_note_add();
+    fn sift_tourn_note_winners(count: u64);
+    fn sift_tourn_note_finish(tokens: u64, winners: u64);
 }
 
 /// Creates a `SiftTournament` owned by `cxt` (`sift_tourn_create`).
@@ -107,7 +105,7 @@ pub unsafe fn sift_tourn_stats(t: *mut CSiftTournament) -> *mut SiftTournStats {
 /// `t` must be valid.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: *mut CSiftTournament, capacity: u32) {
-    tourn_progress_op(1, 0, 0);
+    unsafe { sift_tourn_note_frontier() };
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -140,7 +138,7 @@ pub unsafe extern "C" fn sift_tourn_push(
     };
     let mut accepted = false;
     let mut tokens = 0u32;
-    tourn_progress_op(2, 0, 0);
+    unsafe { sift_tourn_note_push() };
     // SAFETY: runs under `pg_rs_call`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
@@ -160,7 +158,7 @@ pub unsafe extern "C" fn sift_tourn_push(
         });
     }
     if accepted {
-        tourn_progress_op(3, u64::from(tokens), 0);
+        unsafe { sift_tourn_note_tokens(u64::from(tokens)) };
     }
     accepted
 }
@@ -191,7 +189,7 @@ pub unsafe extern "C" fn sift_tourn_offer(
         });
     }
     if win_added {
-        tourn_progress_op(4, 0, 0);
+        unsafe { sift_tourn_note_add() };
     }
     // SAFETY: `t` and optional `queue` are valid.
     unsafe {
@@ -296,7 +294,7 @@ unsafe fn tourn_step_inner(
                 u0: 1,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_TOURN_OPS_CALL, &mut a)?;
+            crate::pipe::callbacks::tourn_ops_call(&mut a)?;
             // SAFETY: `t` is valid.
             unsafe { sift_rs_tourn_expand_end((*t).rs, saved_base) };
             Ok(true)
@@ -311,7 +309,7 @@ unsafe fn tourn_step_inner(
                     u0: 2,
                     ..SiftCoreBArgs::default()
                 };
-                cb_core(CB_TOURN_OPS_CALL, &mut a)?;
+                crate::pipe::callbacks::tourn_ops_call(&mut a)?;
             }
             let mut a = SiftCoreBArgs {
                 p0: ops.cast_mut(),
@@ -321,7 +319,7 @@ unsafe fn tourn_step_inner(
                 u0: 3,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_TOURN_OPS_CALL, &mut a)?;
+            crate::pipe::callbacks::tourn_ops_call(&mut a)?;
             Ok(true)
         }
     }
@@ -342,13 +340,13 @@ pub unsafe extern "C" fn sift_tourn_run(
         let mut tokens = 0u32;
         let mut winners = 0u32;
         sift_rs_tourn_progress((*t).rs, &mut tokens, &mut winners);
-        tourn_progress_op(5, u64::from(winners), 0);
+        sift_tourn_note_winners(u64::from(winners));
         while tourn_step_inner(t, ops, src)? {
             sift_rs_tourn_progress((*t).rs, &mut tokens, &mut winners);
-            tourn_progress_op(6, u64::from(tokens), u64::from(winners));
+            sift_tourn_note_finish(u64::from(tokens), u64::from(winners));
         }
         sift_rs_tourn_progress((*t).rs, &mut tokens, &mut winners);
-        tourn_progress_op(3, u64::from(tokens), 0);
+        sift_tourn_note_tokens(u64::from(tokens));
         Ok(())
     });
 }

@@ -30,15 +30,181 @@ unsafe extern "C" {
         arg: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_pwt_fast(op: u32, a0: u64, a1: u64, a2: u64) -> u64;
-    pub fn sift_pwt_pg_op(op: u32, a: *const u64, r: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_pwt_plan_op(
-        op: u32,
-        a: *const u64,
+    pub fn sift_fast_parent(ctx: *mut c_void) -> u64;
+    pub fn sift_fast_owner(chunk: *mut c_void) -> u64;
+    pub fn sift_fast_lock_init(lock: *mut c_void) -> u64;
+    pub fn sift_fast_lock_acquire(lock: *mut c_void) -> u64;
+    pub fn sift_fast_lock_release(lock: *mut c_void) -> u64;
+    pub fn sift_fast_barrier() -> u64;
+    pub fn sift_fast_phase(index: u64) -> u64;
+    pub fn sift_fast_clear(slot: *mut c_void) -> u64;
+    pub fn sift_fast_store(slot: *mut c_void) -> u64;
+    pub fn sift_fast_length(list: *mut c_void) -> u64;
+    pub fn sift_fast_item(list: *mut c_void, index: u64) -> u64;
+    pub fn sift_fast_integer(list: *mut c_void, index: u64) -> u64;
+    pub fn sift_fast_window_tag(window: u64) -> u64;
+    pub fn sift_fast_tag(node: *mut c_void) -> u64;
+    pub fn sift_fast_mvcc(snap: *mut c_void) -> u64;
+    pub fn sift_fast_disabled(path: *mut c_void) -> u64;
+    pub fn sift_fast_size(datum: *mut c_void) -> u64;
+    pub fn sift_fast_string(node: *mut c_void) -> u64;
+    pub fn sift_fast_natts(rel: *mut c_void) -> u64;
+    pub fn sift_fast_window_path() -> u64;
+    pub fn sift_fast_window_plan() -> u64;
+    pub fn sift_fast_topn_path() -> u64;
+    pub fn sift_fast_topn_plan() -> u64;
+    pub fn sift_fast_plan_state(node: *mut c_void) -> u64;
+    pub fn sift_fast_state(node: *mut c_void) -> u64;
+    pub fn sift_fast_set_state(node: *mut c_void, state: *mut c_void) -> u64;
+    pub fn sift_fast_tuple(node: *mut c_void, out: *mut c_void) -> u64;
+    pub fn sift_fast_scan(node: *mut c_void, out: *mut c_void) -> u64;
+    pub fn sift_fast_flags(node: *mut c_void) -> u64;
+    pub fn sift_fast_relation(node: *mut c_void, out: *mut c_void) -> u64;
+    pub fn sift_fast_workers(node: *mut c_void, out: *mut c_void) -> u64;
+    pub fn sift_fast_worker(node: *mut c_void, index: u64) -> u64;
+    pub fn sift_fast_estate(node: *mut c_void, out: *mut c_void) -> u64;
+    pub fn sift_fast_budget_join(budget: *mut c_void, slot: u64) -> u64;
+    pub fn sift_fast_budget_leave(budget: *mut c_void, slot: u64) -> u64;
+    pub fn sift_fast_budget_close(budget: *mut c_void, slot: u64) -> u64;
+    pub fn sift_fast_grant(b: *mut c_void) -> u64;
+    pub fn sift_pwt_log(level: c_int, message: *const c_char);
+    pub fn sift_pwt_error(
+        code: c_int,
+        message: *const c_char,
+        detail: *const c_char,
+        hint: *const c_char,
+    );
+    pub fn sift_pwt_invariant(message: *const c_char);
+    pub fn sift_pwt_chunk(ctx: *mut c_void, bytes: usize);
+    pub fn sift_pwt_keys(ctx: *mut c_void, count: c_int);
+    pub fn sift_pwt_usage_size() -> usize;
+    pub fn sift_pwt_end(usage: *mut c_void);
+    pub fn sift_pwt_accum(usage: *mut c_void, worker: usize);
+    pub fn sift_pwt_type(
+        oid: u32,
+        flags: c_int,
+        info: *mut c_void,
+        ctx: *mut c_void,
+        equality: bool,
         r: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-
+    );
+    pub fn sift_pwt_bytes(data: *const c_void, len: usize) -> u64;
+    pub fn sift_pwt_unpack(value: u64, r: *mut u64);
+    pub fn sift_pwt_copy(slot: *mut c_void, source: *mut c_void);
+    pub fn sift_pwt_minimal(slot: *mut c_void) -> *mut c_void;
+    pub fn sift_pwt_attribute(slot: *mut c_void, att: c_int, r: *mut u64);
+    pub fn sift_pwt_deform(slot: *mut c_void);
+    pub fn sift_pwt_fetch(
+        heap: *mut c_void,
+        slot: *mut c_void,
+        address: u64,
+        snap: *mut c_void,
+    ) -> bool;
+    pub fn sift_pwt_index_fetch(
+        scan: *mut c_void,
+        slot: *mut c_void,
+        address: u64,
+        snap: *mut c_void,
+    ) -> bool;
+    pub fn sift_pwt_release(slot: *mut c_void, buffer: *mut c_void);
+    pub fn sift_pwt_buffer_fetch(
+        heap: *mut c_void,
+        slot: *mut c_void,
+        address: u64,
+        snap: *mut c_void,
+        buffer: *mut c_void,
+        current: *mut c_void,
+    ) -> bool;
+    pub fn sift_pwt_statistic(relid: u32, att: c_int, r: *mut u64);
+    pub fn sift_pwt_index_att(indexid: u32, att: c_int) -> c_int;
+    pub fn sift_pwt_combinable(agg: *mut c_void) -> bool;
+    pub fn sift_pwt_search(key: *mut c_void, att: c_int, array: *mut c_void);
+    pub fn sift_pwt_key_read(keys: *mut c_void, idx: c_int, r: *mut u64);
+    pub fn sift_pwt_key_set(keys: *mut c_void, idx: c_int, value: u64, isnull: bool);
+    pub fn sift_pwt_rescan(state: *mut c_void);
+    pub fn sift_pwt_progress(rel: *mut c_void, limit: u64);
+    pub fn sift_pwt_finalize(desc: *mut c_void);
+    pub fn sift_plan_read_var(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_constant(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_param(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_operator(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_function(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_nulltest(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_scalar_array(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_case(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_target(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_window(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_condition(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_clause(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_sort(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_restrict(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_aggregate(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_path(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_path_data(pt: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_relation(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_rel_target(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_root(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_query_properties(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_grouping(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_read_unwrap(p: *const c_void, r: *mut u64);
+    pub fn sift_plan_param(params: *mut c_void, id: c_int, r: *mut u64);
+    pub fn sift_plan_rte(
+        root: *mut c_void,
+        estate: *mut c_void,
+        index: u32,
+        att: c_int,
+        r: *mut u64,
+    );
+    pub fn sift_plan_distinct(root: *mut c_void, expr: *mut c_void, r: *mut u64);
+    pub fn sift_plan_qual_cost(expr: *mut c_void, root: *mut c_void) -> f64;
+    pub fn sift_plan_price(path: *mut c_void, startup: f64, total: f64);
+    pub fn sift_plan_copy(path: *const c_void) -> *mut c_void;
+    pub fn sift_plan_parallel(
+        path: *mut c_void,
+        workers: c_int,
+        startup: f64,
+        total: f64,
+        paths: *mut c_void,
+        private_data: *mut c_void,
+    );
+    pub fn sift_plan_keys(path: *mut c_void, keys: *mut c_void);
+    pub fn sift_plan_limit(
+        limit: *mut c_void,
+        pushed: *mut c_void,
+        private_data: *mut c_void,
+        offset: *mut c_void,
+    );
+    pub fn sift_plan_width(root: *const c_void, relid: u32, att: i16, width: i32) -> i32;
+    pub fn sift_plan_index_cost(root: *mut c_void, path: *mut c_void) -> f64;
+    pub fn sift_plan_init(node: *mut c_void, root: *mut c_void) -> *mut c_void;
+    pub fn sift_plan_nulltest(expr: *mut c_void, var: *mut c_void) -> *mut c_void;
+    pub fn sift_plan_operator(
+        expr: *mut c_void,
+        var: *mut c_void,
+        op: u32,
+        rhs: *mut c_void,
+    ) -> *mut c_void;
+    pub fn sift_plan_array(expr: *mut c_void, var: *mut c_void, rhs: *mut c_void) -> *mut c_void;
+    pub fn sift_plan_eval(state: *mut c_void, ctx: *mut c_void, r: *mut u64);
+    pub fn sift_plan_reset(ctx: *mut c_void);
+    pub fn sift_plan_slot(ctx: *mut c_void, slot: *mut c_void);
+    pub fn sift_plan_row(node: *mut c_void, place: *mut c_void, arg: *mut c_void) -> *mut c_void;
+    pub fn sift_plan_source_cost(
+        root: *mut c_void,
+        rel: *const c_void,
+        exprs: *mut c_void,
+        source: *const c_void,
+        r: *mut u64,
+    );
+    pub fn sift_plan_sort_cost(
+        root: *mut c_void,
+        cost: f64,
+        rows: f64,
+        width: c_int,
+        memory: c_int,
+        limit: f64,
+        r: *mut u64,
+    );
     pub static MyProc: *mut c_void;
     pub static MyLatch: *mut c_void;
     pub static parallel_setup_cost: f64;

@@ -33,7 +33,7 @@ use crate::shared::plan_group_du64_grouped::SiftRsDu64G;
 use crate::shared::sys_root_zoneoff::ZoneOff;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use crate::abi::core_args::{CB_INVOKE_U32_U64, CB_INVOKE_U64, SiftCoreBArgs, cb_core};
+use crate::abi::core_args::SiftCoreBArgs;
 use crate::common::{
     CSiftOwnedHandle, alloc_owned_wrapper, du_stats_ptr, free_owned_handle, host_limit, pg_run_void,
 };
@@ -427,7 +427,7 @@ pub unsafe fn sift_du64_each(d: *const CSiftDistinctU64, func: *const c_void, ar
                 u0: val,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_INVOKE_U64, &mut a)?;
+            crate::pipe::callbacks::invoke_u64(&mut a)?;
         }
         Ok(())
     });
@@ -553,7 +553,7 @@ unsafe fn du64g_emit_u32_u64(
                 u1: val,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_INVOKE_U32_U64, &mut a)?;
+            crate::pipe::callbacks::invoke_u32_u64(&mut a)?;
         }
         Ok(())
     });
@@ -704,7 +704,7 @@ pub unsafe fn sift_tiered_drain_acc(
                 u0: v,
                 ..SiftCoreBArgs::default()
             };
-            cb_core(CB_INVOKE_U64, &mut a)?;
+            crate::pipe::callbacks::invoke_u64(&mut a)?;
         }
         Ok(())
     });

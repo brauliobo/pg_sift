@@ -1,5 +1,5 @@
 //! Direct Rust-to-Rust and `c_try`-guarded PG-exported implementations of
-//! `sift_tgv_two_op` plan & light exec sub-ops, reducing `src/host_pg/agg_exec_pg_two_level.c`.
+//! `two_host` plan & light exec sub-ops, reducing `src/host_pg/agg_exec_pg_two_level.c`.
 
 use crate::host::sift_agg_plan_base_relids;
 use crate::host::sift_agg_two_dim_cost;

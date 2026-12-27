@@ -1,22 +1,18 @@
 //! Direct Rust-to-Rust and `c_try`-guarded PG-exported implementations of
-//! `cb_core`, `cb_explain`, `cb_pipe`, `cb_prune`, `cb_scan`, `cb_sql_stream`, and `cb_two`.
+//! `cb_pipe`, `cb_scan` and `cb_sql_stream`.
 
 use crate::host::sift_datebin_raise;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::sys::pg_layout;
 
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::{
     c_try, list_len, list_nth_ptr, mcxt_alloc0, mcxt_cur, mcxt_switch, node_fields,
 };
-use crate::abi::pg_sys::{
-    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
-    FunctionCall2Coll, float_overflow_error, lappend, pstrdup,
-};
+use crate::abi::pg_sys::{FunctionCall2Coll, float_overflow_error};
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftStoreOps, CSiftTournOps};
 
@@ -24,8 +20,7 @@ use crate::host::sift_mem_allocset_create;
 use crate::host::{
     sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_vexpr_quals,
 };
-use crate::pg::externs::bms_is_member;
-use crate::pg::externs::get_rel_name;
+
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::externs::{InitMaterializedSRF, get_atttypetypmodcoll};
 use crate::shared::plan_expr_lower::CSiftAggInput;
@@ -35,434 +30,84 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 
 unsafe extern "C" {
     fn get_collation_name(oid: u32) -> *mut c_char;
-    fn bms_int_members(a: *mut c_void, b: *const c_void) -> *mut c_void;
     fn pull_varattnos(node: *const c_void, varno: u32, varattnos: *mut *mut c_void);
-    fn list_make4_impl(
-        t: c_int,
-        d1: *mut c_void,
-        d2: *mut c_void,
-        d3: *mut c_void,
-        d4: *mut c_void,
-    ) -> *mut c_void;
     fn float_underflow_error() -> !;
     fn float_zero_divide_error() -> !;
     pub fn sift_cb_raise_ed(ed: *mut c_void, rethrow: bool) -> !;
-}
-
-#[inline]
-unsafe fn commit_arm_fold(st: *mut c_void, afold: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let tail = crate::two::abi::state_tail(st);
-        let cells = crate::two::fold::sift_two_fold_cells(afold.cast());
-        let g = c_try(|| crate::abi::entry::sift_two_fold_finish(afold.cast()))?;
-        tail.cells += cells;
-        *tail.arm_groups.add(tail.n_arm_groups as usize) = g;
-        tail.n_arm_groups += 1;
-        Ok(())
-    }
 }
 
 const CB_ERR_FOVF: u64 = 1;
 const CB_ERR_FUNF: u64 = 2;
 const CB_ERR_FDIV0: u64 = 3;
 
-#[inline]
-pub fn try_cb_core(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
-    match op {
-        3 => Some(unsafe {
-            let f: unsafe extern "C" fn(*mut c_void, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
-            let p1 = a.p1;
-            let u0 = a.u0;
-            c_try(|| f(p1, u0))
-        }),
-        4 => Some(unsafe {
-            let f: unsafe extern "C" fn(*mut c_void, u32, u64) =
-                crate::abi::pg_leaves::fn_ptr(a.p0);
-            let p1 = a.p1;
-            let u0 = a.u0 as u32;
-            let u1 = a.u1;
-            c_try(|| f(p1, u0, u1))
-        }),
-        5 => Some(unsafe {
-            let f: unsafe extern "C" fn(*mut c_void, *mut c_void, u32) =
-                crate::abi::pg_leaves::fn_ptr(a.p0);
-            let p1 = a.p1;
-            let p2 = a.p2;
-            let u0 = a.u0 as u32;
-            c_try(|| f(p1, p2, u0))
-        }),
-        6 => Some(unsafe {
-            let ops = &*a.p0.cast::<CSiftTournOps>();
-            let f_opt = match a.u0 {
-                1 => ops.expand,
-                2 => ops.frontier_next,
-                _ => ops.scan,
-            };
-            let (p1, p2, p3) = (a.p1, a.p2, a.p3);
-            c_try(|| {
-                if let Some(f) = f_opt {
-                    f(p1, p2, p3);
-                }
-            })
-        }),
-        8 => Some((|| unsafe {
-            if a.u1 == 1 {
-                a.b0 = crate::abi::inline::sift_collate_is_c(a.u0 as u32);
-                Ok(())
-            } else {
-                a.p0 = c_try(|| get_collation_name(a.u0 as u32))?.cast();
-                Ok(())
-            }
-        })()),
-        13 => Some(unsafe {
-            let (u0, p0) = (a.u0, a.p0);
-            c_try(|| match u0 {
-                CB_ERR_FOVF => float_overflow_error(),
-                CB_ERR_FUNF => float_underflow_error(),
-                CB_ERR_FDIV0 => float_zero_divide_error(),
-                _ => sift_cb_raise_ed(p0, true),
-            })
-        }),
-        16 if a.u1 == 1 => {
-            a.d0 = unsafe { crate::host::sift_f4_datum_wide(a.u0 as usize) };
-            Some(Ok(()))
-        }
-        _ => None,
+pub(crate) fn invoke_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        let f: unsafe extern "C" fn(*mut c_void, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
+        let p1 = a.p1;
+        let u0 = a.u0;
+        c_try(|| f(p1, u0))
     }
 }
 
-#[inline]
-pub fn try_cb_explain(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
-    match op {
-        1 => Some(unsafe { c_try(|| ExplainPropertyText(a.p1.cast(), a.p2.cast(), a.p0)) }),
-        2 => {
-            Some(unsafe { c_try(|| ExplainPropertyInteger(a.p1.cast(), ptr::null(), a.i0, a.p0)) })
-        }
-        3 => {
-            Some(unsafe { c_try(|| ExplainPropertyUInteger(a.p1.cast(), ptr::null(), a.u0, a.p0)) })
-        }
-        4 => Some((|| unsafe {
-            let (p0, p1) = (a.p0, a.p1);
-            a.p0 = c_try(|| lappend(p0, pstrdup(p1.cast()).cast()))?;
-            Ok(())
-        })()),
-        5 => Some(unsafe { c_try(|| ExplainPropertyList(a.p1.cast(), a.p2, a.p0)) }),
-        11 => Some(unsafe {
-            c_try(|| {
-                crate::host::sift_agg_explain(a.p1, a.p2.cast(), a.p3.cast(), 0, 0);
-            })
-        }),
-        14 => Some((|| unsafe {
-            a.p0 = c_try(|| get_rel_name(a.u0 as u32))?.cast();
-            Ok(())
-        })()),
-        15 => Some(unsafe {
-            c_try(|| {
-                crate::topn::node_exec::sift_agg_topn_explain_fetches(a.p0, a.u0);
-            })
-        }),
-        _ => None,
+pub(crate) fn invoke_u32_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        let f: unsafe extern "C" fn(*mut c_void, u32, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
+        let p1 = a.p1;
+        let u0 = a.u0 as u32;
+        let u1 = a.u1;
+        c_try(|| f(p1, u0, u1))
     }
 }
 
-#[inline]
-pub fn try_cb_two(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
-    match op {
-        4 => Some((|| unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p0);
-            a.b0 = false;
-            if c_try(|| {
-                crate::host::sift_agg_star_open_deferred(
-                    st.star.cast(),
-                    st.nsources as u32,
-                    a.i0 as c_int,
-                )
-            })? == 2
-            {
-                st.star_preopened = true;
-                let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star.cast()))?;
-                if one {
-                    let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
-                        crate::abi::pg_leaves::fn_ptr(
-                            (*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok,
-                        );
-                    if c_try(|| f(st.star, a.p1))? {
-                        let mut info = [0u64; 9];
-                        let _ = crate::abi::pg_leaves::fast(
-                            18,
-                            crate::abi::pg_leaves::p_u64(a.p0),
-                            crate::abi::pg_leaves::p_u64(info.as_mut_ptr()),
-                            0,
-                        );
-                        c_try(|| {
-                            crate::host::sift_agg_scope_route_bind_star(
-                                st.spec.cast(),
-                                st.sources.cast(),
-                                st.nsources,
-                                st.star,
-                                crate::abi::pg_leaves::u64_p(info[6]),
-                                crate::abi::pg_leaves::u64_p(info[5]),
-                            );
-                        })?;
-                        a.b0 = true;
-                    }
-                }
-            }
-            Ok(())
-        })()),
-        5 => Some(unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p0);
-            if !st.star.is_null() {
-                st.star_preopened = false;
-                c_try(|| crate::host::sift_agg_star_close(st.star.cast()))
-            } else {
-                Ok(())
-            }
-        }),
-        6 => Some((|| unsafe {
-            let (i0, i1, u0) = (a.i0, a.i1, a.u0);
-            let res = c_try(|| {
-                crate::two::join_plan::sift_two_partition_cohorts(
-                    a.p0.cast(),
-                    (i0 >> 32) as c_int,
-                    (i0 & 0xFFFF_FFFF) as c_int,
-                    a.p1.cast(),
-                    a.p2.cast(),
-                    a.p3.cast(),
-                    a.b0,
-                    (i1 >> 32) as c_int,
-                    (i1 & 0xFFFF_FFFF) as c_int,
-                    a.p4.cast(),
-                    u0 as usize as *mut c_int,
-                )
-            })?;
-            a.i0 = i64::from(res);
-            Ok(())
-        })()),
-        7 => Some(unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p0);
-            a.b0 = !st.star.is_null();
-            let ext = (*st.spec).ext;
-            a.p1 = ext.cast();
-            a.u0 = if !ext.is_null() {
-                (*ext).ndims as u64
-            } else {
-                0
-            };
-            let rt = (*st.spec).route;
-            a.b1 = !rt.is_null();
-            if !rt.is_null() {
-                let r = &*rt.cast::<crate::shared::plan_scope_route_cache::CSiftAggScopeRoute>();
-                a.u1 = u64::from(!r.keys.is_null());
-                a.i0 = i64::from(r.dim);
-            } else {
-                a.u1 = 0;
-                a.i0 = -1;
-            }
-            Ok(())
-        }),
-        8 => Some(unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p0);
-            a.b0 = !(*st.spec).route.is_null()
-                && !(*(*(*st.sources).ops).jsonb).two_scope_level.is_null();
-            Ok(())
-        }),
-        10 => Some((|| unsafe {
-            let st0 = crate::abi::state::agg_state_tail(a.p0);
-            let st1 = crate::abi::state::agg_state_tail(a.p1);
-            a.b0 = c_try(|| {
-                crate::host::sift_agg_scope_routers_equal(st0.sources.cast(), st1.sources.cast())
-            })?;
-            Ok(())
-        })()),
-        11 => Some(unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p0);
-            c_try(|| {
-                crate::host::sift_agg_scope_route_clear_star(
-                    st.spec.cast(),
-                    st.sources.cast(),
-                    st.nsources,
-                );
-                if !st.star_preopened && !st.star.is_null() {
-                    st.star_preopened = false;
-                    crate::host::sift_agg_star_close(st.star.cast());
-                }
-            })
-        }),
-        12 => Some(unsafe {
-            let tail = crate::two::abi::state_tail(a.p0);
-            if tail.fallback_reason.is_null() {
-                tail.fallback_reason = a.p1.cast();
-            }
-            Ok(())
-        }),
-        14 => Some((|| unsafe {
-            let ok = list_len(a.p1) == a.i0 as c_int;
-            a.b0 = ok;
-            if ok {
-                let tail = crate::two::abi::state_tail(a.p0);
-                let cov =
-                    mcxt_alloc0(tail.gcx, size_of::<crate::two::cohorts::CSiftTwoCoverage>())?
-                        .cast::<crate::two::cohorts::CSiftTwoCoverage>();
-                (*cov).cx = tail.gcx.cast();
-                (*cov).date_leaf = -1;
-                a.p2 = cov.cast();
-            }
-            Ok(())
-        })()),
-        16 => Some((|| unsafe {
-            let st = crate::abi::state::agg_state_tail(a.p1);
-            let s0 = &*st.sources;
-            let mut nk = s0.nkeys;
-            let ks = if !st.star.is_null() && !s0.index.is_null() {
-                let in_max = (*(*s0.ops).zone).in_keys_max;
-                c_try(|| {
-                    crate::host::sift_agg_star_scan_keys(
-                        st.star,
-                        s0.index.cast(),
-                        s0.keys,
-                        0,
-                        in_max,
-                        (&raw mut nk).cast(),
-                    )
-                })?
-            } else {
-                s0.keys
-            };
-            let mut es_info = [0u64; 2];
-            let _ = crate::abi::pg_leaves::fast(
-                24,
-                crate::abi::pg_leaves::p_u64(a.p2),
-                crate::abi::pg_leaves::p_u64(es_info.as_mut_ptr()),
-                0,
-            );
-            let f: unsafe extern "C" fn(
-                *mut c_void,
-                c_int,
-                *mut c_void,
-                *mut c_void,
-                *mut c_void,
-                c_int,
-                *mut c_void,
-                *const c_void,
-            ) -> bool = crate::abi::pg_leaves::fn_ptr((*(*s0.ops).jsonb).unnest_two_level_multi);
-            a.b0 = c_try(|| {
-                f(
-                    a.p0,
-                    a.i0 as c_int,
-                    s0.heap.cast(),
-                    s0.index.cast(),
-                    ks,
-                    nk,
-                    crate::abi::pg_leaves::u64_p(es_info[0]),
-                    s0.router,
-                )
-            })?;
-            Ok(())
-        })()),
-        17 | 21 => Some((|| unsafe {
-            let r = &mut *a.p0.cast::<crate::two::cohorts::CohortFinReq>();
-            a.u0 = 0;
-            a.i0 = 0;
-            let st_a = crate::abi::state::agg_state_tail(r.ist_a);
-            let sarm = &*r
-                .sarms
-                .cast::<crate::two::cohorts::CSiftTwoSharedArm>()
-                .add(r.idx as usize);
-            if r.handled {
-                let dg = st_a.stats.grans_preagg.wrapping_sub(r.grans0);
-                let sp_used = i32::from(st_a.stats.derived_preagg_used);
-                a.u0 = dg;
-                a.i0 = i64::from(sp_used);
-                if op == 17 && r.needs_stream {
-                    let arm = list_nth_ptr(r.cohort_arms, r.idx);
-                    let id = crate::abi::pg_leaves::list_nth_i32(r.cohort_ids, r.idx);
-                    r.stream_arms = c_try(|| lappend(r.stream_arms, arm))?;
-                    r.stream_ids = c_try(|| crate::abi::pg_sys::lappend_int(r.stream_ids, id))?;
-                } else {
-                    if r.has_l0 || (op == 21 && r.used_fallback) {
-                        c_try(|| {
-                            crate::two::exec::sift_two_drain_inner_group(
-                                r.st,
-                                r.sub_a,
-                                r.css_a,
-                                sarm.inner_group,
-                                r.hash.cast(),
-                                r.afold.cast(),
-                            );
-                        })?;
-                    }
-                    c_try(|| {
-                        crate::host::sift_agg_fuse_detach(&raw mut st_a.arm);
-                    })?;
-                    if op == 21 {
-                        let tail = crate::two::abi::state_tail(r.st);
-                        tail.preagg_grans += dg;
-                        tail.stored_preagg_arms += sp_used;
-                        if r.disj {
-                            commit_arm_fold(r.st, r.afold)?;
-                        }
-                    }
-                }
-            } else if op == 21 && r.disj {
-                let fg = crate::two::fold::sift_two_fold_group(r.afold.cast());
-                c_try(|| crate::host::sift_agg_group_free(fg.cast()))?;
-            }
-            c_try(|| {
-                crate::two::exec::sift_two_note_inner_group(r.st, sarm.inner_group);
-                crate::host::sift_agg_group_free(sarm.inner_group.cast());
-                MemoryContextDelete(r.icx.cast());
-            })?;
-            Ok(())
-        })()),
-        20 => Some((|| unsafe {
-            let p0 = a.p0;
-            a.p0 = c_try(|| crate::two::exec::sift_two_drop_fold(p0))?.cast();
-            Ok(())
-        })()),
-        22 => Some(unsafe {
-            let (p0, p1) = (a.p0, a.p1);
-            commit_arm_fold(p0, p1).map(|()| {
-                crate::two::abi::state_tail(p0).group = ptr::null_mut();
-            })
-        }),
-        29 => Some(unsafe {
-            let tail = crate::two::abi::state_tail(a.p0);
-            tail.preagg_grans += a.u0;
-            tail.stored_preagg_arms += a.i0 as c_int;
-            Ok(())
-        }),
-        31 => Some((|| unsafe {
-            let tail = crate::two::abi::state_tail(a.p0);
-            let idx = a.i0 as c_int;
-            let disj = c_try(|| bms_is_member(idx, tail.disjoint_arms))?;
-            let stor = c_try(|| bms_is_member(idx, tail.stored_arms))?;
-            a.u0 = u64::from(disj);
-            a.b0 = !a.b0 && disj;
-            a.b1 = stor;
-            Ok(())
-        })()),
-        _ => None,
+pub(crate) fn invoke_dictseen_emit(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        let f: unsafe extern "C" fn(*mut c_void, *mut c_void, u32) =
+            crate::abi::pg_leaves::fn_ptr(a.p0);
+        let p1 = a.p1;
+        let p2 = a.p2;
+        let u0 = a.u0 as u32;
+        c_try(|| f(p1, p2, u0))
     }
 }
 
-#[inline]
-pub fn try_cb_prune(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
-    match op {
-        6 => Some((|| unsafe {
-            let quad = c_try(|| list_make4_impl(pg_layout().t_list, a.p1, a.p2, a.p3, a.p4))?;
-            a.p0 = c_try(|| lappend(a.p0, quad))?;
+pub(crate) fn tourn_ops_call(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        let ops = &*a.p0.cast::<CSiftTournOps>();
+        let f_opt = match a.u0 {
+            1 => ops.expand,
+            2 => ops.frontier_next,
+            _ => ops.scan,
+        };
+        let (p1, p2, p3) = (a.p1, a.p2, a.p3);
+        c_try(|| {
+            if let Some(f) = f_opt {
+                f(p1, p2, p3);
+            }
+        })
+    }
+}
+
+pub(crate) fn coll_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        if a.u1 == 1 {
+            a.b0 = crate::abi::inline::sift_collate_is_c(a.u0 as u32);
             Ok(())
-        })()),
-        16 => Some((|| unsafe {
-            a.p0 = c_try(|| bms_int_members(a.p0, a.p1))?;
+        } else {
+            a.p0 = c_try(|| get_collation_name(a.u0 as u32))?.cast();
             Ok(())
-        })()),
-        18 => Some((|| unsafe {
-            a.p0 = c_try(|| list_make4_impl(pg_layout().t_list, a.p0, a.p1, a.p2, a.p3))?;
-            Ok(())
-        })()),
-        _ => None,
+        }
+    }
+}
+
+pub(crate) fn vexpr_raise_special(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+    unsafe {
+        let (u0, p0) = (a.u0, a.p0);
+        c_try(|| match u0 {
+            CB_ERR_FOVF => float_overflow_error(),
+            CB_ERR_FUNF => float_underflow_error(),
+            CB_ERR_FDIV0 => float_zero_divide_error(),
+            _ => sift_cb_raise_ed(p0, true),
+        })
     }
 }
 

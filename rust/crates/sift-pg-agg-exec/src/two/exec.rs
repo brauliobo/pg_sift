@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_tgv_two_explain(
                 return s;
             }
             let mut em = CTgvIo::default().ptrs((es,));
-            crate::try_status!(crate::shared::externs::sift_tgv_vx_op(
+            crate::try_status!(crate::shared::externs::vector_leaf(
                 VX_OP_EXPLAIN_META,
                 &mut em,
                 eb

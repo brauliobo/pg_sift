@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, ex_run_main_unique};
@@ -358,7 +359,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
     ile_pg_entry!(false, {
         let riw = ile_op_raw(19, &[ptr_u64(ri)])?;
         let sp = u64_ptr::<c_void>(riw[0]);
-        let spw = ile_op_raw(37, &[ptr_u64(sp), 13])?;
+        let spw = fields::subplan(ptr_u64(sp));
         // SAFETY: `sh` is valid.
         let s = unsafe { &mut *sh };
         if (riw[6] & 4) == 0
@@ -377,10 +378,10 @@ pub unsafe extern "C" fn sift_agg_exists_split(
                 return Ok(false);
             }
         }
-        let glob = ile_op_raw(37, &[ptr_u64(root), 18])?[2];
-        let subroots = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
+        let glob = fields::planner(ptr_u64(root))[2];
+        let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
         let sub = list_nth(subroots, (spw[0] as i32) - 1)?;
-        let srw = ile_op_raw(37, &[ptr_u64(sub), 18])?;
+        let srw = fields::planner(ptr_u64(sub));
         let arr = u64_ptr::<*mut c_void>(srw[6]);
         let arr_sz = srw[7] as usize;
         let fact_relids = ile_op_raw(225, &[0, ptr_u64(s.fact)])?[7];

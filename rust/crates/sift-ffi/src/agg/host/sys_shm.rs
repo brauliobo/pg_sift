@@ -29,16 +29,19 @@ pub const SYS_SHM: SysShmHooks = SysShmHooks {
         }
         sift_shm_dhash_insert_capped
     },
-    sift_shm_dhash_lookup_copy: {
-        unsafe fn sift_shm_dhash_lookup_copy(
+    sift_shm_dhash_visit: {
+        unsafe fn sift_shm_dhash_visit(
             a0: *mut core::ffi::c_void,
             a1: *const core::ffi::c_void,
             a2: u64,
-            a3: *mut core::ffi::c_void,
+            visit: Option<unsafe extern "C" fn(*mut core::ffi::c_void, *mut core::ffi::c_void)>,
+            arg: *mut core::ffi::c_void,
         ) -> bool {
             // SAFETY: the caller upholds the target's contract; only the pointee type is erased.
-            unsafe { crate::sys::shm::shm_dhash::sift_shm_dhash_lookup_copy(a0.cast(), a1, a2, a3) }
+            unsafe {
+                crate::sys::shm::shm_dhash::sift_shm_dhash_visit(a0.cast(), a1, a2, visit, arg)
+            }
         }
-        sift_shm_dhash_lookup_copy
+        sift_shm_dhash_visit
     },
 };

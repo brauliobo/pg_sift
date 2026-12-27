@@ -14,13 +14,54 @@ use super::rank::{
     sift_apc_rank_clear_slot, sift_apc_rank_store_tuple,
 };
 use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
-use sift_pg_agg_abi::externs::sift_tgv_order_op;
-use sift_pg_agg_abi::pg_host::{
-    CTgvIo, ORD_RANK_BEGIN_PG, ORD_RANK_END_PG, ORD_RANK_EXPLAIN_KEYS, ORD_RANK_GET_INFO,
-    ORD_RANK_RESCAN_PG, ORD_RANK_SET_RS,
-};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
+
+#[repr(C)]
+#[derive(Default)]
+struct RankInputs {
+    parent: *mut c_void,
+    context: *mut c_void,
+    tuples: *mut c_void,
+    row: *mut c_void,
+    desc: *mut c_void,
+    child: *mut c_void,
+    slot: *mut c_void,
+    random: bool,
+    nkeys: c_int,
+}
+
+unsafe extern "C" {
+    fn sift_rank_begin_pg(
+        node: *mut c_void,
+        estate: *mut c_void,
+        flags: c_int,
+        keys: *mut CRankKeyInit,
+        out: *mut RankInputs,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_rank_own(
+        node: *mut c_void,
+        parent: *mut c_void,
+        state: *mut c_void,
+        release: unsafe extern "C" fn(*mut c_void),
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_rank_scan(node: *mut c_void, slot: *mut *mut c_void) -> bool;
+    fn sift_rank_state(node: *mut c_void) -> *mut c_void;
+    fn sift_rank_end_pg(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_rank_rescan_pg(node: *mut c_void, reuse: *mut bool, err: *mut SiftErrBuf)
+    -> SiftStatus;
+    fn sift_rank_rescan_child(node: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_rank_explain_keys(
+        node: *mut c_void,
+        ancestors: *mut c_void,
+        es: *mut c_void,
+        analyze: *mut bool,
+        text: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
 
 /// Allocates a Rust `RankState` handle for `Sift Sort`.
 ///
@@ -331,30 +372,28 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 init_kind: 0,
                 ssup: ptr::null_mut(),
             }; RANK_MAX_KEYS];
-            let mut io = CTgvIo::default();
-            io.p[0] = node;
-            io.p[1] = estate;
-            io.p[2] = init.as_mut_ptr().cast();
-            io.i[0] = i64::from(eflags);
-            st_try!(sift_tgv_order_op(ORD_RANK_BEGIN_PG, &mut io, eb));
+            let mut inputs = RankInputs::default();
+            st_try!(sift_rank_begin_pg(
+                node,
+                estate,
+                eflags,
+                init.as_mut_ptr(),
+                &mut inputs,
+                eb
+            ));
             let rs = sift_rs_rank_new(
-                io.p[0],
-                io.p[1],
-                io.p[2],
-                io.p[3],
-                io.p[4],
-                io.p[5],
-                io.u[0] as usize as *mut c_void,
-                io.b[0],
-                io.i[0] as c_int,
+                inputs.parent,
+                inputs.context,
+                inputs.tuples,
+                inputs.row,
+                inputs.desc,
+                inputs.child,
+                inputs.slot,
+                inputs.random,
+                inputs.nkeys,
                 init.as_ptr(),
             );
-            let mut own = CTgvIo::default();
-            own.p[0] = node;
-            own.p[1] = io.p[0];
-            own.p[2] = rs.cast();
-            own.p[3] = sift_rs_rank_drop as *mut c_void;
-            sift_tgv_order_op(ORD_RANK_SET_RS, &mut own, eb)
+            sift_rank_own(node, inputs.parent, rs.cast(), sift_rs_rank_drop, eb)
         });
     }
 }
@@ -369,11 +408,8 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.p[0] = node;
-            let _ = sift_tgv_order_op(ORD_RANK_GET_INFO, &mut io, ptr::null_mut());
-            slot = io.p[2];
-            sift_rs_rank_exec(io.p[1].cast::<RankState>(), io.b[0], eb)
+            let forward = sift_rank_scan(node, &mut slot);
+            sift_rs_rank_exec(sift_rank_state(node).cast(), forward, eb)
         });
     }
     slot
@@ -388,13 +424,8 @@ pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut c_void) {
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.p[0] = node;
-            let _ = sift_tgv_order_op(ORD_RANK_GET_INFO, &mut io, ptr::null_mut());
-            sift_rs_rank_end_bsort(io.p[1].cast::<RankState>());
-            let mut end_io = CTgvIo::default();
-            end_io.p[0] = node;
-            sift_tgv_order_op(ORD_RANK_END_PG, &mut end_io, eb)
+            sift_rs_rank_end_bsort(sift_rank_state(node).cast());
+            sift_rank_end_pg(node, eb)
         });
     }
 }
@@ -408,22 +439,17 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
     // SAFETY: executes inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let mut io = CTgvIo::default();
-            io.p[0] = node;
-            io.i[0] = 0;
-            st_try!(sift_tgv_order_op(ORD_RANK_RESCAN_PG, &mut io, eb));
+            let mut reuse = false;
+            st_try!(sift_rank_rescan_pg(node, &mut reuse, eb));
             let mut rewound = false;
             st_try!(sift_rs_rank_rescan(
-                io.p[1].cast::<RankState>(),
-                io.b[0],
+                sift_rank_state(node).cast(),
+                reuse,
                 &mut rewound,
                 eb
             ));
             if !rewound {
-                let mut r2 = CTgvIo::default();
-                r2.p[0] = node;
-                r2.i[0] = 1;
-                st_try!(sift_tgv_order_op(ORD_RANK_RESCAN_PG, &mut r2, eb));
+                st_try!(sift_rank_rescan_child(node, eb));
             }
             SiftStatus::Ok
         });
@@ -436,12 +462,9 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
 /// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
-    let mut io = CTgvIo::default();
-    io.p[0] = node;
     // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_mark`.
     unsafe {
-        let _ = sift_tgv_order_op(ORD_RANK_GET_INFO, &mut io, ptr::null_mut());
-        sift_rs_rank_mark(io.p[1].cast::<RankState>());
+        sift_rs_rank_mark(sift_rank_state(node).cast());
     }
 }
 
@@ -451,12 +474,9 @@ pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
 /// `node` must be a valid `RankPgState *`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
-    let mut io = CTgvIo::default();
-    io.p[0] = node;
     // SAFETY: reads `pg->rs` and delegates to `sift_rs_rank_restore`.
     unsafe {
-        let _ = sift_tgv_order_op(ORD_RANK_GET_INFO, &mut io, ptr::null_mut());
-        sift_rs_rank_restore(io.p[1].cast::<RankState>());
+        sift_rs_rank_restore(sift_rank_state(node).cast());
     }
 }
 
@@ -466,14 +486,12 @@ unsafe fn rank_explain_inner(
     es: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut io = CTgvIo::default();
-    io.p[0] = node;
-    io.p[1] = ancestors;
-    io.p[2] = es;
-    // SAFETY: deparses Sort Key list via PG ruleutils.
-    st_try!(unsafe { sift_tgv_order_op(ORD_RANK_EXPLAIN_KEYS, &mut io, eb) });
-    let analyze = io.b[0];
-    let text_fmt = io.b[1];
+    let mut analyze = false;
+    let mut text_fmt = false;
+    // SAFETY: deparses the Sort Key list using the current node and ExplainState.
+    st_try!(unsafe {
+        sift_rank_explain_keys(node, ancestors, es, &mut analyze, &mut text_fmt, eb)
+    });
     let mut info = CRankExplainInfo {
         done: false,
         has_ts: false,
@@ -488,7 +506,7 @@ unsafe fn rank_explain_inner(
         key_nd: [0; RANK_MAX_KEYS],
     };
     // SAFETY: reads stats from `RankState`.
-    unsafe { sift_rs_rank_explain_info(io.p[3].cast::<RankState>(), &mut info) };
+    unsafe { sift_rs_rank_explain_info(sift_rank_state(node).cast(), &mut info) };
     if !analyze || !info.done {
         return SiftStatus::Ok;
     }

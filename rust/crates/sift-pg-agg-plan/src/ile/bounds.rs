@@ -5,6 +5,7 @@
 use crate::abi::consts::RTE_SUBQUERY;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{
     BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, FIRST_NORMAL_OID, INT2OID, INT4OID,
@@ -159,7 +160,7 @@ fn date_operand_bounds(
                 return Ok(None);
             }
             let rte = list_nth(u64_ptr(rtable), vno - 1)?;
-            let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+            let rw = fields::rte(ptr_u64(rte));
             let vlists = u64_ptr::<c_void>(rw[5]);
             if rw[0] != RTE_VALUES || vlists.is_null() {
                 return Ok(None);
@@ -213,31 +214,31 @@ fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32
         return Ok(None);
     }
     let rte = list_nth(u64_ptr(rtable), vno - 1)?;
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     let rkind = rw[0];
     let self_ref = (rw[2] & 2) != 0;
     let cte_up = rw[7] as i32;
     let qlen = list_len(u64_ptr(queries))?;
     if rkind == RTE_CTE && !self_ref && queries != 0 && cte_up < qlen {
         let owner = list_nth(u64_ptr(queries), qlen - 1 - cte_up)?;
-        let cte_list = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(owner), 17])?[0]);
+        let cte_list = u64_ptr::<c_void>(fields::query(ptr_u64(owner))[0]);
         let want_name = cstr_ref(u64_ptr(rw[6]));
         for i in 0..list_len(cte_list)? {
             let cte = list_nth(cte_list, i)?;
-            let cw = ile_op_raw(37, &[ptr_u64(cte), 14])?;
+            let cw = fields::cte(ptr_u64(cte));
             if cstr_ref(u64_ptr(cw[0])) == want_name
                 && cw[1] == 0
                 && node_tag(u64_ptr(cw[2]))? == 17
             {
                 let mut q = u64_ptr::<c_void>(cw[2]);
                 while !q.is_null() {
-                    let qw = ile_op_raw(37, &[ptr_u64(q), 17])?;
+                    let qw = fields::query(ptr_u64(q));
                     let is_sel = (qw[7] & 16) != 0;
                     if !is_sel || qw[4] != 0 || list_len(u64_ptr(qw[1]))? != 1 {
                         break;
                     }
                     let inner = list_nth(u64_ptr(qw[1]), 0)?;
-                    let irw = ile_op_raw(37, &[ptr_u64(inner), 16])?;
+                    let irw = fields::rte(ptr_u64(inner));
                     let tlist = pg_op(21, ptr_u64(q), 0, 1)?;
                     let te = ile_op_ptr(38, &[tlist, 15, i64::from(vatt) as u64])?;
                     if (irw[0] != u64::from(RTE_SUBQUERY) && irw[0] != RTE_VALUES) || te.is_null() {
@@ -501,7 +502,7 @@ impl BoundsHost for IleBoundsHost {
             return Ok(None);
         }
         let rte = list_nth(u64_ptr(rtable), vno - 1)?;
-        let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+        let rw = fields::rte(ptr_u64(rte));
         if rw[0] != RTE_VALUES {
             return Ok(None);
         }
@@ -530,12 +531,12 @@ impl BoundsHost for IleBoundsHost {
             return Ok(None);
         }
         let rte = list_nth(u64_ptr(rtable), vno - 1)?;
-        let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+        let rw = fields::rte(ptr_u64(rte));
         let fns = u64_ptr::<c_void>(rw[4]);
         if rw[0] != RTE_FUNCTION || list_len(fns)? != 1 {
             return Ok(None);
         }
-        let fexpr = ile_op_ptr(37, &[ptr_u64(list_nth(fns, 0)?), 15])?;
+        let fexpr = fields::range_function(ptr_u64(list_nth(fns, 0)?))[0] as *mut core::ffi::c_void;
         if node_tag(fexpr)? != TAG_FUNCEXPR {
             return Ok(None);
         }
@@ -686,7 +687,7 @@ impl BoundsHost for IleBoundsHost {
     }
     fn current_date_if_svf(&self, n: u64) -> Result<Option<i32>, SiftError> {
         if node_tag(u64_ptr(n))? == TAG_SQL_VALUE_FUNC
-            && ile_op_bool(37, &[n, 5])?
+            && fields::current_date(n)[0] != 0
             && ile_op_bool(38, &[0, 6])?
         {
             let w = ile_op_raw(322, &[0, 3])?;

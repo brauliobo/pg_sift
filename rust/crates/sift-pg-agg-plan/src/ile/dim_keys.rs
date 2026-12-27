@@ -10,6 +10,7 @@ use crate::plan::host::client::{bitmap, fd_set};
 use crate::plan::host::fields::FD_RANGETBLENTRY_PERMINFOINDEX;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
 
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
@@ -577,7 +578,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_plan(
         for i in 0..list_len(dim_paths)? {
             let path = list_nth(dim_paths, i)?;
             let rel = u64_ptr::<c_void>(ile_op_raw(225, &[2, ptr_u64(path)])?[7]);
-            let rw = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+            let rw = fields::relation(ptr_u64(rel));
             if rw[3] != u64::from(RTE_RELATION) || rw[2] == 0 {
                 continue;
             }
@@ -774,7 +775,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
                 if rel.is_null() {
                     continue;
                 }
-                let rmeta = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+                let rmeta = fields::relation(ptr_u64(rel));
                 if rmeta[0] == RELOPT_BASEREL && rmeta[3] == u64::from(RTE_RELATION) {
                     let rte = ile_op_ptr(207, &[ptr_u64(root), rti as u64])?;
                     if pg_op(22, ptr_u64(rte), 0, 2)? as u32 == toid {

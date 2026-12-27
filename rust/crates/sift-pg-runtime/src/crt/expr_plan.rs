@@ -10,7 +10,7 @@ use sift_col_am::expr_plan::{
 use sift_host::SiftError;
 
 use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use super::host_cb::{pg_children, pg_op, pg_slice};
+use super::host_cb::{pg_children, pg_node_list, pg_op};
 use sift_pg_agg_plan::plan::s1::host::{S1Io, s1_ast};
 
 struct PgExprPlanHost;
@@ -160,7 +160,7 @@ pub unsafe fn expr_plan_run(
             r_u64 = if copied.is_empty() {
                 0
             } else {
-                pg_slice(1, 0, 0, 0, &copied, &[])?
+                pg_node_list(&copied, false)?
             };
             r_bool = ok;
         }

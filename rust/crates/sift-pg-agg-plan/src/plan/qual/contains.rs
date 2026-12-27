@@ -7,7 +7,7 @@ use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_bool, pg_op, pg_slice};
+use crate::hooks::{pg_bool, pg_node_list, pg_op};
 use crate::plan::s1::host::{
     pg_list_op, pg_make_const, pg_make_node, pg_make_op, s1_ast_6, s1_ast_q,
 };
@@ -407,7 +407,7 @@ impl Lower {
         if !self.lower_positive(clause)? {
             return Ok(false);
         }
-        let expl = pg_slice(1, 0, 0, 1, &self.tests, &[])?;
+        let expl = pg_node_list(&self.tests, true)?;
         let bt = pg_make_node(4, [expl, BOOL_IS_NOT_TRUE, 0, 0, 0, 0], -1)?;
         self.tests = vec![bt];
         Ok(true)
@@ -606,7 +606,7 @@ impl Lower {
             [
                 u64::from(BOOLOID),
                 0,
-                pg_slice(1, 0, 0, 0, &cw_nodes, &[])?,
+                pg_node_list(&cw_nodes, false)?,
                 def,
                 0,
                 0,
@@ -649,7 +649,7 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
         l.lower_path_exists(e)? || l.lower_positive(e)?
     };
     if ok {
-        pg_slice(1, 0, 0, 0, &l.tests, &[])
+        pg_node_list(&l.tests, false)
     } else {
         Ok(0)
     }
@@ -788,5 +788,5 @@ pub fn map_contains(vs: &VarsState, e: u64) -> Result<u64, SiftError> {
             COERCE_EXPLICIT_CALL,
         )?);
     }
-    pg_slice(1, 0, 0, 1, &tests, &[])
+    pg_node_list(&tests, true)
 }

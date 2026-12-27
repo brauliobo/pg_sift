@@ -27,7 +27,7 @@ use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
-use sift_pg_agg_abi::externs::sift_tgv_vx_op;
+use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::pg_host::{
     CTgvIo, VX_OP_CASE_WHEN_NTH, VX_OP_DATE_COERCED, VX_OP_DATUM_COPY_VARLENA, VX_OP_INPUT_HOLDS,
     VX_OP_INPUT_INIT, VX_OP_INSPECT, VX_OP_LIST_LEN, VX_OP_LIST_NTH, VX_OP_NUMERIC_CONST,
@@ -152,8 +152,8 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
     io.u[1] = a.u64_a;
     io.b[0] = a.flag_a;
     host_try(|eb| {
-        // SAFETY: `sift_tgv_vx_op` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { sift_tgv_vx_op(mapped, &mut io, eb) }
+        // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
+        unsafe { vector_leaf(mapped, &mut io, eb) }
     })?;
     match op {
         VXO_INSPECT => {
@@ -517,7 +517,7 @@ unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut c_void, mode: i64) 
             io.i[0] = mode;
             io.p[0] = inp.cast();
             io.p[1] = src;
-            sift_tgv_vx_op(VX_OP_INPUT_INIT, &mut io, eb)
+            vector_leaf(VX_OP_INPUT_INIT, &mut io, eb)
         });
     }
 }
@@ -556,7 +556,7 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut io = CTgvIo::default();
             io.p[0] = v.cast_mut();
-            let st = sift_tgv_vx_op(VX_OP_VAR_INFO, &mut io, eb);
+            let st = vector_leaf(VX_OP_VAR_INFO, &mut io, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let mut li = CTgvIo::default();
             li.p[0] = clauses.cast_mut();
-            let st = sift_tgv_vx_op(VX_OP_LIST_LEN, &mut li, eb);
+            let st = vector_leaf(VX_OP_LIST_LEN, &mut li, eb);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -717,7 +717,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
                     io.p[3] = br.masks.cast_mut().cast();
                     io.p[4] = out.cast();
                     io.u[0] = u64::from(br.n);
-                    let st = sift_tgv_vx_op(VX_OP_VEXPR_FILTER, &mut io, eb);
+                    let st = vector_leaf(VX_OP_VEXPR_FILTER, &mut io, eb);
                     if st == SiftStatus::Ok {
                         left = io.u[1] as u16;
                     }

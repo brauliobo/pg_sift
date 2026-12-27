@@ -360,14 +360,34 @@ unsafe fn ht_arena_put(
         (*dst).len = total as u32;
         let payload = dst_bytes.add(WIDE_KEY_BYTES_OFF);
         if len > 0 && !key.is_null() {
-            ptr::copy_nonoverlapping(key, payload, len as usize);
+            copy_key(key, payload, len as usize);
         }
         if tail_len > 0 && !tail.is_null() {
-            ptr::copy_nonoverlapping(tail, payload.add(len as usize), tail_len as usize);
+            copy_key(tail, payload.add(len as usize), tail_len as usize);
         }
         (*chunk).used += need;
         ht.arena_used += need as u64;
         Ok(dst)
+    }
+}
+
+#[inline(always)]
+pub(crate) unsafe fn copy_key(src: *const u8, dst: *mut u8, len: usize) {
+    // SAFETY: the two ranges are disjoint and cover len bytes. The end copies may overlap the start copies.
+    unsafe {
+        let pair = |width: usize| {
+            ptr::copy_nonoverlapping(src, dst, width);
+            ptr::copy_nonoverlapping(src.add(len - width), dst.add(len - width), width);
+        };
+        match len {
+            0 => (),
+            1 => *dst = *src,
+            2..=3 => pair(2),
+            4..=7 => pair(4),
+            8..=15 => pair(8),
+            16..=32 => pair(16),
+            _ => ptr::copy_nonoverlapping(src, dst, len),
+        }
     }
 }
 
@@ -389,8 +409,8 @@ unsafe fn eq_pair<T: Copy + PartialEq>(a: *const u8, b: *const u8, len: usize) -
 }
 
 #[inline(always)]
-unsafe fn eq_bytes_le32(a: *const u8, b: *const u8, len: usize) -> bool {
-    // SAFETY: caller guarantees `len <= 32` and `a`, `b` each have `len` readable bytes.
+unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
+    // SAFETY: caller guarantees `a`, `b` each have `len` readable bytes.
     unsafe {
         if len <= 16 {
             if len >= 8 {
@@ -404,7 +424,11 @@ unsafe fn eq_bytes_le32(a: *const u8, b: *const u8, len: usize) -> bool {
             }
             return len == 0 || *a == *b;
         }
-        eq_pair::<u128>(a, b, len)
+        match len {
+            17..=32 => eq_pair::<u128>(a, b, len),
+            33..=64 => eq_pair::<[u8; 32]>(a, b, len),
+            _ => slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len),
+        }
     }
 }
 
@@ -532,17 +556,9 @@ pub(crate) unsafe fn ht_probe_insert(
                             let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                             (*s).key[1] == nulls
                                 && (*wk).len == len + tail_len
-                                && if len <= 32 {
-                                    eq_bytes_le32(at, bytes, len as usize)
-                                } else {
-                                    slice::from_raw_parts(at, len as usize)
-                                        == slice::from_raw_parts(bytes, len as usize)
-                                }
+                                && key_eq(at, bytes, len as usize)
                                 && (tail_len == 0
-                                    || slice::from_raw_parts(
-                                        at.add(len as usize),
-                                        tail_len as usize,
-                                    ) == slice::from_raw_parts(tail, tail_len as usize))
+                                    || key_eq(at.add(len as usize), tail, tail_len as usize))
                         }
                     };
                 if hit {
@@ -735,7 +751,7 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
                     let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                     (*wk).len == len + 4
                         && ptr::read_unaligned(at.cast::<u32>()) == len
-                        && eq_bytes_le32(at.add(4), pp, len as usize)
+                        && key_eq(at.add(4), pp, len as usize)
                 }
             });
         }

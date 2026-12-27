@@ -24,13 +24,16 @@ use crate::abi::core_args::{SiftCoreBArgs, cb_scan};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::vexpr::ordered_set_scan::open_scan_run_inner;
 
-// `sift_cb_scan_op` opcodes (1..=6 reserved in shells_ext.rs for open_scan)
 pub const SCAN_OP_TEXT_BEGIN: u32 = 10;
 pub const SCAN_OP_STAR_FINISH: u32 = 12;
 pub const SCAN_OP_SOURCE_SCAN: u32 = 13;
 pub const SCAN_OP_PATH_AVG_BOUND_PROBE: u32 = 14;
 pub const SCAN_OP_STATE_INFO: u32 = 16;
-pub const SCAN_OP_USE_POSTGRES: u32 = 18;
+unsafe extern "C" {
+    fn sift_scan_pg_fallback(state: *mut c_void) -> ();
+    fn sift_scan_pg_detach(ps: *mut c_void) -> ();
+}
+
 pub const SCAN_OP_STAR_OPEN: u32 = 19;
 pub const SCAN_OP_EXEC_PREPARE_GROUP: u32 = 21;
 pub const SCAN_OP_TRY_DIST_SWEEP: u32 = 22;
@@ -285,11 +288,8 @@ pub unsafe extern "C" fn exec_agg_path_avgs_ok(st: *mut c_void, snap: *mut c_voi
 pub unsafe extern "C" fn exec_agg_use_postgres(st: *mut c_void) {
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: st,
-            ..SiftCoreBArgs::default()
-        };
-        cb_scan(SCAN_OP_USE_POSTGRES, &mut a)
+        // SAFETY: st is a live aggregation state.
+        unsafe { crate::abi::pg_leaves::c_try(|| sift_scan_pg_fallback(st)) }
     });
 }
 
@@ -440,12 +440,9 @@ pub unsafe extern "C" fn sift_agg_exec_detach_bypassed(ps: *mut c_void) {
     }
     // SAFETY: runs under `pg_rs_call`.
     pg_run_void(|| {
-        let mut a = SiftCoreBArgs {
-            p0: ps,
-            u0: 2,
-            ..SiftCoreBArgs::default()
-        };
-        cb_scan(SCAN_OP_ENTER_DETACH_SHUTDOWN, &mut a)
+        // SAFETY: ps is the bypassed subtree.
+        unsafe { sift_scan_pg_detach(ps) };
+        Ok(())
     });
 }
 

@@ -26,11 +26,8 @@ use crate::host::{
     sift_rs_gpu_vec_type,
 };
 use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
-use crate::shared::externs::{sift_tgv_gpu_op, sift_tgv_vx_op};
-use crate::shared::pg_host::{
-    CTgvIo, GPU_OP_FORMAT, GPU_OP_OWN_PTR, GPU_OP_PLAN_CALL, GPU_OP_TOPK_ORDER,
-    GPU_OP_TOPN_SPEC_INFO, VX_OP_EXPLAIN_META, VX_OP_LIST_NTH,
-};
+use crate::shared::externs::vector_leaf;
+use crate::shared::pg_host::{CTgvIo, VX_OP_EXPLAIN_META, VX_OP_LIST_NTH};
 use crate::shared::plan_expr_lower::CSiftAggInput;
 use crate::shared::plan_node_gpu::{CGpuRawGranule, CGpuTopkItem, CGpuVkTopk};
 use crate::try_status;
@@ -46,22 +43,46 @@ unsafe fn gpu_format(
     is_table: bool,
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut io = CTgvIo::default()
-        .ptrs((q.rel, (&raw mut q.sch)))
-        .flags(&[is_table]);
-    // SAFETY: queries store ops/schema/stats under `SIFT_HOST_TRY`.
-    let st = unsafe { sift_tgv_gpu_op(GPU_OP_FORMAT, &mut io, eb) };
+    let mut supported = false;
+    // SAFETY: q owns the schema and output fields.
+    let st = unsafe {
+        crate::shared::externs::sift_gpu_pg_format(
+            q.rel,
+            is_table,
+            (&raw mut q.sch).cast(),
+            &mut supported,
+            (&raw mut q.ops).cast(),
+            &mut q.live_rows,
+            eb,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let [_, supported, ..] = io.b;
-    if !supported {
-        return Ok(false);
+    Ok(supported)
+}
+
+unsafe fn granule_location(
+    plan: *const CSiftGpuPlan,
+    index: u32,
+    eb: *mut SiftErrBuf,
+) -> Result<(u64, u32), SiftStatus> {
+    let (mut pid, mut generation, mut group) = (0, 0, 0);
+    // SAFETY: index is bounded by the plan's granule count.
+    let st = unsafe {
+        crate::shared::externs::sift_gpu_pg_locate(
+            plan.cast_mut().cast(),
+            index.into(),
+            &mut pid,
+            &mut generation,
+            &mut group,
+            eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(st);
     }
-    let [_, _, operations, ..] = io.p;
-    q.ops = operations.cast_const();
-    q.live_rows = io.f[0];
-    Ok(true)
+    Ok((generation, group as u32))
 }
 
 unsafe fn covered_gens(
@@ -75,20 +96,8 @@ unsafe fn covered_gens(
     let gens = unsafe { pg_alloc_cx(cx, (ngran.max(1) as usize) * size_of::<u64>(), false, eb) }?
         .cast::<u64>();
     for i in 0..ngran {
-        let mut io = CTgvIo::default()
-            .integers(&[6])
-            .ptrs((plan.cast_mut(),))
-            .unsigned(&[u64::from(i)]);
-        // SAFETY: calls `plan->ops->locate`.
-        let st = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, eb) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        // SAFETY: `gens` covers `ngran` writable `u64`s.
-        unsafe {
-            let [_, _, generation, ..] = io.u;
-            *gens.add(i as usize) = generation
-        };
+        // SAFETY: The allocated array and plan both cover ngran entries.
+        unsafe { *gens.add(i as usize) = granule_location(plan, i, eb)?.0 };
     }
     // SAFETY: sorts and deduplicates `gens[..ngran]`.
     *n_out = unsafe { sift_rs_gpu_dedup_gens(gens, ngran) };
@@ -109,19 +118,11 @@ unsafe fn covered_rows(
     let ngran = unsafe { (*p).ngran };
     let mut raw = Vec::with_capacity(ngran as usize);
     for i in 0..ngran {
-        let mut io = CTgvIo::default()
-            .integers(&[6])
-            .ptrs((p,))
-            .unsigned(&[u64::from(i)]);
-        // SAFETY: calls `plan->ops->locate`.
-        let st = unsafe { sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, eb) };
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
-        let [_, _, generation, granule_id, ..] = io.u;
+        // SAFETY: i is below ngran.
+        let (gen_id, granule) = unsafe { granule_location(p, i, eb)? };
         raw.push(CGpuRawGranule {
-            gen_id: generation,
-            granule: granule_id as u32,
+            gen_id,
+            granule,
             // SAFETY: `retry` covers `ngran` entries.
             mask: unsafe { *retry.add(i as usize) },
         });
@@ -131,9 +132,9 @@ unsafe fn covered_rows(
     // SAFETY: builds owned `Vec<CpuGranule>` handle.
     let handle =
         unsafe { sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip) };
-    let mut own = CTgvIo::default().ptrs((cx, handle, sift_rs_gpu_drop_cpu_rows as *mut c_void));
+    let own = CTgvIo::default().ptrs((cx, handle, sift_rs_gpu_drop_cpu_rows as *mut c_void));
     // SAFETY: registers `sift_rs_own` callback on `cx`.
-    let ost = unsafe { sift_tgv_gpu_op(GPU_OP_OWN_PTR, &mut own, eb) };
+    let ost = unsafe { crate::shared::externs::sift_gpu_pg_own(own.p[0], own.p[1], own.p[2], eb) };
     if ost != SiftStatus::Ok {
         // SAFETY: drops handle on registration failure.
         unsafe { sift_rs_gpu_drop_cpu_rows(handle) };
@@ -230,7 +231,7 @@ unsafe fn agg_gpu_agg_inner(
             .ptrs((sp.filter,))
             .integers(&[i64::from(fc - 1)]);
         // SAFETY: fetches `list_nth(spec->filter, fclause - 1)`.
-        let nst = unsafe { sift_tgv_vx_op(VX_OP_LIST_NTH, &mut ni, eb) };
+        let nst = unsafe { vector_leaf(VX_OP_LIST_NTH, &mut ni, eb) };
         if nst != SiftStatus::Ok {
             return Err(nst);
         }
@@ -295,9 +296,18 @@ unsafe fn agg_gpu_agg_inner(
     for (i, item) in items.iter_mut().enumerate().take(ntk) {
         let it = sp.topk_item[i];
         let agg = it.pos - sp.nkeys;
-        let mut oio = CTgvIo::default().unsigned(&[u64::from(it.sortop), u64::from(it.collid)]);
-        // SAFETY: queries ordering op properties and `sift_collate_is_c`.
-        let ost = unsafe { sift_tgv_gpu_op(GPU_OP_TOPK_ORDER, &mut oio, eb) };
+        let (mut ordering_ok, mut collid_valid_c, mut strategy) = (false, false, 0);
+        // SAFETY: The catalog lookup fills the ordering properties.
+        let ost = unsafe {
+            crate::shared::externs::sift_gpu_pg_order(
+                it.sortop.into(),
+                it.collid.into(),
+                &mut ordering_ok,
+                &mut collid_valid_c,
+                &mut strategy,
+                eb,
+            )
+        };
         if ost != SiftStatus::Ok {
             return Err(ost);
         }
@@ -306,8 +316,6 @@ unsafe fn agg_gpu_agg_inner(
             && sift_agg_vexpr::vexpr_plan::agg_class_of(unsafe {
                 (*sp.key.add(it.pos as usize)).typid
             }) == SAGG_C_TEXT;
-        let [comparison_type, ..] = oio.i;
-        let [ordering_ok_value, valid_collation, ..] = oio.b;
         *item = CGpuTopkItem {
             pos: it.pos,
             agg_kind: if agg >= 0 && agg < sp.naggs {
@@ -316,9 +324,9 @@ unsafe fn agg_gpu_agg_inner(
                 0
             },
             key_is_text,
-            collid_valid_c: valid_collation,
-            ordering_ok: ordering_ok_value,
-            cmptype: comparison_type as c_int,
+            collid_valid_c,
+            ordering_ok,
+            cmptype: strategy as c_int,
             nulls_first: it.nulls_first,
         };
     }
@@ -387,22 +395,46 @@ pub unsafe fn sift_agg_gpu_agg(
     out
 }
 
-/// Direct C-ABI export of `sift_agg_gpu_topn_forced` (`src/agg/ffi.h`).
+#[derive(Default)]
+struct TopOrder {
+    keys: i64,
+    att: i64,
+    ties: bool,
+    desc: bool,
+    nulls: bool,
+    typid: u64,
+    rows: u64,
+}
+unsafe fn top_order(spec: *const c_void) -> TopOrder {
+    let mut order = TopOrder::default();
+    // SAFETY: spec points to a live top-N descriptor.
+    unsafe {
+        crate::shared::externs::sift_gpu_pg_topn(
+            spec.cast_mut(),
+            &mut order.keys,
+            &mut order.att,
+            &mut order.ties,
+            &mut order.desc,
+            &mut order.nulls,
+            &mut order.typid,
+            &mut order.rows,
+        )
+    };
+    order
+}
+
+/// Direct C-ABI export of `sift_agg_gpu_topn_forced` (`src/agg/gpu.h`).
 ///
 /// # Safety
 /// `spec` must be a valid `SiftAggTopNSpec *`.
 pub unsafe fn sift_agg_gpu_topn_forced(spec: *const c_void) -> bool {
-    let mut io = CTgvIo::default().ptrs((spec.cast_mut(),));
-    // SAFETY: reads `nkeys`, `with_ties`, `key[0].typid` from `SiftAggTopNSpec`.
-    let _ = unsafe { sift_tgv_gpu_op(GPU_OP_TOPN_SPEC_INFO, &mut io, ptr::null_mut()) };
-    let [key_count, ..] = io.i;
-    let [key_type, ..] = io.u;
-    let [with_ties_value, ..] = io.b;
+    // SAFETY: spec is valid for the duration of this call.
+    let order = unsafe { top_order(spec) };
     sift_rs_gpu_topn_forced(
         unsafe { sift_gpu_mode },
-        key_count as c_int,
-        with_ties_value,
-        key_type as u32,
+        order.keys as c_int,
+        order.ties,
+        order.typid as u32,
     )
 }
 
@@ -424,22 +456,15 @@ unsafe fn agg_gpu_topn_inner(
         ptr::write_bytes(gpu, 0, 1);
         &mut *gpu
     };
-    let mut si = CTgvIo::default().ptrs((spec.cast_mut(),));
-    // SAFETY: reads `SiftAggTopNSpec` fields.
-    let sst = unsafe { sift_tgv_gpu_op(GPU_OP_TOPN_SPEC_INFO, &mut si, eb) };
-    if sst != SiftStatus::Ok {
-        return Err(sst);
-    }
-    let [key_count, key_attribute, ..] = si.i;
-    let nkeys = key_count as c_int;
-    let [ties, descending, nulls_first, ..] = si.b;
-    let with_ties = ties;
-    let [key_type, row_count, ..] = si.u;
-    let key0_typid = key_type as u32;
-    let key0_attno = key_attribute as c_int;
-    let rows = row_count as u32;
-    let ord_desc = descending;
-    let ord_nf = nulls_first;
+    // SAFETY: spec is valid for the duration of this call.
+    let order = unsafe { top_order(spec) };
+    let nkeys = order.keys as c_int;
+    let with_ties = order.ties;
+    let key0_typid = order.typid as u32;
+    let key0_attno = order.att as c_int;
+    let rows = order.rows as u32;
+    let ord_desc = order.desc;
+    let ord_nf = order.nulls;
     if unsafe { sift_gpu_mode } == SIFT_GPU_OFF
         || !sift_rs_gpu_topn_shape(nkeys, with_ties, key0_typid)
     {
@@ -578,10 +603,10 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(gpu: *const CSiftAggGpu, es: *mut 
     // SAFETY: emits EXPLAIN lines inside `pg_rs_call` with zero live `Drop` locals.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut em = CTgvIo::default().ptrs((es,));
-            try_status!(sift_tgv_vx_op(VX_OP_EXPLAIN_META, &mut em, eb));
-            let [analyze_value, ..] = em.b;
-            let analyze = analyze_value;
+            let mut em = CTgvIo::default();
+            em.p[0] = es;
+            try_status!(vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb));
+            let analyze = em.b[0];
             try_status!(sift_rs_gpu_explain(
                 run,
                 analyze,
@@ -615,8 +640,10 @@ pub unsafe fn sift_agg_gpu_end(gpu: *mut CSiftAggGpu) {
     unsafe {
         let run = (*gpu).run;
         if !run.is_null() && !(*run).plan.is_null() {
-            let mut io = CTgvIo::default().integers(&[1]).ptrs(((*run).plan,));
-            let _ = sift_tgv_gpu_op(GPU_OP_PLAN_CALL, &mut io, ptr::null_mut());
+            let mut io = CTgvIo::default();
+            io.i[0] = 1; // free
+            io.p[0] = (*run).plan;
+            let _ = crate::shared::externs::sift_gpu_pg_free(io.p[0], ptr::null_mut());
             (*run).plan = ptr::null_mut();
         }
     }

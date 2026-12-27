@@ -12,6 +12,7 @@ use crate::plan::host::fields::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
 use sift_host::SiftError;
@@ -112,7 +113,7 @@ pub fn scan_of(mut p: *const c_void) -> Result<*const c_void, SiftError> {
 }
 
 pub fn native_scan(lateral: *const c_void) -> Result<*const c_void, SiftError> {
-    let subroot = ile_op_raw(37, &[ptr_u64(lateral), 22])?[2];
+    let subroot = fields::relation(ptr_u64(lateral))[2];
     let plist = u64_ptr::<c_void>(ile_op_raw(227, &[4, subroot, 0])?[1]);
     let mut best: *const c_void = ptr::null();
     let mut bcost = 0.0f64;

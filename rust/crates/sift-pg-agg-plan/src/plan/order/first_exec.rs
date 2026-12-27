@@ -167,7 +167,7 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
         let ores = ca_op(32, &mut oa);
         unsafe { sift_r3_mcxt_switch(old2) };
         ores?;
-        let _ = crate::plan::node::ca_call(30, 6, 2, ec, ptr::null_mut())?;
+        crate::plan::node::reset_expr(ec)?;
     }
 
     if st.keys.nsort > 0 {
@@ -196,7 +196,7 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
                 }
                 let _ = crate::plan::node::ca_call(32, 9, 3, st.sorted, group)?;
             }
-            let _ = crate::plan::node::ca_call(30, 6, 5, group, ptr::null_mut())?;
+            crate::plan::dim::keyed::drop_slot(group)?;
             // SAFETY: `st.first` is live.
             st.done = unsafe { *sift_agg_first_stats(st.first.cast()) };
             unsafe { sift_agg_first_free(st.first.cast()) };
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut c_void) -> *mut c_void {
             if !st.ran {
                 first_run(ss, &mut st)?;
             }
-            let _ = crate::plan::node::ca_call(30, 6, 0, slot, ptr::null_mut())?;
+            crate::plan::node::clear_slot(slot)?;
             if st.sorted.is_null() {
                 let old = unsafe { sift_r3_mcxt_switch(st.cx.cast::<HostMemCtx>()) };
                 let mut na = CoreAArgs::default();

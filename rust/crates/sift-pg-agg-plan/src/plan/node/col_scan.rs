@@ -9,78 +9,89 @@ use sift_agg_vexpr::col_scan_ops::{
     ColScanHost, col_scan_fetch_cost, col_scan_path_costs, col_scan_rel_eligible,
     is_index_opfamily_clause,
 };
-use sift_host::SiftError;
 
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::common::write_opt;
 
-const CSOP_IX_KEY_POS: u32 = 1;
-const CSOP_IX_OP_IN_OPF: u32 = 2;
-const CSOP_IX_HAS_EQ: u32 = 3;
-const CSOP_COMMUTATOR: u32 = 4;
-const CSOP_EXPR_REFS_REL: u32 = 5;
-const CSOP_ROWCMP_PARTS: u32 = 6;
-const CSOP_SCALAR_ARRAY: u32 = 7;
-
 unsafe extern "C" {
-    fn sift_col_scan_pg_cb(
-        op: u32,
-        a: u64,
-        b: u64,
-        c: u64,
-        out: *mut u64,
+    fn sift_col_position(ix: *const c_void, att: i16) -> i32;
+    fn sift_col_member(
+        ix: *const c_void,
+        k: usize,
+        oid: u32,
+        out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    fn sift_col_equality(
+        ix: *const c_void,
+        k: usize,
+        oid: u32,
+        out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_col_commute(oid: u32, out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_col_references(
+        root: *mut c_void,
+        expr: *mut c_void,
+        relid: u32,
+        out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    fn sift_col_row_args(rc: *const c_void, ops: *mut u64) -> u64;
+    fn sift_col_array_args(sa: *const c_void, use_or: *mut bool, oid: *mut u32) -> u64;
 }
-
 struct ColScanBridge(PgAstBridge);
-
-impl ColScanBridge {
-    #[inline]
-    fn ccall(&mut self, op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
-        let mut out = [0u64; 4];
-        host_try(|eb| {
-            // SAFETY: `sift_col_scan_pg_cb` wraps PG ops in `SIFT_HOST_TRY` and writes <= 4 words.
-            unsafe { sift_col_scan_pg_cb(op, a, b, c, out.as_mut_ptr(), eb) }
-        })?;
-        Ok(out)
-    }
-}
-
 impl_pg_ast_host_forward!(ColScanBridge);
 
 impl ColScanHost for ColScanBridge {
     fn ix_key_pos(&mut self, ix: PgPtr, attno: i16) -> Result<Option<usize>, Self::Err> {
-        let v = self.ccall(CSOP_IX_KEY_POS, ix, attno as i64 as u64, 0)?[0] as i64;
+        // SAFETY: The planner owns this live index.
+        let v = unsafe { sift_col_position(ix as _, attno) };
         Ok((v >= 0).then_some(v as usize))
     }
 
     fn ix_op_in_opfamily(&mut self, ix: PgPtr, k: usize, opno: u32) -> Result<bool, Self::Err> {
-        Ok(self.ccall(CSOP_IX_OP_IN_OPF, ix, k as u64, u64::from(opno))?[0] != 0)
+        let mut out = false;
+        // SAFETY: Planner inputs remain live through the guarded lookup.
+        host_try(|eb| unsafe { sift_col_member(ix as _, k, opno, &mut out, eb) })?;
+        Ok(out)
     }
 
     fn ix_has_eq_member(&mut self, ix: PgPtr, k: usize, typid: u32) -> Result<bool, Self::Err> {
-        Ok(self.ccall(CSOP_IX_HAS_EQ, ix, k as u64, u64::from(typid))?[0] != 0)
+        let mut out = false;
+        // SAFETY: Planner inputs remain live through the guarded lookup.
+        host_try(|eb| unsafe { sift_col_equality(ix as _, k, typid, &mut out, eb) })?;
+        Ok(out)
     }
 
     fn commutator(&mut self, opno: u32) -> Result<u32, Self::Err> {
-        Ok(self.ccall(CSOP_COMMUTATOR, u64::from(opno), 0, 0)?[0] as u32)
+        let mut out = 0;
+        // SAFETY: Planner inputs remain live through the guarded lookup.
+        host_try(|eb| unsafe { sift_col_commute(opno, &mut out, eb) })?;
+        Ok(out)
     }
 
     fn expr_refs_rel(&mut self, root: PgPtr, expr: PgPtr, relid: u32) -> Result<bool, Self::Err> {
-        Ok(self.ccall(CSOP_EXPR_REFS_REL, root, expr, u64::from(relid))?[0] != 0)
+        let mut out = false;
+        // SAFETY: Planner inputs remain live through the guarded lookup.
+        host_try(|eb| unsafe { sift_col_references(root as _, expr as _, relid, &mut out, eb) })?;
+        Ok(out)
     }
 
     fn rowcompare_parts(&mut self, rc: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
-        let o = self.ccall(CSOP_ROWCMP_PARTS, rc, 0, 0)?;
-        Ok((o[0], o[1]))
+        let mut ops = 0;
+        // SAFETY: The planner owns the row expression.
+        let args = unsafe { sift_col_row_args(rc as _, &mut ops) };
+        Ok((args, ops))
     }
 
     fn scalar_array_info(&mut self, sa: PgPtr) -> Result<(bool, u32, PgPtr), Self::Err> {
-        let o = self.ccall(CSOP_SCALAR_ARRAY, sa, 0, 0)?;
-        Ok((o[0] != 0, o[1] as u32, o[2]))
+        let (mut use_or, mut oid) = (false, 0);
+        // SAFETY: The planner owns the scalar array expression.
+        let args = unsafe { sift_col_array_args(sa as _, &mut use_or, &mut oid) };
+        Ok((use_or, oid, args))
     }
 }
 

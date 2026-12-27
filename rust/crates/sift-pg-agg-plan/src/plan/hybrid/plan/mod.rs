@@ -25,7 +25,7 @@ use sift_planner::hybrid_scan::{
 };
 
 use crate::guard::opt_slice;
-use crate::hooks::{pg_op, pg_slice};
+use crate::hooks::{pg_node_list, pg_op};
 use crate::plan::s1::host::{S1Io, pg_list_op, pg_make_const, s1_ast, s1_ast_6, s1_bms, s1_exec_6};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
@@ -58,7 +58,7 @@ fn ptrs_to_pg_list(s: &[HybPtr]) -> Result<u64, SiftError> {
         return Ok(0);
     }
     let vals: Vec<u64> = s.iter().map(|p| p.0).collect();
-    pg_slice(1, 0, 0, 0, &vals, &[])
+    pg_node_list(&vals, false)
 }
 
 fn ints_to_pg_list(s: &[i32]) -> Result<u64, SiftError> {
@@ -83,7 +83,7 @@ fn f64s_to_pg_list(s: &[f64]) -> Result<u64, SiftError> {
             false,
         )?);
     }
-    pg_slice(1, 0, 0, 0, &vals, &[])
+    pg_node_list(&vals, false)
 }
 
 fn initplan_info(root: u64, param: u64) -> Result<(bool, i64, f64), SiftError> {
@@ -249,7 +249,7 @@ impl S1HybPlanHost {
         let nsets = (io.out[2] >> 32) as i32;
         let strategy = hybrid_par_choose_strategy(count_distinct, nkeys, nsets, groups, fio.out[1]);
         let par_cost = hybrid_par_total_cost(io.f[0], cost, fio.f[0], io.f[1], io.f[2], groups);
-        let pack = pg_slice(1, 0, 0, 0, &[priv_base, exprs, atlist, having], &[])?;
+        let pack = pg_node_list(&[priv_base, exprs, atlist, having], false)?;
         let packed = (nworkers as u16 as u64) | ((strategy as u64) << 16) | ((ngroup as u64) << 32);
         let mut eio = S1Io {
             a: [self.root, self.rel, self.out, self.scratch, pack, packed],

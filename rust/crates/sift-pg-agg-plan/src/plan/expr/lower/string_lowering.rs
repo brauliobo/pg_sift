@@ -22,7 +22,7 @@ use crate::hooks::{sift_vexpr_compile, sift_vexpr_value_type};
 use crate::plan::expr::vector_runtime::CSiftVexprPat;
 use sift_pg_agg_abi::core_filter_eval::{CSiftInSet, CSiftPredValue};
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, CSiftVexprProg};
-use sift_pg_agg_abi::externs::sift_tgv_vx_op;
+use sift_pg_agg_abi::externs::vector_leaf;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
 use sift_pg_agg_abi::pg_host::{
     CTgvIo, VX_OP_ARRAY_UNPACK, VX_OP_COLL_INFO, VX_OP_EXT_NODE_INFO, VX_OP_EXT_PAT_TEXT,
@@ -57,8 +57,8 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 #[inline]
 fn pg_vx_op(op: u32, io: &mut CTgvIo) -> Result<(), SiftError> {
     host_try(|eb| {
-        // SAFETY: `sift_tgv_vx_op` wraps all PG calls in `SIFT_HOST_TRY`.
-        unsafe { sift_tgv_vx_op(op, io, eb) }
+        // SAFETY: `vector_leaf` wraps all PG calls in `SIFT_HOST_TRY`.
+        unsafe { vector_leaf(op, io, eb) }
     })
 }
 

@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
             let _ = super::ca_call_b(35, 7, 6, ss, slot, false, true)?;
             rm = super::ca_call(35, 9, 1, ss, ptr::null_mut())?;
         }
-        let _ = super::ca_call(30, 6, 0, slot, ptr::null_mut())?;
+        crate::plan::node::clear_slot(slot)?;
         let (_, _, ptm) = super::exec_slot_meta(ss, n0.p[2], slot, n0.p[4])?;
         unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
         let got = if !rm.p[3].is_null() {
@@ -123,8 +123,8 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
         if !got {
             return Ok(ptr::null_mut());
         }
-        let sv = super::ca_call(30, 6, 1, slot, ptr::null_mut())?;
-        Ok(sv.p[1])
+        // SAFETY: The scan has populated every attribute in the virtual slot.
+        Ok(unsafe { crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot) })
     })
 }
 

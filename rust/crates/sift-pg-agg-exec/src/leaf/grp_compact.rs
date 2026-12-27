@@ -47,7 +47,6 @@ use crate::leaf::dist_rows::sift_r3_dist_row_to_dist_pg;
 use crate::leaf::first_cells::{group_row_takes_c, sift_r3_agg_set_ext};
 use crate::leaf::grp_rec_out::{int_datum, text_datum};
 use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
-use crate::leaf::{LQ_CHECK_INTERRUPTS, leaf_q};
 
 use crate::consts::AGG_KEYS_ALL;
 
@@ -176,7 +175,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
             }
             n = n.wrapping_add(1);
             if (n & 31) == 0 {
-                leaf_q(LQ_CHECK_INTERRUPTS, ptr::null(), ptr::null(), 0);
+                crate::abi::pg_leaves::check_interrupts()?;
                 if (*to).nk > 0
                     && ht_bytes(&(*to).ht) + ((*g).tx.cap - (*g).tx.cap.min(arena_mark)) > limit
                 {
@@ -250,7 +249,9 @@ pub(crate) unsafe fn group_sets_settle_rs(
                         if target == fine {
                             continue;
                         }
-                        leaf_q(LQ_CHECK_INTERRUPTS, ptr::null(), ptr::null(), 0);
+                        crate::guard::host_try(|err| {
+                            crate::c_host::sift_host_check_interrupts(err)
+                        })?;
                         sets_fold_into_rs(g, fine, ht.cast(), target, limit)?;
                         if (*g).own_recs {
                             sets_fold_spill_rs(g, target)?;

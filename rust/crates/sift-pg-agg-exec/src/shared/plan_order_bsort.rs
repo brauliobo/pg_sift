@@ -96,6 +96,18 @@ pub struct BsRandPos {
 }
 
 #[repr(C)]
+#[derive(Debug, Default)]
+pub struct BsFirstKey {
+    pub i32_key: bool,
+    pub i64_key: bool,
+    pub unsigned_key: bool,
+    pub reverse: bool,
+    pub nulls_first: bool,
+    pub abbreviated: bool,
+    pub single: bool,
+}
+
+#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftBlockSort {
     pub cx: *mut c_void,
@@ -139,4 +151,5 @@ pub struct CSiftBlockSort {
 
     pub out_buf: *mut u8,
     pub out_cap: u32,
+    pub first_key: BsFirstKey,
 }

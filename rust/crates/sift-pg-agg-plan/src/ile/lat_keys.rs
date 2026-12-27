@@ -7,6 +7,7 @@ use crate::plan::host::fields::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_agg_vexpr::lateral_keys_ops::{
@@ -486,7 +487,7 @@ fn keys_rte(
 ) -> Result<*mut c_void, SiftError> {
     let rti = ile_op_raw(204, &[ptr_u64(rel)])?[0];
     let rte = copy_object(ile_op_ptr(207, &[ptr_u64(root), rti])?)?;
-    let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+    let rw = fields::rte(ptr_u64(rte));
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
         if (rw[2] & 2) != 0 {
@@ -500,7 +501,7 @@ fn keys_rte(
         if sub.is_null() || (rw[2] & 1) != 0 || is_lat {
             return Ok(ptr::null_mut());
         }
-        let qfl = ile_op_raw(37, &[ptr_u64(sub), 17])?[7];
+        let qfl = fields::query(ptr_u64(sub))[7];
         if (qfl & 2) != 0
             || (qfl & 8) != 0
             || pg_op(8, ptr_u64(sub), 0, 0)? != 0
@@ -517,10 +518,10 @@ fn keys_rte(
         return Ok(ptr::null_mut());
     }
     if rw[3] != 0 {
-        let rparse = ile_op_raw(37, &[ptr_u64(root), 18])?[1];
-        let rperms = u64_ptr::<c_void>(ile_op_raw(37, &[rparse, 17])?[2]);
+        let rparse = fields::planner(ptr_u64(root))[1];
+        let rperms = u64_ptr::<c_void>(fields::query(rparse)[2]);
         let perm = copy_object(list_nth(rperms, (rw[3] as i32) - 1)?)?;
-        let mut qperms = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[2]);
+        let mut qperms = u64_ptr::<c_void>(fields::query(ptr_u64(q))[2]);
         qperms = list_append(qperms, perm)?;
         fd_set(q, FD_QUERY_RTEPERMINFOS, ptr_u64(qperms));
         fd_set(
@@ -716,7 +717,7 @@ pub fn keys_order_apply(
         if sgc.is_null() {
             break;
         }
-        let sortop = ile_op_raw(37, &[ptr_u64(sgc), 8])?[0] as u32;
+        let sortop = fields::sort_group(ptr_u64(sgc))[0] as u32;
         let pt = pg_op(10, ptr_u64(probe), 0, 1)?;
         let lt_op = ile_op(
             123,

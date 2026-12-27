@@ -8,6 +8,7 @@ use crate::ile::pg_leaf::{remap_var, reset_subquery};
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
@@ -46,7 +47,7 @@ pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 pub fn exists_subplan_impl(clause: *const c_void) -> Result<*const c_void, SiftError> {
     if !clause.is_null()
         && node_tag(clause)? == TAG_SUBPLAN
-        && ile_op_raw(37, &[ptr_u64(clause), 13])?[1] as u32 == EXISTS_SUBLINK
+        && fields::subplan(ptr_u64(clause))[1] as u32 == EXISTS_SUBLINK
     {
         Ok(clause)
     } else {
@@ -64,7 +65,7 @@ pub fn subst_subplan(
     if node.is_null() {
         return Ok(ptr::null_mut());
     }
-    let spw = ile_op_raw(37, &[ptr_u64(sp), 13])?;
+    let spw = fields::subplan(ptr_u64(sp));
     let par_param = u64_ptr::<c_void>(spw[5]);
     let sp_args = u64_ptr::<c_void>(spw[6]);
     tree_mutate(node, false, 0, |n| {
@@ -159,7 +160,7 @@ impl IleExHost {
         sub_rte: *const c_void,
         sub_rel: *const c_void,
     ) -> Result<*mut c_void, SiftError> {
-        let rw = ile_op_raw(37, &[ptr_u64(sub_rte), 16])?;
+        let rw = fields::rte(ptr_u64(sub_rte));
         let mut rte_kind = u64::from(RTE_RESULT);
         let mut lat_relids: *mut c_void = ptr::null_mut();
         let mut rte = ptr::null_mut();
@@ -225,7 +226,7 @@ impl ExistsPlanHost for IleExHost {
         let any_other_preserves = is_td
             && (0..nm).any(|d| ex_star_preserves_dim(s.dim[d].mode as i32) && Some(d) != cd_idx);
         let (sp_ht, sp_te, args_match, plan_id) = if !self.sp.is_null() {
-            let sw = ile_op_raw(37, &[ptr_u64(self.sp), 13])?;
+            let sw = fields::subplan(ptr_u64(self.sp));
             (
                 sw[3] != 0,
                 sw[4] != 0,
@@ -272,10 +273,10 @@ impl ExistsPlanHost for IleExHost {
     }
 
     fn sub_meta(&mut self, plan_id: i32) -> Result<ExSubMeta, SiftError> {
-        let glob = ile_op_raw(37, &[ptr_u64(self.root), 18])?[2];
-        let subroots = u64_ptr::<c_void>(ile_op(37, &[glob, 19])?);
+        let glob = fields::planner(ptr_u64(self.root))[2];
+        let subroots = u64_ptr::<c_void>(fields::global(glob)[0]);
         self.sub = list_nth(subroots, plan_id - 1)?;
-        let srw = ile_op_raw(37, &[ptr_u64(self.sub), 18])?;
+        let srw = fields::planner(ptr_u64(self.sub));
         let sr2 = ile_op_raw(45, &[11, ptr_u64(self.sub)])?;
         let q = srw[1];
         let qfl = pg_op(21, q, 0, 9)?;
@@ -311,7 +312,7 @@ impl ExistsPlanHost for IleExHost {
                         // SAFETY: `r < simple_rel_array_size`.
                         let rr = unsafe { *arr.add(r as usize) };
                         if !rr.is_null()
-                            && ile_op_raw(37, &[ptr_u64(rr), 22])?[3] == u64::from(RTE_RELATION)
+                            && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
                         {
                             hp = true;
                         }
@@ -334,7 +335,7 @@ impl ExistsPlanHost for IleExHost {
             let kind = if rel.is_null() {
                 0
             } else {
-                let rm = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+                let rm = fields::relation(ptr_u64(rel));
                 let lrel = ile_op_raw(225, &[0, ptr_u64(rel)])?[5];
                 if rm[0] != RELOPT_BASEREL {
                     0
@@ -366,7 +367,7 @@ impl ExistsPlanHost for IleExHost {
             let rhs_plain = if rhs_sing && (rhs_rti as usize) < arr_sz {
                 // SAFETY: `rhs_rti < simple_rel_array_size`.
                 let rr = unsafe { *arr.add(rhs_rti as usize) };
-                !rr.is_null() && ile_op_raw(37, &[ptr_u64(rr), 22])?[3] == u64::from(RTE_RELATION)
+                !rr.is_null() && fields::relation(ptr_u64(rr))[3] == u64::from(RTE_RELATION)
             } else {
                 false
             };
@@ -393,7 +394,7 @@ impl ExistsPlanHost for IleExHost {
         elem_id: u32,
         lat_ids: &[u32],
     ) -> Result<bool, SiftError> {
-        let srw = ile_op_raw(37, &[ptr_u64(self.sub), 18])?;
+        let srw = fields::planner(ptr_u64(self.sub));
         let arr = u64_ptr::<*mut c_void>(srw[6]);
         let arr_sz = srw[7] as usize;
         // SAFETY: `elem_id < arr_sz`.
@@ -469,7 +470,7 @@ impl ExistsPlanHost for IleExHost {
     }
 
     fn elem_base_quals(&mut self, is_td: bool, elem_id: u32) -> Result<bool, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[ptr_u64(self.sub), 18])?[6]);
+        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
         // SAFETY: `elem_id` is valid.
         let el = unsafe { *arr.add(elem_id as usize) };
         let eout = if is_td {
@@ -505,7 +506,7 @@ impl ExistsPlanHost for IleExHost {
         plain_ids: &[u32],
         left_flags: &[bool],
     ) -> Result<Vec<ExClauseMeta>, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[ptr_u64(self.sub), 18])?[6]);
+        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
         // SAFETY: `rel_id` is valid.
         let rel = unsafe { *arr.add(rel_id as usize) };
         let ji = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[7]);
@@ -554,7 +555,7 @@ impl ExistsPlanHost for IleExHost {
         rel_id: u32,
         is_left: bool,
     ) -> Result<ExRelClauses, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[ptr_u64(self.sub), 18])?[6]);
+        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
         // SAFETY: `rel_id` is valid.
         let rel = unsafe { *arr.add(rel_id as usize) };
         let rw = ile_op_raw(204, &[ptr_u64(rel)])?;
@@ -623,7 +624,7 @@ impl ExistsPlanHost for IleExHost {
         on_ris: &[ExPtr],
         base_ris: &[ExPtr],
     ) -> Result<u8, SiftError> {
-        let arr = u64_ptr::<*mut c_void>(ile_op_raw(37, &[ptr_u64(self.sub), 18])?[6]);
+        let arr = u64_ptr::<*mut c_void>(fields::planner(ptr_u64(self.sub))[6]);
         // SAFETY: `rel_id` is valid.
         let rel = unsafe { *arr.add(rel_id as usize) };
         let relid = self.map[rel_id as usize];
@@ -675,7 +676,7 @@ impl ExistsPlanHost for IleExHost {
             }
             return Ok(0);
         }
-        let subroot = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rel), 22])?[2]);
+        let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
         if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
             return Ok(3);
         }
@@ -696,7 +697,7 @@ impl ExistsPlanHost for IleExHost {
         }
         // SAFETY: `self.sh` is valid and `at < 16`.
         let jd = unsafe { &(*self.sh).dim[at as usize] };
-        let jd_sr = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(jd.rel), 22])?[2]);
+        let jd_sr = u64_ptr::<c_void>(fields::relation(ptr_u64(jd.rel))[2]);
         if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
             return Ok(5);
         }
@@ -846,7 +847,7 @@ impl ExistsPlanHost for IleExHost {
                 ptr::null_mut()
             };
             let rw = if sing {
-                ile_op_raw(37, &[ptr_u64(rte), 16])?
+                fields::rte(ptr_u64(rte))
             } else {
                 [0; 8]
             };

@@ -13,6 +13,7 @@ use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_agg_vexpr::lateral_memo_ops::SIFT_DEFERRED_LOC_BASE;
+use sift_pg_agg_exec::shared::fields;
 
 use sift_abi::pg::INT8OID;
 use sift_agg_vexpr::ast_host::PgPtr;
@@ -213,7 +214,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     for idx in 0..n {
         let i = idx + 1;
         let rte = list_nth(rtable, idx as i32)?;
-        let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
+        let rw = fields::rte(ptr_u64(rte));
         let is_lat = ((pg_op(22, ptr_u64(rte), 0, 1)? >> 19) & 1) != 0;
         if is_lat && rw[0] == RTE_FUNCTION {
             lat_set = ile_op_ptr(40, &[ptr_u64(lat_set), 2, i as u64])?;
@@ -232,7 +233,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     if sub_rtes.is_null() || lat_rtes.is_null() {
         return Ok(false);
     }
-    let kperms = ile_op_raw(37, &[ptr_u64(keys), 17])?[2];
+    let kperms = fields::query(ptr_u64(keys))[2];
     let sub = ile_op_ptr(
         227,
         &[14, ptr_u64(sub_rtes), kperms, ptr_u64(sub_from), 0, 0],
@@ -342,11 +343,12 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
     };
     for i in 0..list_len(lat_rtes)? {
         let rte = list_nth(lat_rtes, i)?;
-        let fns = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rte), 16])?[4]);
+        let fns = u64_ptr::<c_void>(fields::rte(ptr_u64(rte))[4]);
         let nfns = mutate_outer(fns)?;
         fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(nfns));
         for j in 0..list_len(nfns)? {
-            let fe = ile_op_ptr(37, &[ptr_u64(list_nth(nfns, j)?), 15])?;
+            let fe =
+                fields::range_function(ptr_u64(list_nth(nfns, j)?))[0] as *mut core::ffi::c_void;
             if node_tag(fe)? == TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
@@ -383,7 +385,7 @@ impl_pg_ast_host_forward!(IleMemoBridge);
 
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
-        let glob = ile_op_raw(37, &[root, 18])?[2];
+        let glob = fields::planner(root)[2];
         let cxt = ile_op(227, &[31, glob])?;
         Ok((glob, cxt))
     }
@@ -400,7 +402,7 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(())
     }
     fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(ile_op_raw(37, &[root, 18])?[0])
+        Ok(fields::planner(root)[0])
     }
     fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         ile_op_bool(40, &[a, 3, b])
@@ -436,7 +438,8 @@ impl LateralMemoHost for IleMemoBridge {
     }
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {
         for i in 0..list_len(u64_ptr(functions))? {
-            let fe = ile_op_ptr(37, &[ptr_u64(list_nth(u64_ptr(functions), i)?), 15])?;
+            let fe = fields::range_function(ptr_u64(list_nth(u64_ptr(functions), i)?))[0]
+                as *mut core::ffi::c_void;
             if node_tag(fe)? == super::pg_leaf::TAG_FUNCEXPR
                 && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
@@ -488,7 +491,7 @@ impl LateralMemoHost for IleMemoBridge {
             return Ok(false);
         }
         let krte = list_nth(rt, 0)?;
-        let rw = ile_op_raw(37, &[ptr_u64(krte), 16])?;
+        let rw = fields::rte(ptr_u64(krte));
         if rw[0] == u64::from(RTE_SUBQUERY) {
             let sub = u64_ptr::<c_void>(pg_op(22, ptr_u64(krte), 0, 3)?);
             return fence_deferred_keys(sub);

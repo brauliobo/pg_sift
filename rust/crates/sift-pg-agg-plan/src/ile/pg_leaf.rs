@@ -16,7 +16,7 @@ pub type IleMutCb = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 
-pub use sift_pg_agg_exec::shared::externs::sift_ile_pg_op;
+pub use sift_pg_agg_exec::shared::externs::planner_leaf;
 
 unsafe extern "C" {
     fn sift_ile_tree_mutate(
@@ -30,7 +30,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-/// Raw fallible `sift_ile_pg_op` call forwarding directly into a caller-supplied `SiftErrBuf`.
+/// Raw fallible `planner_leaf` call forwarding directly into a caller-supplied `SiftErrBuf`.
 ///
 /// # Safety
 /// `err` must be a valid writable `SiftErrBuf`.
@@ -41,11 +41,11 @@ pub unsafe fn ile_op_raw_err(
     out: &mut [u64; 8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `sift_ile_pg_op` runs under `SIFT_HOST_TRY`, reads `inp[..10]`, writes `out[..8]`.
-    unsafe { sift_ile_pg_op(op, inp.as_ptr(), out.as_mut_ptr(), err) }
+    // SAFETY: `planner_leaf` runs under `SIFT_HOST_TRY`, reads `inp[..10]`, writes `out[..8]`.
+    unsafe { planner_leaf(op, inp, out.as_mut_ptr(), err) }
 }
 
-/// Calls `sift_ile_pg_op` with up to 10 `u64` inputs and returns 8 `u64` outputs.
+/// Calls `planner_leaf` with up to 10 `u64` inputs and returns 8 `u64` outputs.
 #[inline]
 pub fn ile_op_raw(op: u32, inp: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut ibuf = [0u64; 10];
@@ -53,8 +53,8 @@ pub fn ile_op_raw(op: u32, inp: &[u64]) -> Result<[u64; 8], SiftError> {
     ibuf[..n].copy_from_slice(&inp[..n]);
     let mut out = [0u64; 8];
     host_try(|eb| {
-        // SAFETY: `sift_ile_pg_op` runs under `SIFT_HOST_TRY`, reads `ibuf[..10]`, writes `out[..8]`.
-        unsafe { sift_ile_pg_op(op, ibuf.as_ptr(), out.as_mut_ptr(), eb) }
+        // SAFETY: `planner_leaf` runs under `SIFT_HOST_TRY`, reads `ibuf[..10]`, writes `out[..8]`.
+        unsafe { planner_leaf(op, &ibuf, out.as_mut_ptr(), eb) }
     })?;
     Ok(out)
 }

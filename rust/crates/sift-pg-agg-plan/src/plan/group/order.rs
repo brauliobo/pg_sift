@@ -3,7 +3,7 @@
 //!
 //! All group-sort orchestration, sweep eligibility, sort-key attno wiring, and
 //! EXPLAIN formatting run in Rust; irreducible PG TupleDesc/ExprState/SysCache
-//! calls go through `sift_tgv_vx_op` (`SIFT_HOST_TRY`).
+//! calls go through `vector_leaf` (`SIFT_HOST_TRY`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -26,7 +26,7 @@ use crate::plan::order::bsort::{
 use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use sift_pg_agg_abi::acc_sweep::CSiftAggSweepLead;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_TOPK_ITEMS};
-use sift_pg_agg_abi::externs::{sift_tgv_order_op, sift_tgv_vx_op};
+use sift_pg_agg_abi::externs::{sift_apc_rank_cxt_new, vector_leaf};
 use sift_pg_agg_abi::pg_host::{
     CTgvIo, VX_OP_EXPLAIN_META, VX_OP_GROUP_ORDER_END, VX_OP_GROUP_ORDER_INIT,
     VX_OP_GROUP_ORDER_NEXT_SLOT, VX_OP_GROUP_ORDER_SPREAD, VX_OP_GROUP_ORDER_STEP,
@@ -70,7 +70,7 @@ unsafe fn expr_of(
     io.p[0] = spec.ord_expr;
     io.i[0] = idx as i64;
     // SAFETY: `VX_OP_LIST_NTH` reads element `idx` from `spec.ord_expr`.
-    let st = unsafe { sift_tgv_vx_op(VX_OP_LIST_NTH, &mut io, eb) };
+    let st = unsafe { vector_leaf(VX_OP_LIST_NTH, &mut io, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -138,15 +138,17 @@ unsafe fn sort_groups(
 ) -> SiftStatus {
     // SAFETY: begins block sort in `o.cx`.
     st_try!(unsafe { sort_begin(o, eb) });
-    // Create per-group scratch context via `ORD_RANK_CXT_NEW`.
-    let mut cx_io = CTgvIo::default();
-    cx_io.p[0] = o.cx.cast();
-    cx_io.p[1] = c"sift agg group order row".as_ptr().cast_mut().cast();
-    // SAFETY: `ORD_RANK_CXT_NEW` creates an AllocSet context under `SIFT_HOST_TRY`.
+    let mut context = core::ptr::null_mut();
+    // SAFETY: `sift_apc_rank_cxt_new` creates an AllocSet context under `SIFT_HOST_TRY`.
     st_try!(unsafe {
-        sift_tgv_order_op(sift_pg_agg_abi::pg_host::ORD_RANK_CXT_NEW, &mut cx_io, eb)
+        sift_apc_rank_cxt_new(
+            o.cx.cast(),
+            c"sift agg group order row".as_ptr(),
+            &mut context,
+            eb,
+        )
     });
-    let row_cx = cx_io.p[1];
+    let row_cx = context;
     // SAFETY: `o.spec` is valid.
     let nord = unsafe { (*o.spec).nord };
     let mut st;
@@ -163,7 +165,7 @@ unsafe fn sort_groups(
         io.u[0] = next.map_or(0, |f| f as usize as u64);
         io.b[0] = is_band;
         // SAFETY: evaluates next group + order expressions into `o.in_slot` inside `SIFT_HOST_TRY`.
-        st = unsafe { sift_tgv_vx_op(VX_OP_GROUP_ORDER_STEP, &mut io, eb) };
+        st = unsafe { vector_leaf(VX_OP_GROUP_ORDER_STEP, &mut io, eb) };
         if st != SiftStatus::Ok || !io.b[1] {
             break;
         }
@@ -222,7 +224,7 @@ pub unsafe extern "C" fn sift_agg_order_run(
             io.p[1] = spec.cast_mut().cast();
             io.p[2] = slot;
             io.p[3] = order.expr.as_mut_ptr().cast();
-            st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_INIT, &mut io, eb));
+            st_try!(vector_leaf(VX_OP_GROUP_ORDER_INIT, &mut io, eb));
             order.desc = io.p[4];
             order.in_slot = io.p[5];
             order.out_slot = io.u[0] as usize as *mut c_void;
@@ -270,7 +272,7 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
                 let mut sw = CTgvIo::default();
                 sw.i[0] = 1; // sweep_next
                 sw.p[0] = ord.sweep;
-                st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_SWEEP, &mut sw, eb));
+                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut sw, eb));
                 let g = sw.p[1];
                 if g.is_null() {
                     got = false;
@@ -285,7 +287,7 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
                 done.i[0] = 2; // sweep_done + spills
                 done.p[0] = ord.sweep;
                 done.p[1] = g;
-                st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_SWEEP, &mut done, eb));
+                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut done, eb));
                 ord.batches += 1;
                 ord.spills = done.u[0];
             }
@@ -293,7 +295,7 @@ pub unsafe extern "C" fn sift_agg_order_next(o: *mut SiftAggOrder, slot: *mut c_
             cp.p[0] = ord.out_slot;
             cp.p[1] = slot;
             cp.i[0] = i64::from(ord.natts);
-            st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_NEXT_SLOT, &mut cp, eb));
+            st_try!(vector_leaf(VX_OP_GROUP_ORDER_NEXT_SLOT, &mut cp, eb));
             got = true;
             SiftStatus::Ok
         });
@@ -322,7 +324,7 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
             io.p[1] = ord.in_slot;
             io.p[2] = ord.out_slot;
             io.p[3] = ord.econtext;
-            sift_tgv_vx_op(VX_OP_GROUP_ORDER_END, &mut io, eb)
+            vector_leaf(VX_OP_GROUP_ORDER_END, &mut io, eb)
         });
     }
 }
@@ -353,7 +355,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             let mut meta = CTgvIo::default();
             meta.i[0] = 0; // query src->index != NULL and get_hash_memory_limit()
             meta.p[0] = src.cast_mut();
-            st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_SWEEP, &mut meta, eb));
+            st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut meta, eb));
             let has_index = meta.b[0];
             let hash_limit = meta.f[0];
             if !group_order_sweep_eligible(
@@ -381,7 +383,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 let mut sp_io = CTgvIo::default();
                 sp_io.p[0] = src.cast_mut();
                 sp_io.i[0] = i64::from(lead.attno);
-                st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_SPREAD, &mut sp_io, eb));
+                st_try!(vector_leaf(VX_OP_GROUP_ORDER_SPREAD, &mut sp_io, eb));
                 lead.value_rows = sp_io.f[0];
                 if sp_io.b[0] && !group_order_column_spread_ok(sp_io.f[1] as f32, sp_io.u[0] as f64)
                 {
@@ -398,7 +400,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             beg.p[3] = stats;
             beg.p[4] = desc;
             beg.p[5] = (&raw mut lead).cast();
-            st_try!(sift_tgv_vx_op(VX_OP_GROUP_ORDER_SWEEP, &mut beg, eb));
+            st_try!(vector_leaf(VX_OP_GROUP_ORDER_SWEEP, &mut beg, eb));
             out = beg.p[0];
             SiftStatus::Ok
         });
@@ -419,7 +421,7 @@ unsafe fn explain_groups_inner(
     let mut em = CTgvIo::default();
     em.p[0] = es;
     // SAFETY: queries `es->analyze` and `es->format`.
-    st_try!(unsafe { sift_tgv_vx_op(VX_OP_EXPLAIN_META, &mut em, eb) });
+    st_try!(unsafe { vector_leaf(VX_OP_EXPLAIN_META, &mut em, eb) });
     if !em.b[0] {
         return SiftStatus::Ok;
     }

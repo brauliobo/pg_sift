@@ -5,6 +5,7 @@ use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::shared::fields;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 
 use sift_host::SiftError;
@@ -102,7 +103,7 @@ pub fn base_rel_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let rw = ile_op_raw(37, &[ptr_u64(rel), 22])?;
+    let rw = fields::relation(ptr_u64(rel));
     let r2 = ile_op_raw(225, &[0, ptr_u64(rel)])?;
     if rw[0] != 0
         || rw[1] != 0

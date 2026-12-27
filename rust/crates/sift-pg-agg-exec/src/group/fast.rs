@@ -19,7 +19,7 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, PG_MAX_AL
 use crate::abi::vec::{CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW};
 use crate::c_host::sift_host_free;
 use crate::group::cmp::CSiftPackSpec;
-use crate::hash::table::{InsertKey, ht_probe_insert, reserve_batch, upsert_lenpfx_lazy};
+use crate::hash::table::{InsertKey, copy_key, ht_probe_insert, reserve_batch, upsert_lenpfx_lazy};
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::abi::agg::CSiftKeyDict;
@@ -27,8 +27,8 @@ use crate::abi::vec::{allocate, resize};
 use crate::common::{vec_int_at, vec_is_valid};
 use sift_host::SiftError;
 
+use crate::consts::SIFT_AGG_MAX_KEYS;
 use crate::consts::SIFT_PACK_MAX_KEYS;
-const WIDE_BATCH_STACK_KEYS: usize = 32;
 const WIDE_DICT_KEYS: usize = 4;
 const WIDE_DICT_CAP: usize = 1024;
 const WIDE_DICT_PROBE: usize = 4;
@@ -457,7 +457,7 @@ unsafe fn write_len_bytes(
     unsafe {
         ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
         if slen > 0 {
-            ptr::copy_nonoverlapping(src, (*buf).add(*at + 4), slen as usize);
+            copy_key(src, (*buf).add(*at + 4), slen as usize);
         }
     }
     *at = need;
@@ -540,10 +540,10 @@ pub(crate) unsafe fn wide_batch_build(
     let mut at = 0usize;
     let n_usize = usize::from(n);
     let nk_usize = nk as usize;
-    let mut metas = [WideKeyMeta::EMPTY; WIDE_BATCH_STACK_KEYS];
-    let mut all_fixed = nk_usize <= WIDE_BATCH_STACK_KEYS;
-    let meta_n = nk_usize.min(WIDE_BATCH_STACK_KEYS);
-    for (i, slot) in metas.iter_mut().enumerate().take(meta_n) {
+    let mut storage = [WideKeyMeta::EMPTY; SIFT_AGG_MAX_KEYS];
+    let metas = &mut storage[..nk_usize];
+    let mut all_fixed = true;
+    for (i, slot) in metas.iter_mut().enumerate() {
         // SAFETY: `kidx[i]` indexes into `keyvec`.
         let kv = unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) };
         if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
@@ -561,15 +561,7 @@ pub(crate) unsafe fn wide_batch_build(
         let r = usize::from(unsafe { *sel.add(k) });
         let start = at;
         let mut nulls = 0u64;
-        for i in 0..nk_usize {
-            let extra;
-            let m = if i < meta_n {
-                &metas[i]
-            } else {
-                // SAFETY: kidx[i] indexes keyvec.
-                extra = WideKeyMeta::from_vec(unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) });
-                &extra
-            };
+        for (i, m) in metas.iter().enumerate() {
             // SAFETY: m covers r.
             if !unsafe { m.is_valid(r) } {
                 nulls |= 1u64 << i;
