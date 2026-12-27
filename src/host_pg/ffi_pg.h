@@ -31,6 +31,8 @@ typedef struct SiftFfiFrame
 } SiftFfiFrame;
 
 extern _Thread_local SiftFfiFrame *sift_ffi_top;
+extern void sift_ffi_bind_backend(void);
+extern SiftFfiFrame **sift_ffi_frame_slot(void);
 
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
@@ -96,17 +98,18 @@ extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 	do {																\
 		SiftStatus *const _sift_st_p = &(st_var);						\
 		SiftErrBuf *const _sift_eb_p = (err_out);						\
-		SiftFfiFrame *const _sift_saved_top = sift_ffi_top;				\
+		SiftFfiFrame **const _sift_slot = sift_ffi_frame_slot();			\
+		SiftFfiFrame *const _sift_saved_top = *_sift_slot;				\
 		*_sift_st_p = SIFT_STATUS_OK;									\
 		SIFT_PG_TRY_QUIET();											\
 		{
 
 #define SIFT_HOST_CATCH()												\
-			sift_ffi_top = _sift_saved_top;								\
+			*_sift_slot = _sift_saved_top;								\
 		}																\
 		SIFT_PG_CATCH_QUIET();											\
 		{																\
-			sift_ffi_top = _sift_saved_top;								\
+			*_sift_slot = _sift_saved_top;								\
 			*_sift_st_p = sift_pg_capture_error(_sift_eb_p);			\
 		}																\
 		SIFT_PG_END_TRY_QUIET();										\

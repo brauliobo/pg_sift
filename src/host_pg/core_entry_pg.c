@@ -846,7 +846,12 @@ SIFT_PG_LEAF(sift_entry_pg_init_lock, (int32 arg_i320, bool arg_b0, int32 *arg_i
 } SIFT_PG_END
 
 /* ---- Irreducible thin PG entrypoints & macro leaves ---- */
-void _PG_init(void) { sift_rs_core_cb(0, NULL, 0); }
+void
+_PG_init(void)
+{
+	sift_ffi_bind_backend();
+	sift_rs_core_cb(0, NULL, 0);
+}
 IndexAmRoutine *
 sift_am_routine(int strategies, int support, bool multicol)
 {

@@ -1,10 +1,5 @@
-/*
- * host_pg/ffi_pg.c - PostgreSQL host callbacks, PG_TRY trampolines, and Rust handle registries.
- *
- * Every fallible PostgreSQL API called from Rust runs inside SIFT_HOST_TRY
- * (SIFT_PG_TRY_QUIET / SIFT_PG_CATCH_QUIET) so siglongjmp never crosses a Rust frame.
- */
 #include "host_pg/ffi_pg.h"
+#include <pthread.h>
 
 #include "access/table.h"
 #include "common/hashfn.h"
@@ -25,29 +20,54 @@
 #include "core/xlog.h"
 
 _Thread_local SiftFfiFrame *sift_ffi_top = NULL;
+static pthread_t backend_thread;
+static SiftFfiFrame **backend_slot;
+
+void
+sift_ffi_bind_backend(void)
+{
+	backend_thread = pthread_self();
+	backend_slot = &sift_ffi_top;
+}
+
+static pg_noinline SiftFfiFrame **
+worker_frame_slot(void)
+{
+	return &sift_ffi_top;
+}
+
+SiftFfiFrame **
+sift_ffi_frame_slot(void)
+{
+	if (likely(backend_slot && pthread_equal(pthread_self(), backend_thread)))
+		return backend_slot;
+	return worker_frame_slot();
+}
 
 struct HostXlog
 {
 	SiftXlog	x;
 };
 
-/* Frame stack & error translation */
-
 void
 sift_ffi_frame_push(SiftFfiFrame *f, Relation rel)
 {
-	f->prev = sift_ffi_top;
+	SiftFfiFrame **slot = sift_ffi_frame_slot();
+
+	f->prev = *slot;
 	f->caller_cx = CurrentMemoryContext;
 	f->saved_err = NULL;
 	f->rel = rel;
-	sift_ffi_top = f;
+	*slot = f;
 }
 
 void
 sift_ffi_frame_pop(SiftFfiFrame *f)
 {
-	Assert(sift_ffi_top == f);
-	sift_ffi_top = f->prev;
+	SiftFfiFrame **slot = sift_ffi_frame_slot();
+
+	Assert(*slot == f);
+	*slot = f->prev;
 }
 
 static void

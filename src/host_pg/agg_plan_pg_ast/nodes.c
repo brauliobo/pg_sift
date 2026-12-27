@@ -678,11 +678,13 @@ AP_PG_CALL(sift_ap_ast_adjust_appendrel,
 
 /* `pl_cte_tree::WalkCtrl`: what the Rust visitor of a deep walk answers per node. */
 enum { AP_WALK_RECURSE, AP_WALK_SKIP, AP_WALK_STOP };
+extern const uint8 sift_pg_rewrite_codes[1024];
 typedef struct ApDeepWalk
 {
 	uint32		(*visit) (Node *, void *);
 	void	   *ctx;
 	bool		skip_const_list;
+	uint64		target;
 } ApDeepWalk;
 
 static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
@@ -690,9 +692,13 @@ static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
 	if (n == NULL || (w->skip_const_list && sift_const_list(n)))
 		return false;
 	CHECK_FOR_INTERRUPTS();
-	ctrl = w->visit(n, w->ctx);
-	if (ctrl != AP_WALK_RECURSE)
-		return ctrl == AP_WALK_STOP;
+	if (!w->target || IsA(n, Query) || IsA(n, RangeTblEntry) ||
+		((unsigned) nodeTag(n) < lengthof(sift_pg_rewrite_codes) && sift_pg_rewrite_codes[nodeTag(n)] == w->target))
+	{
+		ctrl = w->visit(n, w->ctx);
+		if (ctrl != AP_WALK_RECURSE)
+			return ctrl == AP_WALK_STOP;
+	}
 	if (IsA(n, Var) || IsA(n, Const) || IsA(n, Param))
 		return false;
 	return expression_tree_walker(n, ap_deep_walk_cb, w);
@@ -781,8 +787,8 @@ AP_PG_CALL(sift_ap_mutate_expr_children, (Node * node, List **out, SiftErrBuf *e
 AP_PG_CALL(sift_ap_mutate_expr, (Node *node, void *callback, void *context, Node **out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = (Node *) expression_tree_mutator(node, ap_cb_mut, &cb); st = cb.st)
-AP_PG_CALL(sift_ap_deep_expr, (Node *node, void *callback, void *context, bool skip, uint64 *out, SiftErrBuf *err),
-	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip};
+AP_PG_CALL(sift_ap_deep_expr, (Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err),
+	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip, target};
 	*out = ap_deep_walk_cb(node, &w))
 AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
 	*out = expression_tree_walker(node, (bool (*) (Node *, void *)) callback, context))
@@ -800,8 +806,8 @@ AP_PG_CALL(sift_ap_mutate_query_children, (Query * node, int flags, List **out, 
 AP_PG_CALL(sift_ap_mutate_query, (Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err),
 	ApCbCtx cb = {callback, context, SIFT_STATUS_OK, err};
 	*out = (Node *) query_tree_mutator(node, ap_cb_mut, &cb, flags); st = cb.st)
-AP_PG_CALL(sift_ap_deep_query, (Query *node, void *callback, void *context, bool skip, int flags, uint64 *out, SiftErrBuf *err),
-	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip};
+AP_PG_CALL(sift_ap_deep_query, (Query *node, void *callback, void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err),
+	ApDeepWalk w = {(uint32 (*) (Node *, void *)) callback, context, skip, target};
 	*out = query_tree_walker(node, ap_deep_walk_cb, &w, flags))
 AP_PG_CALL(sift_ap_raw_walk_query, (Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
 	*out = query_tree_walker(node, (bool (*) (Node *, void *)) callback, context, 0))

@@ -295,14 +295,14 @@ extern SiftStatus sift_ap_walk_expr_children(Node *node, List **out, SiftErrBuf 
 extern SiftStatus sift_ap_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr_children(Node *node, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_expr(Node *node, void *callback, void *context, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_expr(Node *node, void *callback, void *context, bool skip, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_expr(Node *node, void *callback, void *context, bool skip, uint64 target, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raw_walk_expr(Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query_buffer(Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_query_children(Query *node, int flags, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_query(Query *node, void *callback, void *context, int flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query_children(Query *node, int flags, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_mutate_query(Query *node, void *callback, void *context, int flags, Node **out, SiftErrBuf *err);
-extern SiftStatus sift_ap_deep_query(Query *node, void *callback, void *context, bool skip, int flags, uint64 *out, SiftErrBuf *err);
+extern SiftStatus sift_ap_deep_query(Query *node, void *callback, void *context, bool skip, uint64 target, int flags, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_raw_walk_query(Query *node, void *callback, void *context, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_walk_rte_children(RangeTblEntry *node, int flags, List **out, SiftErrBuf *err);
 extern SiftStatus sift_ap_short_mutate(Node *node, void *callback, void *context, PlannerInfo *root, int *count, Node **out, SiftErrBuf *err);

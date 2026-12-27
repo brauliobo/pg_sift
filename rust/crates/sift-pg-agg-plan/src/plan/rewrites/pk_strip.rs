@@ -22,7 +22,7 @@ use crate::plan::bridge::pg_ops::{
 use crate::plan::bridge::pt_bridge::PlanRestHost;
 use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::cte::tree::{WalkCtrl, walk_tag_and_scopes};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::node_get;
 use crate::plan::host::rewrite::node_set::node_set;
@@ -161,7 +161,7 @@ fn cte_read_query(
     all: &mut bool,
 ) -> Result<(), SiftError> {
     let scope = QueryLevel::new(n, parent);
-    walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
+    walk_tag_and_scopes(n, Some(QTW_IGNORE_JOINALIASES), TAG_VAR, &mut |x| {
         cte_read_visit(x, name, &scope, read, all)
     })?;
     Ok(())
@@ -197,7 +197,7 @@ fn cte_read_visit(
             if !*all {
                 let jvars = read::rte_joinaliasvars(rte);
                 let target = list_nth(jvars, i32::from(vatt) - 1)?;
-                walk_expr(target, true, &mut |x| {
+                walk_tag_and_scopes(target, None, TAG_VAR, &mut |x| {
                     cte_read_visit(x, name, scope, read, all)
                 })?;
             }

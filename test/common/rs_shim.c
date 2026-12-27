@@ -33,6 +33,12 @@
 
 _Thread_local SiftFfiFrame *sift_ffi_top = NULL;
 
+SiftFfiFrame **
+sift_ffi_frame_slot(void)
+{
+	return &sift_ffi_top;
+}
+
 /* Weak defaults for PG error-stack globals so bridges linking SIFT_HOST_TRY
  * resolve without autostub when a test does not include pgtry.h / host.c. */
 __attribute__((weak)) sigjmp_buf *PG_exception_stack = NULL;

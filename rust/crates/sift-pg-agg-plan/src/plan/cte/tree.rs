@@ -210,8 +210,8 @@ where
 /// Runs `f` over a tree in one `SIFT_HOST_TRY`, recursing in C; `true` when `f` answered `Stop`.
 fn deep_walk<F>(
     node: u64,
-    is_query: bool,
-    qtw_flags: u64,
+    flags: Option<i32>,
+    target: u64,
     skip_const_list: bool,
     f: &mut F,
 ) -> Result<bool, SiftError>
@@ -224,16 +224,17 @@ where
     let mut cx = Visitor { f, failed: None };
     let callback = visit::<F> as *mut c_void;
     let context = (&raw mut cx).cast();
-    let hit = if is_query {
+    let hit = if let Some(flags) = flags {
         pg_leaf::deep_query(
             node as *mut _,
             callback,
             context,
             skip_const_list,
-            qtw_flags as i32,
+            target,
+            flags,
         )?
     } else {
-        pg_leaf::deep_expr(node as *mut _, callback, context, skip_const_list)?
+        pg_leaf::deep_expr(node as *mut _, callback, context, skip_const_list, target)?
     };
     match cx.failed {
         Some(Ok(e)) => Err(e),
@@ -242,11 +243,20 @@ where
     }
 }
 
+pub(crate) fn walk_tag_and_scopes(
+    node: u64,
+    flags: Option<i32>,
+    target: u64,
+    f: &mut impl FnMut(u64) -> Result<WalkCtrl, SiftError>,
+) -> Result<bool, SiftError> {
+    deep_walk(node, flags, target, true, f)
+}
+
 pub fn walk_expr<F>(node: u64, skip_const_list: bool, f: &mut F) -> Result<bool, SiftError>
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    deep_walk(node, false, 0, skip_const_list, f)
+    deep_walk(node, None, 0, skip_const_list, f)
 }
 
 pub fn walk_query<F>(
@@ -258,7 +268,7 @@ pub fn walk_query<F>(
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    deep_walk(q, true, qtw_flags, skip_const_list, f)
+    deep_walk(q, Some(qtw_flags as i32), 0, skip_const_list, f)
 }
 
 /// Mutates an expression tree using `f(node) -> Result<Option<u64>, SiftError>`.

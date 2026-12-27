@@ -2,7 +2,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query, walk_tag_and_scopes};
 use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
@@ -580,11 +580,7 @@ pub(super) fn collect_node_tag(
             WalkCtrl::Recurse
         })
     };
-    if let Some(flags) = query_flags {
-        walk_query(n, flags as u64, true, &mut visit)?;
-    } else {
-        walk_expr(n, true, &mut visit)?;
-    }
+    walk_tag_and_scopes(n, query_flags, target, &mut visit)?;
     Ok(())
 }
 
