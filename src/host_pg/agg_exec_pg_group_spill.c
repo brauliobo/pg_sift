@@ -84,6 +84,22 @@ spill_err_ctx(void *arg)
 		errcontext("partition %u of %u of the spill files of an aggregate scan; more work_mem spills less",
 				   w->part, w->nparts);
 }
+extern SiftStatus sift_pg_spill_write(HostBufFile *file, uint32 part, uint32 nparts,
+                                      const uint8 *data, size_t len, SiftErrBuf *err);
+
+SiftStatus
+sift_pg_spill_write(HostBufFile *file, uint32 part, uint32 nparts, const uint8 *data, size_t len, SiftErrBuf *err)
+{
+	SpillWhere w = {part, nparts};
+	ErrorContextCallback cb = {.callback = spill_err_ctx, .arg = &w, .previous = error_context_stack};
+	SiftStatus status;
+
+	error_context_stack = &cb;
+	status = sift_host_buffile_write(file, data, len, err);
+	error_context_stack = cb.previous;
+	return status;
+}
+
 void
 sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len)
 {

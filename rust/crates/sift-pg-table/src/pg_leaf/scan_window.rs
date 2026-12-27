@@ -244,7 +244,7 @@ fn sc_list_units(
         w.nparts = 0;
         w.n = 0;
         w.prefix[0] = base;
-        while !c.done && (w.nparts as usize) < 16 && (w.n as usize) < 64 {
+        while !c.done && (w.nparts as usize) < w.parts.len() && (w.n as usize) < w.units.len() {
             crate::pg_leaf::check_interrupts()?;
             if c.granule == 0 && c.span == 0 {
                 match sc_cur_take(s, c, work)? {
@@ -285,7 +285,7 @@ fn sc_list_units(
                 w.parts[w.nparts as usize] = part;
                 w.nparts += 1;
             }
-            while c.span < n && (w.n as usize) < 64 {
+            while c.span < n && (w.n as usize) < w.units.len() {
                 let it = unsafe { *sp.items.add(c.span as usize) };
                 let f = c.granule.max(it[0]);
                 let e = it[1];

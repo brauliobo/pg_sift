@@ -15,7 +15,7 @@ use crate::leaf::pg_req::{
 };
 use sift_pg_f2_storage::manifest::core::sift_manifest_overlaps;
 use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftF2Rel, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
 
 /* ---- Frontier walk_begin & partition_step ---- */
@@ -33,13 +33,9 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
     if unsafe { f2_op_err(3, &mut fr, err) } != SiftStatus::Ok {
         return 0;
     }
-    let f = fr.p[1];
-    let bound: *const c_void = unsafe { rd_off(s, 48) };
-    let bleaf: c_int = if bound.is_null() {
-        -1
-    } else {
-        unsafe { rd_off(bound, 0) }
-    };
+    let f = unsafe { &*fr.p[1].cast::<CSiftF2Rel>() };
+    let bound: *const c_void = unsafe { rd_off(s, crate::consts::OFF_S_BOUND) };
+    let bleaf = unsafe { crate::scan::frontier_pin::bound_leaf(s) };
     let has_lo: bool = unsafe { rd_off(s, 176 + 1768) };
     let has_hi: bool = unsafe { rd_off(s, 176 + 1769) };
     let lo = if has_lo {
@@ -92,19 +88,14 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
     if unsafe { f2_op_err(4, &mut str, err) } != SiftStatus::Ok {
         return 0;
     }
-    let fnkey: c_int = unsafe { rd_off(f, 48) };
-    let fkc: *const c_int = unsafe { crate::leaf::pg_req::ptr_off(f.cast(), 32).cast() };
-    let lead_key = fnkey > 0 && unsafe { *fkc } == bleaf;
-    let sf0: u8 = unsafe { rd_off(f, 168) };
-    let tc0: i16 = unsafe { rd_off(f, 228) };
-    let tc1: i16 = unsafe { rd_off(f, 230) };
-    let tslot: c_int = if i32::from(tc0) == bleaf + 1 {
-        0
-    } else if i32::from(tc1) == bleaf + 1 {
-        1
-    } else {
-        -1
-    };
+    let lead_key = f.nkey > 0 && i32::from(f.key_cols[0]) == bleaf;
+    let sf0 = f.spec.sort_flags[0];
+    let tslot = f
+        .spec
+        .time_cols
+        .iter()
+        .position(|&col| col == bleaf + 1)
+        .map_or(-1, |i| i as c_int);
     let mver: u64 = unsafe { rd_off(plan, 16) };
     // CFrontierWalkView layout in `scan_frontier.rs`:
     // bound(0), bleaf(8), lead_key(12), sort_flag0: u32(16), time_slot(20),

@@ -19,6 +19,12 @@ use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use crate::consts::OFF_S_SURVEY;
 const OFF_S_SURVEY_GRANULES: usize = 4040;
 
+pub(crate) unsafe fn bound_leaf(s: *const c_void) -> c_int {
+    let leaves = unsafe { rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES) };
+    let slot = unsafe { rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF) };
+    unsafe { *leaves.add(slot as usize) }
+}
+
 /// Rust worker behind `sift_f2_scan_pinned_frontier` (`frontier.c`).
 ///
 /// # Safety
@@ -36,18 +42,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        let (b_ptr, sl_arr, bsl) = unsafe {
-            (
-                rd_off::<*const CSiftF2Bound>(s, OFF_S_BOUND),
-                rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES),
-                rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF),
-            )
-        };
-        let bleaf = if sl_arr.is_null() {
-            -1
-        } else {
-            unsafe { *sl_arr.add(bsl as usize) }
-        };
+        let b_ptr = unsafe { rd_off::<*const CSiftF2Bound>(s, OFF_S_BOUND) };
+        let bleaf = unsafe { bound_leaf(s.cast()) };
         let bound_zones = unsafe {
             sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, bleaf as u32, err)
         }
@@ -86,7 +82,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
             break 'body;
         }
         let part = unsafe { (*pin.cast::<CSiftF2PartPin>()).part };
-        let ng: u32 = unsafe { rd_off(part, 48) };
+        let ng = unsafe { (*part).hdr.ngranules };
         let mut total = 0usize;
         for &sp in unsafe { sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) } {
             total += sp[1].saturating_sub(sp[0]) as usize;

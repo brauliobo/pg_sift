@@ -296,7 +296,13 @@ fn add_push_path(root: u64, j: &PushJoin, out: u64, extra: u64, ix: u64) -> Resu
         1.0
     } else {
         let gexprs = join_host::ext::ordered_quals(root, 0, 4, &[])?[0];
-        f64::from_bits(join_host::estimate(root, gexprs, 1, &[j.rows.to_bits()])?[0])
+        crate::plan::pb::cost::card_group_estimate_rs(
+            p_u64(root),
+            p_u64(j.fact),
+            pc_u64(ix),
+            p_u64(gexprs),
+            j.rows,
+        )?
     };
 
     let (open, scan) = if ix != 0 {

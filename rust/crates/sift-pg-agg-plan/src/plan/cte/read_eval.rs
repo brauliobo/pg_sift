@@ -432,7 +432,7 @@ impl CteReadEvalHost for PgCteHost {
             let nt = strip_safe_aggs_rs(self, raw_tlist, chk, quiet_args, &mut stripped)?;
             fd_set(chk, FD_Q_TLIST, nt)?;
             if strip_having {
-                let nh = strip_safe_aggs_rs(self, raw_having, chk, quiet_args, &mut stripped)?;
+                let nh = strip_safe_aggs_rs(self, raw_having, chk, quiet_args, &mut false)?;
                 fd_set(chk, FD_Q_HAVING, nh)?;
             }
         }

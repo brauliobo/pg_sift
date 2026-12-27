@@ -25,6 +25,7 @@ use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
+use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete,
@@ -596,8 +597,9 @@ unsafe fn kll_parts_sketch(
                     seen = vr2.i32s[2] != 0;
                 }
                 if !seen && heard_xmin != 0 {
-                    let settled = d.max_xid != 0 && d.max_xid < heard_xmin;
-                    if settled {
+                    if unsafe {
+                        sift_vis_part_inserts_settled(core::ptr::from_ref(d).cast(), heard_xmin)
+                    } {
                         seen = true;
                     } else if d.min_xid == d.max_xid {
                         let xid = d.max_xid as u32;

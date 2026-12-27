@@ -341,19 +341,20 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
     let mut out = [0u64; 4];
     match c {
         0 => {
+            let mut ndv = 0.0f64;
             let (mut lo, mut hi) = (0i64, 0i64);
             let ok = invoke::call!(
                 ext::sift_agg_stat_int_span,
                 bool_ptr_ptr_bool_ptr_ptr_ptr_ptr,
                 a,
                 b,
-                1,
+                0,
                 p2u(&raw mut lo),
                 p2u(&raw mut hi),
-                0,
+                p2u(&raw mut ndv),
                 0
             )?;
-            out = [ok, lo as u64, hi as u64, 0];
+            out = [ok, lo as u64, hi as u64, ndv.to_bits()];
         }
         1 => {
             let (mut lo, mut hi) = (0i64, 0i64);

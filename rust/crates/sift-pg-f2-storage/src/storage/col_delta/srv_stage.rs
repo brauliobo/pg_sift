@@ -550,7 +550,8 @@ unsafe fn stage_update_impl(
         let leaf = res.leaves.leaf[i] as usize;
         // SAFETY: `f.key_leaf` covers `f.ncols` when non-null.
         let is_k = !f.key_leaf.is_null() && unsafe { *f.key_leaf.add(leaf) };
-        let present = !res.leaves.cell[i].isnull || res.leaves.cell[i].tag != 0;
+        let cell = &res.leaves.cell[i];
+        let present = sift_granule::key_row_present(cell.isnull, cell.tag);
         absent[i] = is_k && !present;
     }
     let mut cols = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR];

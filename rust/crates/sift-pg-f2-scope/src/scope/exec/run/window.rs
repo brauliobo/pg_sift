@@ -483,7 +483,7 @@ pub unsafe fn bucket_datum(
                 (11, start)
             }
         } else {
-            (13, start)
+            (14, start)
         };
         unsafe {
             f2s_pg_datum_op(

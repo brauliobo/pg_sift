@@ -12,9 +12,8 @@ use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::unnest::sift_rs_eng_unnest_need_met;
 use crate::engine::unnest_driver::{un_cnt_create_impl, un_cube_create_impl};
 use crate::engine::unnest_orch::{
-    SiftF1ElemSpecC, sift_rs_eng_unnest_apply_tests, sift_rs_eng_unnest_bq_split,
-    sift_rs_eng_unnest_emit_tested, sift_rs_eng_unnest_prep_mask, sift_rs_eng_unnest_union_arm,
-    sift_rs_eng_unnest_walk_bits,
+    SiftF1ElemSpecC, sift_rs_eng_unnest_apply_tests, sift_rs_eng_unnest_emit_tested,
+    sift_rs_eng_unnest_prep_mask, sift_rs_eng_unnest_union_arm, sift_rs_eng_unnest_walk_bits,
 };
 
 use super::NO_GATHER;
@@ -39,7 +38,6 @@ pub(super) struct UnBatchInfoC {
     pub nbq: c_int,
     pub has_where: bool,
     pub where_flags: bool,
-    pub has_bq: bool,
     pub row_tests: bool,
     pub b_mask: *const u64,
     pub bs_mask: *mut u64,
@@ -338,15 +336,7 @@ fn unnest_batch_impl(
         }
         unsafe { batch::set_flags(&mut *u, &meta, bi.n)? };
     }
-    let mut heap_bq = [0u64; SIFT_VEC_WORDS];
-    let bq_active = if bi.has_bq && !eb.is_null() {
-        unsafe {
-            sift_rs_eng_unnest_bq_split(bi.n as u32, bi.bs_mask, bi.poison, heap_bq.as_mut_ptr())
-        }
-    } else {
-        0
-    };
-    unsafe { batch::filter_batch(&mut *u, input, elements, heap_bq.as_mut_ptr(), bq_active)? };
+    unsafe { batch::filter_batch(&mut *u, input, elements)? };
 
     let mut wctx = WalkCtx {
         u,

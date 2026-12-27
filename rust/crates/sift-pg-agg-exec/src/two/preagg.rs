@@ -460,7 +460,7 @@ pub unsafe fn two_run_preagg(
                     .flags(&[rok]);
                 unsafe { two_call(TWO_OP_EXTPLAN, &mut pio, eb) }?;
             }
-            if unsafe { pg_bms_num_members(eligible) } >= 2 {
+            if !multi || unsafe { pg_bms_num_members(eligible) } >= 2 {
                 unsafe {
                     super::ops_exec::run_cohorts(
                         st_ptr,
@@ -483,6 +483,10 @@ pub unsafe fn two_run_preagg(
                     )
                     .map_err(|e| crate::guard::write_error(eb, &e))
                 }?;
+                if !multi {
+                    unsafe { pg_bms_free(shared_bailed) };
+                    shared_bailed = ptr::null_mut();
+                }
             }
             for oi in 0..nord as usize {
                 let a = order[oi];

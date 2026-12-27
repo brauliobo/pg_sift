@@ -49,6 +49,7 @@
 #include "core/ffi.h"
 #include "col/hll.h"
 #include "core/maint/pacer.h"
+#include "core/quarantine/ffi.h"
 #include "core/shm/ffi.h"
 #include "host_pg/plan_bridge.h"
 static int probed_dim_init_depth = 0;
@@ -104,11 +105,8 @@ sift_ca_source(bool flag0, SiftAggState *arg0, int32 index0, uint32 oid1, SiftEr
 		src->heap = table_open(flag0 ? oid1 : src->index->rd_index->indrelid, AccessShareLock),
 		src->ops = flag0 ? sift_store_ops_require(oid1, true) : sift_store_ops_for_oid(oid1, false);
 		if (!src->ops)
-			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
-							errmsg("sift index \"%s\" left service after the statement was planned; the "
-								   "statement must be planned again",
-								   RelationGetRelationName(src->index ? src->index : src->heap)),
-							errhint("Run the statement again: it is planned without the index.")));
+			sift_quarantine_net(src->index, sift_meta_peek_format(src->index).flags);
+		SIFT_INVARIANT(src->ops != NULL, "the planned aggregate source has storage operations");
 	}
 	SIFT_HOST_CATCH();
 	return status;

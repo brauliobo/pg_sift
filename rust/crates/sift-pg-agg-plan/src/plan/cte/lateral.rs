@@ -84,12 +84,7 @@ fn split_null_mut_rec(
         }
         if nk == NK_QUERY {
             return Ok(Some(split_null_mut_rec(
-                n,
-                elem_rti,
-                dim_rti,
-                elem_null,
-                dim_null,
-                depth + 1,
+                n, elem_rti, dim_rti, elem_null, dim_null, depth,
             )?));
         }
         Ok(None)
@@ -142,7 +137,7 @@ fn inline_mut_rec(
             }
         }
         if nk == NK_QUERY {
-            return Ok(Some(inline_mut_rec(n, spec, depth + 1, 0)?));
+            return Ok(Some(inline_mut_rec(n, spec, depth, 0)?));
         }
         Ok(None)
     })

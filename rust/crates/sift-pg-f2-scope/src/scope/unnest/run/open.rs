@@ -116,7 +116,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
             st.etype[c] = if c as c_int == ord {
                 SVEC_I64
             } else if el.col_type[c] == UN_OID_NUMERIC {
-                7 // SVEC_DATUM
+                SVEC_DATUM
             } else {
                 vec_type_of_cls(crate::host::agg_class_of_oid(el.col_type[c]))
             };

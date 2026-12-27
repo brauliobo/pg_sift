@@ -161,11 +161,7 @@ pub const fn cd_patch_iter_empty() -> CSiftColDeltaPatchIter {
     }
 }
 
-/// Pure-Rust `sift_key_row_present(isnull, tag)`.
-#[inline]
-pub const fn key_row_present(isnull: bool, tag: u8) -> bool {
-    !isnull || tag != 0
-}
+pub use sift_pg_f2_storage::storage::granule::enc::sift_key_row_present as key_row_present;
 
 pub(crate) const _PG_LEAF_OK: SiftStatus = SiftStatus::Ok;
 pub use crate::leaf::scan_api::*;

@@ -212,10 +212,10 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
             }));
             let mut st = sift_rs_conn_route_alter(heap, index, eb);
             if st == SiftStatus::Ok {
-                st = access::sift_cm_alter_base(index.cast(), heap.cast(), eb);
+                st = sift_rs_scope_alter(heap, index, eb);
             }
             if st == SiftStatus::Ok {
-                st = sift_rs_scope_alter(heap, index, eb);
+                st = access::sift_cm_alter_base(index.cast(), heap.cast(), eb);
             }
             sift_cpg_table_close(heap, NO_LOCK);
             if st != SiftStatus::Ok {

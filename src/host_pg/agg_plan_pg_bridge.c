@@ -165,7 +165,7 @@ ap_d_pl_cte_cols(SiftApArgs *a)
 	bool		ok;
 	const SiftColSchema *ls;
 
-	r.numeric_paths = a->u[1] != 0;
+	r.numeric_paths = (a->u[0] == 2 || a->u[0] == 4) && a->u[1] != 0;
 	if (a->u[0] == 0 || a->u[0] == 2)
 		return a->u[0] == 0 ? sift_agg_json_type_col(&r, (const Var *) e, co) : sift_agg_json_read(&r, e, co);
 	if (a->u[0] == 4)

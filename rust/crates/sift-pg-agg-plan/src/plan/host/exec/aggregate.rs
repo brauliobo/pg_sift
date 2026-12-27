@@ -276,13 +276,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             operations::pg_star_build(&mut cat)?;
             let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = cat.u;
             let (init_txt, init_null) = (cat.i[0] as u64, cat.i[1] != 0);
-            // ProcedureRelationId == 1255, ACL_EXECUTE == 128, OBJECT_AGGREGATE == 2, OBJECT_FUNCTION == 17
+            let (aggregate, function) = (cat.i[2] as u64, cat.i[3] as u64);
             let uid = invoke::call!(GetUserId, u32)?;
             let ar0 =
                 invoke::call!(object_aclcheck, int_u32_u32_u32_u32, 1255, fnoid, uid, 128)? as i64;
             if ar0 != 0 {
                 let nm = invoke::call!(get_func_name, ptr_u32, fnoid)?;
-                invoke::call!(aclcheck_error, void_int_int_ptr, ar0 as u64, 2, nm)?;
+                invoke::call!(aclcheck_error, void_int_int_ptr, ar0 as u64, aggregate, nm)?;
             }
             for f in [tfn_id, ffn] {
                 if f != 0 {
@@ -291,7 +291,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             as i64;
                     if ar != 0 {
                         let nm = invoke::call!(get_func_name, ptr_u32, f)?;
-                        invoke::call!(aclcheck_error, void_int_int_ptr, ar as u64, 17, nm)?;
+                        invoke::call!(aclcheck_error, void_int_int_ptr, ar as u64, function, nm)?;
                     }
                 }
             }

@@ -84,14 +84,6 @@ unsafe fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
     }
     let mut rsv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: u.heap_slot, u32s_0: (tag >> 16) as u32, u32s_1: (tag & 0xFFFF) as u32, b2: true, b3: true);
     unsafe { rsv.try_call()? };
-    if u.hqual.is_null() {
-        {
-            {
-                let _ = unsafe { pg::reset_expr_context(u.econtext.cast()) };
-            }
-        };
-        return Ok(true);
-    }
     let mut rq = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 1, p0: u.hqual, p1: u.econtext, p2: u.heap_slot);
     unsafe { rq.try_call()? };
     Ok(rq.b0)
@@ -242,7 +234,6 @@ pub(super) unsafe fn prepare_batch(
         nbq: u.nbq,
         has_where: u.has_where,
         where_flags: u.where_flags,
-        has_bq: !u.bq.is_null(),
         row_tests: unsafe { (*u.x).row_tests },
         b_mask: b.mask,
         bs_mask: u.bs.mask.as_mut_ptr(),
@@ -361,8 +352,6 @@ pub(super) unsafe fn filter_batch(
     u: &mut UnRun,
     b: &SiftAggBatchC,
     eb_arr: *mut *const SiftF1ElemBatchC,
-    heap: *mut u64,
-    active: u32,
 ) -> Result<(), SiftError> {
     let words = ((b.n + 63) / 64) as usize;
     let bcol = b.col.cast::<SiftVecC>();
@@ -397,6 +386,15 @@ pub(super) unsafe fn filter_batch(
         };
     }
     if !u.bq.is_null() && !eb_arr.is_null() {
+        let mut heap = [0u64; SIFT_VEC_WORDS];
+        let active = unsafe {
+            super::unnest_orch::sift_rs_eng_unnest_bq_split(
+                u32::from(b.n),
+                u.bs.mask.as_mut_ptr(),
+                u.poison.as_ptr(),
+                heap.as_mut_ptr(),
+            )
+        };
         let mut card = [0i64; SIFT_VEC_LEN + 8];
         u.bs.n_raw = b.n;
         u.bs.n_active = active as u16;
@@ -419,7 +417,7 @@ pub(super) unsafe fn filter_batch(
         let mut rbq = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.bq, p1: ptr::addr_of_mut!(u.bs), b2: true);
         unsafe { rbq.try_call()? };
         for w in 0..words {
-            u.bs.mask[w] |= unsafe { *heap.add(w) };
+            u.bs.mask[w] |= heap[w];
         }
     }
     for w in 0..words {

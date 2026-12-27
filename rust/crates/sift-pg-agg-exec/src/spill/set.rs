@@ -87,6 +87,17 @@ pub(crate) unsafe fn read_bytes(
     unsafe { sift_pg_base::c_host::buffile_read_exact(file, bytes, len) }
 }
 
+unsafe extern "C" {
+    fn sift_pg_spill_write(
+        file: *mut HostBufFile,
+        part: u32,
+        nparts: u32,
+        data: *const u8,
+        len: usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
 impl RsSpillSet {
     fn write_part(
         &mut self,
@@ -99,14 +110,16 @@ impl RsSpillSet {
         if self.file[p].is_null() {
             self.file[p] = temp_file()?;
         }
-        // SAFETY: The header and body each cover their encoded byte count.
-        unsafe {
-            if !hdr.is_empty() {
-                write_bytes(self.file[p], hdr.as_ptr(), hdr.len())?;
-            }
-            if body_len > 0 {
-                write_bytes(self.file[p], body, body_len)?;
-            }
+        let write = |data, len| {
+            sift_pg_base::guard::host_try(|err| unsafe {
+                sift_pg_spill_write(self.file[p], part, self.nparts, data, len, err)
+            })
+        };
+        if !hdr.is_empty() {
+            write(hdr.as_ptr(), hdr.len())?;
+        }
+        if body_len > 0 {
+            write(body, body_len)?;
         }
         Ok(())
     }

@@ -261,7 +261,7 @@ impl Request for TupleStore {
                             8192,
                         )
                     })?;
-                    let wm = sift_pg_agg_abi::externs::work_mem.max(4096);
+                    let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
                     let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
                     let fifo = a.arg0.cast::<sift_pg_agg_abi::stream_exec::CSiftAggFifo>();
                     (*fifo).row_cx = rcx;

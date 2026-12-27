@@ -591,7 +591,7 @@ pub const fn vec_type_of_oid(typid: u32) -> u32 {
         UN_OID_FLOAT8 => SVEC_F64,
         UN_OID_TEXT | UN_OID_VARCHAR | UN_OID_BPCHAR => SVEC_STRVIEW,
         UN_OID_INT8 | UN_OID_TIMESTAMP | UN_OID_TIMESTAMPTZ => SVEC_I64,
-        _ => 7, // SVEC_DATUM
+        _ => SVEC_DATUM,
     }
 }
 

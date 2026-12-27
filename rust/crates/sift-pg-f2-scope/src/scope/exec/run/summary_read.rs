@@ -433,6 +433,8 @@ unsafe fn read_scope_op(
     let sp_p = st.spec.cast();
     let q_p = core::ptr::from_ref(q).cast();
     let mut ok = false;
+    let mut inexact = false;
+    let mut fallback = ptr::null();
     let status = match op {
         ScopeReadOp::Months(root, key) => unsafe {
             crate::f2::scope::exec::read::sift_rs_scope_read_months(
@@ -447,8 +449,8 @@ unsafe fn read_scope_op(
                 ptr::null(),
                 st_ptr,
                 &mut st.keys_read,
-                &mut st.inexact,
-                &mut st.fallback,
+                &mut inexact,
+                &mut fallback,
                 &mut ok,
                 err,
             )
@@ -465,7 +467,7 @@ unsafe fn read_scope_op(
                 st_ptr,
                 &mut st.keys_read,
                 &mut st.merged_keys,
-                &mut st.inexact,
+                &mut inexact,
                 &mut ok,
                 err,
             )
@@ -474,7 +476,12 @@ unsafe fn read_scope_op(
     if status != SiftStatus::Ok {
         Err(status)
     } else {
-        Ok(ok)
+        let st = unsafe { state_tail(st_ptr) };
+        st.inexact |= inexact;
+        if !fallback.is_null() {
+            st.fallback = fallback;
+        }
+        Ok(ok && !st.inexact)
     }
 }
 

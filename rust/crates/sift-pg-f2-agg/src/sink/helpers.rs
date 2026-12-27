@@ -5,6 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_f2_agg::scan::{SIFT_COLTAG_ARRAY, SIFT_COLTAG_STRING, pull_holds_payload};
 
 use crate::leaf::pg_leaf::{
     CSiftPlanPartList, OFF_PLAN_NPARTITIONS, cd_patch_iter_empty, cd_patch_next, key_row_present,
@@ -87,7 +88,7 @@ pub(crate) unsafe fn rowbuf_payload(
         return ptr::null();
     }
     let tg = unsafe { *(*r.tag.add(cu)).add(au) };
-    if !(1..=4).contains(&tg) {
+    if !pull_holds_payload(tg, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
         return ptr::null();
     }
     unsafe {
