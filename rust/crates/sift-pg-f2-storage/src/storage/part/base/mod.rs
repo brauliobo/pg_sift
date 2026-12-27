@@ -309,10 +309,8 @@ pub(crate) unsafe fn sift_r3_part_tier_read_ranges_try(
     ranges: *const CByteRange,
     n: c_int,
     dst_base: *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_tier_host_read_ranges`.
-    unsafe { sift_rs_tier_host_read_ranges(rel, remote, ranges.cast(), n, dst_base, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_tier_host_read_ranges(rel, remote, ranges.cast(), n, dst_base) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_blocked_dir_open_try(
@@ -374,12 +372,8 @@ pub(crate) unsafe fn sift_r3_part_blocked_read_slice_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_rs_part_blocked_read_slice`.
-    unsafe {
-        sift_rs_part_blocked_read_slice(rel, part, sec.cast(), dir.cast(), off, len, dst, err)
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_part_blocked_read_slice(rel, part, sec.cast(), dir.cast(), off, len, dst) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_decomp_section_try(

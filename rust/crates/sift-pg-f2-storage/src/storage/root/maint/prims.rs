@@ -113,10 +113,9 @@ pub(super) unsafe fn sift_f2s3_maint_check_step_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = ck;
-    c.p[1] = rel;
-    c.i[0] = i64::from(which);
+    let mut c = F2rCall::new()
+        .with_ptrs([ck, rel])
+        .with_i([i64::from(which)]);
     let st = unsafe { c.e(43, err) };
     unsafe { *ok_out = c.b[0] };
     st
@@ -128,10 +127,7 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     index_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.i[1] = 4;
-    c.u[0] = u64::from(indexoid);
+    let mut c = F2rCall::new().with_i([0, 4]).with_u([u64::from(indexoid)]);
     c.p[2] = errctx_buf;
     let st = unsafe { c.e(49, err) };
     unsafe { *index_out = c.p[1] };
@@ -139,11 +135,10 @@ pub(super) unsafe fn sift_f2s3_maint_check_open_try(
 }
 
 pub(super) unsafe fn sift_f2s3_maint_check_close(index: *mut c_void, errctx_buf: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.i[0] = 3;
-    c.p[0] = index;
-    c.p[1] = errctx_buf;
-    c.b[0] = true;
+    let mut c = F2rCall::new()
+        .with_i([3])
+        .with_ptrs([index, errctx_buf])
+        .with_b([true]);
     unsafe { c.e_void(49) };
 }
 
@@ -155,26 +150,17 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut oc = F2rCall::new();
-            oc.i[0] = 0;
-            oc.p[0] = fcinfo;
-            crate::guard::host_try(|eb| oc.e(49, eb))?;
+            let mut oc = F2rCall::new().with_i([0]).with_ptrs([fcinfo]);
+            oc.e_res(49)?;
             let idx = oc.p[1];
-            let mut sc = F2rCall::new();
-            sc.i[0] = 2;
-            sc.p[0] = fcinfo;
-            if let Err(e) = crate::guard::host_try(|eb| sc.e(49, eb)) {
-                let mut cc = F2rCall::new();
-                cc.i[0] = 3;
-                cc.p[0] = idx;
-                cc.b[0] = true;
+            let mut sc = F2rCall::new().with_i([2]).with_ptrs([fcinfo]);
+            if let Err(e) = sc.e_res(49) {
+                let mut cc = F2rCall::new().with_i([3]).with_ptrs([idx]).with_b([true]);
                 cc.e_void(49);
                 return Err(e);
             }
-            let mut nc = F2rCall::new();
-            nc.i[0] = 4;
-            nc.p[0] = idx;
-            crate::guard::host_try(|eb| nc.e(49, eb))?;
+            let mut nc = F2rCall::new().with_i([4]).with_ptrs([idx]);
+            nc.e_res(49)?;
             *index_out = idx;
             *ncols_out = nc.i[1] as c_int;
             Ok(())
@@ -320,10 +306,9 @@ pub(super) unsafe fn sift_f2s3_pack_stage_pace_try(
     after_bins: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(first);
-    c.i[1] = i64::from(nbins);
-    c.b[0] = after_bins;
+    let mut c = F2rCall::new()
+        .with_i([i64::from(first), i64::from(nbins)])
+        .with_b([after_bins]);
     unsafe { c.e(55, err) }
 }
 
@@ -361,8 +346,7 @@ pub(super) unsafe fn sift_f2s3_pack_rehome_tail_commit_try(
 }
 
 pub(super) unsafe fn sift_f2s3_pack_visit(tag: c_int) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(tag);
+    let mut c = F2rCall::new().with_i([i64::from(tag)]);
     unsafe { c.e_void(58) };
 }
 
@@ -377,11 +361,10 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.u[0] = u64::from(relid);
-            c.p[0] = handle_buf;
-            c.p[1] = info_out.cast();
-            crate::guard::host_try(|eb| c.e(60, eb))?;
+            let mut c = F2rCall::new()
+                .with_u([u64::from(relid)])
+                .with_ptrs([handle_buf, info_out.cast()]);
+            c.e_res(60)?;
             let info = &*info_out;
             if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
@@ -407,8 +390,7 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
 }
 
 pub(super) unsafe fn sift_f2s3_insp_close(handle_buf: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.p[0] = handle_buf;
+    let mut c = F2rCall::new().with_ptrs([handle_buf]);
     unsafe { c.e_void(61) };
 }
 
@@ -421,10 +403,8 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.p[0] = rel;
-            c.b[0] = is_derived;
-            crate::guard::host_try(|eb| c.e(62, eb))?;
+            let mut c = F2rCall::new().with_ptrs([rel]).with_b([is_derived]);
+            c.e_res(62)?;
             *guarded_out = c.b[1];
             let nb = c.u[0] as u32;
             let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
@@ -459,9 +439,7 @@ pub(super) unsafe fn sift_f2s3_insp_begin_census_try(
 }
 
 pub(super) unsafe fn sift_f2s3_insp_end_census(rel: *mut c_void, guarded: bool) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.b[0] = guarded;
+    let mut c = F2rCall::new().with_ptrs([rel]).with_b([guarded]);
     unsafe { c.e_void(63) };
 }
 
@@ -548,11 +526,8 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.p[0] = rel;
-            c.p[1] = part.cast_mut().cast();
-            c.p[2] = out.cast();
-            crate::guard::host_try(|eb| c.e(67, eb))?;
+            let mut c = F2rCall::new().with_ptrs([rel, part.cast_mut().cast(), out.cast()]);
+            c.e_res(67)?;
             if !c.b[0] {
                 return Err(sift_host::SiftError::CorruptIndex {
                     msg: "The scope summary is damaged.".to_owned(),
@@ -570,10 +545,7 @@ pub(super) unsafe fn sift_f2s3_insp_derived_parts_try(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = cb as *mut c_void;
-    c.p[2] = arg;
+    let mut c = F2rCall::new().with_ptrs([rel, cb as *mut c_void, arg]);
     unsafe { c.e(68, err) }
 }
 

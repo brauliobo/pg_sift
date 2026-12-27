@@ -37,9 +37,7 @@ pub(super) unsafe fn sift_f2s3_trk_reg_xact_cbs(
     xact_cb: unsafe extern "C" fn(),
     subxact_cb: unsafe extern "C" fn(u32),
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = xact_cb as *mut c_void;
-    c.p[1] = subxact_cb as *mut c_void;
+    let mut c = F2rCall::new().with_ptrs([xact_cb as *mut c_void, subxact_cb as *mut c_void]);
     unsafe { c.r_void(100) };
 }
 
@@ -53,10 +51,9 @@ pub(super) unsafe fn sift_f2s3_trk_note_info(
     cid_out: *mut u32,
     work_mem_kb_out: *mut usize,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = index;
-    c.p[1] = new_tid.cast_mut();
-    c.b[0] = true;
+    let mut c = F2rCall::new()
+        .with_ptrs([index, new_tid.cast_mut()])
+        .with_b([true]);
     unsafe {
         c.r_void(101);
         *track_on_out = c.b[0];
@@ -81,10 +78,9 @@ pub(super) unsafe fn sift_f2s3_trk_take_info(
     tid_u64_out: *mut u64,
     cid_out: *mut u32,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = index;
-    c.p[1] = new_tid.cast_mut();
-    c.b[0] = false;
+    let mut c = F2rCall::new()
+        .with_ptrs([index, new_tid.cast_mut()])
+        .with_b([false]);
     unsafe {
         c.r_void(101);
         *loc_out = CRelFileLocator {
@@ -110,10 +106,7 @@ unsafe fn hear_whole_info(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(bool, CTrackWitness, bool, bool), SiftStatus> {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = heap;
-    c.p[1] = index;
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([heap, index]);
     let st = unsafe { c.r(104, err) };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -135,10 +128,7 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
     concurrent: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sc = F2rCall::new();
-    sc.i[0] = 1;
-    sc.p[0] = heap;
-    sc.p[1] = index;
+    let mut sc = F2rCall::new().with_i([1]).with_ptrs([heap, index]);
     sc.b[3] = true;
     sc.b[2] = concurrent;
     let st = unsafe { sc.r(104, err) };
@@ -158,12 +148,10 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
             return SiftStatus::Ok;
         }
     }
-    let mut c = F2rCall::new();
-    c.i[0] = 2;
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.b[0] = concurrent;
-    c.b[1] = true;
+    let mut c = F2rCall::new()
+        .with_i([2])
+        .with_ptrs([heap, index])
+        .with_b([concurrent, true]);
     let st = unsafe { c.r(104, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -195,10 +183,7 @@ pub(super) unsafe fn sift_f2s3_trk_swap_witness_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.p[0] = heap;
-    c.p[1] = index;
+    let mut c = F2rCall::new().with_i([1]).with_ptrs([heap, index]);
     let st = unsafe { c.r(104, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -320,9 +305,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
     step_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut env = F2rCall::new();
-    env.i[0] = 0;
-    env.p[0] = index;
+    let mut env = F2rCall::new().with_i([0]).with_ptrs([index]);
     let st = unsafe { env.r(105, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -360,10 +343,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
             if !allow_rearm {
                 return Ok(SIFT_MSTEP_DONE);
             }
-            let mut rc = F2rCall::new();
-            rc.i[0] = 2;
-            rc.p[0] = heap;
-            rc.p[1] = index;
+            let mut rc = F2rCall::new().with_i([2]).with_ptrs([heap, index]);
             rc.b[1] = false;
             let st = unsafe { rc.r(104, err) };
             if st != SiftStatus::Ok {
@@ -399,8 +379,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
         if st != SiftStatus::Ok {
             return Err(st);
         }
-        let mut xc = F2rCall::new();
-        xc.i[0] = 1;
+        let mut xc = F2rCall::new().with_i([1]);
         xc.p[1] = heap;
         let st = unsafe { xc.r(105, err) };
         if st != SiftStatus::Ok {
@@ -422,11 +401,10 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
         let seal_prec = seal_fxid < hz_fxid;
         if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 && m.track_witness == w.id {
             if xid_is_normal(m.track_xid) && seal_prec {
-                let mut ac = F2rCall::new();
-                ac.i[0] = 2;
-                ac.i[1] = 0;
-                ac.p[0] = index;
-                ac.u[0] = seal_fxid;
+                let mut ac = F2rCall::new()
+                    .with_i([2, 0])
+                    .with_ptrs([index])
+                    .with_u([seal_fxid]);
                 let st = unsafe { ac.r(105, err) };
                 if st != SiftStatus::Ok {
                     return Err(st);
@@ -474,9 +452,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
                 return Err(st);
             }
         }
-        let mut ic = F2rCall::new();
-        ic.i[0] = 2;
-        ic.i[1] = 2;
+        let mut ic = F2rCall::new().with_i([2, 2]);
         ic.p[1] = heap;
         let st = unsafe { ic.r(105, err) };
         if st != SiftStatus::Ok {
@@ -484,10 +460,7 @@ pub(super) unsafe fn sift_f2s3_trk_seal_step_try(
         }
         Ok(SIFT_MSTEP_DONE)
     })();
-    let mut cc = F2rCall::new();
-    cc.i[0] = 3;
-    cc.i[1] = 3;
-    cc.p[0] = heap;
+    let mut cc = F2rCall::new().with_i([3, 3]).with_ptrs([heap]);
     unsafe { cc.r_void(104) };
     match res {
         Ok(step) => {
@@ -504,10 +477,7 @@ pub(super) unsafe fn sift_f2s3_trk_catmemo_begin(
     heap_oid_out: *mut u32,
     index_oid_out: *mut u32,
 ) -> u64 {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = heap;
-    c.p[1] = index;
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([heap, index]);
     unsafe {
         c.r_void(102);
         *heap_oid_out = c.u[0] as u32;
@@ -517,9 +487,7 @@ pub(super) unsafe fn sift_f2s3_trk_catmemo_begin(
 }
 
 pub(super) unsafe fn sift_f2s3_trk_catmemo_valid(r#gen: u64) -> bool {
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.u[0] = r#gen;
+    let mut c = F2rCall::new().with_i([1]).with_u([r#gen]);
     unsafe { c.r_void(102) };
     c.b[0]
 }
@@ -533,12 +501,8 @@ pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.i[0] = 3;
-            c.p[0] = index;
-            c.p[1] = heap;
-            c.p[2] = snap;
-            crate::guard::host_try(|eb| c.r(105, eb))?;
+            let mut c = F2rCall::new().with_i([3]).with_ptrs([index, heap, snap]);
+            c.r_res(105)?;
             let serializable = c.b[0];
             let snap_mvcc = c.b[1];
             let inline_seal = c.b[2];
@@ -572,10 +536,10 @@ pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
                     info.track_witness = m.track_witness;
                     info.track_xid = m.track_xid;
                     let mut c2 = F2rCall::new()
-                        .with_ptrs(&[index, heap, snap])
-                        .with_u(&[u64::from(m.state_flags), u64::from(m.track_xid)]);
+                        .with_ptrs([index, heap, snap])
+                        .with_u([u64::from(m.state_flags), u64::from(m.track_xid)]);
                     c2.i[0] = 8;
-                    crate::guard::host_try(|eb| c2.r(105, eb))?;
+                    c2.r_res(105)?;
                     info.indisvalid = c2.b[0];
                     info.can_inline_try = c2.b[1];
                     info.index_out = c2.b[2];
@@ -599,11 +563,10 @@ pub(super) unsafe fn sift_f2s3_trk_inline_seal_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
+            let mut c = F2rCall::new().with_i([4]);
             c.p[1] = heap;
             c.u[1] = u64::from(witness.xmin);
-            crate::guard::host_try(|eb| c.r(105, eb))?;
+            c.r_res(105)?;
             *ok_out = c.b[0] && try_heard_inner(index, witness.id, track_xid)?;
             Ok(())
         })
@@ -620,11 +583,10 @@ pub(super) unsafe fn sift_f2s3_trk_seal_ask_try(
     do_enqueue: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 5;
-    c.p[0] = index;
-    c.p[1] = heap;
-    c.b[0] = do_enqueue;
+    let mut c = F2rCall::new()
+        .with_i([5])
+        .with_ptrs([index, heap])
+        .with_b([do_enqueue]);
     let st = unsafe { c.r(105, err) };
     if !do_enqueue {
         unsafe {
@@ -650,10 +612,8 @@ pub(super) unsafe fn sift_f2s3_trk_state_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let m = read_meta_inner(index)?;
-            let mut c = F2rCall::new();
-            c.i[0] = 6;
-            c.p[0] = index;
-            crate::guard::host_try(|eb| c.r(105, eb))?;
+            let mut c = F2rCall::new().with_i([6]).with_ptrs([index]);
+            c.r_res(105)?;
             *heap_out = c.p[1];
             *indisvalid_out = c.b[0];
             *state_flags_out = m.state_flags;
@@ -664,9 +624,7 @@ pub(super) unsafe fn sift_f2s3_trk_state_try(
 }
 
 pub(super) unsafe fn sift_f2s3_trk_close_heap(heap: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.i[0] = 7;
-    c.p[0] = heap;
+    let mut c = F2rCall::new().with_i([7]).with_ptrs([heap]);
     unsafe { c.r_void(105) };
 }
 
@@ -700,9 +658,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut rc = F2rCall::new();
-    rc.i[0] = 3;
-    rc.i[1] = 0;
+    let mut rc = F2rCall::new().with_i([3, 0]);
     rc.p[1] = index;
     let st = unsafe { rc.r(104, err) };
     if st != SiftStatus::Ok {
@@ -720,9 +676,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
             }
         }
         if has_hear {
-            let mut dc = F2rCall::new();
-            dc.i[0] = 3;
-            dc.i[1] = 1;
+            let mut dc = F2rCall::new().with_i([3, 1]);
             dc.p[1] = index;
             return unsafe { dc.r(104, err) };
         }
@@ -731,9 +685,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
     if !init {
         return SiftStatus::Ok;
     }
-    let mut oc = F2rCall::new();
-    oc.i[0] = 3;
-    oc.i[1] = 2;
+    let mut oc = F2rCall::new().with_i([3, 2]);
     oc.p[1] = index;
     let st = unsafe { oc.r(104, err) };
     if st != SiftStatus::Ok {
@@ -764,10 +716,7 @@ pub(super) unsafe fn sift_f2s3_trk_reconcile_try(
         }
         Ok(())
     })();
-    let mut cc = F2rCall::new();
-    cc.i[0] = 3;
-    cc.i[1] = 3;
-    cc.p[0] = heap;
+    let mut cc = F2rCall::new().with_i([3, 3]).with_ptrs([heap]);
     unsafe { cc.r_void(104) };
     match res {
         Ok(()) => SiftStatus::Ok,

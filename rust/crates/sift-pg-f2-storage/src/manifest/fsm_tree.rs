@@ -475,15 +475,14 @@ pub(crate) unsafe fn coalesce_commit(
     let res: Result<(), SiftError> = (|| {
         if merge {
             unsafe { slab_mark_inner(rel, newpages.as_ptr(), newpages.len() as c_int, false)? };
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_f2_pg_newlog_write_try(
                     rel,
                     newpages.as_ptr(),
                     new_imgs.as_ptr(),
                     newpages.len() as c_int,
-                    eb,
                 )
-            })?;
+            }?;
         }
         let mut x = PgXlog::start(rel, c.buf0)?;
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;

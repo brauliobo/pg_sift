@@ -186,16 +186,7 @@ pub use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 
 pub use crate::f2::storage::compact::exec_core::hybrid_emit_api::sift_manifest_new_gen;
 
-#[inline]
-pub unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    n_out: *mut c_int,
-) -> *mut CSiftPartDesc {
-    unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(rel, e, n_out)
-    }
-}
+pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts;
 
 #[inline]
 pub unsafe fn sift_part_granule_dir(rel: *mut c_void, part: *const CSiftPart) -> *mut CGranuleDesc {

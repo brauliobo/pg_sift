@@ -142,7 +142,7 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
         high_water_check_inner(e.start, nblocks)?;
         unsafe { set_high_water_inner(c, &mut x.raw, e.start + nblocks)? };
     }
-    host_try(|eb| unsafe { sift_f2_pg_point_try(c"sift-fsm-claim-slab".as_ptr(), eb) })?;
+    unsafe { sift_f2_pg_point_try(c"sift-fsm-claim-slab".as_ptr()) }?;
     let mut d = unsafe { dir_read_inner(c.rel, root, &mut x.raw)? };
     let res: Result<Option<u32>, SiftError> = (|| {
         unsafe { dir_add_inner(&mut d, c, e.start, nblocks)? };
@@ -235,9 +235,7 @@ pub(crate) unsafe fn adopt_slabs_inner(
 pub unsafe fn sift_fsm_meta_has_spare(rel: *mut c_void) -> bool {
     pg_call_res(rel, || {
         let mut spare = false;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_meta_has_spare(rel.cast::<HostRel>(), &mut spare, eb)
-        })?;
+        unsafe { sift_rs_fsm_meta_has_spare(rel.cast::<HostRel>(), &mut spare) }?;
         Ok(spare)
     })
 }
@@ -253,7 +251,7 @@ pub(crate) fn slab_drain_pool_inner(c: &CFsmCtx) -> Result<(), SiftError> {
 }
 
 pub(crate) fn grow_meta_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_rs_fsm_grow_meta((c as *mut CFsmCtx).cast(), eb) })
+    unsafe { sift_rs_fsm_grow_meta((c as *mut CFsmCtx).cast()) }
 }
 
 pub(crate) fn slab_meta_take_inner(c: &CFsmCtx) -> Result<u32, SiftError> {
@@ -337,16 +335,15 @@ pub(crate) fn alloc_meta_batch_inner(
     let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let root = x.register_owned(root_buf, 0)?;
     let mut limit: i32 = 0;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_eval_meta_batch_take(
             root.cast_const(),
             pool_lost,
             true,
             SIFT_FSM_POOL_SPAN,
             &mut limit,
-            eb,
         )
-    })?;
+    }?;
     if limit <= 0 {
         x.abort();
         return Ok(limit);
@@ -360,7 +357,7 @@ pub(crate) fn alloc_meta_batch_inner(
         m.pool_mask = mask;
     }
     let mut got = 0u32;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_expand_pool_window(
             lo,
             mask,
@@ -368,9 +365,8 @@ pub(crate) fn alloc_meta_batch_inner(
             out.as_mut_ptr(),
             SIFT_FSM_POOL_SPAN,
             &mut got,
-            eb,
         )
-    })?;
+    }?;
     unsafe { sift_fsm_root_seal(root) };
     x.finish()?;
     Ok(got as i32)
@@ -386,8 +382,6 @@ pub(crate) fn free_meta_batch_inner(rel: *mut c_void, blks: &[u32]) -> Result<()
 
 pub(crate) fn alloc_meta_page_inner(c: &mut CFsmCtx, grew: &mut bool) -> Result<u32, SiftError> {
     let mut blk = INVALID_BLOCK_NUMBER;
-    host_try(|eb| unsafe {
-        sift_rs_fsm_alloc_meta_page((c as *mut CFsmCtx).cast(), &mut blk, grew, eb)
-    })?;
+    unsafe { sift_rs_fsm_alloc_meta_page((c as *mut CFsmCtx).cast(), &mut blk, grew) }?;
     Ok(blk)
 }

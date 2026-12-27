@@ -514,20 +514,15 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
             ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
             let c_srcs: Vec<CSiftCompactLineageSrc> =
                 res.initial_srcs.iter().map(rust_src_to_c).collect();
-            let mut eb = SiftErrBuf::default();
             // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_build_folded_gs`.
-            let st = unsafe {
+            unsafe {
                 crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
                     (&raw const ev_c).cast(),
                     c_srcs.len() as u32,
                     c_srcs.as_ptr().cast(),
                     &mut folded_gs,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
         }
 
         // SAFETY: copies packed wire buffer into PG MemoryContext.

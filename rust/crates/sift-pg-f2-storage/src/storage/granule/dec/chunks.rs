@@ -416,10 +416,8 @@ pub(crate) fn chunk_ints_impl(
         }
         SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => {
             if chunk_framed(c) {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_ints` is a pure Rust FFI function.
-                    unsafe { sift_rs_frames_ints(c, k0, k1, out, eb) }
-                })?;
+                // SAFETY: `sift_rs_frames_ints` is a pure Rust FFI function.
+                unsafe { sift_rs_frames_ints(c, k0, k1, out) }?;
                 Ok(())
             } else {
                 cc_blob_ints_impl(c.body, c.body_len, c.nnonnull as u32, k0, k1, out)
@@ -478,10 +476,8 @@ pub(crate) fn chunk_ints_sel_impl(
         SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE
     ) && chunk_framed(c)
     {
-        return crate::guard::host_try(|eb| {
-            // SAFETY: `sift_rs_frames_ints_sel` is a pure Rust FFI function.
-            unsafe { sift_rs_frames_ints_sel(c, idx, m, out, eb) }
-        });
+        return // SAFETY: `sift_rs_frames_ints_sel` is a pure Rust FFI function.
+            unsafe { sift_rs_frames_ints_sel(c, idx, m, out) };
     }
     if let Some(cc) = chunk_cc_open_stack(c)? {
         let count = m.max(0) as usize;
@@ -530,25 +526,20 @@ pub(crate) fn chunk_f8_impl(
         SIFT_CENC_ALP | SIFT_CENC_ALP_RD => {
             decode_f8_alp_family(c, out, |rd| {
                 if let Some(rd) = rd {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: `rd` is valid and `out` has `k1 - k0` `f64`s.
-                        unsafe { sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out, eb) }
-                    })
+                    // SAFETY: `rd` is valid and `out` has `k1 - k0` `f64`s.
+                    unsafe { sift_rs_alp_rd_f8((rd as *const CAlpRd).cast(), k0, k1, out) }
                 } else {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: `c` is valid and `out` has `n` `f64`s.
-                        unsafe {
-                            sift_rs_alp_f8(
-                                c.body.cast::<u8>(),
-                                c.body_len,
-                                c.nnonnull as u32,
-                                k0 as u32,
-                                n as u32,
-                                out,
-                                eb,
-                            )
-                        }
-                    })
+                    // SAFETY: `c` is valid and `out` has `n` `f64`s.
+                    unsafe {
+                        sift_rs_alp_f8(
+                            c.body.cast::<u8>(),
+                            c.body_len,
+                            c.nnonnull as u32,
+                            k0 as u32,
+                            n as u32,
+                            out,
+                        )
+                    }
                 }
             })
         }
@@ -579,18 +570,15 @@ pub(crate) fn chunk_f8_impl(
 
 fn open_alp_rd(c: &CChunk) -> Result<CAlpRd, SiftError> {
     let mut rd = CAlpRd::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `c` is valid; `rd` is initialized by `sift_rs_alp_rd_open`.
-        unsafe {
-            sift_rs_alp_rd_open(
-                c.body.cast::<u8>(),
-                c.body_len,
-                c.nnonnull as u32,
-                (&mut rd as *mut CAlpRd).cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: `c` is valid; `rd` is initialized by `sift_rs_alp_rd_open`.
+    unsafe {
+        sift_rs_alp_rd_open(
+            c.body.cast::<u8>(),
+            c.body_len,
+            c.nnonnull as u32,
+            (&mut rd as *mut CAlpRd).cast(),
+        )
+    }?;
     Ok(rd)
 }
 
@@ -630,24 +618,21 @@ pub(crate) fn chunk_f8_sel_impl(
             let rd = sift_codec::AlpRd::open(body, c.nnonnull as u32)?;
             rd.decode_sel(idxs, dst)
         }
-        SIFT_CENC_ALP => crate::guard::host_try(|eb| {
-            // SAFETY: `c`, `idx`, `out` are valid for `m` entries.
-            unsafe {
-                sift_rs_alp_f8_sel(
-                    c.body.cast::<u8>(),
-                    c.body_len,
-                    c.nnonnull as u32,
-                    idx,
-                    m as u32,
-                    out,
-                    eb,
-                )
-            }
-        }),
-        FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => crate::guard::host_try(|eb| {
-            // SAFETY: `sift_rs_frames_f8_sel` is a pure Rust FFI function.
-            unsafe { sift_rs_frames_f8_sel(c, idx, m, out, eb) }
-        }),
+        SIFT_CENC_ALP =>
+        // SAFETY: `c`, `idx`, `out` are valid for `m` entries.
+        unsafe {
+            sift_rs_alp_f8_sel(
+                c.body.cast::<u8>(),
+                c.body_len,
+                c.nnonnull as u32,
+                idx,
+                m as u32,
+                out,
+            )
+        },
+        FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) =>
+        // SAFETY: `sift_rs_frames_f8_sel` is a pure Rust FFI function.
+        unsafe { sift_rs_frames_f8_sel(c, idx, m, out) },
         _ => {
             for i in 0..m as usize {
                 // SAFETY: `idx` and `out` have `m` elements.

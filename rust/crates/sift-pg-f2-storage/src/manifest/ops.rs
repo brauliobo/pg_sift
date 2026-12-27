@@ -4,7 +4,6 @@
 use core::ffi::{CStr, c_char};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::manifest::edit::{merge_partition_bounds, split_partition_entry};
 use sift_f2_manifest::part_tail::validate_part_tail_payload;
@@ -19,31 +18,26 @@ use sift_f2_manifest::wire::{
 };
 use sift_host::{BlockNo, SiftError};
 
-use crate::ffi_guard;
-
 use super::{in_slice, page_mut, page_ref};
 
 /// Live `sift_mf_partlist_anchor` (`log.c`) backed by `decode_partlist_anchor_from_page`.
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `out` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_mf_partlist_anchor(
+pub unsafe fn sift_rs_mf_partlist_anchor(
     page: *const u8,
     out: *mut SiftColDeltaAnchor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ page buffer.
-        let buf = unsafe { page_ref(page, "sift_rs_mf_partlist_anchor") }?;
-        // SAFETY: caller provides a writable output anchor.
-        let Some(dst) = (unsafe { out.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_partlist_anchor: out must not be null".to_owned(),
-            });
-        };
-        *dst = decode_partlist_anchor_from_page(buf)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ page buffer.
+    let buf = unsafe { page_ref(page, "sift_rs_mf_partlist_anchor") }?;
+    // SAFETY: caller provides a writable output anchor.
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_partlist_anchor: out must not be null".to_owned(),
+        });
+    };
+    *dst = decode_partlist_anchor_from_page(buf)?;
+    Ok(())
 }
 
 /// Live `sift_mf_write_delta` page formatter (`log.c`) backed by `format_partlist_delta_page`.
@@ -51,7 +45,7 @@ pub unsafe extern "C" fn sift_rs_mf_partlist_anchor(
 /// # Safety
 /// `img` points to `BLCKSZ` writable bytes; slice pointers match their counts; `anchor` optional.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_mf_format_delta_page(
+pub unsafe fn sift_rs_mf_format_delta_page(
     img: *mut u8,
     part_id: u64,
     generation: u64,
@@ -65,37 +59,34 @@ pub unsafe extern "C" fn sift_rs_mf_format_delta_page(
     upd_parts: *const SiftPartDesc,
     nupdate: i32,
     anchor: *const SiftColDeltaAnchor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if ndrop < 0 || nadd < 0 || nupdate < 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_format_delta_page: negative counts".to_owned(),
-            });
-        }
-        // SAFETY: caller provides a writable BLCKSZ buffer and valid input arrays.
-        let buf = unsafe { page_mut(img, "sift_rs_mf_format_delta_page") }?;
-        // SAFETY: `drop_gens` holds `ndrop` readable u64s.
-        let drops = unsafe { in_slice(drop_gens, ndrop as usize, "drop_gens") }?;
-        // SAFETY: `add_parts` holds `nadd` readable `SiftPartDesc`s.
-        let adds = unsafe { in_slice(add_parts, nadd as usize, "add_parts") }?;
-        // SAFETY: `upd_parts` holds `nupdate` readable `SiftPartDesc`s.
-        let upds = unsafe { in_slice(upd_parts, nupdate as usize, "upd_parts") }?;
-        // SAFETY: `anchor` is optional; when non-null it points to a readable `SiftColDeltaAnchor`.
-        let anc = unsafe { anchor.as_ref() };
-        format_partlist_delta_page(
-            buf,
-            part_id,
-            generation,
-            BlockNo::new(prev_blk),
-            prev_gen,
-            depth,
-            drops,
-            adds,
-            upds,
-            anc,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    if ndrop < 0 || nadd < 0 || nupdate < 0 {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_format_delta_page: negative counts".to_owned(),
+        });
+    }
+    // SAFETY: caller provides a writable BLCKSZ buffer and valid input arrays.
+    let buf = unsafe { page_mut(img, "sift_rs_mf_format_delta_page") }?;
+    // SAFETY: `drop_gens` holds `ndrop` readable u64s.
+    let drops = unsafe { in_slice(drop_gens, ndrop as usize, "drop_gens") }?;
+    // SAFETY: `add_parts` holds `nadd` readable `SiftPartDesc`s.
+    let adds = unsafe { in_slice(add_parts, nadd as usize, "add_parts") }?;
+    // SAFETY: `upd_parts` holds `nupdate` readable `SiftPartDesc`s.
+    let upds = unsafe { in_slice(upd_parts, nupdate as usize, "upd_parts") }?;
+    // SAFETY: `anchor` is optional; when non-null it points to a readable `SiftColDeltaAnchor`.
+    let anc = unsafe { anchor.as_ref() };
+    format_partlist_delta_page(
+        buf,
+        part_id,
+        generation,
+        BlockNo::new(prev_blk),
+        prev_gen,
+        depth,
+        drops,
+        adds,
+        upds,
+        anc,
+    )
 }
 
 /// Direct C-ABI export replacing `sift_mf_fold_entry` (`core/f2/manifest/int.h`).
@@ -172,17 +163,14 @@ pub(crate) unsafe fn sift_rs_part_tail_validate_payload(page: *const u8) -> *con
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_mf_validate_dir_page(
+pub unsafe fn sift_rs_mf_validate_dir_page(
     page: *const u8,
     blk: u32,
     level: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ page buffer.
-        let buf = unsafe { page_ref(page, "sift_rs_mf_validate_dir_page") }?;
-        validate_partdir_page_buf(buf, BlockNo::new(blk), level)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ page buffer.
+    let buf = unsafe { page_ref(page, "sift_rs_mf_validate_dir_page") }?;
+    validate_partdir_page_buf(buf, BlockNo::new(blk), level)
 }
 
 /// Live `sift_mf_leaf_search` (`tree_io.c`) backed by `sift_f2_manifest::partdir::leaf_search`.
@@ -263,7 +251,7 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
 /// `rel_name` is null or NUL-terminated; `ent`, `out_new`, `out_retired_tail` writable;
 /// `split_key` points to `BoundBytes`; `parts` holds `nparts`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_mf_split_entry(
+pub unsafe fn sift_rs_mf_split_entry(
     rel_name: *const c_char,
     ent: *mut SiftPartitionEntry,
     split_key: *const u8,
@@ -272,58 +260,52 @@ pub unsafe extern "C" fn sift_rs_mf_split_entry(
     nparts: i32,
     out_new: *mut SiftPartitionEntry,
     out_retired_tail: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid `ent`, `out_new`, and `out_retired_tail`.
-        let (Some(entry), Some(new_dst), Some(tail_dst)) = (
-            unsafe { ent.as_mut() },
-            unsafe { out_new.as_mut() },
-            unsafe { out_retired_tail.as_mut() },
-        ) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_split_entry: null entry or output pointer".to_owned(),
-            });
-        };
-        if split_key.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_split_entry: null split_key".to_owned(),
-            });
-        }
-        // SAFETY: `split_key` points to `SIFT_BOUND_BYTES` readable bytes.
-        let sk = unsafe { &*split_key.cast::<BoundBytes>() };
-        let part_slice = if nparts <= 0 || parts.is_null() {
-            &[]
-        } else {
-            // SAFETY: `parts` holds `nparts` readable entries.
-            unsafe { slice::from_raw_parts(parts, nparts as usize) }
-        };
-        let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
-            .map_err(|e| prefix_rel_err(rel_name, e))?;
-        *new_dst = neu;
-        *tail_dst = retired_tail.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid `ent`, `out_new`, and `out_retired_tail`.
+    let (Some(entry), Some(new_dst), Some(tail_dst)) = (
+        unsafe { ent.as_mut() },
+        unsafe { out_new.as_mut() },
+        unsafe { out_retired_tail.as_mut() },
+    ) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_split_entry: null entry or output pointer".to_owned(),
+        });
+    };
+    if split_key.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_split_entry: null split_key".to_owned(),
+        });
+    }
+    // SAFETY: `split_key` points to `SIFT_BOUND_BYTES` readable bytes.
+    let sk = unsafe { &*split_key.cast::<BoundBytes>() };
+    let part_slice = if nparts <= 0 || parts.is_null() {
+        &[]
+    } else {
+        // SAFETY: `parts` holds `nparts` readable entries.
+        unsafe { slice::from_raw_parts(parts, nparts as usize) }
+    };
+    let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
+        .map_err(|e| prefix_rel_err(rel_name, e))?;
+    *new_dst = neu;
+    *tail_dst = retired_tail.map_or(BlockNo::INVALID.as_u32(), BlockNo::as_u32);
+    Ok(())
 }
 
 /// Live `build_merge` validation & bound widening (`split.c`).
 ///
 /// # Safety
 /// `rel_name` is null or NUL-terminated; `keep` writable; `drop_ent` readable; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_mf_merge_bounds(
+pub unsafe fn sift_rs_mf_merge_bounds(
     rel_name: *const c_char,
     keep: *mut SiftPartitionEntry,
     drop_ent: *const SiftPartitionEntry,
     drop_is_right: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid `keep` and `drop_ent`.
-        let (Some(k), Some(d)) = (unsafe { keep.as_mut() }, unsafe { drop_ent.as_ref() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_merge_bounds: null entry".to_owned(),
-            });
-        };
-        merge_partition_bounds(k, d, drop_is_right).map_err(|e| prefix_rel_err(rel_name, e))
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid `keep` and `drop_ent`.
+    let (Some(k), Some(d)) = (unsafe { keep.as_mut() }, unsafe { drop_ent.as_ref() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_merge_bounds: null entry".to_owned(),
+        });
+    };
+    merge_partition_bounds(k, d, drop_is_right).map_err(|e| prefix_rel_err(rel_name, e))
 }

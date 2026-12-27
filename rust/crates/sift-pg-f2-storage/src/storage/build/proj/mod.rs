@@ -46,15 +46,14 @@ pub(crate) unsafe fn sift_r3_proj_own_try(
     ptr: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
     slot_out: *mut *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let target = if cx.is_null() {
         unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt().cast() }
     } else {
         cx
     };
     unsafe { *slot_out = sift_rs_own(target, ptr, drop_fn) };
-    SiftStatus::Ok
+    Ok(())
 }
 
 pub(crate) use crate::f2::storage::root::stor_pg::{
@@ -104,14 +103,12 @@ fn create_cursor_impl(
     let mut gcx = ptr::null_mut();
     let mut io = ptr::null_mut();
     let mut ng = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: initializes PG MemoryContexts and optional `SiftProjRead`.
-        unsafe {
-            sift_r3_proj_cursor_init_pg_try(
-                rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng, eb,
-            )
-        }
-    })?;
+    // SAFETY: initializes PG MemoryContexts and optional `SiftProjRead`.
+    unsafe {
+        sift_r3_proj_cursor_init_pg_try(
+            rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng,
+        )
+    }?;
     let cur = Box::new(R3ProjCursor {
         read,
         owned,
@@ -126,10 +123,8 @@ fn create_cursor_impl(
     });
     let raw = Box::into_raw(cur);
     let mut slot = ptr::null_mut();
-    let own_res = crate::guard::host_try(|eb| {
-        // SAFETY: registers cleanup callback on `owned` (or `CurrentMemoryContext` when null; never `gcx` which resets per granule).
-        unsafe { sift_r3_proj_own_try(owned, raw.cast(), drop_proj_cursor_cb, &mut slot, eb) }
-    });
+    let own_res = // SAFETY: registers cleanup callback on `owned` (or `CurrentMemoryContext` when null; never `gcx` which resets per granule).
+        unsafe { sift_r3_proj_own_try(owned, raw.cast(), drop_proj_cursor_cb, &mut slot) };
     if let Err(e) = own_res {
         // SAFETY: registration failed so we drop `raw` directly.
         unsafe { drop(Box::from_raw(raw)) };
@@ -150,10 +145,8 @@ fn load_next_impl(c: &mut R3ProjCursor) -> Result<bool, SiftError> {
             return Ok(false);
         };
         let mut gn = 0u16;
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens granule `g` into `c.gcx` / `c.io`.
-            unsafe { sift_r3_proj_open_granule_try(c.read, c.gcx, c.io, c.want, g, &mut gn, eb) }
-        })?;
+        // SAFETY: opens granule `g` into `c.gcx` / `c.io`.
+        unsafe { sift_r3_proj_open_granule_try(c.read, c.gcx, c.io, c.want, g, &mut gn) }?;
         c.state.note_granule_opened(g, gn);
     }
     let windows = c.state.progressive && !c.state.keyed;
@@ -161,26 +154,23 @@ fn load_next_impl(c: &mut R3ProjCursor) -> Result<bool, SiftError> {
         let mut rb = ptr::null_mut();
         let mut r0 = 0;
         let mut one_n = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes whole granule (or key window) into `c.gcx`.
-            unsafe {
-                sift_r3_proj_load_whole_try(
-                    c.gcx,
-                    c.io,
-                    c.spec,
-                    c.remap,
-                    c.want,
-                    c.state.keyed,
-                    c.state.key_lo,
-                    c.state.key_hi,
-                    c.state.gn,
-                    &mut rb,
-                    &mut r0,
-                    &mut one_n,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: decodes whole granule (or key window) into `c.gcx`.
+        unsafe {
+            sift_r3_proj_load_whole_try(
+                c.gcx,
+                c.io,
+                c.spec,
+                c.remap,
+                c.want,
+                c.state.keyed,
+                c.state.key_lo,
+                c.state.key_hi,
+                c.state.gn,
+                &mut rb,
+                &mut r0,
+                &mut one_n,
+            )
+        }?;
         c.one = rb;
         c.state.note_whole_loaded(r0, one_n);
     } else {
@@ -244,14 +234,11 @@ pub unsafe fn sift_rs_proj_cursor_open(
     spec: *const c_void,
     dead_only: bool,
     out: *mut *mut R3ProjCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cur = create_cursor_impl(rel, d, part_id, ptr::null_mut(), spec, dead_only)?;
-        // SAFETY: `out` is null-checked by `write_opt`.
-        unsafe { write_opt(out, cur) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let cur = create_cursor_impl(rel, d, part_id, ptr::null_mut(), spec, dead_only)?;
+    // SAFETY: `out` is null-checked by `write_opt`.
+    unsafe { write_opt(out, cur) };
+    Ok(())
 }
 
 /// # Safety

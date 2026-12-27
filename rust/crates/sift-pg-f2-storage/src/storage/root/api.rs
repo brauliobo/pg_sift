@@ -90,9 +90,7 @@ pub(crate) unsafe fn wrap_mcxt_handle(
     if rs.is_null() {
         return ptr::null_mut();
     }
-    let mut c = F2rCall::new();
-    c.p[0] = rs;
-    c.p[1] = drop_cb as *mut c_void;
+    let mut c = F2rCall::new().with_ptrs([rs, drop_cb as *mut c_void]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.e(201, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
@@ -109,11 +107,10 @@ pub(crate) unsafe fn append_and_free(
 ) {
     let mut eb = SiftErrBuf::zeroed();
     let st = if write && len > 0 {
-        let mut c = F2rCall::new();
-        c.i[0] = mode;
-        c.p[0] = dst;
-        c.p[1] = ptr.cast();
-        c.u[0] = len as u64;
+        let mut c = F2rCall::new()
+            .with_i([mode])
+            .with_ptrs([dst, ptr.cast()])
+            .with_u([len as u64]);
         unsafe { c.e(204, &mut eb) }
     } else {
         SiftStatus::Ok
@@ -132,12 +129,11 @@ pub(crate) unsafe fn append_bytes(
     if len == 0 && !pad8 {
         return;
     }
-    let mut c = F2rCall::new();
-    c.i[0] = mode;
-    c.p[0] = dst;
-    c.p[1] = ptr.cast_mut().cast();
-    c.u[0] = len as u64;
-    c.b[0] = pad8;
+    let mut c = F2rCall::new()
+        .with_i([mode])
+        .with_ptrs([dst, ptr.cast_mut().cast()])
+        .with_u([len as u64])
+        .with_b([pad8]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.e(204, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
@@ -147,9 +143,7 @@ pub(crate) unsafe fn read_scope_sec_bytes(sec: *const c_void) -> (*mut u8, u64) 
     if sec.is_null() {
         return (ptr::null_mut(), 0);
     }
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = sec.cast_mut();
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([sec.cast_mut()]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.e(206, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
@@ -181,9 +175,7 @@ pub unsafe fn sift_cf_cc_filter_live(
     if st != SiftStatus::Ok {
         unsafe { f2e_granule_raise(st, &eb) };
     }
-    let mut c = F2rCall::new();
-    c.b[0] = handled;
-    c.u[0] = u64::from(tag);
+    let mut c = F2rCall::new().with_b([handled]).with_u([u64::from(tag)]);
     unsafe { c.e_void(200) };
     handled
 }
@@ -322,8 +314,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
     kl: u32,
     v: *const c_void,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = v.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([v.cast_mut()]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.e(202, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
@@ -342,9 +333,7 @@ pub unsafe extern "C" fn sift_dyn_builder_put_jbv(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(b: *mut c_void, jb: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = jb;
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([jb]);
     unsafe { c.e_void(203) };
     let mut eb = SiftErrBuf::zeroed();
     let st_i = unsafe { sift_host_check_interrupts(&mut eb) };

@@ -7,7 +7,6 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::ops::{
     CXlL0Append, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB,
     SIZEOF_L0_SLAB_HDR,
@@ -18,7 +17,7 @@ use crate::f2::storage::part::base::format_abi::{
 };
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2BlReq {
     pub u64s: [u64; 6],
     pub i64s: [i64; 2],
@@ -28,36 +27,14 @@ pub struct SiftF2BlReq {
     pub i32s: [i32; 8],
 }
 
-impl Default for SiftF2BlReq {
-    fn default() -> Self {
-        Self {
-            u64s: [0; 6],
-            i64s: [0; 2],
-            f64s: [0.0; 2],
-            p: [ptr::null_mut(); 10],
-            u32s: [0; 8],
-            i32s: [0; 8],
-        }
-    }
-}
-
-impl SiftF2BlReq {
-    #[inline]
-    pub(crate) fn with_i32s(mut self, vals: &[i32]) -> Self {
-        for (i, &v) in vals.iter().enumerate() {
-            self.i32s[i] = v;
-        }
-        self
-    }
-
-    #[inline]
-    pub(crate) fn with_ptrs(mut self, ptrs: &[*mut c_void]) -> Self {
-        for (i, &v) in ptrs.iter().enumerate() {
-            self.p[i] = v;
-        }
-        self
-    }
-}
+crate::frame_fields!(
+    SiftF2BlReq,
+    with_u64s => u64s: u64,
+    with_i64s => i64s: i64,
+    with_ptrs => p: *mut c_void,
+    with_u32s => u32s: u32,
+    with_i32s => i32s: i32,
+);
 
 unsafe extern "C" {
     pub fn sift_pg_f2_bl_fast1(r: *mut SiftF2BlReq);
@@ -91,42 +68,28 @@ pub unsafe fn bl_op(op: u32, r: &mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftS
 
 #[inline(always)]
 pub unsafe fn bl_op_res(op: u32, r: &mut SiftF2BlReq) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { bl_op(op, r, &mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
+    // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
+    crate::guard::host_try(|eb| unsafe { bl_op(op, r, eb) })
 }
 
 #[inline]
 pub unsafe fn bl_dsm_fail(tag: &CStr) -> bool {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = 14;
-    r.p[0] = tag.as_ptr().cast_mut().cast();
+    let mut r = SiftF2BlReq::default()
+        .with_i32s([1, 14])
+        .with_ptrs([tag.as_ptr().cast_mut().cast()]);
     unsafe { bl_fast(2, &mut r) };
     r.i32s[2] != 0
 }
 
 #[inline]
 pub unsafe fn bl_phase_visit(group: i32, which: c_int) {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 3;
-    r.i32s[1] = group;
-    r.i32s[2] = which;
+    let mut r = SiftF2BlReq::default().with_i32s([3, group, which]);
     unsafe { bl_fast(1, &mut r) };
 }
 
 #[inline]
 pub fn bl_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2BlReq {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = k;
-    r.i32s[1] = s;
-    r.p[0] = p0;
-    r.p[1] = p1;
-    r
+    SiftF2BlReq::default().with_i32s([k, s]).with_ptrs([p0, p1])
 }
 
 #[inline]

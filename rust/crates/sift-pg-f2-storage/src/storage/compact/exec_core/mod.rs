@@ -126,10 +126,8 @@ pub unsafe fn sift_rs_compact_drop_row_wide(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: releases wide refs of row `r` under SIFT_HOST_TRY.
-            unsafe { sift_f2d_compact_drop_row_wide_try(rel, rb, r, ev, eb) }
-        })?;
+        // SAFETY: releases wide refs of row `r` under SIFT_HOST_TRY.
+        unsafe { sift_f2d_compact_drop_row_wide_try(rel, rb, r, ev) }?;
         Ok(())
     })
 }
@@ -167,10 +165,8 @@ pub unsafe fn sift_rs_compact_drop_cols_wide(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: releases dropped columns' wide refs under SIFT_HOST_TRY.
-            unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v, remap, r0, r1, rel_ext, nrel, eb) }
-        })?;
+        // SAFETY: releases dropped columns' wide refs under SIFT_HOST_TRY.
+        unsafe { sift_f2d_compact_drop_cols_wide_try(rel, v, remap, r0, r1, rel_ext, nrel) }?;
         Ok(())
     })
 }
@@ -319,19 +315,15 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     b: *const c_void,
     pruning: bool,
     out_ov: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: checks key-mark overlap under SIFT_HOST_TRY.
-        let st =
-            unsafe { sift_f2d_compact_ranges_overlap_try(ranges, a, b, pruning, out_ov, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let _ = SIFT_PART_EXT_KEY_MARKS;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: checks key-mark overlap under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_compact_ranges_overlap_try(ranges, a, b, pruning, out_ov, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let _ = SIFT_PART_EXT_KEY_MARKS;
+    Ok(())
 }
 
 /* ---- 4. compact/inputs.c ---- */
@@ -398,10 +390,8 @@ pub unsafe fn sift_rs_compact_read_inputs(
             // SAFETY: `ins[i]` stride 416.
             let dst = unsafe { ins.add(i * COMPACT_IN_SIZE) };
             let found: *const c_void = if !source.is_null() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads `SiftPartDesc` from spool into `dst`.
-                    unsafe { sift_f2d_spool_read_desc_try(source, dst, eb) }
-                })?;
+                // SAFETY: reads `SiftPartDesc` from spool into `dst`.
+                unsafe { sift_f2d_spool_read_desc_try(source, dst) }?;
                 dst.cast::<c_void>()
             } else {
                 // SAFETY: `i < ngens`.
@@ -422,10 +412,8 @@ pub unsafe fn sift_rs_compact_read_inputs(
                     }
                 }
             };
-            crate::guard::host_try(|eb| {
-                // SAFETY: opens input part, reads granule dir/remap/dead bits under SIFT_HOST_TRY.
-                unsafe { sift_f2d_compact_read_one_input_try(rel, part_id, found, hc, dst, eb) }
-            })?;
+            // SAFETY: opens input part, reads granule dir/remap/dead bits under SIFT_HOST_TRY.
+            unsafe { sift_f2d_compact_read_one_input_try(rel, part_id, found, hc, dst) }?;
         }
         // SAFETY: `out_ptr` is writable.
         unsafe { *out_ptr = ins };

@@ -108,7 +108,7 @@ pub(crate) unsafe fn push_class_in_inner(
         }
     }
     let mut take: i32 = 0;
-    host_try(|eb| unsafe { sift_rs_fsm_list_insert_sorted(page, ext, n, &mut take, eb) })?;
+    unsafe { sift_rs_fsm_list_insert_sorted(page, ext, n, &mut take) }?;
     m.class_free_extents[cls as usize] =
         m.class_free_extents[cls as usize].wrapping_add(take as u32);
     Ok(take)
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_fsm_ctx_try(
 ) {
     let rel = unsafe { (*c).rel };
     pg_call_res(rel, || {
-        let res = host_try(|eb| unsafe { sift_f2_pg_run_cb_try(fn_ptr, c, arg, eb) });
+        let res = unsafe { sift_f2_pg_run_cb_try(fn_ptr, c, arg) };
         if res.is_err() {
             unsafe { sift_f2_pg_buf_unlock_release((*c).buf0) };
         }
@@ -405,7 +405,7 @@ unsafe fn slab_set_inner(
     } else {
         unsafe { lock_and_register_chain_page(rel, x, owner)? }
     };
-    host_try(|eb| unsafe { sift_rs_fsm_slab_set_in_page(root, chain_page, owner, blk, free, eb) })
+    unsafe { sift_rs_fsm_slab_set_in_page(root, chain_page, owner, blk, free) }
 }
 
 pub(crate) unsafe fn slab_can_put_inner(

@@ -91,32 +91,29 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
 pub unsafe fn sift_r3_stage_measure_slice(
     rb: *const CRowBuf,
     out_len: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `rb` is valid.
-        let rb = unsafe { &*rb };
-        if rb.n == 0 {
-            // SAFETY: `out_len` is writable.
-            unsafe { *out_len = 0 };
-            return Ok(());
-        }
-        let mut out = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
-        sb_init(&mut out)?;
-        let r = append_slice_perm_impl(rb, ptr::null(), 0, rb.n, ptr::null(), 0, &mut out);
-        let len = out.len as usize;
-        sb_free(&mut out);
-        r?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rb` is valid.
+    let rb = unsafe { &*rb };
+    if rb.n == 0 {
         // SAFETY: `out_len` is writable.
-        unsafe { *out_len = len };
-        Ok(())
-    })
+        unsafe { *out_len = 0 };
+        return Ok(());
+    }
+    let mut out = CStringInfoData {
+        data: ptr::null_mut(),
+        len: 0,
+        maxlen: 0,
+        cursor: 0,
+        pad: 0,
+    };
+    sb_init(&mut out)?;
+    let r = append_slice_perm_impl(rb, ptr::null(), 0, rb.n, ptr::null(), 0, &mut out);
+    let len = out.len as usize;
+    sb_free(&mut out);
+    r?;
+    // SAFETY: `out_len` is writable.
+    unsafe { *out_len = len };
+    Ok(())
 }
 
 fn buffile_write_raw(out: *mut c_void, data: *const u8, len: usize) -> Result<(), SiftError> {
@@ -133,27 +130,24 @@ pub unsafe fn sift_r3_stage_stream_begin(
     fileno: *mut c_int,
     offset: *mut i64,
     written_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let shdr = CStageSliceHdr {
-            magic: STAGE_SLICE_MAGIC,
-            nchunks: 0,
-            nrows: 0,
-            ndels: 0,
-        };
-        // SAFETY: progress hook takes a scalar bool.
-        unsafe { sift_r3_stage_progress_spill(true) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `out`, `fileno`, `offset` are caller-validated.
-            unsafe { sift_r3_stage_buffile_tell(out, fileno, offset, eb) }
-        })?;
-        let sz = core::mem::size_of::<CStageSliceHdr>();
-        buffile_write_raw(out, (&shdr as *const CStageSliceHdr).cast(), sz)?;
-        // SAFETY: `written_out` is writable.
-        unsafe { *written_out = sz };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let shdr = CStageSliceHdr {
+        magic: STAGE_SLICE_MAGIC,
+        nchunks: 0,
+        nrows: 0,
+        ndels: 0,
+    };
+    // SAFETY: progress hook takes a scalar bool.
+    unsafe { sift_r3_stage_progress_spill(true) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: `out`, `fileno`, `offset` are caller-validated.
+        unsafe { sift_r3_stage_buffile_tell(out, fileno, offset, eb) }
+    })?;
+    let sz = core::mem::size_of::<CStageSliceHdr>();
+    buffile_write_raw(out, (&shdr as *const CStageSliceHdr).cast(), sz)?;
+    // SAFETY: `written_out` is writable.
+    unsafe { *written_out = sz };
+    Ok(())
 }
 
 /// # Safety
@@ -164,37 +158,34 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     ndels: c_int,
     out: *mut c_void,
     written_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `rb` is valid and `dels` holds `ndels` entries.
-        let (rb_ref, del_s) = unsafe { (&*rb, raw_slice(dels, ndels.max(0) as usize)) };
-        if rb_ref.n == 0 {
-            // SAFETY: `written_out` is writable.
-            unsafe { *written_out = 0 };
-            return Ok(());
-        }
-        let mut raw = Vec::new();
-        let mut comp_tmp = Vec::new();
-        let mut payload = Vec::new();
-        let hdr = encode_chunk(
-            rb_ref,
-            None,
-            0,
-            rb_ref.n.max(0) as usize,
-            0,
-            del_s,
-            &mut raw,
-            &mut comp_tmp,
-            &mut payload,
-        );
-        let hsz = core::mem::size_of::<CStageChunkHdr>();
-        buffile_write_raw(out, (&hdr as *const CStageChunkHdr).cast(), hsz)?;
-        buffile_write_raw(out, payload.as_ptr(), payload.len())?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rb` is valid and `dels` holds `ndels` entries.
+    let (rb_ref, del_s) = unsafe { (&*rb, raw_slice(dels, ndels.max(0) as usize)) };
+    if rb_ref.n == 0 {
         // SAFETY: `written_out` is writable.
-        unsafe { *written_out = hsz + payload.len() };
-        Ok(())
-    })
+        unsafe { *written_out = 0 };
+        return Ok(());
+    }
+    let mut raw = Vec::new();
+    let mut comp_tmp = Vec::new();
+    let mut payload = Vec::new();
+    let hdr = encode_chunk(
+        rb_ref,
+        None,
+        0,
+        rb_ref.n.max(0) as usize,
+        0,
+        del_s,
+        &mut raw,
+        &mut comp_tmp,
+        &mut payload,
+    );
+    let hsz = core::mem::size_of::<CStageChunkHdr>();
+    buffile_write_raw(out, (&hdr as *const CStageChunkHdr).cast(), hsz)?;
+    buffile_write_raw(out, payload.as_ptr(), payload.len())?;
+    // SAFETY: `written_out` is writable.
+    unsafe { *written_out = hsz + payload.len() };
+    Ok(())
 }
 
 /// # Safety
@@ -202,19 +193,16 @@ pub unsafe fn sift_r3_stage_stream_chunk(
 pub unsafe fn sift_r3_stage_stream_end(
     out: *mut c_void,
     written_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let sentinel = CStageChunkHdr::default();
-        let sz = core::mem::size_of::<CStageChunkHdr>();
-        buffile_write_raw(out, (&sentinel as *const CStageChunkHdr).cast(), sz)?;
-        // SAFETY: progress hook takes a scalar bool and `written_out` is writable.
-        unsafe {
-            sift_r3_stage_progress_spill(false);
-            *written_out = sz;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let sentinel = CStageChunkHdr::default();
+    let sz = core::mem::size_of::<CStageChunkHdr>();
+    buffile_write_raw(out, (&sentinel as *const CStageChunkHdr).cast(), sz)?;
+    // SAFETY: progress hook takes a scalar bool and `written_out` is writable.
+    unsafe {
+        sift_r3_stage_progress_spill(false);
+        *written_out = sz;
+    }
+    Ok(())
 }
 
 /// # Safety

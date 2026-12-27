@@ -17,9 +17,7 @@ pub unsafe fn sift_f2s3_tail_scope_extent_open_try(
     out: *mut *mut CSiftPart,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = ce.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([rel, ce.cast_mut().cast()]);
     let st = unsafe { c.jt(109, err) };
     unsafe { *out = c.p[2].cast() };
     st
@@ -178,9 +176,7 @@ pub unsafe fn sift_f2s3_tail_compact_lock_try(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.u[0] = part_id;
+    let mut c = F2rCall::new().with_ptrs([rel]).with_u([part_id]);
     let st = unsafe { c.jt(115, err) };
     unsafe { *got_out = c.b[0] };
     st

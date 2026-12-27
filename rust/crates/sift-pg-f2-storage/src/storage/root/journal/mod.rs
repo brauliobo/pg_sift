@@ -246,14 +246,8 @@ pub(crate) unsafe fn read_header(
         slot_blk: [0; SIFT_KJ_SLOTS],
     };
     let mut present = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_journal_read_header` is non-throwing Rust using `SIFT_HOST_TRY`.
-    let st = unsafe {
-        sift_rs_journal_read_header(index.cast::<HostRel>(), &mut hdr, &mut present, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_rs_journal_read_header(index.cast::<HostRel>(), &mut hdr, &mut present) }?;
     Ok(present.then_some(hdr))
 }
 

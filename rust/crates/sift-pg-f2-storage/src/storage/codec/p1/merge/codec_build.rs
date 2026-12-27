@@ -397,18 +397,15 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     _tail: [0; 15],
                 };
                 let mut ok = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_p1_promo_infer_try(
-                            &col_in,
-                            m.str_p.len() as c_int,
-                            sc.promos.add(c),
-                            &mut ok,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_p1_promo_infer_try(
+                        &col_in,
+                        m.str_p.len() as c_int,
+                        sc.promos.add(c),
+                        &mut ok,
+                    )
+                }?;
                 if ok {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {

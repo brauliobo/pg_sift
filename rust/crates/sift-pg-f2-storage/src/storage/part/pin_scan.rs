@@ -719,10 +719,8 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
             let part = unsafe { (*pin_p).part.cast::<c_void>() };
             let mut n: c_int = 0;
             let mut raw: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { sift_f2d_range_zone_read_try(rel, part, &mut n, &mut raw, eb) }
-            })?;
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { sift_f2d_range_zone_read_try(rel, part, &mut n, &mut raw) }?;
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let kept = unsafe {
                 pin_keep(
@@ -779,10 +777,8 @@ pub unsafe fn sift_rs_f2_pin_dyn(
                 // SAFETY: `pin_p` is valid.
                 let cx = unsafe { (*pin_p).cx };
                 let mut dp: *mut c_void = ptr::null_mut();
-                let res = crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { sift_f2d_dyn_deserialize_in_try(cx, buf, len, &mut dp, eb) }
-                });
+                let res = // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                    unsafe { sift_f2d_dyn_deserialize_in_try(cx, buf, len, &mut dp) };
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 unsafe { pg_free(buf) };
                 res?;

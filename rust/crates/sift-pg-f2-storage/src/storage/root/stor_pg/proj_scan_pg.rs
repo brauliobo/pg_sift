@@ -117,9 +117,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     part_gen_slot: *mut u64,
     budget: u64,
     new_rows_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
         let spec: *const CPartSpec = (&raw const layout.spec).cast();
         let src_level = unsafe { *source_ptr.cast::<u8>().add(8) };
@@ -137,7 +136,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                 let pgen = new_gen_inner(index, 1)?;
                 unsafe { *part_gen_slot = pgen };
                 let mut w = ptr::null_mut();
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_r3_part_rows_writer_open(
                         index,
                         SIFT_PROJ_PART_ID,
@@ -145,9 +144,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                         u16::from(src_level),
                         tier,
                         &mut w,
-                        eb,
                     )
-                })?;
+                }?;
                 unsafe {
                     *writer_slot = w.cast();
                     sift_r3_mcxt_switch(write_cx);
@@ -171,9 +169,9 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
             let mut r = unsafe { sift_rowbuf_rows(rows.cast(), col_in.as_mut_ptr().cast(), spec) };
             r.bulk_tail = true;
-            host_try(|eb| unsafe {
-                sift_r3_part_rows_writer_append((*writer_slot).cast(), (&raw const r).cast(), eb)
-            })?;
+            unsafe {
+                sift_r3_part_rows_writer_append((*writer_slot).cast(), (&raw const r).cast())
+            }?;
             Ok(())
         })();
         unsafe {
@@ -191,8 +189,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             sift_mem_release_os(budget as usize);
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -211,9 +208,8 @@ pub unsafe fn sift_r3_pa_write_setup_try(
     ncols_out: *mut c_int,
     kinds_out: *mut *const c_int,
     budget_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
         let layout = unsafe { &*layout_ptr.cast::<CSiftProjPartSpec>() };
         let s0 = unsafe { stor_store_info(base.store.cast(), 0) };
@@ -228,12 +224,10 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             }
         }
         let pred = scope_alloc(size_of::<CDerivedPredicate>(), true)?.cast::<CDerivedPredicate>();
-        let mut pr = SiftF2StorReq::default();
-        pr.i32s[0] = 6;
-        pr.i32s[1] = 3;
-        pr.p[0] = heap;
-        pr.p[1] = index;
-        pr.p[2] = pred.cast();
+        let mut pr =
+            SiftF2StorReq::default()
+                .with_i32s([6, 3])
+                .with_ptrs([heap, index, pred.cast()]);
         unsafe { st_op_res(7, &mut pr)? };
         let mut remap: *mut c_void = ptr::null_mut();
         if s0.i32s[4] != 0 {
@@ -241,16 +235,16 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             host_try(|eb| unsafe {
                 sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, &mut opart, eb)
             })?;
-            let mut rmr = SiftF2StorReq::default();
-            rmr.i32s[0] = 2;
-            rmr.p[0] = base.rel;
-            rmr.p[1] = base.store.cast();
-            rmr.p[2] = opart;
+            let mut rmr = SiftF2StorReq::default().with_i32s([2]).with_ptrs([
+                base.rel,
+                base.store.cast(),
+                opart,
+            ]);
             unsafe { st_op_res(3, &mut rmr)? };
             remap = rmr.u64s[0] as usize as *mut c_void;
         }
         let mut cur: *mut R3ProjCursor = ptr::null_mut();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_proj_cursor_open(
                 base.rel,
                 src.cast(),
@@ -258,9 +252,8 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 base_spec.cast(),
                 false,
                 &mut cur,
-                eb,
             )
-        })?;
+        }?;
         let mut want: *mut bool = ptr::null_mut();
         if !remap.is_null() {
             unsafe { sift_proj_cursor_remap(cur, remap) };
@@ -283,11 +276,9 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                     att = i32::from(unsafe { *indkey.add((att - 1) as usize) });
                 }
                 if att > 0 {
-                    let mut br = SiftF2StorReq::default();
-                    br.i32s[0] = 5;
-                    br.i32s[1] = 7;
-                    br.i32s[2] = att - FIRST_LOW_INVALID_HEAP_ATT;
-                    br.p[0] = unsafe { (*pred).attrs };
+                    let mut br = SiftF2StorReq::default()
+                        .with_i32s([5, 7, att - FIRST_LOW_INVALID_HEAP_ATT])
+                        .with_ptrs([unsafe { (*pred).attrs }]);
                     unsafe { st_fast(1, &mut br) };
                     if br.i32s[1] != 0 {
                         unsafe { *want.add(c) = true };
@@ -317,8 +308,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             *budget_out = (bpref.budget / 2).max(65_536);
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -335,16 +325,13 @@ pub unsafe fn sift_r3_pa_eval_row_try(
     tid_out: *mut u64,
     key_out: *mut u8,
     cells_out: *mut CCell,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         unsafe {
             *where_exc_out = false;
             (*build_ptr.cast::<SiftDerivedBuildPrefix>()).base_rows_rescanned += 1;
         }
-        let mut pr = SiftF2StorReq::default();
-        pr.i32s[0] = 6;
-        pr.i32s[1] = 4;
+        let mut pr = SiftF2StorReq::default().with_i32s([6, 4]);
         pr.i32s[3] = row;
         pr.p[0] = pred;
         pr.p[1] = base.cast_mut();
@@ -384,8 +371,7 @@ pub unsafe fn sift_r3_pa_eval_row_try(
             })?;
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -399,9 +385,8 @@ pub unsafe fn sift_r3_pa_write_finish_try(
     where_exc: bool,
     pred: *mut c_void,
     want: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let src = unsafe { &*source_ptr.cast::<CPartDesc>() };
         let part = unsafe { &*part_ptr.cast::<CPartDesc>() };
         let src_ndead = unsafe { *source_ptr.cast::<u8>().add(64).cast::<u64>() } as u32;
@@ -421,9 +406,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             rec.link.src_gen = src.part_gen;
             rec.link.derived_gen = part_gen;
             let mut pd = unsafe { core::mem::zeroed::<CPartDesc>() };
-            host_try(|eb| unsafe {
-                sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd, eb)
-            })?;
+            unsafe { sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd) }?;
             unsafe {
                 ptr::copy_nonoverlapping(
                     (&raw const pd).cast::<u8>(),
@@ -449,10 +432,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             rec.link.src_gen = part.part_gen;
         }
         unsafe { sift_derived_append(build_ptr.cast(), &rec) };
-        let mut er = SiftF2StorReq::default();
-        er.i32s[0] = 6;
-        er.i32s[1] = 5;
-        er.p[0] = pred;
+        let mut er = SiftF2StorReq::default().with_i32s([6, 5]).with_ptrs([pred]);
         unsafe { st_op_res(7, &mut er)? };
         unsafe {
             sift_host_free(pred);
@@ -462,8 +442,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             }
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 /* ---- `proj_ffi/mod.rs` scan hooks + `sift_proj_read_open` ---- */
@@ -476,10 +455,9 @@ unsafe fn proj_read_open_inner(
     let read = scope_alloc(size_of::<SiftProjRead>(), true)?.cast::<SiftProjRead>();
     let mut part: *mut c_void = ptr::null_mut();
     host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, eb) })?;
-    let mut gr = SiftF2DuReq::default();
-    gr.i32s[0] = 12;
-    gr.p[0] = rel;
-    gr.p[1] = part;
+    let mut gr = SiftF2DuReq::default()
+        .with_i32s([12])
+        .with_ptrs([rel, part]);
     unsafe { du_op_res(1, &mut gr)? };
     let dir = gr.p[1].cast::<CGranuleDesc>();
     let mut dv: *mut c_void = ptr::null_mut();
@@ -533,9 +511,8 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
     gcx_out: *mut *mut c_void,
     io_out: *mut *mut c_void,
     ng_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let cur = unsafe { sift_r3_mcxt_current() };
         if read_in.is_null() {
             let cx = unsafe { stor_mcxt_create(cur, c"sift proj part".as_ptr(), 0)? };
@@ -567,8 +544,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
         let rd = unsafe { &*(*read_out).cast::<SiftProjRead>() };
         unsafe { *ng_out = part_ngranules(rd.part) };
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -596,10 +572,9 @@ pub unsafe fn sift_r3_proj_seek_try(
         }
         let cap = unsafe { sift_key_span_capacity(plan.cast(), ng) };
         if read.marks.base.is_null() {
-            let mut cr = SiftF2StorReq::default();
-            cr.i32s[0] = 2;
-            cr.i32s[1] = 4;
-            cr.p[0] = read_ptr;
+            let mut cr = SiftF2StorReq::default()
+                .with_i32s([2, 4])
+                .with_ptrs([read_ptr]);
             unsafe { st_op_res(1, &mut cr)? };
             let old = unsafe { sift_r3_mcxt_current() };
             unsafe { sift_r3_mcxt_switch(cr.p[2]) };
@@ -643,9 +618,8 @@ pub unsafe fn sift_r3_proj_open_granule_try(
     want: *const bool,
     g: u32,
     gn_out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let read = unsafe { &*read_ptr.cast::<SiftProjRead>() };
         let io = unsafe { &mut *io_ptr.cast::<R3ProjIo>() };
         let gd = unsafe { &*read.dir.add(g as usize) };
@@ -690,8 +664,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             *gn_out = gd.nrows;
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 unsafe fn proj_add_window(
@@ -843,9 +816,8 @@ pub unsafe fn sift_r3_proj_load_whole_try(
     rb_out: *mut *mut c_void,
     r0_out: *mut c_int,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let io = unsafe { &*io_ptr.cast::<R3ProjIo>() };
         let spec = unsafe { &*spec_ptr.cast::<CPartSpec>() };
         let mut r0: c_int = 0;
@@ -900,8 +872,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
             *n_out = (*rb).n;
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[allow(clippy::too_many_arguments)]

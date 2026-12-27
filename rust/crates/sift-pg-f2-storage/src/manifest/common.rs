@@ -257,10 +257,7 @@ pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {
     err_from_buf(st, eb)
 }
 
-#[inline]
-pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    crate::guard::err_from_buf(st, eb)
-}
+pub(crate) use crate::guard::err_from_buf;
 
 #[inline]
 pub(crate) fn page_get_used(page: &[u8; BLCKSZ]) -> u32 {

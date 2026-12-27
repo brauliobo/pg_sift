@@ -29,22 +29,6 @@ use crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_join;
 pub use crate::host::sift_maint_stage;
 pub use crate::host::{sift_preagg_decl_dim, sift_preagg_decl_distinct};
 
-#[inline]
-pub fn rows_defaults_len(r: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(296).cast() }
-}
-#[inline]
-pub fn rows_defaults_stamp(r: *const c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(304).cast() }
-}
-#[inline]
-pub fn rows_admission(r: *const c_void) -> *const CPartAdmission {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(312).cast() }
-}
-
 // Verified SiftDictEnc accessors.
 #[inline]
 pub fn dict_enc_n(d: *const c_void) -> u32 {
@@ -131,48 +115,6 @@ pub fn part_max_xid(p: *const c_void) -> u64 {
     unsafe { *p.cast::<u8>().add(64).cast() }
 }
 
-// Verified SiftGranuleDesc field accessors.
-#[inline]
-pub fn gd_data_off_mut(gd: *mut CGranuleDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(0).cast() }
-}
-#[inline]
-pub fn gd_flags_mut(gd: *mut CGranuleDesc) -> *mut u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(14).cast() }
-}
-#[inline]
-pub fn gd_single_cmin_mut(gd: *mut CGranuleDesc) -> *mut u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(20).cast() }
-}
-#[inline]
-pub fn gd_min_xid_mut(gd: *mut CGranuleDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(24).cast() }
-}
-#[inline]
-pub fn gd_max_xid_mut(gd: *mut CGranuleDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(32).cast() }
-}
-#[inline]
-pub fn gd_tid_min(gd: *const CGranuleDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(40).cast() }
-}
-#[inline]
-pub fn gd_tid_max(gd: *const CGranuleDesc) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *gd.cast::<u8>().add(48).cast() }
-}
-#[inline]
-pub fn gd_row_base_mut(gd: *mut CGranuleDesc) -> *mut u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { gd.cast::<u8>().add(56).cast() }
-}
-
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_is_testing() -> bool {
     cfg!(feature = "testing")
@@ -183,10 +125,8 @@ pub(crate) unsafe fn sift_r3_gpw_dict_enc_adopt_try(
     nv: c_int,
     adopt: *const c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_dict_enc_adopt`.
-    unsafe { sift_r3_dict_enc_adopt(col.cast(), nv, adopt.cast(), out.cast(), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_dict_enc_adopt(col.cast(), nv, adopt.cast(), out.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_dict_enc_build_try(

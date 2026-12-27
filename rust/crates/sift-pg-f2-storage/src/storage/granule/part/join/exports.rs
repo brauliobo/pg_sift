@@ -155,14 +155,14 @@ pub unsafe fn sift_r3_part_write_joined(
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     *dst_gd = *src_gd;
-                    *gd_data_off_mut(dst_gd) = gtotal;
-                    *gd_row_base_mut(dst_gd) = nrows;
+                    (*dst_gd).data_off = gtotal;
+                    (*dst_gd).row_base = nrows;
                     if freeze {
-                        *gd_flags_mut(dst_gd) = (*gd_flags_mut(dst_gd) & !SIFT_GDESC_SINGLE_XACT)
-                            | SIFT_GDESC_ALL_FROZEN;
-                        *gd_single_cmin_mut(dst_gd) = 0;
-                        *gd_min_xid_mut(dst_gd) = fx_frozen;
-                        *gd_max_xid_mut(dst_gd) = fx_frozen;
+                        (*dst_gd).flags =
+                            ((*dst_gd).flags & !SIFT_GDESC_SINGLE_XACT) | SIFT_GDESC_ALL_FROZEN;
+                        (*dst_gd).single_cmin = 0;
+                        (*dst_gd).min_xid = fx_frozen;
+                        (*dst_gd).max_xid = fx_frozen;
                     }
                     *tix.add(dst_g) = *ptix.add(g as usize);
                     *tid_end.add(dst_g) = *ptid_end.add(g as usize);

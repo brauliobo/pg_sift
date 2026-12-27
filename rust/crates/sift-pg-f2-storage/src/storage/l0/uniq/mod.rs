@@ -387,23 +387,9 @@ pub unsafe fn sift_r3_uniq_dsm_why() -> *const c_char {
     crate::host::sift_dsm_why()
 }
 
-/// Checks backend cache room via canonical `sift_cache_room`.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
-#[inline]
-pub unsafe fn sift_r3_uniq_cache_room(bytes: usize) -> bool {
-    unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes) }
-}
+pub use crate::f2::storage::l0::gbuf::sift_cache_room as sift_r3_uniq_cache_room;
 
-/// Commits backend cache accounting via canonical `sift_cache_commit`.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
-#[inline]
-pub unsafe fn sift_r3_uniq_cache_commit() -> bool {
-    unsafe { crate::f2::storage::l0::gbuf::sift_cache_commit() }
-}
+pub use crate::f2::storage::l0::gbuf::sift_cache_commit as sift_r3_uniq_cache_commit;
 
 /// Returns cache limit bytes directly from Rust.
 ///

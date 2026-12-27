@@ -158,23 +158,17 @@ fn build_settled_deletes(
     settled: &mut [bool],
 ) -> Result<(PdelIdxGuard, c_int), SiftError> {
     let mut hc = CXidHorizonCacheBuf([0u8; 528]);
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: initializes `SiftXidHorizonCache` under `SIFT_HOST_TRY`.
-    let st = unsafe { sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID) }?;
     let mut tids = Vec::with_capacity(recs.len());
     for i in 0..recs.len() {
         let mut is_settled = false;
         if hit[i] && xid_is_normal(recs[i].xmax) {
             let mut hst: c_int = 0;
             // SAFETY: checks horizon status of `recs[i].xmax`.
-            let rc =
-                unsafe { sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, &mut hst, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            crate::guard::host_try(|eb| unsafe {
+                sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, &mut hst, eb)
+            })?;
             is_settled = hst == SIFT_H_COMMITTED_OLD;
         }
         settled[i] = is_settled;
@@ -186,10 +180,9 @@ fn build_settled_deletes(
     let px = if nsettled > 0 {
         let mut px_ptr: *mut CPendDelIndex = ptr::null_mut();
         // SAFETY: builds `SiftPendDelIndex` via Rust `sift_r3_pdel_idx_build`.
-        let rc = unsafe { sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        crate::guard::host_try(|eb| unsafe {
+            sift_r3_pdel_idx_build(tids.as_ptr(), nsettled, &mut px_ptr, eb)
+        })?;
         PdelIdxGuard(px_ptr)
     } else {
         PdelIdxGuard(ptr::null_mut())

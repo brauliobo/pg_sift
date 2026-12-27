@@ -415,12 +415,8 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             anchor.delta_head_blkno
         } else {
             let mut dh = INVALID_BLOCK_NUMBER;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe {
-                    sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno, &mut dh, eb)
-                }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe { sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno, &mut dh) }?;
             dh
         };
         if fresh || leaves {
@@ -433,10 +429,8 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         if flags != anchor.flags {
             anchor.flags = flags;
             if !fresh {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                    unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor, eb) }
-                })?;
+                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+                unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
             }
         }
         if !fresh {
@@ -446,14 +440,10 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             } else {
                 INVALID_BLOCK_NUMBER
             };
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe {
-                    sift_r3_cd_writer_append_head_try(
-                        w, data_head, dir_head, batch, next, &mut ok, eb,
-                    )
-                }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe {
+                sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next, &mut ok)
+            }?;
             if ok {
                 anchor.max_xid = fxid_max(anchor.max_xid, bmax);
             }
@@ -472,10 +462,8 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut blks: Vec<u32> = Vec::new();
         let mut added: Vec<CSiftColDeltaBatch> = Vec::new();
         if npages > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe { sift_r3_cd_writer_reserve_gens_try(w, npages, &mut pgen, eb) }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe { sift_r3_cd_writer_reserve_gens_try(w, npages, &mut pgen) }?;
             blks.reserve(npages as usize);
             added.reserve(npages as usize);
         }
@@ -487,37 +475,31 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             remaining -= u32::from(part.nentries);
             if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
                 let mut new_dir = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                    unsafe {
-                        sift_r3_cd_writer_dir_promote_try(
-                            w,
-                            data_head,
-                            c_int::from(anchor.npages),
-                            &mut new_dir,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+                unsafe {
+                    sift_r3_cd_writer_dir_promote_try(
+                        w,
+                        data_head,
+                        c_int::from(anchor.npages),
+                        &mut new_dir,
+                    )
+                }?;
                 anchor.delta_head_blkno = new_dir;
                 anchor.flags |= SIFT_CDLA_INDEXED_DIR;
                 indexed = true;
             }
             let mut new_blk = INVALID_BLOCK_NUMBER;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe {
-                    sift_r3_cd_writer_new_page_try(
-                        w,
-                        &part,
-                        data_head,
-                        anchor.npages + 1,
-                        pgen,
-                        &mut new_blk,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe {
+                sift_r3_cd_writer_new_page_try(
+                    w,
+                    &part,
+                    data_head,
+                    anchor.npages + 1,
+                    pgen,
+                    &mut new_blk,
+                )
+            }?;
             pgen += 1;
             data_head = new_blk;
             if indexed {
@@ -533,27 +515,22 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         }
         if !added.is_empty() {
             let mut new_dir = INVALID_BLOCK_NUMBER;
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe {
-                    sift_r3_cd_writer_dir_add_try(
-                        w,
-                        anchor.delta_head_blkno,
-                        blks.as_ptr(),
-                        added.as_ptr(),
-                        added.len() as c_int,
-                        &mut new_dir,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe {
+                sift_r3_cd_writer_dir_add_try(
+                    w,
+                    anchor.delta_head_blkno,
+                    blks.as_ptr(),
+                    added.as_ptr(),
+                    added.len() as c_int,
+                    &mut new_dir,
+                )
+            }?;
             anchor.delta_head_blkno = new_dir;
         }
         if npages > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor, eb) }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
         }
         // SAFETY: `batch` is valid.
         unsafe { sift_col_delta_batch_free(batch) };
@@ -622,10 +599,8 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         let mut eb = SiftErrBuf::default();
         let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
             let mut w: *const c_char = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C helper.
-                unsafe { sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w, eb) }
-            })?;
+            // SAFETY: `SIFT_HOST_TRY`-guarded C helper.
+            unsafe { sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w) }?;
             w
         } else {
             let n = usize::from(anc.npages);
@@ -746,23 +721,20 @@ pub unsafe fn sift_rs_col_delta_judge(
         let mut in_progress = false;
         let mut visible = false;
         let mut acked = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe {
-                sift_r3_cd_ops_judge_try(
-                    loc,
-                    tid,
-                    cid,
-                    last,
-                    ops,
-                    &mut is_current,
-                    &mut in_progress,
-                    &mut visible,
-                    &mut acked,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe {
+            sift_r3_cd_ops_judge_try(
+                loc,
+                tid,
+                cid,
+                last,
+                ops,
+                &mut is_current,
+                &mut in_progress,
+                &mut visible,
+                &mut acked,
+            )
+        }?;
         if is_current {
             if l.cid >= cid {
                 v.result = TM_SELF_MODIFIED;

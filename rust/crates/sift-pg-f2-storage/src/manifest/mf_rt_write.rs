@@ -48,7 +48,6 @@ use super::pg_io::{
     sift_f2_pg_rel_locator, sift_f2_pg_struct_epoch_attach,
 };
 use crate::f2::manifest::tierdir::apply_tier_inner;
-use crate::guard::host_try;
 
 const SIFT_B0_PUBLISH: c_int = 3;
 
@@ -354,7 +353,7 @@ pub(crate) fn mf_publish_inner(
     let payload_count = ch.retire.as_ref().map_or(0, |r| r.payload.count);
     let safexid = if unsafe { sift_mf_pg_waits_own_xid(rel, payload_count) } {
         let mut x = 0u64;
-        host_try(|eb| unsafe { sift_mf_pg_get_top_xid_try(&mut x, eb) })?;
+        unsafe { sift_mf_pg_get_top_xid_try(&mut x) }?;
         x
     } else {
         0
@@ -400,8 +399,8 @@ pub(crate) fn mf_publish_inner(
     if payload_count > 0 && sx == 0 && !unsafe { sift_mf_pg_rel_unshared(rel) } {
         sx = unsafe { sift_f2_pg_next_fxid() };
     }
-    host_try(|eb| unsafe { sift_mf_pg_test_fault_try(0, eb) })?;
-    host_try(|eb| unsafe { sift_mf_pg_test_fault_try(1, eb) })?;
+    unsafe { sift_mf_pg_test_fault_try(0) }?;
+    unsafe { sift_mf_pg_test_fault_try(1) }?;
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let p0 = x.register_owned(buf0, 0)?;
     let m = unsafe { &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>() };
@@ -562,7 +561,7 @@ where
         }
     }
     if topology {
-        host_try(|eb| unsafe { sift_mf_pg_split_lock_try(rel, true, eb) })?;
+        unsafe { sift_mf_pg_split_lock_try(rel, true) }?;
     }
     let mut locks = ChangeLocks {
         rel,
@@ -572,7 +571,7 @@ where
     };
     for i in 0..locks.ids.len() {
         let id = locks.ids[i];
-        host_try(|eb| unsafe { sift_mf_pg_part_lock_try(rel, id, true, eb) })?;
+        unsafe { sift_mf_pg_part_lock_try(rel, id, true) }?;
         locks.locked += 1;
     }
     let mut created = MfCreated::new();
@@ -594,7 +593,7 @@ where
             if ch.conflict {
                 return Ok(true);
             }
-            host_try(|eb| unsafe { sift_mf_pg_gate_try(1, eb) })?;
+            unsafe { sift_mf_pg_gate_try(1) }?;
             if publish.0.lock.is_null()
                 && combine
                 && let Some(pk) = path_key
@@ -628,7 +627,7 @@ where
 /* ---- Public commit entrypoints ---- */
 
 pub fn manifest_commit_inner(rel: *mut c_void, edit: &CSiftManifestEdit) -> Result<u64, SiftError> {
-    host_try(|eb| unsafe { sift_mf_pg_gate_try(0, eb) })?;
+    unsafe { sift_mf_pg_gate_try(0) }?;
     let key_lo = unsafe { &*edit.key_lo.cast::<BoundBytes>() };
     run_change_inner(
         rel,
@@ -688,7 +687,7 @@ pub(crate) fn commit_many_inner(
     edits: *const CSiftManifestEdit,
     n: c_int,
 ) -> Result<u64, SiftError> {
-    host_try(|eb| unsafe { sift_mf_pg_gate_try(0, eb) })?;
+    unsafe { sift_mf_pg_gate_try(0) }?;
     if n <= 0 {
         return Ok(0);
     }

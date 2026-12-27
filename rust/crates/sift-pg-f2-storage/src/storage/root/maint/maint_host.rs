@@ -43,33 +43,31 @@ impl Drop for PackLocksGuard {
     fn drop(&mut self) {
         for g in (0..self.groups.len()).rev() {
             if self.pl[g] {
-                let mut c = F2rCall::new();
-                c.i[0] = 3;
-                c.p[0] = self.rel;
-                c.u[0] = self.groups[g];
-                c.b[0] = true;
+                let mut c = F2rCall::new()
+                    .with_i([3])
+                    .with_ptrs([self.rel])
+                    .with_u([self.groups[g]])
+                    .with_b([true]);
                 unsafe { c.e_void(54) };
             }
             if self.cl[g] {
-                let mut c = F2rCall::new();
-                c.i[0] = 3;
-                c.p[0] = self.rel;
-                c.u[0] = self.groups[g];
-                c.b[0] = false;
+                let mut c = F2rCall::new()
+                    .with_i([3])
+                    .with_ptrs([self.rel])
+                    .with_u([self.groups[g]])
+                    .with_b([false]);
                 unsafe { c.e_void(54) };
             }
         }
         if self.sl {
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
-            c.p[0] = self.rel;
+            let mut c = F2rCall::new().with_i([4]).with_ptrs([self.rel]);
             unsafe { c.e_void(54) };
         }
         if !self.guard.is_null() {
-            let mut c = F2rCall::new();
-            c.i[0] = 5;
-            c.p[0] = self.guard;
-            c.b[0] = self.comm;
+            let mut c = F2rCall::new()
+                .with_i([5])
+                .with_ptrs([self.guard])
+                .with_b([self.comm]);
             unsafe { c.e_void(54) };
         }
     }
@@ -112,11 +110,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 items.push(it);
             }
             crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
-            let mut init_c = F2rCall::new();
-            init_c.i[0] = 0;
-            init_c.p[0] = rel;
-            init_c.b[0] = fp;
-            host_try(|eb| init_c.e(54, eb))?;
+            let mut init_c = F2rCall::new().with_i([0]).with_ptrs([rel]).with_b([fp]);
+            init_c.e_res(54)?;
             let guard_ptr = init_c.p[2];
             let sl = init_c.b[1];
 
@@ -136,22 +131,22 @@ pub(super) unsafe fn pack_commit_batch_rs(
 
             // Acquire compact then change locks in group order
             for g in 0..ngu {
-                let mut lc = F2rCall::new();
-                lc.i[0] = 1;
-                lc.p[0] = rel;
-                lc.u[0] = lg.groups[g];
-                lc.b[0] = false;
-                host_try(|eb| lc.e(54, eb))?;
+                let mut lc = F2rCall::new()
+                    .with_i([1])
+                    .with_ptrs([rel])
+                    .with_u([lg.groups[g]])
+                    .with_b([false]);
+                lc.e_res(54)?;
                 lg.cl[g] = lc.b[1];
             }
             for g in 0..ngu {
                 if lg.cl[g] {
-                    let mut lc = F2rCall::new();
-                    lc.i[0] = 1;
-                    lc.p[0] = rel;
-                    lc.u[0] = lg.groups[g];
-                    lc.b[0] = true;
-                    host_try(|eb| lc.e(54, eb))?;
+                    let mut lc = F2rCall::new()
+                        .with_i([1])
+                        .with_ptrs([rel])
+                        .with_u([lg.groups[g]])
+                        .with_b([true]);
+                    lc.e_res(54)?;
                     lg.pl[g] = true;
                 }
             }
@@ -239,20 +234,16 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     }
                     if live {
                         let mut blk = 0u32;
-                        host_try(|eb| {
-                            crate::f2::storage::part::packed::sift_rs_pack_write(
-                                rel,
-                                items.as_ptr().add(i),
-                                (end - i) as c_int,
-                                &mut blk,
-                                eb,
-                            )
-                        })?;
-                        let mut wc = F2rCall::new();
-                        wc.i[0] = 2;
+                        crate::f2::storage::part::packed::sift_rs_pack_write(
+                            rel,
+                            items.as_ptr().add(i),
+                            (end - i) as c_int,
+                            &mut blk,
+                        )?;
+                        let mut wc = F2rCall::new().with_i([2]);
                         wc.p[2] = guard_ptr;
                         wc.u[0] = u64::from(blk);
-                        host_try(|eb| wc.e(54, eb))?;
+                        wc.e_res(54)?;
                         for k in i..end {
                             if let Some(ui) = tgts[k] {
                                 upd[ui].header_blk = blk;
@@ -283,12 +274,11 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 }
                 manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as c_int)?;
                 lg.comm = true;
-                let mut dc = F2rCall::new();
-                dc.i[0] = 6;
-                dc.p[0] = rel;
-                dc.u[0] = nupd as u64;
-                dc.u[1] = (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret);
-                host_try(|eb| dc.e(54, eb))?;
+                let mut dc = F2rCall::new().with_i([6]).with_ptrs([rel]).with_u([
+                    nupd as u64,
+                    (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret),
+                ]);
+                dc.e_res(54)?;
             }
             *swapped_out = nupd as c_int;
             Ok(())

@@ -94,16 +94,10 @@ pub unsafe extern "C" fn sift_r3_l0_slab_read_full(
 
         if href {
             drop(first);
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: delegates heap-ref slab read to Rust `sift_r3_l0_href_read`.
-            let st = unsafe {
-                sift_r3_l0_href_read(
-                    rel, part_id, head, rb, snap, want_cols, pages, npages, &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe {
+                sift_r3_l0_href_read(rel, part_id, head, rb, snap, want_cols, pages, npages)
+            }?;
         } else if is_dir {
             drop(first);
             // SAFETY: `rb` is a valid `CRowBuf`.
@@ -638,14 +632,12 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_l0c_slab_append_del_try(
-                    rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, committed, out, eb,
-                )
-            }
-        })
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_l0c_slab_append_del_try(
+                rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, committed, out,
+            )
+        }
     })
 }
 

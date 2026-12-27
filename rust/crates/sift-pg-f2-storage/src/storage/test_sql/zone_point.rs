@@ -93,9 +93,7 @@ fn verdict_name(v: ZoneVerdict) -> &'static str {
 }
 
 fn col_rel_schema(rel: *mut c_void) -> Result<&'static CF2tColSchema, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.i[0] = 0;
+    let mut c = F2tCall::default().with_ptrs([rel]).with_i([0]);
     host_call(110, &mut c)?;
     let schema = c.p[2].cast::<CF2tColSchema>();
     if schema.is_null() {

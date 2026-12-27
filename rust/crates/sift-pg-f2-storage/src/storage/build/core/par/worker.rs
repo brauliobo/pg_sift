@@ -86,9 +86,7 @@ pub unsafe fn sift_r3_f2_build_workers(
         let mut req = 0;
         let mut blocks = 0u32;
         let mut tuples = 0.0f64;
-        crate::guard::host_try(|eb| {
-            sift_r3_par_workers_info_try(heap, info, &mut req, &mut blocks, &mut tuples, eb)
-        })?;
+        sift_r3_par_workers_info_try(heap, info, &mut req, &mut blocks, &mut tuples)?;
         if req < 1 || blocks == 0 {
             *out = 0;
             return Ok(());
@@ -142,17 +140,14 @@ pub unsafe fn sift_r3_f2_build_par(
             let drv_snap = *drv.add(8).cast::<*mut c_void>();
             let probe_bytes = *drv.add(72).cast::<usize>();
             let mut setup_ok = false;
-            crate::guard::host_try(|eb| {
-                sift_r3_par_setup_try(
-                    ldr,
-                    nworkers,
-                    lay.shared_size + probe_bytes,
-                    lay.parts_size,
-                    drv_snap,
-                    &mut setup_ok,
-                    eb,
-                )
-            })?;
+            sift_r3_par_setup_try(
+                ldr,
+                nworkers,
+                lay.shared_size + probe_bytes,
+                lay.parts_size,
+                drv_snap,
+                &mut setup_ok,
+            )?;
             live = setup_ok;
             entered = setup_ok;
             let mut sh_ptr: *mut CF2BuildShared = ptr::null_mut();
@@ -164,23 +159,18 @@ pub unsafe fn sift_r3_f2_build_par(
                 live = false;
                 entered = false;
                 let mut launched = false;
-                crate::guard::host_try(|eb| {
-                    sift_r3_par_launch_try(ldr, index, nworkers, &mut phase, &mut launched, eb)
-                })?;
+                sift_r3_par_launch_try(ldr, index, nworkers, &mut phase, &mut launched)?;
                 live = launched;
                 entered = launched;
             }
             if live {
                 if lay.staged {
                     let seg = sift_r3_par_pcxt_seg((*ldr).pcxt);
-                    crate::guard::host_try(|eb| {
-                        sift_r3_par_dsa_attach_in_place_try(
-                            sh_ptr.cast::<u8>().add(lay.dsa_offset).cast(),
-                            seg,
-                            &mut dsa,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_par_dsa_attach_in_place_try(
+                        sh_ptr.cast::<u8>().add(lay.dsa_offset).cast(),
+                        seg,
+                        &mut dsa,
+                    )?;
                 }
                 let sh = &mut *sh_ptr;
                 let ranged = sh.staged;
@@ -217,15 +207,13 @@ pub unsafe fn sift_r3_f2_build_par(
                         sh.commit_lock.as_mut_ptr().cast(),
                     );
                 }
-                crate::guard::host_try(|eb| sift_r3_par_barrier_await_try(&mut phase, np, eb))?;
+                sift_r3_par_barrier_await_try(&mut phase, np)?;
                 if !ranged {
                     sift_r3_par_barrier_finish(&mut phase);
                 }
                 sift_r3_par_set_col_workers(nlaunched);
                 let mut pscan = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    sift_r3_par_beginscan_parallel_try(heap, scan_of(sh_ptr), &mut pscan, eb)
-                })?;
+                sift_r3_par_beginscan_parallel_try(heap, scan_of(sh_ptr), &mut pscan)?;
                 let mut reltuples = 0.0f64;
                 let sort_arg = if !sort.sharedsort.is_null() {
                     (&mut sort as *mut CSortCoordinateData).cast()
@@ -237,16 +225,16 @@ pub unsafe fn sift_r3_f2_build_par(
                 })?;
 
                 if ranged {
-                    crate::guard::host_try(|eb| sift_r3_par_barrier_lead_try(&mut phase, eb))?;
+                    sift_r3_par_barrier_lead_try(&mut phase)?;
                     if stage_check_unique_step(sh, leader)? {
-                        crate::guard::host_try(|eb| sift_r3_par_barrier_lead_try(&mut phase, eb))?;
+                        sift_r3_par_barrier_lead_try(&mut phase)?;
                     }
                     check_unique(leader, &mut sort, np)?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     sift_r3_bld_progress_build_phase(c"spill_merge".as_ptr(), sh.range_count);
                     let fz =
                         leader_publish_codecs(sh, leader, (*ldr).parts.cast(), dsa, (*ldr).pcxt)?;
-                    crate::guard::host_try(|eb| sift_r3_par_barrier_lead_try(&mut phase, eb))?;
+                    sift_r3_par_barrier_lead_try(&mut phase)?;
                     sift_r3_par_barrier_finish(&mut phase);
                     stage_merge_and_note_tiny(sh, leader)?;
                     if !fz.is_null() {
@@ -254,18 +242,15 @@ pub unsafe fn sift_r3_f2_build_par(
                             .cast::<u8>()
                             .add(sh.range_offset)
                             .cast::<CBuildRange>();
-                        crate::guard::host_try(|eb| {
-                            sift_r3_par_fuse_par_leader_try(
-                                fz,
-                                sh.fileset.as_mut_ptr(),
-                                dsa,
-                                splits,
-                                range_out_of(sh_ptr),
-                                sh.range_count,
-                                is_conc,
-                                eb,
-                            )
-                        })?;
+                        sift_r3_par_fuse_par_leader_try(
+                            fz,
+                            sh.fileset.as_mut_ptr(),
+                            dsa,
+                            splits,
+                            range_out_of(sh_ptr),
+                            sh.range_count,
+                            is_conc,
+                        )?;
                     }
                 }
                 crate::guard::host_try(|eb| sift_r3_par_wait_try(ldr, eb))?;
@@ -283,13 +268,10 @@ pub unsafe fn sift_r3_f2_build_par(
                         sift_r3_f2_build_fuse_end(leader, true, is_conc, eb)
                     })?;
                     if sh.fuse_dp != INVALID_DSA_POINTER {
-                        crate::guard::host_try(|eb| {
-                            sift_r3_par_fuse_par_cleanup_try(
-                                sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
-                                dsa,
-                                eb,
-                            )
-                        })?;
+                        sift_r3_par_fuse_par_cleanup_try(
+                            sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
+                            dsa,
+                        )?;
                         crate::guard::host_try(|eb| sift_r3_bs_dsa_free_try(dsa, sh.fuse_dp, eb))?;
                         sh.fuse_dp = INVALID_DSA_POINTER;
                     }
@@ -479,18 +461,13 @@ pub unsafe fn sift_r3_f2_build_worker(
                 sift_r3_f2_build_use_ranges(bs, splits, sh.range_count);
                 sift_r3_f2_build_use_range_out(bs, range_out_of(sh_ptr));
                 sift_r3_f2_build_share(bs, ptr::null_mut(), &mut sh.gens, ptr::null_mut());
-                crate::guard::host_try(|eb| {
-                    sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg, eb)
-                })?;
+                sift_r3_par_fileset_attach_try(sh.fileset.as_mut_ptr(), seg)?;
                 sift_r3_par_tranche_register(sh.dsa_tranche, true);
-                crate::guard::host_try(|eb| {
-                    sift_r3_par_dsa_attach_in_place_try(
-                        sh_ptr.cast::<u8>().add(sh.dsa_offset).cast(),
-                        seg,
-                        &mut dsa,
-                        eb,
-                    )
-                })?;
+                sift_r3_par_dsa_attach_in_place_try(
+                    sh_ptr.cast::<u8>().add(sh.dsa_offset).cast(),
+                    seg,
+                    &mut dsa,
+                )?;
                 crate::guard::host_try(|eb| {
                     sift_r3_f2_build_stage_begin(
                         bs,
@@ -517,9 +494,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             }
             if sh.sort_offset != 0 {
                 sort.sharedsort = sh_ptr.cast::<u8>().add(sh.sort_offset).cast();
-                crate::guard::host_try(|eb| {
-                    sift_r3_par_tuplesort_attach_try(sort.sharedsort, seg, eb)
-                })?;
+                sift_r3_par_tuplesort_attach_try(sort.sharedsort, seg)?;
             }
             sift_r3_par_barrier_join(&mut phase, sh.phase.as_mut_ptr(), ptr::null_mut());
             if !ranged {
@@ -527,9 +502,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             }
             crate::guard::host_try(|eb| sift_r3_bld_gate_scan_try(eb))?;
             let mut pscan = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan, eb)
-            })?;
+            sift_r3_par_beginscan_parallel_try(w.heap, scan_of(sh_ptr), &mut pscan)?;
             let sort_arg = if !sort.sharedsort.is_null() {
                 (&mut sort as *mut CSortCoordinateData).cast()
             } else {
@@ -544,14 +517,11 @@ pub unsafe fn sift_r3_f2_build_worker(
                 worker_take_codecs(sh, bs, dsa)?;
                 stage_merge_and_note_tiny(sh, bs)?;
                 if sh.fuse_dp != INVALID_DSA_POINTER {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_par_fuse_par_worker_try(
-                            sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
-                            sh.fileset.as_mut_ptr(),
-                            dsa,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_par_fuse_par_worker_try(
+                        sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
+                        sh.fileset.as_mut_ptr(),
+                        dsa,
+                    )?;
                 }
             }
             add_counts(

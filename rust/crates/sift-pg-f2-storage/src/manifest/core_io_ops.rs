@@ -4,7 +4,6 @@
 use core::ffi::c_char;
 use core::slice;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_manifest::block_walk::{
     c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks,
@@ -20,8 +19,6 @@ use sift_f2_manifest::vm_page::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-
-use crate::ffi_guard;
 
 use super::{CSiftExtent, page_mut, page_ref, write_out_slice};
 
@@ -196,35 +193,32 @@ pub unsafe fn sift_rs_f2_max_block_no(blks: *const u32, n: i32) -> u32 {
 ///
 /// # Safety
 /// `extents` holds `n` writable `CSiftExtent`s; `out_max_end` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_bulk_run_sort_extents(
+pub unsafe fn sift_rs_bulk_run_sort_extents(
     extents: *mut CSiftExtent,
     n: i32,
     max_block_number: u32,
     out_max_end: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes writable `out_max_end`.
-        let Some(max_dst) = (unsafe { out_max_end.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_bulk_run_sort_extents: out_max_end must not be null".to_owned(),
-            });
-        };
-        if n <= 0 || extents.is_null() {
-            *max_dst = 0;
-            return Ok(());
-        }
-        // SAFETY: `extents` holds `n` writable `CSiftExtent`s.
-        let slice = unsafe { slice::from_raw_parts_mut(extents, n as usize) };
-        let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
-        let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
-        for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
-            dst.start = start;
-            dst.nblocks = nblocks;
-        }
-        *max_dst = max_end;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller passes writable `out_max_end`.
+    let Some(max_dst) = (unsafe { out_max_end.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_bulk_run_sort_extents: out_max_end must not be null".to_owned(),
+        });
+    };
+    if n <= 0 || extents.is_null() {
+        *max_dst = 0;
+        return Ok(());
+    }
+    // SAFETY: `extents` holds `n` writable `CSiftExtent`s.
+    let slice = unsafe { slice::from_raw_parts_mut(extents, n as usize) };
+    let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
+    let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
+    for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
+        dst.start = start;
+        dst.nblocks = nblocks;
+    }
+    *max_dst = max_end;
+    Ok(())
 }
 
 /// Live `sift_bulk_run_fresh` (`bulk_run.c`) backed by `extents_contain_block`.
@@ -411,7 +405,7 @@ pub(crate) fn sift_f2_block_extent_name(kind: u32) -> *const c_char {
 /// # Safety
 /// `out` has capacity `out_cap`; `out_n` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_block_walk_lost_pool(
+pub unsafe fn sift_rs_block_walk_lost_pool(
     pool_lo: u32,
     pool_mask: u32,
     pool_seen: u32,
@@ -420,19 +414,16 @@ pub unsafe extern "C" fn sift_rs_block_walk_lost_pool(
     out: *mut u32,
     out_cap: u32,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
-        // SAFETY: caller provides writable `out[0..out_cap]` and `out_n`.
-        unsafe {
-            write_out_slice(
-                &blks,
-                out,
-                out_cap as usize,
-                out_n,
-                "sift_rs_block_walk_lost_pool",
-            )
-        }
-    })
+) -> Result<(), SiftError> {
+    let blks = lost_pool_blocks(pool_lo, pool_mask, pool_seen, pool_span, high_water);
+    // SAFETY: caller provides writable `out[0..out_cap]` and `out_n`.
+    unsafe {
+        write_out_slice(
+            &blks,
+            out,
+            out_cap as usize,
+            out_n,
+            "sift_rs_block_walk_lost_pool",
+        )
+    }
 }

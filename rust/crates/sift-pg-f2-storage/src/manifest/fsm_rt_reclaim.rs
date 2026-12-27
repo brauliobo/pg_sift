@@ -81,13 +81,13 @@ pub(crate) unsafe fn repack_op_rs(
         0 => Ok(u64::from(unsafe { sift_fsm_high_water(c) })),
         1 => {
             let mut out = 0u64;
-            host_try(|eb| unsafe {
-                sift_f2_pg_bridge_fence_try(rel, a0 as u32, (a0 >> 32) as u32, a1, &mut out, eb)
-            })?;
+            unsafe {
+                sift_f2_pg_bridge_fence_try(rel, a0 as u32, (a0 >> 32) as u32, a1, &mut out)
+            }?;
             Ok(out)
         }
         2 => {
-            host_try(|eb| unsafe { sift_f2_pg_wal_conflict_try(rel, a0, eb) })?;
+            unsafe { sift_f2_pg_wal_conflict_try(rel, a0) }?;
             Ok(0)
         }
         _ => {
@@ -117,9 +117,7 @@ pub(crate) unsafe fn repack_commit_rs(
         unsafe { slab_mark_inner(rel, take_chain, ntake_chain as c_int, false)? };
     }
     if nnew > 0 {
-        host_try(|eb| unsafe {
-            sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as c_int, eb)
-        })?;
+        unsafe { sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as c_int) }?;
     }
     let mut x = PgXlog::start(rel, c.buf0)?;
     if set_hw {
@@ -202,7 +200,7 @@ pub(crate) fn repack_lists_inner(
         standby_lag: c.standby_lag,
     };
     let mut freed = 0u64;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_repack_lists(
             (c as *mut CFsmCtx).cast(),
             rel,
@@ -210,9 +208,8 @@ pub(crate) fn repack_lists_inner(
             new_hw,
             mode,
             &mut freed,
-            eb,
         )
-    })?;
+    }?;
     Ok(freed)
 }
 
@@ -227,10 +224,8 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
         let root_buf = read_root_inner(c.rel, BUFFER_LOCK_SHARE)?;
         let qblocks = unsafe { fsm_meta_mut(root_buf.page).quarantine_blocks };
         let mut lag = 0u64;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_quarantine_lag(c.rel, qblocks, c.standby_lag, &mut lag, eb)
-        })?;
-        host_try(|eb| unsafe {
+        unsafe { sift_rs_fsm_quarantine_lag(c.rel, qblocks, c.standby_lag, &mut lag) }?;
+        unsafe {
             sift_rs_fsm_coalesce_lists_should_repack(
                 root_buf.page.cast_const(),
                 c.exclusive,
@@ -239,9 +234,8 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
                 lag,
                 c.vacuum_reading,
                 &mut small,
-                eb,
             )
-        })?;
+        }?;
     }
     c.in_reclaim = true;
     let changed = if small {
@@ -249,9 +243,7 @@ pub(crate) fn coalesce_lists_inner(c: &mut CFsmCtx, target: c_int) -> Result<boo
         true
     } else {
         let mut ch = false;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_coalesce_window((c as *mut CFsmCtx).cast(), target, &mut ch, eb)
-        })?;
+        unsafe { sift_rs_fsm_coalesce_window((c as *mut CFsmCtx).cast(), target, &mut ch) }?;
         ch
     };
     c.in_reclaim = false;
@@ -352,7 +344,7 @@ fn reclaim_head_inner(
     }
     let mut eligible = [false; SIFT_FSM_QUEUE_CAP];
     let mut conflict = 0u64;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_eval_quarantine_head(
             c.rel,
             copy.as_ptr(),
@@ -364,9 +356,8 @@ fn reclaim_head_inner(
             eligible.as_mut_ptr(),
             eligible.len(),
             &mut conflict,
-            eb,
         )
-    })?;
+    }?;
     loop {
         pg_check_interrupts()?;
         let mut x = PgXlog::start(c.rel, c.buf0)?;
@@ -412,29 +403,18 @@ fn reclaim_head_inner(
             continue;
         }
         if *promoted == before {
-            host_try(|eb| unsafe { sift_f2_pg_wal_conflict_try(c.rel, conflict, eb) })?;
+            unsafe { sift_f2_pg_wal_conflict_try(c.rel, conflict) }?;
         }
         *promoted += n;
         unsafe { sift_f2_pg_phase_visit(1) };
         let mut more = false;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_compact_queue(
-                page,
-                eligible.as_mut_ptr(),
-                SIFT_FSM_QUEUE_CAP,
-                &mut more,
-                eb,
-            )
-        })?;
+        unsafe {
+            sift_rs_fsm_compact_queue(page, eligible.as_mut_ptr(), SIFT_FSM_QUEUE_CAP, &mut more)
+        }?;
         if unsafe { fsm_v2_mut(root).quarantine_min_count } == 0 {
-            host_try(|eb| unsafe {
-                sift_rs_fsm_quarantine_refresh(
-                    c.rel,
-                    root,
-                    (q as *const CSiftFsmPageHdr).cast(),
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_rs_fsm_quarantine_refresh(c.rel, root, (q as *const CSiftFsmPageHdr).cast())
+            }?;
         }
         unsafe { sift_fsm_root_seal(root) };
         x.finish()?;
@@ -459,9 +439,7 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
         let v2 = unsafe { *fsm_v2_mut(root_buf.page) };
         let head = m.quarantine_head;
         let mut lag = 0u64;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_quarantine_lag(c.rel, m.quarantine_blocks, c.standby_lag, &mut lag, eb)
-        })?;
+        unsafe { sift_rs_fsm_quarantine_lag(c.rel, m.quarantine_blocks, c.standby_lag, &mut lag) }?;
         if head == INVALID_BLOCK_NUMBER
             || !sift_rs_fsm_xid_matured(
                 v2.quarantine_min_safexid,
@@ -487,9 +465,7 @@ pub(crate) fn reclaim_batch_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             false
         } else {
             let mut ok = false;
-            host_try(|eb| unsafe {
-                sift_rs_fsm_queue_select(c.rel, head, v2.quarantine_min_safexid, &mut ok, eb)
-            })?;
+            unsafe { sift_rs_fsm_queue_select(c.rel, head, v2.quarantine_min_safexid, &mut ok) }?;
             ok
         };
         if indexed {
@@ -524,9 +500,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut c_void) -> Result<(), SiftErro
     let idle = {
         let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
         let mut is_idle = false;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_root_is_maint_idle(root_buf.page.cast_const(), &mut is_idle, eb)
-        })?;
+        unsafe { sift_rs_fsm_root_is_maint_idle(root_buf.page.cast_const(), &mut is_idle) }?;
         is_idle
     };
     if idle {
@@ -596,7 +570,7 @@ fn queue_head_record_inner(c: &mut CFsmCtx) -> Result<bool, SiftError> {
     }
     let m = unsafe { fsm_meta_mut(root) };
     let mut forest = unsafe { core::mem::zeroed::<CFsmQueueForest>() };
-    host_try(|eb| unsafe { sift_rs_fsm_queue_load(c.rel, m.quarantine_head, &mut forest, eb) })?;
+    unsafe { sift_rs_fsm_queue_load(c.rel, m.quarantine_head, &mut forest) }?;
     let nbuf = PgBuf::new_blk(c.rel, blk)?;
     let page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
     unsafe {
@@ -607,9 +581,7 @@ fn queue_head_record_inner(c: &mut CFsmCtx) -> Result<bool, SiftError> {
             m.quarantine_head,
         );
     }
-    host_try(|eb| unsafe {
-        sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET), eb)
-    })?;
+    unsafe { sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET)) }?;
     if m.quarantine_head == INVALID_BLOCK_NUMBER {
         m.quarantine_tail = blk;
     }
@@ -639,7 +611,7 @@ pub(crate) fn queue_new_head_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
 
 pub(crate) fn release_room_inner(rel: *mut c_void, n: c_int) -> Result<bool, SiftError> {
     let mut room = false;
-    host_try(|eb| unsafe { sift_rs_fsm_release_room(rel.cast::<HostRel>(), n, &mut room, eb) })?;
+    unsafe { sift_rs_fsm_release_room(rel.cast::<HostRel>(), n, &mut room) }?;
     Ok(room)
 }
 
@@ -669,9 +641,9 @@ pub(crate) fn release_mvcc_in_inner(
     }
     let hbuf = read_list_page_inner(rel, head, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
     let mut room = false;
-    host_try(|eb| unsafe {
-        sift_rs_fsm_queue_head_has_room(hbuf.page.cast_const(), ext.len() as i32, &mut room, eb)
-    })?;
+    unsafe {
+        sift_rs_fsm_queue_head_has_room(hbuf.page.cast_const(), ext.len() as i32, &mut room)
+    }?;
     if !room {
         return Err(SiftError::CorruptIndex {
             msg: format!(
@@ -689,7 +661,5 @@ pub(crate) fn release_mvcc_in_inner(
     }
     r?;
     unsafe { sift_f2_pg_phase_visit(1) };
-    host_try(|eb| unsafe {
-        sift_rs_fsm_release_mvcc_in(root, page, ext.as_ptr(), ext.len() as i32, safexid, eb)
-    })
+    unsafe { sift_rs_fsm_release_mvcc_in(root, page, ext.as_ptr(), ext.len() as i32, safexid) }
 }

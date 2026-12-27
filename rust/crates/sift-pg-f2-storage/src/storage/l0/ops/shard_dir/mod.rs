@@ -150,11 +150,7 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_l0s_gc_unlock_shards(gc: *mut c_void, held: *const u32, nheld: u32) {
-    // SAFETY: forwards directly to Rust `sift_l0_gc_unlock_shards`.
-    unsafe { crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards(gc, held, nheld) }
-}
+pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
 
 #[inline]
 pub unsafe fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
@@ -483,12 +479,8 @@ fn scan_unlock(io: *const CL0PageIO, v: &CL0ScanVisitor, blk: u32) -> Result<(),
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
     if v.after_page.is_some() {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0s_visit_after_try(v, blk, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0s_visit_after_try(v, blk) }?;
     }
     Ok(())
 }
@@ -498,12 +490,8 @@ fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mut st = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_l0s_visit_stop_try(v, &mut st, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    unsafe { sift_r3_l0s_visit_stop_try(v, &mut st) }?;
     Ok(st)
 }
 

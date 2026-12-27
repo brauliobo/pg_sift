@@ -64,16 +64,14 @@ unsafe fn pd_xlog_damage(msg: &str) -> Result<(), SiftError> {
     let mut cbuf = Vec::with_capacity(msg.len() + 1);
     cbuf.extend_from_slice(msg.as_bytes());
     cbuf.push(0);
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 9;
-    r.p[0] = cbuf.as_ptr().cast_mut().cast();
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([9])
+        .with_ptrs([cbuf.as_ptr().cast_mut().cast()]);
     unsafe { du_op_res(2, &mut r) }
 }
 
 unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
-    let mut info = SiftF2DuReq::default();
-    info.i32s[0] = 4;
-    info.p[0] = r_ptr;
+    let mut info = SiftF2DuReq::default().with_i32s([4]).with_ptrs([r_ptr]);
     unsafe { du_fast(8, &mut info) };
     let data = info.p[1].cast::<u8>();
     let len = info.u32s[0] as usize;
@@ -120,13 +118,10 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
     let mut enc = unsafe { data.add(hdr_bytes).cast::<CPendDelRec>() };
     for i in 0..npages {
         let rec = unsafe { recs.add(i) };
-        let mut br = SiftF2DuReq::default();
-        br.i32s[0] = 8;
-        br.i32s[1] = i32::from(legacy);
-        br.u32s[0] = i as u32;
-        br.p[0] = r_ptr;
-        br.p[1] = rec.cast();
-        br.p[2] = enc.cast();
+        let mut br = SiftF2DuReq::default()
+            .with_i32s([8, i32::from(legacy)])
+            .with_u32s([i as u32])
+            .with_ptrs([r_ptr, rec.cast(), enc.cast()]);
         unsafe { du_op_res(2, &mut br)? };
         enc = unsafe { enc.add((*rec).held as usize) };
     }
@@ -167,25 +162,19 @@ pub unsafe fn sift_r3_del_write_new_pages_try(
 }
 
 pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut c_void) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 0;
-    r.p[0] = rel;
+    let mut r = SiftF2DuReq::default().with_i32s([0]).with_ptrs([rel]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
 
 pub unsafe fn sift_r3_del_xid_in_progress(xid: u32) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
-    r.u32s[0] = xid;
+    let mut r = SiftF2DuReq::default().with_i32s([1]).with_u32s([xid]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
 
 pub unsafe fn sift_r3_del_global_vis_removable_fxid(fxid: u64) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 2;
-    r.u64s[0] = fxid;
+    let mut r = SiftF2DuReq::default().with_i32s([2]).with_u64s([fxid]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -249,12 +238,10 @@ pub unsafe fn sift_r3_del_pd_read_page_try(
     out_page: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = rel;
-    r.p[1] = out_page.cast();
-    r.u32s[0] = blk;
-    r.u32s[1] = part_id;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([1])
+        .with_ptrs([rel, out_page.cast()])
+        .with_u32s([blk, part_id]);
     unsafe { du_op(2, &mut r, err) }
 }
 
@@ -268,31 +255,27 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
     key_lo: *const u8,
     wake: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 10;
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default().with_i32s([10]);
     r.i32s[2] = i32::from(wake);
     r.p[0] = rel;
     r.p[1] = key_lo.cast_mut().cast();
     r.u64s[0] = part_id;
-    let st = unsafe { du_op(2, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.i32s[1] != 0 };
-    }
-    st
+    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }?;
+
+    unsafe { *out = r.i32s[1] != 0 };
+
+    Ok(())
 }
 
 pub unsafe fn sift_r3_del_maint_note_parts_try(
     rel: *mut c_void,
     e: *const CPartitionEntryBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 11;
-    r.p[0] = rel;
-    r.p[1] = e.cast_mut().cast();
-    unsafe { du_op(2, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([11])
+        .with_ptrs([rel, e.cast_mut().cast()]);
+    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
 }
 
 pub unsafe fn sift_r3_del_note_flushes_try(
@@ -300,16 +283,14 @@ pub unsafe fn sift_r3_del_note_flushes_try(
     e: *const CPartitionEntryBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 12;
-    r.p[0] = rel;
-    r.p[1] = e.cast_mut().cast();
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([12])
+        .with_ptrs([rel, e.cast_mut().cast()]);
     unsafe { du_op(2, &mut r, err) }
 }
 
 pub unsafe fn sift_r3_del_grace_visit() {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 4;
+    let mut r = SiftF2DuReq::default().with_i32s([4]);
     unsafe { du_fast(2, &mut r) };
 }
 
@@ -336,52 +317,41 @@ pub unsafe fn sift_r3_del_pd_append_try(
     st
 }
 
-pub unsafe fn sift_r3_del_gate_finish_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 16;
-    r.i32s[1] = 2;
-    unsafe { du_op(1, &mut r, err) }
+pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default().with_i32s([16, 2]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_pend_count_read() {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
+    let mut r = SiftF2DuReq::default().with_i32s([1]);
     unsafe { du_fast(3, &mut r) };
 }
 
 pub unsafe fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 3;
-    r.u32s[0] = xid;
+    let mut r = SiftF2DuReq::default().with_i32s([3]).with_u32s([xid]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
 
-pub unsafe fn sift_r3_pend_wal_conflict_try(
-    rel: *mut c_void,
-    fxid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 7;
-    r.p[0] = rel;
-    r.u32s[0] = INVALID_BLOCK_NUMBER;
-    r.u64s[0] = fxid;
-    unsafe { du_op(1, &mut r, err) }
+pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut c_void, fxid: u64) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([7])
+        .with_ptrs([rel])
+        .with_u32s([INVALID_BLOCK_NUMBER])
+        .with_u64s([fxid]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_pend_clear_prev_try(
     rel: *mut c_void,
     part_id: u32,
     blk: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 3;
-    r.p[0] = rel;
-    r.u32s[0] = blk;
-    r.u32s[1] = part_id;
-    unsafe { du_op(2, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([3])
+        .with_ptrs([rel])
+        .with_u32s([blk, part_id]);
+    unsafe { crate::storage::build::du_pg::du_op_res(2, &mut r) }
 }
 
 pub unsafe fn sift_r3_pend_meta_new_try(
@@ -451,12 +421,13 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
         blk = next;
     }
     if !blks.is_empty() || orphan {
-        let mut r = SiftF2DuReq::default();
-        r.i32s[0] = 5;
-        r.i32s[1] = if orphan { 0 } else { blks.len() as i32 };
-        r.i32s[2] = i32::from(orphan);
-        r.p[0] = rel;
-        r.p[1] = blks.as_ptr().cast_mut().cast();
+        let mut r = SiftF2DuReq::default()
+            .with_i32s([
+                5,
+                if orphan { 0 } else { blks.len() as i32 },
+                i32::from(orphan),
+            ])
+            .with_ptrs([rel, blks.as_ptr().cast_mut().cast()]);
         unsafe { du_fast(4, &mut r) };
     }
 }
@@ -647,17 +618,15 @@ pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
     is_idx_out: *mut bool,
     appends_out: *mut u64,
 ) {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 6;
-    r.p[0] = rel;
+    let mut r = SiftF2DuReq::default().with_i32s([6]).with_ptrs([rel]);
     unsafe { du_fast(1, &mut r) };
     let is_idx = r.i32s[1] != 0;
     unsafe { *is_idx_out = is_idx };
     if is_idx {
-        let mut ar = SiftF2DuReq::default();
-        ar.i32s[0] = 4;
-        ar.p[0] = rel;
-        ar.u64s[0] = part_id;
+        let mut ar = SiftF2DuReq::default()
+            .with_i32s([4])
+            .with_ptrs([rel])
+            .with_u64s([part_id]);
         unsafe { du_fast(4, &mut ar) };
         unsafe { *appends_out = ar.u64s[0] };
     } else {
@@ -666,9 +635,7 @@ pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
 }
 
 pub(crate) unsafe fn sift_r3_del_gate_try(which: c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 16;
-    r.i32s[1] = if which == 0 { 0 } else { 1 };
+    let mut r = SiftF2DuReq::default().with_i32s([16, if which == 0 { 0 } else { 1 }]);
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -678,11 +645,9 @@ pub(crate) unsafe fn sift_r3_del_derived_req_try(
     marks: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 15;
-    r.i32s[1] = i32::from(is_compressed);
-    r.i32s[2] = marks;
-    r.p[0] = rel;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([15, i32::from(is_compressed), marks])
+        .with_ptrs([rel]);
     unsafe { du_op(1, &mut r, err) }
 }
 

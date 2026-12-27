@@ -16,17 +16,14 @@ pub(super) unsafe fn sift_f2s3_pin_win_init_cx_try(
     cx_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = w_ptr;
-    c.p[1] = drop_cb as *mut c_void;
+    let mut c = F2rCall::new().with_ptrs([w_ptr, drop_cb as *mut c_void]);
     let st = unsafe { c.e(121, err) };
     unsafe { *cx_out = c.p[2] };
     st
 }
 
 pub(super) unsafe fn sift_f2s3_pin_win_release_part(c_part: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.p[0] = c_part;
+    let mut c = F2rCall::new().with_ptrs([c_part]);
     unsafe { c.e_void(122) };
 }
 
@@ -35,8 +32,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_memo_new_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = arena;
+    let mut c = F2rCall::new().with_ptrs([arena]);
     let st = unsafe { c.e(123, err) };
     unsafe { *out = c.p[1] };
     st
@@ -57,7 +53,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_attach_part_try(
     pp_cf_out: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new().with_ptrs(&[
+    let mut c = F2rCall::new().with_ptrs([
         cx,
         schema.cast_mut(),
         pin.cast(),
@@ -104,7 +100,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
             c.u[0] = u64::from(g);
             c.p[4] = want.cast_mut().cast();
             c.i[0] = i64::from(ncols);
-            crate::guard::host_try(|eb| c.e(125, eb))?;
+            c.e_res(125)?;
             *ok_out = c.b[0];
             *has_zone_out = false;
             if c.b[0] && zone_leaf >= 0 {
@@ -166,11 +162,9 @@ pub(super) unsafe fn sift_f2s3_pin_win_table_preds_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = cx;
-    c.p[1] = schema.cast_mut();
-    c.p[2] = preds.cast_mut();
-    c.i[0] = i64::from(npreds);
+    let mut c = F2rCall::new()
+        .with_ptrs([cx, schema.cast_mut(), preds.cast_mut()])
+        .with_i([i64::from(npreds)]);
     let st = unsafe { c.e(127, err) };
     unsafe {
         *tcf_out = c.p[3];
@@ -219,21 +213,21 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                     return Ok(());
                 }
             }
-            let mut c = F2rCall::new();
-            c.p[0] = cx;
-            c.p[1] = rel;
-            c.p[2] = schema.cast_mut();
-            c.p[3] = pin.cast_mut().cast();
-            c.p[4] = tpreds.cast_mut();
-            c.p[5] = if last_same { last_cf } else { tcf }.cast_mut();
-            c.p[6] = tcf_ok.cast_mut().cast();
-            c.p[7] = pp_out;
-            c.u[0] = u64::from(g);
-            c.u[1] = exc as usize as u64;
-            c.i[0] = i64::from(ntpreds);
-            c.i[1] = i64::from(nexc);
-            c.b[0] = last_same;
-            crate::guard::host_try(|eb| c.e(128, eb))?;
+            let mut c = F2rCall::new()
+                .with_ptrs([
+                    cx,
+                    rel,
+                    schema.cast_mut(),
+                    pin.cast_mut().cast(),
+                    tpreds.cast_mut(),
+                    if last_same { last_cf } else { tcf }.cast_mut(),
+                    tcf_ok.cast_mut().cast(),
+                    pp_out,
+                ])
+                .with_u([u64::from(g), exc as usize as u64])
+                .with_i([i64::from(ntpreds), i64::from(nexc)])
+                .with_b([last_same]);
+            c.e_res(128)?;
             *ok_out = c.b[1];
             Ok(())
         })
@@ -262,15 +256,17 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
             let mut wmask = [false; 1024];
             let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
             core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
-            let mut c = F2rCall::new();
-            c.i[0] = 0;
-            c.p[0] = cx;
-            c.p[1] = c_part.cast_mut();
-            c.p[2] = decided.cast_mut().cast();
-            c.p[3] = wmask.as_mut_ptr().cast();
-            c.p[4] = slot.cast();
-            c.u[0] = new_slab_cap as u64;
-            crate::guard::host_try(|eb| c.e(129, eb))?;
+            let mut c = F2rCall::new()
+                .with_i([0])
+                .with_ptrs([
+                    cx,
+                    c_part.cast_mut(),
+                    decided.cast_mut().cast(),
+                    wmask.as_mut_ptr().cast(),
+                    slot.cast(),
+                ])
+                .with_u([new_slab_cap as u64]);
+            c.e_res(129)?;
             let slab = (*slot).slab;
             crate::guard::host_try(|eb| {
                 crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
@@ -294,11 +290,10 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
                     eb,
                 )
             })?;
-            let mut dc = F2rCall::new();
-            dc.i[0] = 1;
-            dc.p[0] = (&raw mut (*slot).view).cast();
-            dc.p[1] = wmask.as_mut_ptr().cast();
-            crate::guard::host_try(|eb| dc.e(129, eb))?;
+            let mut dc = F2rCall::new()
+                .with_i([1])
+                .with_ptrs([(&raw mut (*slot).view).cast(), wmask.as_mut_ptr().cast()]);
+            dc.e_res(129)?;
             (*slot).part = c_part;
             (*slot).granule = g;
             (*slot).job = jobno;
@@ -455,10 +450,9 @@ pub(super) unsafe fn sift_f2s3_pin_win_json_has_kinds(
     leaves: *const c_int,
     nleaves: c_int,
 ) -> bool {
-    let mut c = F2rCall::new();
-    c.p[0] = defs.cast_mut();
-    c.p[1] = leaves.cast_mut().cast();
-    c.i[0] = i64::from(nleaves);
+    let mut c = F2rCall::new()
+        .with_ptrs([defs.cast_mut(), leaves.cast_mut().cast()])
+        .with_i([i64::from(nleaves)]);
     unsafe { c.e_void(133) };
     c.b[0]
 }
@@ -467,9 +461,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_scan_cx_swap(
     scan: *mut c_void,
     new_cx: *mut c_void,
 ) -> *mut c_void {
-    let mut c = F2rCall::new();
-    c.p[0] = scan;
-    c.p[1] = new_cx;
+    let mut c = F2rCall::new().with_ptrs([scan, new_cx]);
     unsafe { c.e_void(134) };
     c.p[2]
 }
@@ -480,8 +472,7 @@ pub(super) unsafe fn sift_f2s3_pin_slot_part_preds(
     cf_out: *mut *const c_void,
     cf_stride_out: *mut usize,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = c_part.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([c_part.cast_mut()]);
     unsafe {
         c.e_void(135);
         *npreds_out = c.i[0] as c_int;
@@ -517,9 +508,7 @@ pub(super) unsafe fn sift_f2s3_pin_slot_mask_and(
 }
 
 pub(super) unsafe fn sift_f2s3_pin_slot_err_serial(err: *mut c_void, k: c_int) {
-    let mut c = F2rCall::new();
-    c.p[0] = err;
-    c.i[0] = i64::from(k);
+    let mut c = F2rCall::new().with_ptrs([err]).with_i([i64::from(k)]);
     unsafe { c.e_void(137) };
 }
 

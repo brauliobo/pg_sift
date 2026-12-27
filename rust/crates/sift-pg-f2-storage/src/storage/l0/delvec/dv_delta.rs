@@ -330,12 +330,8 @@ pub(crate) fn dvd_read_tail_impl(
                 };
                 let fx = if xid_is_valid(x.xmax) {
                     let mut out_fx = 0u64;
-                    let mut eb = SiftErrBuf::zeroed();
                     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let st = unsafe { sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx, &mut eb) };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    unsafe { sift_r3_dv_ops_fxid(ops, x.xmax, &mut out_fx) }?;
                     out_fx
                 } else {
                     0

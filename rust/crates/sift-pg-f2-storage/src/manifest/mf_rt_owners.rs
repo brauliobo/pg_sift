@@ -302,7 +302,7 @@ fn walk_owners_root(
     )?;
     if !visit_cb.is_null() {
         for blk in visited_blks {
-            host_try(|eb| unsafe { sift_mf_pg_owner_visit_cb_try(visit_cb, arg, blk, eb) })?;
+            unsafe { sift_mf_pg_owner_visit_cb_try(visit_cb, arg, blk) }?;
         }
     }
     for _ in 0..target.nodes_visited {
@@ -647,7 +647,7 @@ pub(crate) fn batch_begin_inner(
     let gen_v = new_gen_inner(rel, 1)?;
     let rs = unsafe { sift_rs_mf_batch_new(rel, before, version, key_sig, gen_v, &anchor) };
     let mut owned = ptr::null_mut();
-    host_try(|eb| unsafe { sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned, eb) })?;
+    unsafe { sift_mf_pg_rs_own_try(rs, sift_rs_mf_batch_free, &mut owned) }?;
     unsafe { sift_rs_mf_batch_set_owner(rs, owned) };
     Ok(rs)
 }
@@ -679,9 +679,7 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_manifest_batch_put(b: *mut c_void, part: *const SiftPartDesc) {
-    pg_call_res(batch_rel(b), || {
-        host_try(|eb| unsafe { sift_rs_mf_batch_put(b, part, eb) })
-    });
+    pg_call_res(batch_rel(b), || unsafe { sift_rs_mf_batch_put(b, part) });
 }
 
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
@@ -702,7 +700,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         );
     }
     let mut flushed = false;
-    host_try(|eb| unsafe { sift_rs_mf_batch_flush_final(b, committed, &mut flushed, eb) })?;
+    unsafe { sift_rs_mf_batch_flush_final(b, committed, &mut flushed) }?;
     if !flushed && (before.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
         return Ok(false);
     }
@@ -728,7 +726,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         };
         unsafe { sift_manifest_batch_retire(b, &e, 1) };
     }
-    host_try(|eb| unsafe { sift_mf_pg_gate_try(0, eb) })?;
+    unsafe { sift_mf_pg_gate_try(0) }?;
     let _ = run_change_inner(
         rel,
         &[before.part_id],
@@ -787,9 +785,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 let (mut vblk, mut vlen) = (0u32, 0u32);
                 if unsafe { sift_rs_mf_batch_vector_at(b, k, &mut vblk, &mut vlen) } {
                     let mut cur_len = 0u32;
-                    host_try(|eb| unsafe {
-                        sift_mf_pg_dv_stream_len_try(rel, vblk, &mut cur_len, eb)
-                    })?;
+                    unsafe { sift_mf_pg_dv_stream_len_try(rel, vblk, &mut cur_len) }?;
                     if cur_len != vlen {
                         ch.conflict = true;
                         return Ok(());

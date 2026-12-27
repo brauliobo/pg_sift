@@ -248,22 +248,16 @@ pub unsafe fn sift_r3_stage_del_stream(
                 continue;
             }
             if n == ids.len() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: invokes host-guarded emit callback on `ids[..n]`.
-                    unsafe {
-                        sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int, eb)
-                    }
-                })?;
+                // SAFETY: invokes host-guarded emit callback on `ids[..n]`.
+                unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
                 n = 0;
             }
             ids[n] = d.tid;
             n += 1;
         }
         if n > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: invokes host-guarded emit callback on remaining `ids[..n]`.
-                unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int, eb) }
-            })?;
+            // SAFETY: invokes host-guarded emit callback on remaining `ids[..n]`.
+            unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
         }
         Ok(())
     })

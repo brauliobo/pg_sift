@@ -104,7 +104,7 @@ impl From<&CRsHostMovePlan> for HostMovePlan {
 /// `root_page` is writable `BLCKSZ`; `owner_page` and `prev_page` are null or writable `BLCKSZ`;
 /// `victim`, `out`, and `err` are valid pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_apply_empty_victim(
+pub unsafe fn sift_rs_fsm_apply_empty_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
     prev_page: *mut u8,
@@ -112,123 +112,114 @@ pub unsafe extern "C" fn sift_rs_fsm_apply_empty_victim(
     hw: u32,
     truncating: bool,
     out: *mut CRsEmptyDropOut,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid writable page buffers and victim/out pointers.
-        let root_buf = unsafe { page_mut(root_page, "sift_rs_fsm_apply_empty_victim") }?;
-        // SAFETY: caller provides optional writable `owner_page` and `prev_page`.
-        let owner_buf = unsafe { opt_page_mut(owner_page, "owner_page") }?;
-        // SAFETY: caller provides optional writable `prev_page`.
-        let prev_buf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
-        // SAFETY: caller provides readable `victim` and writable `out`.
-        let v = unsafe { req_ref(victim, "sift_rs_fsm_apply_empty_victim") }?;
-        // SAFETY: caller provides writable `out`.
-        let dst = unsafe { req_mut(out, "sift_rs_fsm_apply_empty_victim") }?;
-        let ev = EmptySlabVictim {
-            start: BlockNo::new(v.start),
-            nblocks: v.nblocks,
-            owner_blk: BlockNo::new(v.owner_blk),
-            prev_blk: BlockNo::new(v.prev_blk),
-            lone_host: v.lone_host,
-            nslabs_after: v.nslabs_after,
-        };
-        let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
-        *dst = CRsEmptyDropOut {
-            accepted: res.accepted,
-            at_end: res.at_end,
-            clear_chain_flag: res.clear_chain_flag,
-            _pad: 0,
-            new_hw: res.new_hw,
-            nblocks: res.nblocks,
-        };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid writable page buffers and victim/out pointers.
+    let root_buf = unsafe { page_mut(root_page, "sift_rs_fsm_apply_empty_victim") }?;
+    // SAFETY: caller provides optional writable `owner_page` and `prev_page`.
+    let owner_buf = unsafe { opt_page_mut(owner_page, "owner_page") }?;
+    // SAFETY: caller provides optional writable `prev_page`.
+    let prev_buf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
+    // SAFETY: caller provides readable `victim` and writable `out`.
+    let v = unsafe { req_ref(victim, "sift_rs_fsm_apply_empty_victim") }?;
+    // SAFETY: caller provides writable `out`.
+    let dst = unsafe { req_mut(out, "sift_rs_fsm_apply_empty_victim") }?;
+    let ev = EmptySlabVictim {
+        start: BlockNo::new(v.start),
+        nblocks: v.nblocks,
+        owner_blk: BlockNo::new(v.owner_blk),
+        prev_blk: BlockNo::new(v.prev_blk),
+        lone_host: v.lone_host,
+        nslabs_after: v.nslabs_after,
+    };
+    let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
+    *dst = CRsEmptyDropOut {
+        accepted: res.accepted,
+        at_end: res.at_end,
+        clear_chain_flag: res.clear_chain_flag,
+        _pad: 0,
+        new_hw: res.new_hw,
+        nblocks: res.nblocks,
+    };
+    Ok(())
 }
 
 /// Validates and applies one planned suffix trim directly onto PG page buffers.
 ///
 /// # Safety
 /// `root_page` is writable `BLCKSZ`; `owner_page` is null or writable `BLCKSZ`; `victim`, `out`, `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_apply_suffix_victim(
+pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
     victim: *const CRsSuffixVictim,
     hw: u32,
     out: *mut CRsSuffixTrimOut,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid writable page buffers and victim/out pointers.
-        let (root_buf, owner_buf) = unsafe {
-            (
-                page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?,
-                opt_page_mut(owner_page, "owner_page")?,
-            )
-        };
-        // SAFETY: caller provides readable `victim` and writable `out`.
-        let (v, dst) = unsafe {
-            (
-                req_ref(victim, "sift_rs_fsm_apply_suffix_victim")?,
-                req_mut(out, "sift_rs_fsm_apply_suffix_victim")?,
-            )
-        };
-        let sv = SuffixTrimVictim {
-            start: BlockNo::new(v.start),
-            old_nblocks: v.old_nblocks,
-            keep: v.keep,
-            owner_blk: BlockNo::new(v.owner_blk),
-            nslabs: v.nslabs,
-        };
-        let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
-        *dst = CRsSuffixTrimOut {
-            accepted: res.accepted,
-            at_end: res.at_end,
-            _pad: [0; 2],
-            new_hw: res.new_hw,
-            trim_start: res.trim_start,
-            trim_nblocks: res.trim_nblocks,
-        };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid writable page buffers and victim/out pointers.
+    let (root_buf, owner_buf) = unsafe {
+        (
+            page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?,
+            opt_page_mut(owner_page, "owner_page")?,
+        )
+    };
+    // SAFETY: caller provides readable `victim` and writable `out`.
+    let (v, dst) = unsafe {
+        (
+            req_ref(victim, "sift_rs_fsm_apply_suffix_victim")?,
+            req_mut(out, "sift_rs_fsm_apply_suffix_victim")?,
+        )
+    };
+    let sv = SuffixTrimVictim {
+        start: BlockNo::new(v.start),
+        old_nblocks: v.old_nblocks,
+        keep: v.keep,
+        owner_blk: BlockNo::new(v.owner_blk),
+        nslabs: v.nslabs,
+    };
+    let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
+    *dst = CRsSuffixTrimOut {
+        accepted: res.accepted,
+        at_end: res.at_end,
+        _pad: [0; 2],
+        new_hw: res.new_hw,
+        trim_start: res.trim_start,
+        trim_nblocks: res.trim_nblocks,
+    };
+    Ok(())
 }
 
 /// Checks whether a host-move target is still valid and returns `(target_idx, new_blk)`.
 ///
 /// # Safety
 /// `owner_page` is readable `BLCKSZ`; `plan`, `out_valid`, `out_target_idx`, `out_new_blk`, `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_validate_host_move(
+pub unsafe fn sift_rs_fsm_validate_host_move(
     owner_page: *const u8,
     plan: *const CRsHostMovePlan,
     out_valid: *mut bool,
     out_target_idx: *mut u32,
     out_new_blk: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid readable page and writable output pointers.
-        let (obuf, v_dst) =
-            unsafe { page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move") }?;
-        // SAFETY: caller provides valid `plan` and writable outputs.
-        let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_validate_host_move") }?);
-        // SAFETY: caller provides writable `out_target_idx` and `out_new_blk`.
-        let idx_dst = unsafe { req_mut(out_target_idx, "sift_rs_fsm_validate_host_move") }?;
-        // SAFETY: caller provides writable `out_new_blk`.
-        let blk_dst = unsafe { req_mut(out_new_blk, "sift_rs_fsm_validate_host_move") }?;
-        match validate_host_move_target(obuf, &hp)? {
-            Some((at, nb)) => {
-                *v_dst = true;
-                *idx_dst = at as u32;
-                *blk_dst = nb.as_u32();
-            }
-            None => {
-                *v_dst = false;
-                *idx_dst = 0;
-                *blk_dst = BlockNo::INVALID.as_u32();
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid readable page and writable output pointers.
+    let (obuf, v_dst) =
+        unsafe { page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move") }?;
+    // SAFETY: caller provides valid `plan` and writable outputs.
+    let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_validate_host_move") }?);
+    // SAFETY: caller provides writable `out_target_idx` and `out_new_blk`.
+    let idx_dst = unsafe { req_mut(out_target_idx, "sift_rs_fsm_validate_host_move") }?;
+    // SAFETY: caller provides writable `out_new_blk`.
+    let blk_dst = unsafe { req_mut(out_new_blk, "sift_rs_fsm_validate_host_move") }?;
+    match validate_host_move_target(obuf, &hp)? {
+        Some((at, nb)) => {
+            *v_dst = true;
+            *idx_dst = at as u32;
+            *blk_dst = nb.as_u32();
         }
-        Ok(())
-    })
+        None => {
+            *v_dst = false;
+            *idx_dst = 0;
+            *blk_dst = BlockNo::INVALID.as_u32();
+        }
+    }
+    Ok(())
 }
 
 /// Applies a validated chain host move to `root_page`, optional `prev_page`, and `new_page`.
@@ -236,7 +227,7 @@ pub unsafe extern "C" fn sift_rs_fsm_validate_host_move(
 /// # Safety
 /// All non-null page pointers must be valid `BLCKSZ` buffers; `plan`, `out_ok`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_apply_host_move(
+pub unsafe fn sift_rs_fsm_apply_host_move(
     root_page: *mut u8,
     owner_page: *const u8,
     prev_page: *mut u8,
@@ -245,31 +236,28 @@ pub unsafe extern "C" fn sift_rs_fsm_apply_host_move(
     target_idx: u32,
     new_blk: u32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid readable `owner_page`, writable `out_ok`, and valid `plan`.
-        let (obuf, ok_dst) =
-            unsafe { page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move") }?;
-        // SAFETY: caller provides valid writable page buffers and `plan`.
-        let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_apply_host_move") }?);
-        // SAFETY: caller provides valid writable `root_page`, optional `prev_page`, and `new_page`.
-        let rbuf = unsafe { page_mut(root_page, "root_page") }?;
-        // SAFETY: caller provides optional writable `prev_page`.
-        let pbuf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
-        // SAFETY: caller provides writable `new_page`.
-        let nbuf = unsafe { page_mut(new_page, "new_page") }?;
-        *ok_dst = apply_host_move_on_pages(
-            rbuf,
-            obuf,
-            pbuf,
-            nbuf,
-            &hp,
-            target_idx as usize,
-            BlockNo::new(new_blk),
-        )?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid readable `owner_page`, writable `out_ok`, and valid `plan`.
+    let (obuf, ok_dst) =
+        unsafe { page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move") }?;
+    // SAFETY: caller provides valid writable page buffers and `plan`.
+    let hp = HostMovePlan::from(unsafe { req_ref(plan, "sift_rs_fsm_apply_host_move") }?);
+    // SAFETY: caller provides valid writable `root_page`, optional `prev_page`, and `new_page`.
+    let rbuf = unsafe { page_mut(root_page, "root_page") }?;
+    // SAFETY: caller provides optional writable `prev_page`.
+    let pbuf = unsafe { opt_page_mut(prev_page, "prev_page") }?;
+    // SAFETY: caller provides writable `new_page`.
+    let nbuf = unsafe { page_mut(new_page, "new_page") }?;
+    *ok_dst = apply_host_move_on_pages(
+        rbuf,
+        obuf,
+        pbuf,
+        nbuf,
+        &hp,
+        target_idx as usize,
+        BlockNo::new(new_blk),
+    )?;
+    Ok(())
 }
 
 /// Patches remaining `prev_blk` links in a C `EmptyVictim` array after unlinking `plan[from_idx]`.
@@ -395,21 +383,18 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_rehome_sparse_lists(
 ///
 /// # Safety
 /// `root_page` is readable `BLCKSZ`; `out_limit` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_fsm_eval_meta_batch_take(
+pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
     root_page: *const u8,
     pool_lost: bool,
     names_all_extents: bool,
     pool_span: u32,
     out_limit: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable `BLCKSZ` root page and writable `out_limit`.
-        let (buf, dst) =
-            unsafe { page_ref_and_out(root_page, out_limit, "sift_rs_fsm_eval_meta_batch_take") }?;
-        *dst = eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable `BLCKSZ` root page and writable `out_limit`.
+    let (buf, dst) =
+        unsafe { page_ref_and_out(root_page, out_limit, "sift_rs_fsm_eval_meta_batch_take") }?;
+    *dst = eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)?;
+    Ok(())
 }
 
 /// Live pool window expansion (`meta_batch_record` in `slab.c`).
@@ -423,38 +408,32 @@ pub unsafe fn sift_rs_fsm_expand_pool_window(
     out: *mut u32,
     out_cap: u32,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let blks = expand_pool_window(lo, mask, pool_span);
-        // SAFETY: caller provides valid output buffer `out[0..out_cap]` and `out_n`.
-        unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "expand_pool_window") }
-    })
+) -> Result<(), sift_host::SiftError> {
+    let blks = expand_pool_window(lo, mask, pool_span);
+    // SAFETY: caller provides valid output buffer `out[0..out_cap]` and `out_n`.
+    unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "expand_pool_window") }
 }
 
 /// Live `slab_set` page bit flip (`chain.c`).
 ///
 /// # Safety
 /// `root_page` is writable `BLCKSZ`; `owner_chain_page` is null or writable `BLCKSZ`.
-pub unsafe extern "C" fn sift_rs_fsm_slab_set_in_page(
+pub unsafe fn sift_rs_fsm_slab_set_in_page(
     root_page: *mut u8,
     owner_chain_page: *mut u8,
     owner_blk: u32,
     blk: u32,
     free: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides writable `BLCKSZ` page buffer(s).
-        let rbuf = unsafe { page_mut(root_page, "sift_rs_fsm_slab_set_in_page") }?;
-        let cbuf = if owner_chain_page.is_null() {
-            None
-        } else {
-            // SAFETY: non-null `owner_chain_page` points to writable `BLCKSZ` bytes.
-            Some(unsafe { page_mut(owner_chain_page, "owner_chain_page") }?)
-        };
-        slab_set_in_page(rbuf, cbuf, BlockNo::new(owner_blk), BlockNo::new(blk), free)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides writable `BLCKSZ` page buffer(s).
+    let rbuf = unsafe { page_mut(root_page, "sift_rs_fsm_slab_set_in_page") }?;
+    let cbuf = if owner_chain_page.is_null() {
+        None
+    } else {
+        // SAFETY: non-null `owner_chain_page` points to writable `BLCKSZ` bytes.
+        Some(unsafe { page_mut(owner_chain_page, "owner_chain_page") }?)
+    };
+    slab_set_in_page(rbuf, cbuf, BlockNo::new(owner_blk), BlockNo::new(blk), free)
 }
 
 /// Live `MetaPoolDryTable` operations replacing `dry_pools[128]` in `fsm.c`.
@@ -672,7 +651,7 @@ pub unsafe fn sift_rs_fsm_chain_memo_set_free(
 /// # Safety
 /// `page` is writable `BLCKSZ`; `out_n`, `out_old_next`, `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_stamp_detached_page(
+pub unsafe fn sift_rs_fsm_stamp_detached_page(
     page: *mut u8,
     blk: u32,
     cls: u16,
@@ -683,48 +662,42 @@ pub unsafe extern "C" fn sift_rs_fsm_stamp_detached_page(
     new_queue_next: u32,
     out_n: *mut u32,
     out_old_next: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a writable `BLCKSZ` page and writable outputs.
-        let (buf, n_dst, next_dst) = unsafe {
-            let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
-            let (Some(n), Some(nx)) = (out_n.as_mut(), out_old_next.as_mut()) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fsm_stamp_detached_page: null output".to_owned(),
-                });
-            };
-            (buf, n, nx)
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a writable `BLCKSZ` page and writable outputs.
+    let (buf, n_dst, next_dst) = unsafe {
+        let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
+        let (Some(n), Some(nx)) = (out_n.as_mut(), out_old_next.as_mut()) else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_fsm_stamp_detached_page: null output".to_owned(),
+            });
         };
-        let (n, old_next) = stamp_detached_release_page(
-            buf,
-            blk,
-            cls,
-            left,
-            batch_tail,
-            fence,
-            is_queue,
-            new_queue_next,
-        )?;
-        *n_dst = n;
-        *next_dst = old_next;
-        Ok(())
-    })
+        (buf, n, nx)
+    };
+    let (n, old_next) = stamp_detached_release_page(
+        buf,
+        blk,
+        cls,
+        left,
+        batch_tail,
+        fence,
+        is_queue,
+        new_queue_next,
+    )?;
+    *n_dst = n;
+    *next_dst = old_next;
+    Ok(())
 }
 
 /// Live `reclaim_head` post-drain head page update (`struct_queue.c`).
 ///
 /// # Safety
 /// `page` is writable `BLCKSZ`; `err` is null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_advance_struct_head(
+pub unsafe fn sift_rs_fsm_advance_struct_head(
     page: *mut u8,
     drained: u32,
     allow_head: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a writable `BLCKSZ` page.
-        let buf = unsafe { page_mut(page, "sift_rs_fsm_advance_struct_head") }?;
-        advance_struct_head_page(buf, drained, allow_head)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a writable `BLCKSZ` page.
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_advance_struct_head") }?;
+    advance_struct_head_page(buf, drained, allow_head)
 }

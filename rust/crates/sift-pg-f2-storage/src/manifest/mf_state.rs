@@ -45,7 +45,7 @@ impl MfCreated {
     pub fn alloc_page(&mut self, rel: *mut c_void) -> Result<u32, SiftError> {
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut ok = false;
-        host_try(|eb| unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok, eb) })?;
+        unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok) }?;
         if !ok {
             blk = alloc_meta_page_top_inner(rel)?;
         }
@@ -71,9 +71,7 @@ impl MfCreated {
         let mut blk = INVALID_BLOCK_NUMBER;
         let mut ok = false;
         if preferred {
-            host_try(|eb| unsafe {
-                sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok, eb)
-            })?;
+            unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok) }?;
         }
         if !ok {
             blk = alloc_meta_page_top_inner(rel)?;
@@ -460,7 +458,7 @@ impl PublishGuard {
     }
     pub fn acquire(&mut self, rel: *mut c_void, excl: bool) -> Result<(), SiftError> {
         if self.0.lock.is_null() {
-            host_try(|eb| unsafe { sift_mf_pg_publish_lock_try(rel, excl, &mut self.0, eb) })?;
+            unsafe { sift_mf_pg_publish_lock_try(rel, excl, &mut self.0) }?;
         }
         Ok(())
     }
@@ -488,7 +486,7 @@ impl ScratchMcxtGuard {
     pub fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         let mut old = ptr::null_mut();
         let mut cx = ptr::null_mut();
-        host_try(|eb| unsafe { sift_mf_pg_mcxt_enter_try(name.as_ptr(), &mut old, &mut cx, eb) })?;
+        unsafe { sift_mf_pg_mcxt_enter_try(name.as_ptr(), &mut old, &mut cx) }?;
         Ok(Self { old, cx })
     }
     /// A scratch context the caller stays out of, for leaves that open in `cx`, copy out, then reset it.

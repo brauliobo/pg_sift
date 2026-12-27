@@ -27,9 +27,7 @@ pub(super) unsafe fn sift_f2s3_hp_begin_try(
     vm_pages_start_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.b[0] = skip_visible;
+    let mut c = F2rCall::new().with_ptrs([heap]).with_b([skip_visible]);
     let st = unsafe { c.e(1, err) };
     if st == SiftStatus::Ok {
         unsafe {
@@ -57,13 +55,12 @@ pub(super) unsafe fn sift_f2s3_hp_end(
     freed_extra: usize,
     vm_pages_out: *mut u64,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = vm_ptr;
-    c.p[1] = ordered;
-    c.u[0] = vm_pages_start;
-    c.u[1] = heap_pages;
-    c.u[2] = batches;
-    c.u[3] = freed_extra as u64;
+    let mut c = F2rCall::new().with_ptrs([vm_ptr, ordered]).with_u([
+        vm_pages_start,
+        heap_pages,
+        batches,
+        freed_extra as u64,
+    ]);
     unsafe {
         c.e_void(2);
         *vm_pages_out = c.u[4];
@@ -95,9 +92,7 @@ pub(super) unsafe fn sift_f2s3_hp_tuplesort_sort_try(
     ordered: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.p[0] = ordered;
+    let mut c = F2rCall::new().with_i([1]).with_ptrs([ordered]);
     unsafe { c.e(4, err) }
 }
 
@@ -107,9 +102,7 @@ pub(super) unsafe fn sift_f2s3_hp_tuplesort_next_try(
     val_out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 2;
-    c.p[0] = ordered;
+    let mut c = F2rCall::new().with_i([2]).with_ptrs([ordered]);
     let st = unsafe { c.e(4, err) };
     unsafe {
         *has_out = c.b[0];
@@ -122,9 +115,7 @@ pub(super) unsafe fn sift_f2s3_hp_tuplesort_reset_try(
     ordered: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.i[0] = 3;
-    c.p[0] = ordered;
+    let mut c = F2rCall::new().with_i([3]).with_ptrs([ordered]);
     unsafe { c.e(4, err) }
 }
 
@@ -135,10 +126,10 @@ pub(super) unsafe fn sift_f2s3_hp_vm_check_try(
     visible_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.u[0] = u64::from(blk);
-    c.i[0] = i64::from(unsafe { *vm_buf_inout });
+    let mut c = F2rCall::new()
+        .with_ptrs([heap])
+        .with_u([u64::from(blk)])
+        .with_i([i64::from(unsafe { *vm_buf_inout })]);
     let st = unsafe { c.e(5, err) };
     unsafe {
         *vm_buf_inout = c.i[0] as c_int;
@@ -148,8 +139,7 @@ pub(super) unsafe fn sift_f2s3_hp_vm_check_try(
 }
 
 pub(super) unsafe fn sift_f2s3_hp_release_buf(buf: c_int) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(buf);
+    let mut c = F2rCall::new().with_i([i64::from(buf)]);
     unsafe { c.e_void(6) };
 }
 
@@ -207,11 +197,9 @@ pub(super) unsafe fn sift_f2s3_hp_apply_batch_try(
     nhits: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = apply as *mut c_void;
-    c.p[1] = arg;
-    c.p[2] = hits.cast_mut().cast();
-    c.i[0] = i64::from(nhits);
+    let mut c = F2rCall::new()
+        .with_ptrs([apply as *mut c_void, arg, hits.cast_mut().cast()])
+        .with_i([i64::from(nhits)]);
     unsafe { c.e(11, err) }
 }
 
@@ -230,7 +218,7 @@ pub(super) unsafe fn sift_f2s3_wr_aminsert_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c =
-        F2rCall::new().with_ptrs(&[index, values, isnull.cast(), heap_tid, heap, index_info]);
+        F2rCall::new().with_ptrs([index, values, isnull.cast(), heap_tid, heap, index_info]);
     c.i[0] = i64::from(check_unique);
     c.b[0] = index_unchanged;
     let st = unsafe { c.e(20, err) };
@@ -243,8 +231,7 @@ pub(super) unsafe fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
 }
 
 pub(super) unsafe fn sift_f2s3_wr_overlay_rows(part_rows: u64) -> u64 {
-    let mut c = F2rCall::new();
-    c.u[0] = part_rows;
+    let mut c = F2rCall::new().with_u([part_rows]);
     unsafe { c.e_void(21) };
     c.u[1]
 }
@@ -451,9 +438,7 @@ pub(super) unsafe fn sift_f2s3_wr_amvacuumcleanup_try(
     res_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = info;
-    c.p[1] = stats;
+    let mut c = F2rCall::new().with_ptrs([info, stats]);
     let st = unsafe { c.e(27, err) };
     unsafe { *res_out = c.p[2] };
     st

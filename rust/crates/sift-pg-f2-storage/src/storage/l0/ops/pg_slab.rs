@@ -51,10 +51,7 @@ pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = 0;
-    r.p[0] = rel;
+    let mut r = SiftF2BlReq::default().with_i32s([1, 0]).with_ptrs([rel]);
     unsafe { bl_op(5, &mut r, err) }
 }
 
@@ -162,8 +159,7 @@ struct SlabChain {
 }
 
 unsafe fn vm_rmgr_active() -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
+    let mut r = SiftF2DuReq::default().with_i32s([1]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -189,7 +185,7 @@ unsafe fn slab_add_page(
     if c.reverse && unsafe { vm_rmgr_active() } {
         let (buf, _) =
             unsafe { crate::f2::storage::build::bl_pg::bl_blk_open(rel, blk, 0, false, 0, 0)? };
-        let xr = host_try(|eb| unsafe {
+        let xr = unsafe {
             crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
                 rel,
                 buf,
@@ -202,9 +198,8 @@ unsafe fn slab_add_page(
                 true,
                 seal,
                 rec,
-                eb,
             )
-        });
+        };
         unsafe { bl_unlock_rel_buf(buf) };
         xr?;
         c.tail = blk;
@@ -292,7 +287,7 @@ unsafe fn slab_place_or_add(
         let seal = (c.pages as u32) >= mp || nr >= fr;
         if unsafe { vm_rmgr_active() } {
             unsafe { crate::f2::storage::build::bl_pg::bl_xlog_cmd(rel, x, 5, 0, false)? };
-            let xr = host_try(|eb| unsafe {
+            let xr = unsafe {
                 crate::f2::storage::l0::ops::xlog::sift_r3_l0_xlog_append(
                     rel,
                     buf,
@@ -305,9 +300,8 @@ unsafe fn slab_place_or_add(
                     false,
                     seal,
                     rec,
-                    eb,
                 )
-            });
+            };
             unsafe { bl_unlock_rel_buf(buf) };
             xr?;
         } else {
@@ -365,11 +359,11 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
         let first = c.tail == INVALID_BLOCK_NUMBER;
         let anchor = c.tail;
         if !first && !bounds.is_null() {
-            host_try(|eb| unsafe {
+            unsafe {
                 crate::f2::storage::l0::ops::pg_l0::sift_r3_l0_part_tail_widen_bounds_try(
-                    rel, entry_raw, tv_raw, bounds, eb,
+                    rel, entry_raw, tv_raw, bounds,
                 )
-            })?;
+            }?;
         }
         let (guard, x, ho) = unsafe { slab_guard_setup(rel)? };
         let mut published = false;
@@ -504,9 +498,8 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
     ndel: c_int,
     committed: *mut bool,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let rb = unsafe { &*rows.cast::<CRowBuf>() };
         let mut nrecs: c_int = 0;
         let mut recs: Vec<*mut crate::f2::storage::abi::granule::CStringInfoData> =
@@ -677,6 +670,5 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
         run?;
         unsafe { *out = res_code };
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }

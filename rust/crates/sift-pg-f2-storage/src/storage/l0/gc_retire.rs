@@ -89,12 +89,8 @@ pub unsafe fn sift_rs_l0_gc_submit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: submits batch via combiner under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
         Ok(())
     })
 }
@@ -274,23 +270,15 @@ pub unsafe fn sift_rs_l0_dir_totals(
                             )));
                         }
                         let mut prev = INVALID_BLOCK_NUMBER;
-                        let mut eb = SiftErrBuf::zeroed();
                         // SAFETY: reads `prev_blk` under SIFT_HOST_TRY.
-                        let st = unsafe { sift_f2d_l0_pd_prev_try(io, blk, &mut prev, &mut eb) };
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                        unsafe { sift_f2d_l0_pd_prev_try(io, blk, &mut prev) }?;
                         blk = prev;
                     }
                     pd_pages = pages;
                 }
                 let mut crows = 0u64;
-                let mut eb = SiftErrBuf::zeroed();
                 // SAFETY: reads `chain_rows` from slab tail under SIFT_HOST_TRY.
-                let st = unsafe { sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows, &mut eb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                unsafe { sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows) }?;
                 totals.rows += crows;
                 totals.pages += spages + pd_pages;
                 totals.pd_pages += pd_pages;

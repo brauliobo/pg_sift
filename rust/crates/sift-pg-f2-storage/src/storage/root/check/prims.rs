@@ -15,9 +15,7 @@ use crate::f2::storage::root::check::{CDynStats, CKllSec};
 use crate::f2::storage::root::host::F2rCall;
 
 pub(crate) unsafe fn sift_f2s3_chk_test_bump(tag: c_int, delta: c_int) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(tag);
-    c.i[1] = i64::from(delta);
+    let mut c = F2rCall::new().with_i([i64::from(tag), i64::from(delta)]);
     unsafe { c.jt_void(1) };
 }
 
@@ -26,8 +24,7 @@ pub unsafe fn sift_f2s3_chk_mcxt_create_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = name.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([name.cast_mut().cast()]);
     let st = unsafe { c.jt(2, err) };
     unsafe { *out = c.p[1] };
     st
@@ -64,8 +61,7 @@ pub(crate) unsafe fn sift_f2s3_chk_store_info_try(
     read_wide_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     let st = unsafe { c.jt(5, err) };
     if !spec_out.is_null() {
         unsafe { *spec_out = c.p[1].cast() };
@@ -172,16 +168,7 @@ pub(crate) unsafe fn sift_f2s3_chk_gran_ints_try(
     }
 }
 
-pub(crate) unsafe fn sift_f2s3_chk_chunk_open_try(
-    v: *const CGranuleView,
-    idx: c_int,
-    ck: *mut CChunk,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(v.cast(), idx, ck.cast(), err)
-    }
-}
+pub(crate) use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2s3_chk_chunk_open_try;
 
 pub(crate) unsafe fn sift_f2s3_chk_chunk_decode_try(
     ck: *const CChunk,
@@ -202,7 +189,7 @@ pub(crate) unsafe fn sift_f2s3_chk_chunk_decode_try(
                     false,
                 )?
                 .cast();
-                crate::guard::host_try(|eb| exports::sift_r3_chunk_ints(ck.cast(), 0, nn, p, eb))?;
+                exports::sift_r3_chunk_ints(ck.cast(), 0, nn, p)?;
                 *i_out = p;
             } else if vclass == 2 {
                 let p: *mut f64 = crate::f2::storage::common::pg_alloc_cur(
@@ -280,12 +267,9 @@ pub(crate) unsafe fn sift_f2s3_chk_visit_wide_try(
     nrows: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = read_wide_fn;
-    c.p[2] = v.cast_mut().cast();
-    c.i[0] = i64::from(col);
-    c.i[1] = i64::from(nrows);
+    let mut c = F2rCall::new()
+        .with_ptrs([rel, read_wide_fn, v.cast_mut().cast()])
+        .with_i([i64::from(col), i64::from(nrows)]);
     unsafe { c.jt(12, err) }
 }
 
@@ -357,9 +341,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
                 })?;
             }
             let mut dn = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                read_exports::sift_r3_part_dict_strings(rel, part.cast(), &mut dn, eb)
-            })?;
+            read_exports::sift_r3_part_dict_strings(rel, part.cast(), &mut dn)?;
             if verify_dicts {
                 crate::guard::host_try(|eb| {
                     read_exports::sift_r3_part_dicts_verify(rel, part.cast(), eb)
@@ -424,8 +406,7 @@ pub(crate) unsafe fn sift_f2s3_chk_par_env(
     can_par: *mut bool,
     limit_out: *mut u32,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     unsafe {
         c.jt_void(18);
         *max_workers = c.i[0] as c_int;
@@ -464,8 +445,7 @@ pub(crate) unsafe fn sift_f2s3_chk_heap_open_try(
     moves_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = index;
+    let mut c = F2rCall::new().with_ptrs([index]);
     let st = unsafe { c.jt(20, err) };
     unsafe {
         *heap_out = c.p[1];
@@ -481,10 +461,7 @@ pub(crate) unsafe fn sift_f2s3_chk_heap_close(
     snap: *mut c_void,
     moves: *mut c_void,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = snap;
-    c.p[2] = moves;
+    let mut c = F2rCall::new().with_ptrs([heap, snap, moves]);
     unsafe { c.jt_void(21) };
 }
 
@@ -495,11 +472,7 @@ pub(crate) unsafe fn sift_f2s3_chk_index_scan_try(
     tracker: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.p[2] = snap;
-    c.p[3] = tracker;
+    let mut c = F2rCall::new().with_ptrs([heap, index, snap, tracker]);
     unsafe { c.jt(22, err) }
 }
 
@@ -511,12 +484,7 @@ pub(crate) unsafe fn sift_f2s3_chk_heap_range_scan_try(
     moves: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.p[2] = snap;
-    c.p[3] = tracker;
-    c.p[4] = moves;
+    let mut c = F2rCall::new().with_ptrs([heap, index, snap, tracker, moves]);
     unsafe { c.jt(23, err) }
 }
 
@@ -526,8 +494,7 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_lock_try(
     skip_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     let st = unsafe { c.jt(24, err) };
     unsafe {
         *held_out = c.b[0];
@@ -537,9 +504,7 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_lock_try(
 }
 
 pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut c_void, held: bool) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.b[0] = held;
+    let mut c = F2rCall::new().with_ptrs([rel]).with_b([held]);
     unsafe { c.jt_void(25) };
 }
 
@@ -548,10 +513,7 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_notice(
     what: *const c_char,
     why: *const c_char,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = what.cast_mut().cast();
-    c.p[2] = why.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([rel, what.cast_mut().cast(), why.cast_mut().cast()]);
     unsafe { c.jt_void(26) };
 }
 

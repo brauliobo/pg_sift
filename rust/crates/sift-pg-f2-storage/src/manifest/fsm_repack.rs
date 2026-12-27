@@ -207,43 +207,39 @@ impl RepackHost for PgRepackHost {
 /// `ctx` and `rel` must be valid PG `FsmCtx *` and `Relation`; `env`, `out_freed`, and `err`
 /// must be valid pointers; `new_hw` may be null or writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_repack_lists(
+pub unsafe fn sift_rs_fsm_repack_lists(
     ctx: *mut c_void,
     rel: *mut c_void,
     env: *const CRsRepackEnv,
     new_hw: *mut u32,
     mode: u8,
     out_freed: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid `env` and `out_freed` pointers.
-        let (Some(env_ref), Some(freed_dst)) =
-            (unsafe { env.as_ref() }, unsafe { out_freed.as_mut() })
-        else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_repack_lists: null env or out_freed".to_owned(),
-            });
-        };
-        let host = PgRepackHost {
-            ctx,
-            rel,
-            standby_lag: env_ref.standby_lag,
-        };
-        let want_hw = !new_hw.is_null();
-        let (freed, hw) = repack_lists(
-            &host,
-            &RepackEnv::from(*env_ref),
-            want_hw,
-            RepackMode::from_u8(mode),
-        )?;
-        *freed_dst = freed;
-        // SAFETY: `new_hw` is writable when non-null.
-        if let Some(hw_dst) = unsafe { new_hw.as_mut() } {
-            *hw_dst = hw;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid `env` and `out_freed` pointers.
+    let (Some(env_ref), Some(freed_dst)) = (unsafe { env.as_ref() }, unsafe { out_freed.as_mut() })
+    else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_repack_lists: null env or out_freed".to_owned(),
+        });
+    };
+    let host = PgRepackHost {
+        ctx,
+        rel,
+        standby_lag: env_ref.standby_lag,
+    };
+    let want_hw = !new_hw.is_null();
+    let (freed, hw) = repack_lists(
+        &host,
+        &RepackEnv::from(*env_ref),
+        want_hw,
+        RepackMode::from_u8(mode),
+    )?;
+    *freed_dst = freed;
+    // SAFETY: `new_hw` is writable when non-null.
+    if let Some(hw_dst) = unsafe { new_hw.as_mut() } {
+        *hw_dst = hw;
+    }
+    Ok(())
 }
 
 /// Live `sift_fsm_walk_list` backed by `sift_f2_fsm::repack::walk_list_pages`.
@@ -299,37 +295,31 @@ pub unsafe extern "C" fn sift_rs_fsm_walk_list(
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `out_room` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_fsm_queue_head_has_room(
+pub unsafe fn sift_rs_fsm_queue_head_has_room(
     page: *const u8,
     n: i32,
     out_room: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ page and writable `out_room`.
-        let (buf, dst) =
-            unsafe { page_ref_and_out(page, out_room, "sift_rs_fsm_queue_head_has_room") }?;
-        *dst = n >= 0 && queue_head_has_room(buf, n as usize)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ page and writable `out_room`.
+    let (buf, dst) =
+        unsafe { page_ref_and_out(page, out_room, "sift_rs_fsm_queue_head_has_room") }?;
+    *dst = n >= 0 && queue_head_has_room(buf, n as usize)?;
+    Ok(())
 }
 
 /// Live `sift_fsm_reclaim_maintenance` idle check backed by `root_is_maintenance_idle`.
 ///
 /// # Safety
 /// `root_page` points to `BLCKSZ` readable bytes; `out_idle` and `err` are writable.
-pub unsafe extern "C" fn sift_rs_fsm_root_is_maint_idle(
+pub unsafe fn sift_rs_fsm_root_is_maint_idle(
     root_page: *const u8,
     out_idle: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ root page and writable `out_idle`.
-        let (buf, dst) =
-            unsafe { page_ref_and_out(root_page, out_idle, "sift_rs_fsm_root_is_maint_idle") }?;
-        *dst = root_is_maintenance_idle(buf)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ root page and writable `out_idle`.
+    let (buf, dst) =
+        unsafe { page_ref_and_out(root_page, out_idle, "sift_rs_fsm_root_is_maint_idle") }?;
+    *dst = root_is_maintenance_idle(buf)?;
+    Ok(())
 }
 
 /// Live `sift_fsm_coalesce_lists` small-repack decision backed by `coalesce_lists_should_repack`.
@@ -337,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_fsm_root_is_maint_idle(
 /// # Safety
 /// `root_page` points to `BLCKSZ` readable bytes; `out_small` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_coalesce_lists_should_repack(
+pub unsafe fn sift_rs_fsm_coalesce_lists_should_repack(
     root_page: *const u8,
     exclusive: bool,
     standby_horizon: u64,
@@ -345,27 +335,24 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_lists_should_repack(
     lag: u64,
     vacuum_reading: bool,
     out_small: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ root page and writable `out_small`.
-        let (buf, dst) = unsafe {
-            page_ref_and_out(
-                root_page,
-                out_small,
-                "sift_rs_fsm_coalesce_lists_should_repack",
-            )
-        }?;
-        *dst = coalesce_lists_should_repack(
-            buf,
-            exclusive,
-            standby_horizon,
-            horizon,
-            lag,
-            vacuum_reading,
-        )?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ root page and writable `out_small`.
+    let (buf, dst) = unsafe {
+        page_ref_and_out(
+            root_page,
+            out_small,
+            "sift_rs_fsm_coalesce_lists_should_repack",
+        )
+    }?;
+    *dst = coalesce_lists_should_repack(
+        buf,
+        exclusive,
+        standby_horizon,
+        horizon,
+        lag,
+        vacuum_reading,
+    )?;
+    Ok(())
 }
 
 /// Live `reclaim_head` eligibility evaluation backed by `eval_quarantine_head_eligible`.
@@ -374,7 +361,7 @@ pub unsafe extern "C" fn sift_rs_fsm_coalesce_lists_should_repack(
 /// `rel` is a valid PG `Relation`; `page` points to `BLCKSZ` readable bytes;
 /// `eligible_out` holds `eligible_cap` writable bools; `out_conflict` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_eval_quarantine_head(
+pub unsafe fn sift_rs_fsm_eval_quarantine_head(
     rel: *mut c_void,
     page: *const u8,
     exclusive: bool,
@@ -385,38 +372,35 @@ pub unsafe extern "C" fn sift_rs_fsm_eval_quarantine_head(
     eligible_out: *mut bool,
     eligible_cap: usize,
     out_conflict: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ page and writable `out_conflict`.
-        let (buf, conflict_dst) =
-            unsafe { page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head") }?;
-        let (elig, conflict) = eval_quarantine_head_eligible(
-            buf,
-            exclusive,
-            standby_horizon,
-            horizon,
-            lag,
-            vacuum_reading,
-            |start, nblocks, safexid| {
-                let packed = u64::from(start) | (u64::from(nblocks) << 32);
-                // SAFETY: `rel` is a valid `Relation`.
-                Ok(unsafe { repack_op_rs(core::ptr::null_mut(), rel, 1, packed, safexid)? } != 0)
-            },
-        )?;
-        // SAFETY: `eligible_out` has capacity `eligible_cap`.
-        let out_slice = unsafe { opt_slice_mut(eligible_out, eligible_cap) };
-        if elig.len() > out_slice.len() {
-            return Err(SiftError::Range {
-                msg: format!(
-                    "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
-                    elig.len(),
-                    out_slice.len()
-                ),
-            });
-        }
-        out_slice[..elig.len()].copy_from_slice(&elig);
-        *conflict_dst = conflict;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ page and writable `out_conflict`.
+    let (buf, conflict_dst) =
+        unsafe { page_ref_and_out(page, out_conflict, "sift_rs_fsm_eval_quarantine_head") }?;
+    let (elig, conflict) = eval_quarantine_head_eligible(
+        buf,
+        exclusive,
+        standby_horizon,
+        horizon,
+        lag,
+        vacuum_reading,
+        |start, nblocks, safexid| {
+            let packed = u64::from(start) | (u64::from(nblocks) << 32);
+            // SAFETY: `rel` is a valid `Relation`.
+            Ok(unsafe { repack_op_rs(core::ptr::null_mut(), rel, 1, packed, safexid)? } != 0)
+        },
+    )?;
+    // SAFETY: `eligible_out` has capacity `eligible_cap`.
+    let out_slice = unsafe { opt_slice_mut(eligible_out, eligible_cap) };
+    if elig.len() > out_slice.len() {
+        return Err(SiftError::Range {
+            msg: format!(
+                "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
+                elig.len(),
+                out_slice.len()
+            ),
+        });
+    }
+    out_slice[..elig.len()].copy_from_slice(&elig);
+    *conflict_dst = conflict;
+    Ok(())
 }

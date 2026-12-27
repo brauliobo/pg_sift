@@ -444,37 +444,34 @@ pub unsafe fn sift_rs_f2_row_key_range(
     cells: *const c_void,
     range: *mut CF2KeyRange,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `range` is writable.
-        let rr = unsafe { &mut *range };
-        let mut has_hi = false;
-        let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: computes prefix + next bound under SIFT_HOST_TRY.
-        let st = unsafe {
-            sift_f2d_row_key_prefix_next(
-                spec,
-                cells,
-                rr.lo.as_mut_ptr(),
-                rr.hi.as_mut_ptr(),
-                &mut has_hi,
-                &mut ok,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if ok {
-            rr.has_lo = true;
-            rr.has_hi = has_hi;
-        }
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `range` is writable.
+    let rr = unsafe { &mut *range };
+    let mut has_hi = false;
+    let mut ok = false;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: computes prefix + next bound under SIFT_HOST_TRY.
+    let st = unsafe {
+        sift_f2d_row_key_prefix_next(
+            spec,
+            cells,
+            rr.lo.as_mut_ptr(),
+            rr.hi.as_mut_ptr(),
+            &mut has_hi,
+            &mut ok,
+            &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    if ok {
+        rr.has_lo = true;
+        rr.has_hi = has_hi;
+    }
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /// # Safety

@@ -307,79 +307,76 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
     extra_flags: u8,
     gd: *const CGranuleDesc,
     out_fits: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        let bld = unsafe { &mut *b };
-        let k = cube as usize;
-        let cd = &bld.plan.cube[k];
-        let csize = u64::from(cd.cell_size());
-        let bytes = u64::from(ncells) * csize;
-        let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
-        let exempt = ((bld.plan.exempt >> k) & 1) != 0;
-        build_seal_impl(bld, to)?;
-        // SAFETY: switches to `bld.cx`.
-        let old = unsafe { sift_r3_memctx_switch(bld.cx) };
-        let at = bld.cells[k].len;
-        // SAFETY: `gd` is null or valid.
-        let gd_opt = unsafe { gd.as_ref() };
-        if cube == 0
-            && let Some(gdesc) = gd_opt
-        {
-            // SAFETY: `bld.budget` is valid.
-            budget_add_granule(
-                unsafe { &mut *bld.budget },
-                u64::from(gdesc.data_len),
-                u32::from(gdesc.nrows),
-                bld.plan.ncols,
-            );
-        }
-        // SAFETY: `to <= bld.ng`.
-        unsafe { bld.first[k].add(to as usize).write(bld.ncells[k]) };
-        if bytes > 0 {
-            // SAFETY: `cells` holds `bytes` readable bytes.
-            let _ = unsafe {
-                part_buf_append(
-                    &mut bld.cells[k],
-                    slice::from_raw_parts(cells.cast::<u8>(), bytes as usize),
-                )
-            };
-        }
+) -> Result<(), SiftError> {
+    // SAFETY: `b` is valid.
+    let bld = unsafe { &mut *b };
+    let k = cube as usize;
+    let cd = &bld.plan.cube[k];
+    let csize = u64::from(cd.cell_size());
+    let bytes = u64::from(ncells) * csize;
+    let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
+    let exempt = ((bld.plan.exempt >> k) & 1) != 0;
+    build_seal_impl(bld, to)?;
+    // SAFETY: switches to `bld.cx`.
+    let old = unsafe { sift_r3_memctx_switch(bld.cx) };
+    let at = bld.cells[k].len;
+    // SAFETY: `gd` is null or valid.
+    let gd_opt = unsafe { gd.as_ref() };
+    if cube == 0
+        && let Some(gdesc) = gd_opt
+    {
         // SAFETY: `bld.budget` is valid.
-        let b_ref = unsafe { &*bld.budget };
-        // SAFETY: pure Rust helper.
-        let fits = unsafe {
-            sift_preagg_build_fits(
-                bld,
-                bld.ng,
-                &bld.dist,
-                cube,
-                bytes,
-                u64::from(bld.ncells[k]) + u64::from(ncells),
+        budget_add_granule(
+            unsafe { &mut *bld.budget },
+            u64::from(gdesc.data_len),
+            u32::from(gdesc.nrows),
+            bld.plan.ncols,
+        );
+    }
+    // SAFETY: `to <= bld.ng`.
+    unsafe { bld.first[k].add(to as usize).write(bld.ncells[k]) };
+    if bytes > 0 {
+        // SAFETY: `cells` holds `bytes` readable bytes.
+        let _ = unsafe {
+            part_buf_append(
+                &mut bld.cells[k],
+                slice::from_raw_parts(cells.cast::<u8>(), bytes as usize),
             )
-        } && if exempt {
-            budget_exempt_fits(b_ref, bytes)
-        } else {
-            budget_fits(b_ref, elements, bytes)
         };
-        if fits {
-            // SAFETY: `bld.budget` is valid.
-            budget_use(unsafe { &mut *bld.budget }, exempt, elements, bytes);
-            bld.ncells[k] += ncells;
-            bld.cube_flags[k] |= extra_flags & SIFT_PCUBE_NULL_GROUPS;
-        } else {
-            bld.cells[k].len = at;
-        }
-        // SAFETY: `to + 1 <= bld.ng`.
-        unsafe { bld.first[k].add((to + 1) as usize).write(bld.ncells[k]) };
-        // SAFETY: restores caller MemoryContext.
-        unsafe {
-            let _ = sift_r3_memctx_switch(old);
-            out_fits.write(fits);
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `bld.budget` is valid.
+    let b_ref = unsafe { &*bld.budget };
+    // SAFETY: pure Rust helper.
+    let fits = unsafe {
+        sift_preagg_build_fits(
+            bld,
+            bld.ng,
+            &bld.dist,
+            cube,
+            bytes,
+            u64::from(bld.ncells[k]) + u64::from(ncells),
+        )
+    } && if exempt {
+        budget_exempt_fits(b_ref, bytes)
+    } else {
+        budget_fits(b_ref, elements, bytes)
+    };
+    if fits {
+        // SAFETY: `bld.budget` is valid.
+        budget_use(unsafe { &mut *bld.budget }, exempt, elements, bytes);
+        bld.ncells[k] += ncells;
+        bld.cube_flags[k] |= extra_flags & SIFT_PCUBE_NULL_GROUPS;
+    } else {
+        bld.cells[k].len = at;
+    }
+    // SAFETY: `to + 1 <= bld.ng`.
+    unsafe { bld.first[k].add((to + 1) as usize).write(bld.ncells[k]) };
+    // SAFETY: restores caller MemoryContext.
+    unsafe {
+        let _ = sift_r3_memctx_switch(old);
+        out_fits.write(fits);
+    }
+    Ok(())
 }
 
 /// # Safety

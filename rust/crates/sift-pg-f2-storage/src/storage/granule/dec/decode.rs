@@ -61,10 +61,8 @@ pub(crate) fn chunk_strs_own_impl(
         SIFT_CENC_STR_BLOCK => {
             if chunk_framed(c) {
                 let b_out = own_slot0(own);
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_strs` is a pure Rust FFI function.
-                    unsafe { sift_rs_frames_strs(c, k0, k1, p, len, b_out, eb) }
-                })
+                // SAFETY: `sift_rs_frames_strs` is a pure Rust FFI function.
+                unsafe { sift_rs_frames_strs(c, k0, k1, p, len, b_out) }
             } else {
                 let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
                     part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
@@ -261,10 +259,8 @@ pub(crate) fn chunk_block_strs_own_impl(
     bytes: &mut *mut c_char,
 ) -> Result<(), SiftError> {
     if chunk_framed(c) {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_rs_frames_block_strs` is a pure Rust FFI function.
-            unsafe { sift_rs_frames_block_strs(c, offs, bytes, eb) }
-        })?;
+        // SAFETY: `sift_rs_frames_block_strs` is a pure Rust FFI function.
+        unsafe { sift_rs_frames_block_strs(c, offs, bytes) }?;
         return Ok(());
     }
     // SAFETY: `c.ref_` is valid.

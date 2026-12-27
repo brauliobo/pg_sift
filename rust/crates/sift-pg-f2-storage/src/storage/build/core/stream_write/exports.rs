@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             let e0 = *(*cur.cols.add(g)).estart.add(r) as u64;
             let e1 = *(*cur.cols.add(g)).estart.add(r + 1) as u64;
             let add_e = e1 - e0;
-            crate::guard::host_try(|eb| sift_r3_bs_row_elems_fit_try(add_e, eb))?;
+            sift_r3_bs_row_elems_fit_try(add_e)?;
             need_flush |= rb.n > 0 && (*rb.nelem.add(g) as u64) + add_e > (grows as u64);
         }
         if rb.n > 0
@@ -95,7 +95,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         }
 
         if rb.n >= rb.max {
-            crate::guard::host_try(|eb| sift_r3_bs_cursor_emit_try(cur_raw, rb, eb))?;
+            sift_r3_bs_cursor_emit_try(cur_raw, rb)?;
             *w.gbuf_str_bytes() += row_str;
             return Ok(());
         }
@@ -143,15 +143,12 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                 } else {
                     let mut copied = ptr::null();
                     let slen = *cv.slen.add(src_idx);
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_str_arena_copy_try(
-                            rb.strs.as_mut_ptr().cast(),
-                            *cv.s.add(src_idx),
-                            slen,
-                            &mut copied,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_str_arena_copy_try(
+                        rb.strs.as_mut_ptr().cast(),
+                        *cv.s.add(src_idx),
+                        slen,
+                        &mut copied,
+                    )?;
                     *(*rb.s.add(c)).add(dst_idx) = copied;
                     *(*rb.slen.add(c)).add(dst_idx) = slen;
                 }
@@ -199,9 +196,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
             for k in k0..k1 {
                 let c = *rb.children.add(k) as usize;
                 let cv = &*cur.cols.add(c);
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_rowbuf_reserve_child_try(rb, c as c_int, cnt as u32, eb)
-                })?;
+                sift_r3_bs_rowbuf_reserve_child_try(rb, c as c_int, cnt as u32)?;
                 let ecap = *rb.ecap.add(c) as usize;
                 for j in 0..cnt {
                     copy_cursor_cell_to_rowbuf(rb, cv, c, e0 + j, edst + j, ecap)?;
@@ -294,15 +289,11 @@ pub unsafe fn sift_r3_part_stream_begin(
             dummy.ncol_ids = (*spec).ncol_ids;
             dummy.col_ids = (*spec).col_ids;
             let mut rtypes = ptr::null();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_range_zone_types_try(*w.rel(), &dummy, &mut rtypes, eb)
-            })?;
+            sift_r3_bs_range_zone_types_try(*w.rel(), &dummy, &mut rtypes)?;
             *w.range_types() = rtypes;
 
             let mut cstats = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_col_stats_begin_try((*f).ncols as u16, &mut cstats, eb)
-            })?;
+            sift_r3_bs_col_stats_begin_try((*f).ncols as u16, &mut cstats)?;
             *w.col_stats() = cstats;
 
             if !(*w.rel()).is_null() {
@@ -310,20 +301,15 @@ pub unsafe fn sift_r3_part_stream_begin(
                 crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
                     let mut ms = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_mstats_begin_try((*f).ncols as u16, &mut ms, eb)
-                    })?;
+                    sift_r3_bs_mstats_begin_try((*f).ncols as u16, &mut ms)?;
                     *w.mstats() = ms;
                     if (*spec).time_cols[0] > 0 {
                         let mut dm = ptr::null_mut();
-                        crate::guard::host_try(|eb| {
-                            sift_r3_bs_daymask_begin_try(
-                                ((*spec).time_cols[0] - 1) as u16,
-                                f2rel_time_unit0(f) == 1,
-                                &mut dm,
-                                eb,
-                            )
-                        })?;
+                        sift_r3_bs_daymask_begin_try(
+                            ((*spec).time_cols[0] - 1) as u16,
+                            f2rel_time_unit0(f) == 1,
+                            &mut dm,
+                        )?;
                         *w.daymask() = dm;
                     }
                 }
@@ -333,21 +319,13 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.has_km_spec() = has_km;
             if has_km {
                 let mut km = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_key_marks_begin_try(w.km_spec(), &mut km, eb)
-                })?;
+                sift_r3_bs_key_marks_begin_try(w.km_spec(), &mut km)?;
                 *w.km_builder() = km;
                 if !(*w.rel()).is_null() {
                     let mut minor = 0u32;
                     crate::guard::host_try(|eb| sift_r3_saux_meta_minor(*w.rel(), &mut minor, eb))?;
                     if minor >= u32::from(SIFT_F2_FMT_2_4) {
-                        crate::guard::host_try(|eb| {
-                            sift_r3_bs_key_marks_enable_subgran_try(
-                                km,
-                                (*spec).time_cols[0] as u16,
-                                eb,
-                            )
-                        })?;
+                        sift_r3_bs_key_marks_enable_subgran_try(km, (*spec).time_cols[0] as u16)?;
                     }
                 }
             }
@@ -358,17 +336,14 @@ pub unsafe fn sift_r3_part_stream_begin(
                 ptr::null()
             };
             let mut drv = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_derived_begin_try(
-                    *w.rel(),
-                    (*f).ncols,
-                    (*spec).preagg_decl,
-                    b.derived_ptr(),
-                    int_card,
-                    &mut drv,
-                    eb,
-                )
-            })?;
+            sift_r3_bs_derived_begin_try(
+                *w.rel(),
+                (*f).ncols,
+                (*spec).preagg_decl,
+                b.derived_ptr(),
+                int_card,
+                &mut drv,
+            )?;
             *w.derived() = drv;
 
             *w.want_preagg() = (*spec).preagg;

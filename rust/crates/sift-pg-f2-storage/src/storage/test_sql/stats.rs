@@ -372,12 +372,11 @@ pub fn sql_partition_lock(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         };
         check_st(st, &eb)?;
     } else {
-        let mut c = F2tCall::default();
-        c.p[0] = rel.raw();
-        c.i[0] = 4;
-        c.u[0] = part_id;
-        c.u[1] = second;
-        c.b[0] = true;
+        let mut c = F2tCall::default()
+            .with_ptrs([rel.raw()])
+            .with_i([4])
+            .with_u([part_id, second])
+            .with_b([true]);
         host_call(28, &mut c)?;
     }
     Ok(SqlRet::bool(true))
@@ -387,12 +386,9 @@ pub fn sql_partition_lock_tag(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> 
     let relid = arg_oid(fcinfo, 0)?;
     let part_id = arg_i64(fcinfo, 1)? as u64;
     let db_id = pg_xact_ctx(0)?.db_id;
-    let mut c = F2tCall::default();
-    c.i[0] = 5;
-    c.i[1] = i64::from(SIFT_PART_CHANGE);
-    c.u[0] = u64::from(db_id);
-    c.u[1] = u64::from(relid);
-    c.u[2] = part_id;
+    let mut c = F2tCall::default()
+        .with_i([5, i64::from(SIFT_PART_CHANGE)])
+        .with_u([u64::from(db_id), u64::from(relid), part_id]);
     host_call(28, &mut c)?;
     Ok(SqlRet::Void)
 }
@@ -413,16 +409,11 @@ pub fn sql_l0_stats(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_l0_plan_probe(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.p[1] = cx;
+    let mut c = F2tCall::default().with_ptrs([rel.raw(), cx]);
     host_call(113, &mut c)?;
     let mut plan = c.p[2];
 
-    let mut hc = F2tCall::default();
-    hc.p[0] = rel.raw();
-    hc.p[1] = plan;
-    hc.p[2] = cx;
+    let mut hc = F2tCall::default().with_ptrs([rel.raw(), plan, cx]);
     host_call(114, &mut hc)?;
     let before = hc.b[0];
     plan = hc.p[1];
@@ -439,9 +430,7 @@ pub fn sql_l0_plan_probe(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
     let lock_key = arg_i64(fcinfo, 1)?;
     if lock_key != 0 {
-        let mut lc = F2tCall::default();
-        lc.i[0] = 0;
-        lc.i[1] = lock_key;
+        let mut lc = F2tCall::default().with_i([0, lock_key]);
         host_call(28, &mut lc)?;
     }
     hc.p[1] = plan;
@@ -530,9 +519,7 @@ pub fn sql_hold_track_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         LOCK_ACCESS_SHARE,
     )?;
     let _buf = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    let mut c = F2tCall::default();
-    c.i[0] = 1;
-    c.i[1] = arg_i64(fcinfo, 1)?;
+    let mut c = F2tCall::default().with_i([1, arg_i64(fcinfo, 1)?]);
     host_call(28, &mut c)?;
     Ok(SqlRet::Void)
 }
@@ -540,10 +527,7 @@ pub fn sql_hold_track_meta(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 fn track_read_us(index: *mut c_void, heap: *mut c_void) -> Result<i64, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let start = Instant::now();
-    let mut c = F2tCall::default();
-    c.p[0] = index;
-    c.p[1] = heap;
-    c.p[2] = snap;
+    let mut c = F2tCall::default().with_ptrs([index, heap, snap]);
     host_call(105, &mut c)?;
     let us = start.elapsed().as_micros() as i64;
     Ok(if c.b[0] { 1 } else { -1 } * (1 + us))
@@ -580,10 +564,9 @@ pub fn sql_track_read(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         let meta = col_meta_read(index.raw())?;
         let mut timings = [0i64; 9];
         for slot in &mut timings {
-            let mut pc = F2tCall::default();
-            pc.p[0] = index.raw();
-            pc.u[0] = u64::from(meta.track_witness);
-            pc.u[1] = u64::from(meta.track_xid);
+            let mut pc = F2tCall::default()
+                .with_ptrs([index.raw()])
+                .with_u([u64::from(meta.track_witness), u64::from(meta.track_xid)]);
             host_call(44, &mut pc)?;
             *slot = track_read_us(index.raw(), heap.raw())?;
         }
@@ -619,10 +602,9 @@ pub fn sql_pend_loop(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         pages += 1;
     }
     let pin = BufPin::read(rel.raw(), 0, last, BUF_LOCK_EXCL)?;
-    let mut xc = F2tCall::default();
-    xc.p[0] = rel.raw();
-    xc.i[0] = 0;
-    xc.i[1] = pin.into_buf();
+    let mut xc = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     // SAFETY: `xc.p[3]` is the WAL-registered `SiftPendDelPageData` payload.
     unsafe { (*xc.p[3].cast::<CPendDelPageHead>()).next_blk = pd_head };
@@ -666,10 +648,9 @@ pub fn sql_poke_sealed(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_unique_partial_insert(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let (index, heap) = open_index_and_heap(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = index.raw();
-    c.p[1] = heap.raw();
-    c.i[0] = i64::from(arg_i32(fcinfo, 1)?);
+    let mut c = F2tCall::default()
+        .with_ptrs([index.raw(), heap.raw()])
+        .with_i([i64::from(arg_i32(fcinfo, 1)?)]);
     host_call(29, &mut c)?;
     let returned = c.b[0];
     // SAFETY: `sift_stage_rows` is non-throwing Rust reading backend stage count.
@@ -690,10 +671,9 @@ pub fn sql_part_stream_abort_holdoff(fcinfo: *mut c_void) -> Result<SqlRet, Sift
     )?;
     let caller = arg_i32(fcinfo, 1)? as u32;
     let info = rel_info(rel.raw(), false)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.u[0] = u64::from(info.nblocks);
-    c.u[1] = u64::from(caller);
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_u([u64::from(info.nblocks), u64::from(caller)]);
     host_call(27, &mut c)?;
     SqlRet::text(&format!(
         "{} {}",

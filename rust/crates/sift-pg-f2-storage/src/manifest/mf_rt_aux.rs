@@ -184,7 +184,7 @@ pub fn read_col_delta_inner(
         sift_owner_stats.list_pages += 1;
         sift_owner_stats.descriptors += u64::from(nparts);
     }
-    host_try(|eb| unsafe { sift_rs_mf_partlist_anchor(img.as_ptr(), &mut a, eb) })?;
+    unsafe { sift_rs_mf_partlist_anchor(img.as_ptr(), &mut a) }?;
     unsafe {
         sift_mf_anchor_put(
             loc,
@@ -271,9 +271,7 @@ pub(crate) unsafe fn sift_manifest_read_tier(
     pg_call_res(rel, || {
         let mut refs = ptr::null_mut();
         let mut n = 0i32;
-        host_try(|eb| unsafe {
-            sift_rs_tierdir_read(rel.cast::<HostRel>(), meta, &mut refs, &mut n, eb)
-        })?;
+        unsafe { sift_rs_tierdir_read(rel.cast::<HostRel>(), meta, &mut refs, &mut n) }?;
         unsafe { *ntier = n };
         Ok(refs)
     })
@@ -285,9 +283,7 @@ pub(crate) fn tier_blocks_inner(
 ) -> Result<(*mut u32, c_int), SiftError> {
     let mut blks = ptr::null_mut();
     let mut n = 0i32;
-    host_try(|eb| unsafe {
-        sift_rs_tierdir_blocks(rel.cast::<HostRel>(), meta, &mut blks, &mut n, eb)
-    })?;
+    unsafe { sift_rs_tierdir_blocks(rel.cast::<HostRel>(), meta, &mut blks, &mut n) }?;
     Ok((blks, n))
 }
 
@@ -303,7 +299,7 @@ pub(crate) unsafe fn sift_manifest_find_tier(
         if !pages_read.is_null() {
             unsafe { *pages_read = 0 };
         }
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_tierdir_find(
                 rel.cast::<HostRel>(),
                 meta,
@@ -311,9 +307,8 @@ pub(crate) unsafe fn sift_manifest_find_tier(
                 out,
                 &mut found,
                 pages_read,
-                eb,
             )
-        })?;
+        }?;
         Ok(found)
     })
 }
@@ -335,7 +330,7 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
     }
     pg_call_res(rel, || {
         let mut hits = 0i32;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_tierdir_find_batch(
                 rel.cast::<HostRel>(),
                 meta,
@@ -345,9 +340,8 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
                 found,
                 pages_read,
                 &mut hits,
-                eb,
             )
-        })?;
+        }?;
         Ok(hits)
     })
 }
@@ -356,7 +350,7 @@ pub(crate) unsafe fn sift_manifest_find_tier_batch(
 pub unsafe extern "C" fn sift_manifest_check(rel: *mut c_void) -> u64 {
     pg_call_res(rel, || {
         unsafe { sift_mf_pg_phase_visit(12) };
-        host_try(|eb| unsafe { sift_mf_pg_gate_try(2, eb) })?;
+        unsafe { sift_mf_pg_gate_try(2) }?;
         if rel_nblocks(rel)? > 0 {
             let mut copy = [0u8; BLCKSZ];
             {
@@ -367,9 +361,7 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut c_void) -> u64 {
         }
         let mut nparts = 0u64;
         let mut visits = [0u64; 3];
-        host_try(|eb| unsafe {
-            sift_rs_manifest_check(rel.cast::<HostRel>(), &mut nparts, visits.as_mut_ptr(), eb)
-        })?;
+        unsafe { sift_rs_manifest_check(rel.cast::<HostRel>(), &mut nparts, visits.as_mut_ptr()) }?;
         unsafe {
             if visits[0] > 0 {
                 sift_mf_pg_phase_visit(13);
@@ -505,7 +497,7 @@ pub(crate) fn source_next_inner(
     let nb = rel_nblocks(rel)?;
     let mut more = false;
     let p = unsafe { &mut *page };
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_mf_source_next(
             rel,
             entry,
@@ -516,9 +508,8 @@ pub(crate) fn source_next_inner(
             &mut p.n,
             p.parts.as_mut_ptr(),
             &mut more,
-            eb,
         )
-    })?;
+    }?;
     c.next = st.next;
     c.generation = st.generation;
     c.ordinal = st.ordinal;

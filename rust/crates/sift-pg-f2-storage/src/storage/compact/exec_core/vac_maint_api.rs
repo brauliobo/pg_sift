@@ -25,7 +25,7 @@ use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
 };
 use crate::f2::storage::abi::structs::{
-    CSiftCompactCut, CSiftF2Store, CSiftManifestRead, CSiftPartDesc, CSiftPartitionEntry,
+    CSiftCompactCut, CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry,
 };
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_crowded_count};
@@ -120,16 +120,7 @@ pub use super::rust_deps::{
     sift_fsm_stats_fast,
 };
 
-#[inline]
-pub unsafe fn sift_manifest_read_parts(
-    rel: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    np_out: *mut c_int,
-) -> *mut CSiftPartDesc {
-    unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts(rel, e, np_out)
-    }
-}
+pub use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_parts;
 
 pub(crate) use crate::f2::storage::compact::exec_core::f2cv_vac_op::sift_manifest_read_range;
 

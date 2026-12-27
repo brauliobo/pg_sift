@@ -232,81 +232,77 @@ pub(crate) unsafe fn sift_rs_frames_strs(
     p: *mut *const c_char,
     len: *mut u32,
     bytes_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if k1 <= k0 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if k1 <= k0 {
+        return Ok(());
+    }
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
+    let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
+    let mut total = 0u64;
+    for f in f0..=f1 {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
+        let mut b = 0u64;
+        crate::guard::host_try(|eb| {
+            // SAFETY: queries decoded byte length of frame `f`.
+            unsafe { sift_f2d_gran_cc_strs_bytes_try(blob, blen, cnt, &mut b, eb) }
+        })?;
+        total += b;
+    }
+    if total > u64::from(u32::MAX) {
+        return Err(corrupt_err(format!(
+            "sift: the strings of {} frames are {total} bytes, more than a chunk holds",
+            f1 - f0 + 1
+        )));
+    }
+    let mut aeb = SiftErrBuf::zeroed();
+    // SAFETY: allocates decoded string slab in current scope.
+    let all = unsafe { sift_f2d_scope_alloc_huge((total + 1) as usize, &mut aeb) }.cast::<c_char>();
+    if all.is_null() {
+        return Err(oom_err());
+    }
+    let mut at = 0u64;
+    let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
+    for f in f0..=f1 {
+        let base = (f * GRANULE_FRAME_ROWS) as c_int;
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
+        let mut deb = SiftErrBuf::zeroed();
+        // SAFETY: decodes frame `f` strings into `all + at`.
+        let dst = unsafe {
+            sift_f2d_gran_cc_decode_strs_into_try(
+                blob,
+                blen,
+                cnt,
+                off.as_mut_ptr(),
+                all.add(at as usize),
+                total - at + 1,
+                &mut deb,
+            )
+        };
+        if dst != SiftStatus::Ok {
+            return Err(err_from_buf(dst, &deb));
         }
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
-        let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
-        let mut total = 0u64;
-        for f in f0..=f1 {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
-            let mut b = 0u64;
-            crate::guard::host_try(|eb| {
-                // SAFETY: queries decoded byte length of frame `f`.
-                unsafe { sift_f2d_gran_cc_strs_bytes_try(blob, blen, cnt, &mut b, eb) }
-            })?;
-            total += b;
-        }
-        if total > u64::from(u32::MAX) {
-            return Err(corrupt_err(format!(
-                "sift: the strings of {} frames are {total} bytes, more than a chunk holds",
-                f1 - f0 + 1
-            )));
-        }
-        let mut aeb = SiftErrBuf::zeroed();
-        // SAFETY: allocates decoded string slab in current scope.
-        let all =
-            unsafe { sift_f2d_scope_alloc_huge((total + 1) as usize, &mut aeb) }.cast::<c_char>();
-        if all.is_null() {
-            return Err(oom_err());
-        }
-        let mut at = 0u64;
-        let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
-        for f in f0..=f1 {
-            let base = (f * GRANULE_FRAME_ROWS) as c_int;
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let (blob, blen, cnt) = unsafe { frame_str_blob(cr, f)? };
-            let mut deb = SiftErrBuf::zeroed();
-            // SAFETY: decodes frame `f` strings into `all + at`.
-            let dst = unsafe {
-                sift_f2d_gran_cc_decode_strs_into_try(
-                    blob,
-                    blen,
-                    cnt,
-                    off.as_mut_ptr(),
-                    all.add(at as usize),
-                    total - at + 1,
-                    &mut deb,
-                )
-            };
-            if dst != SiftStatus::Ok {
-                return Err(err_from_buf(dst, &deb));
+        let lo = (k0 - base).max(0);
+        let hi = (k1 - base).min(cnt);
+        for k in lo..hi {
+            let ku = k as usize;
+            let dst_i = (base + k - k0) as usize;
+            // SAFETY: writes `p[dst_i]` and `len[dst_i]`.
+            unsafe {
+                *p.add(dst_i) = all.add((at as usize) + (off[ku] as usize));
+                *len.add(dst_i) = off[ku + 1] - off[ku];
             }
-            let lo = (k0 - base).max(0);
-            let hi = (k1 - base).min(cnt);
-            for k in lo..hi {
-                let ku = k as usize;
-                let dst_i = (base + k - k0) as usize;
-                // SAFETY: writes `p[dst_i]` and `len[dst_i]`.
-                unsafe {
-                    *p.add(dst_i) = all.add((at as usize) + (off[ku] as usize));
-                    *len.add(dst_i) = off[ku + 1] - off[ku];
-                }
-            }
-            at += u64::from(off[cnt as usize]);
         }
-        if !bytes_out.is_null() {
-            // SAFETY: `bytes_out` is writable.
-            unsafe { *bytes_out = all.cast::<c_void>() };
-        }
-        Ok(())
-    })
+        at += u64::from(off[cnt as usize]);
+    }
+    if !bytes_out.is_null() {
+        // SAFETY: `bytes_out` is writable.
+        unsafe { *bytes_out = all.cast::<c_void>() };
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -372,65 +368,57 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
     c: *const CChunk,
     offs: *mut *mut u32,
     bytes: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is valid.
-        let nn = unsafe { (*c).nnonnull } as usize;
-        let mut p_arr: Vec<*const c_char> = vec![ptr::null(); nn.max(1)];
-        let mut l_arr: Vec<u32> = vec![0u32; nn.max(1)];
-        let mut aeb = SiftErrBuf::zeroed();
-        // SAFETY: allocates output offset array in current scope.
-        let o = unsafe { sift_f2d_scope_alloc((nn + 1) * 4, false, &mut aeb) }.cast::<u32>();
-        if o.is_null() {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c` is valid.
+    let nn = unsafe { (*c).nnonnull } as usize;
+    let mut p_arr: Vec<*const c_char> = vec![ptr::null(); nn.max(1)];
+    let mut l_arr: Vec<u32> = vec![0u32; nn.max(1)];
+    let mut aeb = SiftErrBuf::zeroed();
+    // SAFETY: allocates output offset array in current scope.
+    let o = unsafe { sift_f2d_scope_alloc((nn + 1) * 4, false, &mut aeb) }.cast::<u32>();
+    if o.is_null() {
+        return Err(oom_err());
+    }
+    let mut all: *mut c_void = ptr::null_mut();
+    if nn > 0 {
+        // SAFETY: decodes all frames `[0..nn)`.
+        unsafe {
+            sift_rs_frames_strs(
+                c,
+                0,
+                nn as c_int,
+                p_arr.as_mut_ptr(),
+                l_arr.as_mut_ptr(),
+                &mut all,
+            )
+        }?;
+    } else {
+        let mut zeb = SiftErrBuf::zeroed();
+        // SAFETY: allocates 1-byte zeroed slab for empty chunk.
+        all = unsafe { sift_f2d_scope_alloc(1, true, &mut zeb) };
+        if all.is_null() {
             return Err(oom_err());
         }
-        let mut all: *mut c_void = ptr::null_mut();
-        if nn > 0 {
-            let mut feb = SiftErrBuf::zeroed();
-            // SAFETY: decodes all frames `[0..nn)`.
-            let fst = unsafe {
-                sift_rs_frames_strs(
-                    c,
-                    0,
-                    nn as c_int,
-                    p_arr.as_mut_ptr(),
-                    l_arr.as_mut_ptr(),
-                    &mut all,
-                    &mut feb,
-                )
-            };
-            if fst != SiftStatus::Ok {
-                return Err(err_from_buf(fst, &feb));
-            }
-        } else {
-            let mut zeb = SiftErrBuf::zeroed();
-            // SAFETY: allocates 1-byte zeroed slab for empty chunk.
-            all = unsafe { sift_f2d_scope_alloc(1, true, &mut zeb) };
-            if all.is_null() {
-                return Err(oom_err());
-            }
-        }
-        for (k, &ptr_k) in p_arr.iter().enumerate().take(nn) {
-            // SAFETY: `ptr_k` points inside `all`.
-            let rel = (ptr_k as usize) - (all as usize);
-            // SAFETY: `k < nn`.
-            unsafe { *o.add(k) = rel as u32 };
-        }
-        let end_off = if nn > 0 {
-            // SAFETY: `o[nn - 1]` initialized above.
-            (unsafe { *o.add(nn - 1) }) + l_arr[nn - 1]
-        } else {
-            0
-        };
-        // SAFETY: writes `o[nn]` and output pointers.
-        unsafe {
-            *o.add(nn) = end_off;
-            *offs = o;
-            *bytes = all.cast::<c_char>();
-        }
-        Ok(())
-    })
+    }
+    for (k, &ptr_k) in p_arr.iter().enumerate().take(nn) {
+        // SAFETY: `ptr_k` points inside `all`.
+        let rel = (ptr_k as usize) - (all as usize);
+        // SAFETY: `k < nn`.
+        unsafe { *o.add(k) = rel as u32 };
+    }
+    let end_off = if nn > 0 {
+        // SAFETY: `o[nn - 1]` initialized above.
+        (unsafe { *o.add(nn - 1) }) + l_arr[nn - 1]
+    } else {
+        0
+    };
+    // SAFETY: writes `o[nn]` and output pointers.
+    unsafe {
+        *o.add(nn) = end_off;
+        *offs = o;
+        *bytes = all.cast::<c_char>();
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -595,39 +583,36 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
     idx: *const u32,
     m: c_int,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cnt_m = m.max(0) as usize;
-        if cnt_m == 0 {
-            return Ok(());
-        }
-        // SAFETY: `c` and `idx` are valid.
-        let nn = unsafe { (*c).nnonnull };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
-        let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
-        let mut i = 0usize;
-        while i < cnt_m {
-            let frame = islice[i] / GRANULE_FRAME_ROWS;
-            let base = (frame * GRANULE_FRAME_ROWS) as c_int;
-            let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes full frame `frame` into `fbuf`.
-                unsafe { sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr(), eb) }
-            })?;
-            while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
-                let k = islice[i] - (base as u32);
-                if k >= cnt as u32 {
-                    return Err(corrupt_err("sift: a double rank is past its frame"));
-                }
-                // SAFETY: `i < cnt_m`.
-                unsafe { *out.add(i) = fbuf[k as usize] };
-                i += 1;
+) -> Result<(), sift_host::SiftError> {
+    let cnt_m = m.max(0) as usize;
+    if cnt_m == 0 {
+        return Ok(());
+    }
+    // SAFETY: `c` and `idx` are valid.
+    let nn = unsafe { (*c).nnonnull };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
+    let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
+    let mut i = 0usize;
+    while i < cnt_m {
+        let frame = islice[i] / GRANULE_FRAME_ROWS;
+        let base = (frame * GRANULE_FRAME_ROWS) as c_int;
+        let cnt = (GRANULE_FRAME_ROWS as c_int).min(nn - base);
+        crate::guard::host_try(|eb| {
+            // SAFETY: decodes full frame `frame` into `fbuf`.
+            unsafe { sift_rs_frames_f8(c, base, base + cnt, fbuf.as_mut_ptr(), eb) }
+        })?;
+        while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
+            let k = islice[i] - (base as u32);
+            if k >= cnt as u32 {
+                return Err(corrupt_err("sift: a double rank is past its frame"));
             }
+            // SAFETY: `i < cnt_m`.
+            unsafe { *out.add(i) = fbuf[k as usize] };
+            i += 1;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -637,29 +622,26 @@ pub(crate) unsafe fn sift_rs_frames_ints(
     k0: c_int,
     k1: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        // SAFETY: iterates covering frames for `[k0, k1)`.
-        unsafe {
-            for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: decodes int range `[lo..hi)` from frame `f`.
-                    sift_f2d_gran_cc_blob_ints_try(
-                        p.cast::<c_char>(),
-                        len,
-                        cnt,
-                        lo,
-                        hi,
-                        out.add((base + lo - k0) as usize),
-                        eb,
-                    )
-                })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    // SAFETY: iterates covering frames for `[k0, k1)`.
+    unsafe {
+        for_each_frame_slice(cr, k0, k1, |p, len, cnt, base, lo, hi| {
+            crate::guard::host_try(|eb| {
+                // SAFETY: decodes int range `[lo..hi)` from frame `f`.
+                sift_f2d_gran_cc_blob_ints_try(
+                    p.cast::<c_char>(),
+                    len,
+                    cnt,
+                    lo,
+                    hi,
+                    out.add((base + lo - k0) as usize),
+                    eb,
+                )
             })
-        }
-    })
+        })
+    }
 }
 
 /// # Safety
@@ -669,50 +651,47 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
     idx: *const u32,
     m: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cnt_m = m.max(0) as usize;
-        if cnt_m == 0 {
-            return Ok(());
-        }
-        // SAFETY: `c` and `idx` are valid.
-        let cr = unsafe { &*c };
+) -> Result<(), sift_host::SiftError> {
+    let cnt_m = m.max(0) as usize;
+    if cnt_m == 0 {
+        return Ok(());
+    }
+    // SAFETY: `c` and `idx` are valid.
+    let cr = unsafe { &*c };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
+    let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
+    let mut i = 0usize;
+    while i < cnt_m {
+        let frame = islice[i] / GRANULE_FRAME_ROWS;
+        let base = frame * GRANULE_FRAME_ROWS;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let islice = unsafe { slice::from_raw_parts(idx, cnt_m) };
-        let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
-        let mut i = 0usize;
-        while i < cnt_m {
-            let frame = islice[i] / GRANULE_FRAME_ROWS;
-            let base = frame * GRANULE_FRAME_ROWS;
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let (p, len, cnt) = unsafe { frame_at(cr, frame)? };
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes frame `frame` integers into `fbuf`.
-                unsafe {
-                    sift_f2d_gran_cc_blob_ints_try(
-                        p.cast::<c_char>(),
-                        len,
-                        cnt,
-                        0,
-                        cnt,
-                        fbuf.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
-            while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
-                let k = islice[i] - base;
-                if k >= cnt as u32 {
-                    return Err(corrupt_err("sift: an integer rank is past its frame"));
-                }
-                // SAFETY: `i < cnt_m`.
-                unsafe { *out.add(i) = fbuf[k as usize] };
-                i += 1;
+        let (p, len, cnt) = unsafe { frame_at(cr, frame)? };
+        crate::guard::host_try(|eb| {
+            // SAFETY: decodes frame `frame` integers into `fbuf`.
+            unsafe {
+                sift_f2d_gran_cc_blob_ints_try(
+                    p.cast::<c_char>(),
+                    len,
+                    cnt,
+                    0,
+                    cnt,
+                    fbuf.as_mut_ptr(),
+                    eb,
+                )
             }
+        })?;
+        while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
+            let k = islice[i] - base;
+            if k >= cnt as u32 {
+                return Err(corrupt_err("sift: an integer rank is past its frame"));
+            }
+            // SAFETY: `i < cnt_m`.
+            unsafe { *out.add(i) = fbuf[k as usize] };
+            i += 1;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -725,91 +704,88 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     fn_cb: CFrameCcFn,
     arg: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        let nn = cr.nnonnull as u32;
-        let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
-        let total_words = nn.div_ceil(64) as usize;
-        // SAFETY: zeroes `dense` output bitmap.
-        unsafe { ptr::write_bytes(dense, 0, total_words) };
-        let mut fdense = [0u64; SIFT_CFILT_DENSE_WORDS];
-        let mut ok = true;
-        // SAFETY: enters framed cfilt stat scope.
-        unsafe { sift_f2d_gran_cfilt_framed_begin() };
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            for f in 0..nframes {
-                let base = f * GRANULE_FRAME_ROWS;
-                let w0 = (base >> 6) as usize;
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let (p, len, cnt) = unsafe { frame_at(cr, f)? };
-                let cntu = cnt as u32;
-                let fw = cntu.div_ceil(64) as usize;
-                let flive_nn = if !live.is_null() {
-                    let mut acc = 0u32;
-                    for w in 0..fw {
-                        // SAFETY: `live` holds `total_words` u64s.
-                        acc += unsafe { *live.add(w0 + w) }.count_ones();
-                    }
-                    if acc == 0 {
-                        // SAFETY: records skipped frame stat.
-                        unsafe { sift_f2d_gran_cfilt_blocks_skipped() };
-                        continue;
-                    }
-                    acc
-                } else {
-                    cntu
-                };
-                let mut cc: *mut c_void = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: opens frame CC blob.
-                    unsafe {
-                        sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, &mut cc, eb)
-                    }
-                })?;
-                let live_ptr = if live.is_null() {
-                    ptr::null()
-                } else {
-                    // SAFETY: `w0 <= total_words`.
-                    unsafe { live.add(w0) }
-                };
-                // SAFETY: invokes caller compressed filter predicate callback.
-                let fres = unsafe { fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr(), arg) };
-                // SAFETY: closes CC handle.
-                unsafe { sift_cc_close(cc) };
-                if fres == SIFT_CFILT_UNSUPPORTED {
-                    ok = false;
-                    break;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    let nn = cr.nnonnull as u32;
+    let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
+    let total_words = nn.div_ceil(64) as usize;
+    // SAFETY: zeroes `dense` output bitmap.
+    unsafe { ptr::write_bytes(dense, 0, total_words) };
+    let mut fdense = [0u64; SIFT_CFILT_DENSE_WORDS];
+    let mut ok = true;
+    // SAFETY: enters framed cfilt stat scope.
+    unsafe { sift_f2d_gran_cfilt_framed_begin() };
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        for f in 0..nframes {
+            let base = f * GRANULE_FRAME_ROWS;
+            let w0 = (base >> 6) as usize;
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let (p, len, cnt) = unsafe { frame_at(cr, f)? };
+            let cntu = cnt as u32;
+            let fw = cntu.div_ceil(64) as usize;
+            let flive_nn = if !live.is_null() {
+                let mut acc = 0u32;
+                for w in 0..fw {
+                    // SAFETY: `live` holds `total_words` u64s.
+                    acc += unsafe { *live.add(w0 + w) }.count_ones();
                 }
-                if fres == SIFT_CFILT_ALL_TRUE {
-                    for w in 0..fw {
-                        // SAFETY: writes `dense[w0 + w]`.
-                        unsafe {
-                            *dense.add(w0 + w) = if live.is_null() {
-                                !0u64
-                            } else {
-                                *live.add(w0 + w)
-                            };
-                        }
-                    }
-                    if (cntu & 63) != 0 {
-                        // SAFETY: masks tail bits beyond `cntu`.
-                        unsafe { *dense.add(w0 + fw - 1) &= (1u64 << (cntu & 63)) - 1 };
-                    }
-                } else if fres == SIFT_CFILT_BITS {
-                    // SAFETY: copies `fw` result words into `dense`.
-                    unsafe { ptr::copy_nonoverlapping(fdense.as_ptr(), dense.add(w0), fw) };
+                if acc == 0 {
+                    // SAFETY: records skipped frame stat.
+                    unsafe { sift_f2d_gran_cfilt_blocks_skipped() };
+                    continue;
                 }
+                acc
+            } else {
+                cntu
+            };
+            let mut cc: *mut c_void = ptr::null_mut();
+            crate::guard::host_try(|eb| {
+                // SAFETY: opens frame CC blob.
+                unsafe {
+                    sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, &mut cc, eb)
+                }
+            })?;
+            let live_ptr = if live.is_null() {
+                ptr::null()
+            } else {
+                // SAFETY: `w0 <= total_words`.
+                unsafe { live.add(w0) }
+            };
+            // SAFETY: invokes caller compressed filter predicate callback.
+            let fres = unsafe { fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr(), arg) };
+            // SAFETY: closes CC handle.
+            unsafe { sift_cc_close(cc) };
+            if fres == SIFT_CFILT_UNSUPPORTED {
+                ok = false;
+                break;
             }
-            Ok(())
-        })();
-        // SAFETY: exits framed cfilt stat scope.
-        unsafe { sift_f2d_gran_cfilt_framed_end() };
-        res?;
-        // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = ok };
+            if fres == SIFT_CFILT_ALL_TRUE {
+                for w in 0..fw {
+                    // SAFETY: writes `dense[w0 + w]`.
+                    unsafe {
+                        *dense.add(w0 + w) = if live.is_null() {
+                            !0u64
+                        } else {
+                            *live.add(w0 + w)
+                        };
+                    }
+                }
+                if (cntu & 63) != 0 {
+                    // SAFETY: masks tail bits beyond `cntu`.
+                    unsafe { *dense.add(w0 + fw - 1) &= (1u64 << (cntu & 63)) - 1 };
+                }
+            } else if fres == SIFT_CFILT_BITS {
+                // SAFETY: copies `fw` result words into `dense`.
+                unsafe { ptr::copy_nonoverlapping(fdense.as_ptr(), dense.add(w0), fw) };
+            }
+        }
         Ok(())
-    })
+    })();
+    // SAFETY: exits framed cfilt stat scope.
+    unsafe { sift_f2d_gran_cfilt_framed_end() };
+    res?;
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = ok };
+    Ok(())
 }

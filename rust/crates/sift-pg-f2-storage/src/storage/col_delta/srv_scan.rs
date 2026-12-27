@@ -633,9 +633,8 @@ unsafe fn map_exceptions_impl(
     unsafe { sift_cd_pg_scan_info(s, &mut info) };
     let _g = unsafe { McxtRestoreGuard::switch_to(info.cx) };
     let mut out: *const CSiftVariantExcSummary = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: calls Rust exceptions merger directly.
-    let st = unsafe {
+    unsafe {
         sift_rs_cdi_exceptions(
             map.cast(),
             exc.cast(),
@@ -644,12 +643,8 @@ unsafe fn map_exceptions_impl(
             (*schema).ncols,
             nexc,
             &mut out,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     Ok(out.cast())
 }
 
@@ -732,8 +727,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
             }
             let _g = McxtRestoreGuard::switch_to(info.cx);
             let mut res: *const CSiftVariantExcSummary = ptr::null();
-            let mut eeb = SiftErrBuf::zeroed();
-            let st = sift_rs_cdi_exceptions(
+            sift_rs_cdi_exceptions(
                 map.cast(),
                 ptr::null(),
                 0,
@@ -741,11 +735,7 @@ pub(crate) unsafe fn sift_cdi_part_patches(
                 (*schema).ncols,
                 npatch,
                 &mut res,
-                &mut eeb,
-            );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eeb));
-            }
+            )?;
             Ok(res.cast())
         }
     })

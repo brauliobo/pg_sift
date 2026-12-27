@@ -128,10 +128,8 @@ pub(crate) fn check_root_page(
         // SAFETY: validates page header and type.
         unsafe { sift_f2_pg_page_expect_try(rel, page, blk, SIFT_PT_FSM_META, 0, 0, eb) }
     })?;
-    host_try(|eb| {
-        // SAFETY: validates FSM root payload and CRC.
-        unsafe { sift_rs_fsm_check_root(page, eb) }
-    })
+    // SAFETY: validates FSM root payload and CRC.
+    unsafe { sift_rs_fsm_check_root(page) }
 }
 
 pub(crate) fn read_root_inner(rel: *mut c_void, mode: c_int) -> Result<PgBuf, SiftError> {
@@ -172,10 +170,8 @@ pub(crate) fn read_list_page_inner(
         });
     }
     if size_class == SIFT_FSM_CLASS_QUEUE {
-        host_try(|eb| {
-            // SAFETY: optional test crash point.
-            unsafe { sift_f2_pg_point_try(c"sift-fsm-read-quarantine".as_ptr(), eb) }
-        })?;
+        // SAFETY: optional test crash point.
+        unsafe { sift_f2_pg_point_try(c"sift-fsm-read-quarantine".as_ptr()) }?;
     }
     Ok(buf)
 }
@@ -251,10 +247,8 @@ pub unsafe fn sift_fsm_high_water(c: *mut CFsmCtx) -> u32 {
 }
 
 pub(crate) fn high_water_check_inner(start: u32, n: u32) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: validates high-water addition bounds.
-        unsafe { sift_rs_fsm_high_water_check(start, n, eb) }
-    })
+    // SAFETY: validates high-water addition bounds.
+    unsafe { sift_rs_fsm_high_water_check(start, n) }
 }
 
 pub(crate) unsafe fn pop_class_in_inner(
@@ -289,10 +283,8 @@ pub(crate) unsafe fn pop_class_in_inner(
     r?;
     let mut is_empty = false;
     let mut next_blk = INVALID_BLOCK_NUMBER;
-    host_try(|eb| {
-        // SAFETY: pops last extent from head list page.
-        unsafe { sift_rs_fsm_pop_list_head(hp, cls as u16, e, &mut is_empty, &mut next_blk, eb) }
-    })?;
+    // SAFETY: pops last extent from head list page.
+    unsafe { sift_rs_fsm_pop_list_head(hp, cls as u16, e, &mut is_empty, &mut next_blk) }?;
     if is_empty {
         m.class_head[cls as usize] = next_blk;
         // SAFETY: clears window cache if head was popped.
@@ -473,7 +465,7 @@ pub(crate) unsafe fn fsm_h_op_rs(
 }
 
 pub(crate) fn push_free_run_inner(c: *mut CFsmCtx, start: u32, n: u32) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_rs_fsm_push_free_run(c.cast(), start, n, eb) })
+    unsafe { sift_rs_fsm_push_free_run(c.cast(), start, n) }
 }
 
 pub(crate) struct CtxGuard(pub(crate) CFsmCtx);
@@ -493,9 +485,7 @@ pub(crate) fn alloc_inner(rel: *mut c_void, nblocks: u32) -> Result<CSiftExtent,
         start: 0,
         nblocks: 0,
     };
-    host_try(|eb| unsafe {
-        sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks, &mut out, eb)
-    })?;
+    unsafe { sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks, &mut out) }?;
     Ok(out)
 }
 
@@ -514,9 +504,7 @@ pub(crate) unsafe fn alloc_reused_locked_inner(
     out: *mut CSiftExtent,
 ) -> Result<bool, SiftError> {
     let mut found = false;
-    host_try(|eb| unsafe {
-        sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks, &mut found, out, eb)
-    })?;
+    unsafe { sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks, &mut found, out) }?;
     Ok(found)
 }
 
@@ -535,7 +523,7 @@ pub(crate) fn alloc_below_inner(
     });
     unsafe { ctx_lock_inner(&mut cg.0)? };
     let mut n: i32 = 0;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_alloc_below_locked(
             (&raw mut cg.0).cast(),
             npages,
@@ -544,9 +532,8 @@ pub(crate) fn alloc_below_inner(
             out,
             max,
             &mut n,
-            eb,
         )
-    })?;
+    }?;
     Ok(n)
 }
 
@@ -589,17 +576,9 @@ pub(crate) unsafe fn alloc_stream_into_inner(
     }
     let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
     let mut idx = cur;
-    let res = host_try(|eb| unsafe {
-        sift_rs_fsm_alloc_stream_locked(
-            (&raw mut cg.0).cast(),
-            nblocks,
-            chunk,
-            out,
-            max,
-            &mut idx,
-            eb,
-        )
-    });
+    let res = unsafe {
+        sift_rs_fsm_alloc_stream_locked((&raw mut cg.0).cast(), nblocks, chunk, out, max, &mut idx)
+    };
     unsafe { ptr::write_volatile(next, idx) };
     res
 }

@@ -138,8 +138,7 @@ fn commit_add_part(rel: *mut c_void, d: &CSiftPartDesc) -> Result<(), SiftError>
 }
 
 fn check_keys_call(rel: *mut c_void) -> Result<(), SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
+    let mut c = F2tCall::default().with_ptrs([rel]);
     host_call(117, &mut c)
 }
 
@@ -231,10 +230,7 @@ fn row_pack_case(rel: *mut c_void, mode: i32, check: bool) -> Result<(), SiftErr
         make_sec(SEC_ROW_PACK, &s),
     ];
     let (_, part) = write_part_desc(rel, 1, 1, 1, &secs)?;
-    let mut rc = F2tCall::default();
-    rc.p[0] = rel;
-    rc.p[1] = part.cast();
-    rc.u[0] = 0;
+    let mut rc = F2tCall::default().with_ptrs([rel, part.cast()]).with_u([0]);
     host_call(143, &mut rc)?;
     let blk = rc.p[2];
     let mut row_ptr = ptr::null_mut();
@@ -526,9 +522,7 @@ fn preagg_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
         make_sec(SEC_PREAGG, &raw),
     ];
     let (_, part) = write_part_desc(rel, 1, ngranules, 1, &secs)?;
-    let mut pc = F2tCall::default();
-    pc.p[0] = rel;
-    pc.p[1] = part.cast();
+    let mut pc = F2tCall::default().with_ptrs([rel, part.cast()]);
     host_call(100, &mut pc)
 }
 
@@ -633,11 +627,10 @@ pub fn sql_dec_own(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             let blks = part_blocks_rs(part)?;
             blks[0]
         };
-        let mut rc = F2tCall::default();
-        rc.p[0] = rel.raw();
-        rc.p[1] = (&raw const ext).cast_mut().cast();
-        rc.i[0] = 1;
-        rc.u[0] = 0;
+        let mut rc = F2tCall::default()
+            .with_ptrs([rel.raw(), (&raw const ext).cast_mut().cast()])
+            .with_i([1])
+            .with_u([0]);
         host_call(74, &mut rc)?;
     } else {
         let mut ext = CExtent::default();
@@ -657,10 +650,11 @@ pub fn sql_dec_damage(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         let (_, entries) = read_all_partitions(rel.raw())?;
         // SAFETY: `SiftColDeltaAnchor` is POD.
         let mut anchor: SiftColDeltaAnchor = unsafe { zeroed() };
-        let mut cc = F2tCall::default();
-        cc.p[0] = rel.raw();
-        cc.p[1] = (&raw const entries[0]).cast_mut().cast();
-        cc.p[2] = (&raw mut anchor).cast();
+        let mut cc = F2tCall::default().with_ptrs([
+            rel.raw(),
+            (&raw const entries[0]).cast_mut().cast(),
+            (&raw mut anchor).cast(),
+        ]);
         host_call(54, &mut cc)?;
         let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
         // SAFETY: offset 64 is inside the page payload.

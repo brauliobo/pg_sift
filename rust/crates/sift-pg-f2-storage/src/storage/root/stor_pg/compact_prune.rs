@@ -24,7 +24,7 @@ use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftCompactIn, CSiftF2Re
 use crate::f2::storage::build::core::CBuildPtr;
 use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_op_res, mf_find_entry_inner, part_change_lock_res, part_change_unlock,
-    res_to_status, reset_mcxt, unit_to_status,
+    res_to_status, reset_mcxt,
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::compact::exec_core::vac_maint_api::{
@@ -62,9 +62,7 @@ use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
 
 pub unsafe fn sift_f2d_phase_compact_marks_overlap() {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 7;
-    r.i32s[1] = 30;
+    let mut r = SiftF2StorReq::default().with_i32s([7, 30]);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -73,20 +71,16 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
     rb: *const c_void,
     row: c_int,
     ev: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 0;
-        r.i32s[1] = row;
-        r.p[0] = rel;
-        r.p[1] = rb.cast_mut();
-        r.p[2] = ev;
+        let mut r =
+            SiftF2StorReq::default()
+                .with_i32s([0, row])
+                .with_ptrs([rel, rb.cast_mut(), ev]);
         r.p[4] = store.cast();
         unsafe { st_op_res(3, &mut r) }
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 #[repr(C)]
@@ -106,9 +100,8 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
     r1: c_int,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let store = store_open_impl(rel)?;
         let si = unsafe { stor_store_info(store.cast(), 0) };
         if si.i32s[3] == 0 {
@@ -131,16 +124,15 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             cap: 0,
         };
         let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 1;
-        r.i32s[1] = ncols;
-        r.i32s[2] = r0;
-        r.i32s[3] = r1;
-        r.p[0] = rel;
-        r.p[1] = v.cast_mut();
-        r.p[2] = (&raw mut ev).cast();
-        r.p[3] = drop_flags.as_ptr().cast_mut().cast();
-        r.p[4] = store.cast();
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([1, ncols, r0, r1])
+            .with_ptrs([
+                rel,
+                v.cast_mut(),
+                (&raw mut ev).cast(),
+                drop_flags.as_ptr().cast_mut().cast(),
+                store.cast(),
+            ]);
         let st = unsafe { st_op_res(3, &mut r) };
         if st.is_ok() && ev.n > 0 {
             unsafe { sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n) };
@@ -149,22 +141,18 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             unsafe { sift_host_free(ev.ext.cast()) };
         }
         st
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 pub unsafe fn sift_f2d_spool_read_desc_try(
     source: *mut c_void,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 14;
-    r.i32s[1] = 2;
-    r.p[0] = source;
-    r.p[1] = dst.cast();
-    r.u64s[0] = size_of::<CPartDesc>() as u64;
-    unsafe { st_op(4, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([14, 2])
+        .with_ptrs([source, dst.cast()])
+        .with_u64s([size_of::<CPartDesc>() as u64]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_f2d_compact_read_one_input_try(
@@ -173,17 +161,15 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
     found: *const c_void,
     hc: *mut c_void,
     dst_in: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let store = store_open_impl(rel)?;
         let si = unsafe { stor_store_info(store.cast(), 0) };
         let mut icx: *mut c_void = ptr::null_mut();
         let part = unsafe { sift_compact_open_input(rel, found.cast(), part_id as u32, &mut icx) };
-        let mut gr = SiftF2DuReq::default();
-        gr.i32s[0] = 12;
-        gr.p[0] = rel;
-        gr.p[1] = part;
+        let mut gr = SiftF2DuReq::default()
+            .with_i32s([12])
+            .with_ptrs([rel, part]);
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
         let ng = part_ngranules(part);
@@ -198,11 +184,10 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
         dst.grows = grows;
         unsafe { sift_host_free(dir.cast()) };
         if si.i32s[4] != 0 {
-            let mut rmr = SiftF2StorReq::default();
-            rmr.i32s[0] = 2;
-            rmr.p[0] = rel;
-            rmr.p[1] = store.cast();
-            rmr.p[2] = part;
+            let mut rmr =
+                SiftF2StorReq::default()
+                    .with_i32s([2])
+                    .with_ptrs([rel, store.cast(), part]);
             unsafe { st_op_res(3, &mut rmr)? };
             dst.remap = rmr.u64s[0] as *mut c_void;
         }
@@ -216,8 +201,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             );
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 fn entry_idle(e: &sift_f2_manifest::wire::SiftPartitionEntry) -> bool {
@@ -271,10 +255,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         let Some(first) = first else {
             return Ok(0);
         };
-        let mut lr = SiftF2StorReq::default();
-        lr.i32s[0] = 6;
-        lr.i32s[1] = 1;
-        lr.p[0] = rel;
+        let mut lr = SiftF2StorReq::default().with_i32s([6, 1]).with_ptrs([rel]);
         unsafe { st_fast(2, &mut lr) };
         if lr.i32s[2] == 0 {
             return Ok(0);
@@ -282,11 +263,10 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         struct SplitLockG(*mut c_void);
         impl Drop for SplitLockG {
             fn drop(&mut self) {
-                let mut ur = SiftF2StorReq::default();
-                ur.i32s[0] = 6;
-                ur.i32s[1] = 0;
-                ur.p[0] = self.0;
-                ur.u32s[0] = SIFT_F2_SPLIT_LOCK_BLKNO;
+                let mut ur = SiftF2StorReq::default()
+                    .with_i32s([6, 0])
+                    .with_ptrs([self.0])
+                    .with_u32s([SIFT_F2_SPLIT_LOCK_BLKNO]);
                 unsafe { st_fast(2, &mut ur) };
             }
         }
@@ -350,9 +330,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             }
             unsafe { part_change_unlock(rel, lo) };
             if step_res? {
-                let mut dr = SiftF2StorReq::default();
-                dr.i32s[0] = 6;
-                dr.p[0] = rel;
+                let mut dr = SiftF2StorReq::default().with_i32s([6]).with_ptrs([rel]);
                 unsafe { st_op_res(3, &mut dr)? };
                 merged += 1;
                 entries[i].total_bytes += entries[j].total_bytes;
@@ -386,11 +364,9 @@ pub unsafe fn sift_f2d_store_open_try(
 pub unsafe fn sift_f2d_store_delta_attnum(store: *const c_void, c: c_int) -> i16 {
     let si = unsafe { stor_store_info(store, 0) };
     if c < si.i32s[1] {
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 8;
-        r.i32s[1] = 8;
-        r.i32s[2] = c;
-        r.p[0] = store.cast_mut();
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([8, 8, c])
+            .with_ptrs([store.cast_mut()]);
         unsafe { st_fast(2, &mut r) };
         r.u64s[0] as i64 as i16
     } else {
@@ -399,12 +375,11 @@ pub unsafe fn sift_f2d_store_delta_attnum(store: *const c_void, c: c_int) -> i16
 }
 
 pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granule: u32) -> bool {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 5;
-    r.i32s[1] = 4;
-    r.p[0] = fold;
-    r.u64s[0] = src_gen;
-    r.u32s[0] = granule;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([5, 4])
+        .with_ptrs([fold])
+        .with_u64s([src_gen])
+        .with_u32s([granule]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -517,12 +492,10 @@ pub unsafe fn sift_f2d_mask_and_gran(
     b: *const u64,
     nrows: u16,
 ) -> u32 {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 7;
-    r.p[0] = dst.cast();
-    r.p[1] = a.cast_mut().cast();
-    r.p[2] = b.cast_mut().cast();
-    r.u32s[0] = u32::from(nrows);
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([7])
+        .with_ptrs([dst.cast(), a.cast_mut().cast(), b.cast_mut().cast()])
+        .with_u32s([u32::from(nrows)]);
     unsafe { st_fast(1, &mut r) };
     r.u32s[0]
 }
@@ -573,10 +546,9 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
             }
             for f in &mut st.reduce.files {
                 if !f.is_null() {
-                    let mut cr = SiftF2StorReq::default();
-                    cr.i32s[0] = 14;
-                    cr.i32s[1] = 4;
-                    cr.p[0] = (f as *mut *mut c_void).cast();
+                    let mut cr = SiftF2StorReq::default()
+                        .with_i32s([14, 4])
+                        .with_ptrs([(f as *mut *mut c_void).cast()]);
                     unsafe { st_op_res(4, &mut cr)? };
                 }
             }
@@ -600,19 +572,16 @@ pub unsafe fn sift_f2d_tier_refs_try(
     rel: *mut c_void,
     n_out: *mut c_int,
     refs_out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 0;
-    r.p[0] = rel;
-    let st = unsafe { st_op(5, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *n_out = r.i32s[1];
-            *refs_out = r.p[1].cast();
-        }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default().with_i32s([0]).with_ptrs([rel]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
+
+    unsafe {
+        *n_out = r.i32s[1];
+        *refs_out = r.p[1].cast();
     }
-    st
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_tier_check_one_try(
@@ -622,19 +591,16 @@ pub unsafe fn sift_f2d_tier_check_one_try(
     st_out: *mut c_int,
     msg_buf: *mut c_char,
     msg_cap: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = rel;
-    r.p[1] = tier_ref.cast_mut().cast();
-    r.p[2] = msg_buf.cast();
-    r.u64s[0] = msg_cap as u64;
-    let st = unsafe { st_op(5, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *st_out = r.i32s[1] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([1])
+        .with_ptrs([rel, tier_ref.cast_mut().cast(), msg_buf.cast()])
+        .with_u64s([msg_cap as u64]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
+
+    unsafe { *st_out = r.i32s[1] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_tier_raise_try(
@@ -643,11 +609,9 @@ pub unsafe fn sift_f2d_tier_raise_try(
     what: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = st_code;
-    r.p[0] = msg.cast_mut().cast();
-    r.p[1] = what.cast_mut().cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, st_code])
+        .with_ptrs([msg.cast_mut().cast(), what.cast_mut().cast()]);
     unsafe { st_op(5, &mut r, err) }
 }
 
@@ -657,26 +621,24 @@ pub unsafe fn sift_f2d_tier_host_open_try(
     image_out: *mut *mut c_char,
     image_len_out: *mut u32,
     remote_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = crate::f2::storage::root::stor_pg::st_req(3, 0, rel, ptr::null_mut());
     r.u64s[0] = part_gen;
-    let st = unsafe { st_op(5, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            (*image_out, *image_len_out, *remote_out) = (r.p[1].cast(), r.u32s[0], r.p[2]);
-        }
+    unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
+
+    unsafe {
+        (*image_out, *image_len_out, *remote_out) = (r.p[1].cast(), r.u32s[0], r.p[2]);
     }
-    st
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_tier_host_prime_try(
     rel: *mut c_void,
     parts: *const *const c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let nu = n as usize;
         if nu > SIFT_TIER_FETCH_BATCH {
             return Err(crate::f2::storage::common::invalid_err(format!(
@@ -730,36 +692,30 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
                 }
             }
             if count > 1 {
-                let mut pr = SiftF2StorReq::default();
-                pr.i32s[0] = 5;
-                pr.i32s[1] = count as i32;
-                pr.u32s[0] = pid;
-                pr.p[0] = rel;
-                pr.p[1] = batch.as_ptr().cast_mut().cast();
+                let mut pr = SiftF2StorReq::default()
+                    .with_i32s([5, count as i32])
+                    .with_u32s([pid])
+                    .with_ptrs([rel, batch.as_ptr().cast_mut().cast()]);
                 unsafe { st_op_res(5, &mut pr)? };
             }
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 pub unsafe fn sift_f2d_tier_host_pf_open_try(
     rel: *mut c_void,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = 0;
-    r.p[0] = rel;
-    r.p[1] = remote;
-    let st = unsafe { st_op(5, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *pf_out = r.p[2] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([4, 0])
+        .with_ptrs([rel, remote]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }?;
+
+    unsafe { *pf_out = r.p[2] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_tier_host_read_try(
@@ -770,14 +726,10 @@ pub unsafe fn sift_f2d_tier_host_read_try(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = 1;
-    r.p[0] = rel;
-    r.p[1] = remote;
-    r.p[2] = dst;
-    r.u64s[0] = off;
-    r.u64s[1] = len;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([4, 1])
+        .with_ptrs([rel, remote, dst])
+        .with_u64s([off, len]);
     unsafe { st_op(5, &mut r, err) }
 }
 
@@ -787,17 +739,14 @@ pub unsafe fn sift_f2d_tier_host_read_ranges_try(
     ranges: *const c_void,
     n: c_int,
     dst_base: *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = 2;
-    r.i32s[2] = n;
-    r.p[0] = rel;
-    r.p[1] = remote;
-    r.p[2] = ranges.cast_mut();
-    r.p[3] = dst_base.cast();
-    unsafe { st_op(5, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default().with_i32s([4, 2, n]).with_ptrs([
+        rel,
+        remote,
+        ranges.cast_mut(),
+        dst_base.cast(),
+    ]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(5, &mut r) }
 }
 
 pub unsafe fn sift_f2d_part_lock_acquire(
@@ -806,13 +755,10 @@ pub unsafe fn sift_f2d_part_lock_acquire(
     kind: c_int,
     conditional: bool,
 ) -> bool {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.i32s[1] = 2;
-    r.i32s[2] = kind;
-    r.i32s[3] = i32::from(conditional);
-    r.p[0] = rel;
-    r.u64s[0] = part_id;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([6, 2, kind, i32::from(conditional)])
+        .with_ptrs([rel])
+        .with_u64s([part_id]);
     unsafe { st_fast(2, &mut r) };
     r.i32s[2] != 0
 }
@@ -826,9 +772,8 @@ pub unsafe fn sift_f2d_tier_release_one_try(
     checked: *mut bool,
     ext_vec: *mut *mut CExtent,
     ext_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let d = unsafe { &*desc.cast::<CSiftPartDesc>() };
         if !unsafe { *checked } && dropped && (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
             require_owners_inner(rel)?;
@@ -852,8 +797,7 @@ pub unsafe fn sift_f2d_tier_release_one_try(
             })?;
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 /* ---- Anchor LRU (direct Rust calls to `flip7_core_root::cache_lru`) ---- */

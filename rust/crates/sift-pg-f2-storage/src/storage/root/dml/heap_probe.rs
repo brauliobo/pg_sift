@@ -339,8 +339,7 @@ impl HeapVisibilityProbe {
         struct HpStreamDrop(*mut c_void, *mut c_void);
         impl Drop for HpStreamDrop {
             fn drop(&mut self) {
-                let mut ec = F2rCall::new();
-                ec.i[0] = 2;
+                let mut ec = F2rCall::new().with_i([2]);
                 ec.p[2] = self.0;
                 ec.p[3] = self.1;
                 unsafe { ec.e_void(9) };

@@ -788,22 +788,19 @@ unsafe fn lookup_raw_remap_inner(
                     break;
                 }
                 let mut put_ok = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: direct Rust call to `sift_rs_preagg_v2_put_granule_cells` (never longjmps).
-                    unsafe {
-                        crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
-                            out_pa,
-                            k as c_int,
-                            slot,
-                            out_cells[k].as_ptr().cast(),
-                            out_ncells[k],
-                            out_flags[k],
-                            gd,
-                            &mut put_ok,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: direct Rust call to `sift_rs_preagg_v2_put_granule_cells` (never longjmps).
+                unsafe {
+                    crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
+                        out_pa,
+                        k as c_int,
+                        slot,
+                        out_cells[k].as_ptr().cast(),
+                        out_ncells[k],
+                        out_flags[k],
+                        gd,
+                        &mut put_ok,
+                    )
+                }?;
                 ok &= put_ok;
             }
         }

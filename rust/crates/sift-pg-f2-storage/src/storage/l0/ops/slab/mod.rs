@@ -451,10 +451,8 @@ pub unsafe fn sift_r3_l0_slab_rows(
         }
         if is_href {
             let mut r32 = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls Rust `sift_r3_l0_href_chain_rows`.
-                unsafe { sift_r3_l0_href_chain_rows(rel, part_id, head, &mut r32, eb) }
-            })?;
+            // SAFETY: calls Rust `sift_r3_l0_href_chain_rows`.
+            unsafe { sift_r3_l0_href_chain_rows(rel, part_id, head, &mut r32) }?;
             // SAFETY: `out` is null-checked before writing.
             unsafe { write_opt(out, u64::from(r32)) };
             return Ok(());

@@ -19,3 +19,31 @@ mod f2 {
     pub use crate::manifest;
     pub use crate::{consts, storage};
 }
+
+#[cfg(feature = "host-pg")]
+#[inline]
+fn pack_frame_field<T: Copy, const CAP: usize, const LEN: usize>(
+    dst: &mut [T; CAP],
+    src: [T; LEN],
+) {
+    const { assert!(LEN <= CAP) };
+    dst[..LEN].copy_from_slice(&src);
+}
+
+#[cfg(feature = "host-pg")]
+macro_rules! frame_fields {
+    ($frame:ty, $($method:ident => $field:ident: $ty:ty),+ $(,)?) => {
+        impl $frame {
+            $(
+                #[inline]
+                pub(crate) fn $method<const N: usize>(mut self, values: [$ty; N]) -> Self {
+                    $crate::pack_frame_field(&mut self.$field, values);
+                    self
+                }
+            )+
+        }
+    };
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) use frame_fields;

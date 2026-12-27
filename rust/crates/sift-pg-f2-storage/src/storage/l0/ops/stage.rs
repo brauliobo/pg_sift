@@ -496,30 +496,17 @@ fn flush_rows_and_deletes_impl(
 ) -> Result<(), SiftError> {
     let mut npages = 0;
     let mut pages = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_stage_del_pages(st, &mut npages, &mut pages, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    unsafe { sift_r3_stage_del_pages(st, &mut npages, &mut pages) }?;
     if drain {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_stage_drain_updates(rel, st, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        crate::guard::host_try(|eb| unsafe { sift_r3_stage_drain_updates(rel, st, eb) })?;
     }
     flush_stage_rows_impl(rel, st, at_end)?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_stage_flush_deletes(rel, st, at_end, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    crate::guard::host_try(|eb| unsafe { sift_r3_stage_flush_deletes(rel, st, at_end, eb) })?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_stage_conflict_in(rel, pages, npages, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    crate::guard::host_try(|eb| unsafe { sift_r3_stage_conflict_in(rel, pages, npages, eb) })?;
     Ok(())
 }
 

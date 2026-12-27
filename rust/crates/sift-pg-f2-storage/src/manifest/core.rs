@@ -4,7 +4,7 @@
 
 use core::slice;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::bounds::{BoundBytes, SIFT_BOUND_BYTES, bound_contains, bound_overlaps};
 use sift_f2_manifest::check::check_manifest_directory;
 use sift_f2_manifest::partdir::build_initial_partdir_root;
@@ -13,7 +13,6 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
 use sift_host::{BlockNo, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 
 use super::{page_mut, require_rel};
 
@@ -79,32 +78,29 @@ pub unsafe extern "C" fn sift_manifest_overlaps(
 /// # Safety
 /// `rel` must be a valid `HostRel`; `out_nparts` must be writable; `out_owner_visits` may be null
 /// or point to 3 writable `u64`s; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_manifest_check(
+pub unsafe fn sift_rs_manifest_check(
     rel: *mut HostRel,
     out_nparts: *mut u64,
     out_owner_visits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_nparts.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_manifest_check: out_nparts must not be null".to_owned(),
-            });
+) -> Result<(), sift_host::SiftError> {
+    if out_nparts.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_manifest_check: out_nparts must not be null".to_owned(),
+        });
+    }
+    let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
+    let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;
+    // SAFETY: `out_nparts` is non-null and writable per caller contract.
+    unsafe { *out_nparts = report.total_parts };
+    if !out_owner_visits.is_null() {
+        // SAFETY: caller guarantees `out_owner_visits` has 3 writable `u64` slots.
+        unsafe {
+            *out_owner_visits = u64::from(report.owner_root_visited);
+            *out_owner_visits.add(1) = report.owner_nodes_visited;
+            *out_owner_visits.add(2) = report.owner_slots_visited;
         }
-        let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
-        let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;
-        // SAFETY: `out_nparts` is non-null and writable per caller contract.
-        unsafe { *out_nparts = report.total_parts };
-        if !out_owner_visits.is_null() {
-            // SAFETY: caller guarantees `out_owner_visits` has 3 writable `u64` slots.
-            unsafe {
-                *out_owner_visits = u64::from(report.owner_root_visited);
-                *out_owner_visits.add(1) = report.owner_nodes_visited;
-                *out_owner_visits.add(2) = report.owner_slots_visited;
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Formats one sealed `PLST` checkpoint page into `img`.
@@ -119,28 +115,25 @@ pub(crate) unsafe fn sift_rs_partlist_format_page(
     parts: *const SiftPartDesc,
     nparts: i32,
     anchor: *const SiftColDeltaAnchor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `img` is a writable BLCKSZ buffer per caller contract.
-        let page = unsafe { page_mut(img, "sift_rs_partlist_format_page") }?;
-        let slice = if nparts <= 0 || parts.is_null() {
-            &[][..]
-        } else {
-            // SAFETY: caller guarantees `parts` holds `nparts` readable descriptors.
-            unsafe { slice::from_raw_parts(parts, nparts as usize) }
-        };
-        // SAFETY: `anchor` is optional; valid when non-null.
-        let anc = unsafe { anchor.as_ref() };
-        format_partlist_checkpoint_page(
-            page,
-            part_id,
-            generation,
-            slice,
-            BlockNo::new(next_blk),
-            anc,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `img` is a writable BLCKSZ buffer per caller contract.
+    let page = unsafe { page_mut(img, "sift_rs_partlist_format_page") }?;
+    let slice = if nparts <= 0 || parts.is_null() {
+        &[][..]
+    } else {
+        // SAFETY: caller guarantees `parts` holds `nparts` readable descriptors.
+        unsafe { slice::from_raw_parts(parts, nparts as usize) }
+    };
+    // SAFETY: `anchor` is optional; valid when non-null.
+    let anc = unsafe { anchor.as_ref() };
+    format_partlist_checkpoint_page(
+        page,
+        part_id,
+        generation,
+        slice,
+        BlockNo::new(next_blk),
+        anc,
+    )
 }
 
 /// Compile-time guard ensuring bound size matches C `SIFT_BOUND_BYTES`.

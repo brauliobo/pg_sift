@@ -14,7 +14,7 @@ use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::manifest::mf_rt_write::commit_many_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op};
+use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast};
 use crate::f2::storage::build::du_pg::unit_to_status;
 use crate::f2::storage::compact::exec_core::part_io::sift_compact_release_outputs_quiet;
 use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
@@ -219,7 +219,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     if !shm.is_null() {
                         hf.epoch = unsafe { sift_l0_flush_epoch(&mut f) };
                     } else {
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_r3_l0_hot_scan_dir_try(
                                 rel,
                                 part_id,
@@ -227,14 +227,13 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                                 Some(rs_add_flush_stamp),
                                 None,
                                 (&raw mut hf.stamp).cast(),
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                 } else {
-                    host_try(|eb| unsafe {
-                        sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast(), eb)
-                    })?;
+                    unsafe {
+                        sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())
+                    }?;
                 }
                 unsafe { hot_part_lock_release(rel, part_id) };
                 if !budgeted {
@@ -276,14 +275,9 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         } else {
                             SIFT_L0_SLAB_WATCHDOG_PAGES
                         };
-                        let pr = host_try(|eb| unsafe {
-                            sift_r3_l0_flush_publish(
-                                &mut f,
-                                rs_flush_publish,
-                                (&raw mut hf).cast(),
-                                eb,
-                            )
-                        });
+                        let pr = unsafe {
+                            sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast())
+                        };
                         unsafe { hot_part_lock_release(rel, part_id) };
                         pr?;
                         unsafe { sift_l0_flush_retire((&raw mut f).cast()) };
@@ -371,10 +365,9 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2BlReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 5;
-    r.u64s[0] = part_id;
-    unsafe { bl_op(4, &mut r, err) }
+pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
+    let mut r = SiftF2BlReq::default()
+        .with_i32s([2, 5])
+        .with_u64s([part_id]);
+    unsafe { crate::storage::build::bl_pg::bl_op_res(4, &mut r) }
 }

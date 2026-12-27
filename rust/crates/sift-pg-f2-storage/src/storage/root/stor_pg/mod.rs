@@ -33,7 +33,7 @@ use crate::guard::host_try;
 
 /// Unified request struct matching `SiftF2StorReq` in `src/host_pg/f2_storage_leaf_pg.c`.
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct SiftF2StorReq {
     pub u64s: [u64; 6],
     pub i64s: [i64; 2],
@@ -43,37 +43,13 @@ pub(crate) struct SiftF2StorReq {
     pub i32s: [i32; 8],
 }
 
-impl Default for SiftF2StorReq {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            u64s: [0; 6],
-            i64s: [0; 2],
-            f64s: [0.0; 2],
-            p: [ptr::null_mut(); 8],
-            u32s: [0; 8],
-            i32s: [0; 8],
-        }
-    }
-}
-
-impl SiftF2StorReq {
-    #[inline]
-    pub(crate) fn with_i32s(mut self, vals: &[i32]) -> Self {
-        for (i, &v) in vals.iter().enumerate() {
-            self.i32s[i] = v;
-        }
-        self
-    }
-
-    #[inline]
-    pub(crate) fn with_ptrs(mut self, ptrs: &[*mut c_void]) -> Self {
-        for (i, &v) in ptrs.iter().enumerate() {
-            self.p[i] = v;
-        }
-        self
-    }
-}
+crate::frame_fields!(
+    SiftF2StorReq,
+    with_u64s => u64s: u64,
+    with_ptrs => p: *mut c_void,
+    with_u32s => u32s: u32,
+    with_i32s => i32s: i32,
+);
 
 unsafe extern "C" {
     pub(crate) fn sift_pg_f2_stor_fast1_pg(r: *mut SiftF2StorReq);
@@ -100,12 +76,9 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) fn st_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = k;
-    r.i32s[1] = s;
-    r.p[0] = p0;
-    r.p[1] = p1;
-    r
+    SiftF2StorReq::default()
+        .with_i32s([k, s])
+        .with_ptrs([p0, p1])
 }
 
 #[inline(always)]
@@ -154,13 +127,8 @@ pub(crate) unsafe fn st_op(op: u32, r: &mut SiftF2StorReq, err: *mut SiftErrBuf)
 
 #[inline(always)]
 pub(crate) unsafe fn st_op_res(op: u32, r: &mut SiftF2StorReq) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { st_op(op, r, &mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(crate::f2::storage::common::err_from_buf(st, &eb))
-    }
+    // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
+    crate::guard::host_try(|eb| unsafe { st_op(op, r, eb) })
 }
 
 #[inline]
@@ -181,46 +149,41 @@ pub(crate) fn sql_err(
 
 #[inline]
 pub(crate) unsafe fn stor_rel_info(rel: *mut c_void, loc_out: *mut c_void) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 3;
-    r.p[0] = rel;
-    r.p[1] = loc_out;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([3])
+        .with_ptrs([rel, loc_out]);
     unsafe { st_fast(1, &mut r) };
     r
 }
 
 #[inline]
 pub(crate) unsafe fn stor_rel_att(rel: *mut c_void, idx: i32) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = idx;
-    r.p[0] = rel;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([8, idx])
+        .with_ptrs([rel]);
     unsafe { st_fast(1, &mut r) };
     r
 }
 
 #[inline]
 pub(crate) unsafe fn stor_store_info(store: *const c_void, part: i32) -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 9;
-    r.i32s[1] = part;
-    r.p[0] = store.cast_mut();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([9, part])
+        .with_ptrs([store.cast_mut()]);
     unsafe { st_fast(2, &mut r) };
     r
 }
 
 #[inline]
 pub(crate) unsafe fn stor_globals() -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 0;
+    let mut r = SiftF2StorReq::default().with_i32s([0]);
     unsafe { sift_pg_f2_stor_fast1_pg(&mut r) };
     r
 }
 
 #[inline]
 pub(crate) unsafe fn stor_sift_globals() -> SiftF2StorReq {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 11;
+    let mut r = SiftF2StorReq::default().with_i32s([11]);
     unsafe { sift_pg_f2_stor_fast_gpu(&mut r) };
     r
 }

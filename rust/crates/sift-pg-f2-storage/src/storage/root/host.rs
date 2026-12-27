@@ -3,12 +3,9 @@
 //! `f2_root_pg_dml_maint.c`).
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::f2::storage::common::err_from_buf;
 
 pub(crate) fn pg_sqlstate_err(code: [u8; 5], msg: String, hint: &str) -> SiftError {
     SiftError::HostSqlState {
@@ -22,7 +19,7 @@ pub(crate) fn pg_sqlstate_err(code: [u8; 5], msg: String, hint: &str) -> SiftErr
 
 /// POD call frame matching `struct F2rCall` in the thin Format 2 host C files.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct F2rCall {
     pub p: [*mut c_void; 8],
     pub i: [i64; 6],
@@ -30,16 +27,13 @@ pub struct F2rCall {
     pub b: [bool; 4],
 }
 
-impl Default for F2rCall {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            i: [0; 6],
-            u: [0; 6],
-            b: [false; 4],
-        }
-    }
-}
+crate::frame_fields!(
+    F2rCall,
+    with_ptrs => p: *mut c_void,
+    with_i => i: i64,
+    with_u => u: u64,
+    with_b => b: bool,
+);
 
 unsafe extern "C" {
     fn f2jt_host_call(op: c_int, c: *mut F2rCall, err: *mut SiftErrBuf) -> SiftStatus;
@@ -63,34 +57,14 @@ unsafe fn dispatch_res(
     op: c_int,
     c: &mut F2rCall,
 ) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { f(op, c, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(())
+    // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
+    crate::guard::host_try(|eb| unsafe { f(op, c, eb) })
 }
 
 impl F2rCall {
     #[inline]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    #[inline]
-    pub(crate) fn with_ptrs(mut self, ptrs: &[*mut c_void]) -> Self {
-        for (i, &v) in ptrs.iter().enumerate() {
-            self.p[i] = v;
-        }
-        self
-    }
-
-    #[inline]
-    pub(crate) fn with_u(mut self, vals: &[u64]) -> Self {
-        for (i, &v) in vals.iter().enumerate() {
-            self.u[i] = v;
-        }
-        self
     }
 
     #[inline]

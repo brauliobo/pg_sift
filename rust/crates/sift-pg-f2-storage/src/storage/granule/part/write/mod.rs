@@ -129,9 +129,9 @@ fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
     sl + xl
 }
 
-fn row_string_bytes(rows: *const c_void, r: c_int) -> u64 {
-    let nc = rows_ncols(rows) as usize;
-    let cols = rows_cols(rows);
+fn row_string_bytes(rows: &CRows, r: c_int) -> u64 {
+    let nc = rows.ncols as usize;
+    let cols = rows.cols;
     let mut bytes = 0u64;
     for c in 0..nc {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -173,17 +173,17 @@ fn slice_len(gcols: *const CColIn, c: usize, cnt: c_int) -> c_int {
 }
 
 #[inline]
-fn column_values(rows: *const c_void, c: usize) -> c_int {
-    let cols = rows_cols(rows);
+fn column_values(rows: &CRows, c: usize) -> c_int {
+    let cols = rows.cols;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let col = unsafe { &*cols.add(c) };
     if col.group1 > 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let eoff = unsafe { (*cols.add(col.group1 as usize - 1)).eoff };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *eoff.add(rows_nrows(rows) as usize) as c_int }
+        unsafe { *eoff.add(rows.nrows as usize) as c_int }
     } else {
-        rows_nrows(rows)
+        rows.nrows
     }
 }
 
@@ -199,13 +199,13 @@ pub(crate) fn row_elems_fit_impl(n: u64) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn rows_granule_len_impl(rows: *const c_void, from: c_int) -> Result<c_int, SiftError> {
+pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftError> {
     let mut to = from;
-    let mut cap = rows_nrows(rows);
+    let mut cap = rows.nrows;
     let mut bytes = 0u64;
-    let gends = rows_granule_ends(rows);
+    let gends = rows.granule_ends;
     if !gends.is_null() {
-        let ngends = rows_ngranule_ends(rows) as usize;
+        let ngends = rows.ngranule_ends as usize;
         for i in 0..ngends {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let ge = unsafe { *gends.add(i) };
@@ -224,8 +224,8 @@ pub(crate) fn rows_granule_len_impl(rows: *const c_void, from: c_int) -> Result<
             (crate::f2::storage::common::MAX_ALLOC_SIZE / 4) as i64,
         )
     } as u64;
-    let nc = rows_ncols(rows) as usize;
-    let cols = rows_cols(rows);
+    let nc = rows.ncols as usize;
+    let cols = rows.cols;
     while to < cap && to - from < max_rows {
         let mut fits = true;
         for c in 0..nc {
@@ -270,33 +270,30 @@ fn adopted_str_dict(adopt: *const CPartDicts, col: c_int) -> *const c_void {
     ptr::null()
 }
 
-fn part_dict_encs(rows: *const c_void) -> Result<*mut *mut c_void, SiftError> {
-    let nc = rows_ncols(rows);
+fn part_dict_encs(rows: &CRows) -> Result<*mut *mut c_void, SiftError> {
+    let nc = rows.ncols;
     let dicts = scope_alloc(
         (nc.max(1) as usize) * core::mem::size_of::<*mut c_void>(),
         true,
     )?
     .cast::<*mut c_void>();
     let mut nd = 0usize;
-    let cols = rows_cols(rows);
-    let adopt_flag = rows_adopt_str_dicts(rows);
-    let adopt = rows_adopt_dicts(rows);
+    let cols = rows.cols;
+    let adopt_flag = rows.adopt_str_dicts;
+    let adopt = rows.adopt_dicts.cast::<CPartDicts>();
     for c in 0..nc as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let mut d: *mut c_void = unsafe { (*cols.add(c)).pdict.cast_mut().cast() };
         if d.is_null() && adopt_flag {
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_gpw_dict_enc_adopt_try(
-                        cols.add(c),
-                        column_values(rows, c),
-                        adopted_str_dict(adopt, c as c_int),
-                        &mut d,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_gpw_dict_enc_adopt_try(
+                    cols.add(c),
+                    column_values(rows, c),
+                    adopted_str_dict(adopt, c as c_int),
+                    &mut d,
+                )
+            }?;
         }
         if d.is_null() {
             crate::guard::host_try(|eb| {
@@ -352,13 +349,13 @@ pub(crate) fn part_put_str_dict_impl(
 }
 
 fn put_dicts(
-    rows: *const c_void,
+    rows: &CRows,
     tier: c_int,
     dicts: *mut *mut c_void,
     pc: *const CPartCodecs,
     sec: *mut CPartBuf,
 ) -> Result<(), SiftError> {
-    let nc = rows_ncols(rows) as usize;
+    let nc = rows.ncols as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut nd = unsafe { (*pc).nentries } as usize;
     for c in 0..nc {
@@ -369,13 +366,7 @@ fn put_dicts(
     }
     let mut pol = CCcPolicy::default();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe {
-        sift_cc_policy_tier(
-            (&raw mut pol).cast(),
-            tier,
-            rows_compress_alg(rows) as c_int,
-        )
-    };
+    unsafe { sift_cc_policy_tier((&raw mut pol).cast(), tier, rows.compress_alg) };
     let ent =
         scope_alloc(nd.max(1) * core::mem::size_of::<CDictsEntry>(), true)?.cast::<CDictsEntry>();
     let hdr = [nd as u32, 0u32];
@@ -516,8 +507,8 @@ pub(crate) fn granule_summarize_impl(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        (*tix).tid_min = gd_tid_min(gd);
-        (*tix).tid_max = gd_tid_max(gd);
+        (*tix).tid_min = (*gd).tid_min;
+        (*tix).tid_max = (*gd).tid_max;
         (*tix).blk_bloom = 0;
         *tid_end = sift_r3_gpw_granule_tid_end(rec);
         for r in 0..cnt as usize {
@@ -678,8 +669,8 @@ pub(crate) fn granule_summarize_impl(
         if single_xact(xmin, cmin, cnt) {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                *gd_flags_mut(gd) |= SIFT_GDESC_SINGLE_XACT;
-                *gd_single_cmin_mut(gd) = *cmin;
+                (*gd).flags |= SIFT_GDESC_SINGLE_XACT;
+                (*gd).single_cmin = *cmin;
             }
         } else {
             for r in 0..cnt as usize {

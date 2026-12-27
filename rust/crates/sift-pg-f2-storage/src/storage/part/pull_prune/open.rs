@@ -146,9 +146,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         }
         let mut npatch: c_int = 0;
         let mut patch: *const CVariantExcSummary = ptr::null();
-        let mut peb = SiftErrBuf::zeroed();
         // SAFETY: extracts column-delta patch exceptions.
-        let pst = unsafe {
+        unsafe {
             sift_f2d_cdi_exceptions_try(
                 cd,
                 ptr::null(),
@@ -157,15 +156,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 sc_ncols,
                 &mut npatch,
                 &mut patch,
-                &mut peb,
             )
-        };
-        if pst != SiftStatus::Ok {
-            return Err(err_from_buf(pst, &peb));
-        }
-        let mut eeb = SiftErrBuf::zeroed();
+        }?;
         // SAFETY: merges column-delta exceptions into `exc`.
-        let est = unsafe {
+        unsafe {
             sift_f2d_cdi_exceptions_try(
                 cd,
                 exc,
@@ -174,12 +168,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 sc_ncols,
                 &mut nexc,
                 &mut exc,
-                &mut eeb,
             )
-        };
-        if est != SiftStatus::Ok {
-            return Err(err_from_buf(est, &eeb));
-        }
+        }?;
         prr.exc = exc;
         prr.nexc = nexc;
         prr.patch = patch;
@@ -450,23 +440,10 @@ pub(super) unsafe fn zones_rule_out(
         // SAFETY: `psets[k]`.
         let pset = unsafe { psets.add((k as usize) * SIFT_PRED_SET_SIZE) }.cast::<c_void>();
         let mut verdict: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: evaluates zone verdict under SIFT_HOST_TRY.
-        let st = unsafe {
-            sift_f2d_zone_verdict_try(
-                cdef,
-                p,
-                zk.add(g as usize),
-                nrows,
-                exc,
-                pset,
-                &mut verdict,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe {
+            sift_f2d_zone_verdict_try(cdef, p, zk.add(g as usize), nrows, exc, pset, &mut verdict)
+        }?;
         if verdict == Z_NONE {
             return Ok(true);
         }

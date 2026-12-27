@@ -86,10 +86,9 @@ impl Default for TrackTargetRs {
 impl TrackTargetRs {
     unsafe fn release_pg(&mut self) {
         if !self.slot.is_null() || !self.estate.is_null() {
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
-            c.p[0] = self.slot;
-            c.p[1] = self.estate;
+            let mut c = F2rCall::new()
+                .with_i([4])
+                .with_ptrs([self.slot, self.estate]);
             unsafe { c.r_void(103) };
             self.slot = ptr::null_mut();
             self.estate = ptr::null_mut();
@@ -134,14 +133,14 @@ unsafe fn setup_target(
     heap: *mut c_void,
     t: &mut TrackTargetRs,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = F2rCall::new();
-    c.i[0] = 1;
-    c.p[0] = cx;
-    c.p[1] = idx;
-    c.p[2] = heap;
-    c.p[3] = t.index_att.as_mut_ptr().cast();
-    c.p[4] = t.heap_att.as_mut_ptr().cast();
-    host_try(|eb| unsafe { c.r(103, eb) })?;
+    let mut c = F2rCall::new().with_i([1]).with_ptrs([
+        cx,
+        idx,
+        heap,
+        t.index_att.as_mut_ptr().cast(),
+        t.heap_att.as_mut_ptr().cast(),
+    ]);
+    unsafe { c.r_res(103) }?;
     t.index = c.u[0] as u32;
     let spec = c.p[5];
     let mut st = ptr::null_mut();
@@ -154,12 +153,8 @@ unsafe fn setup_target(
     t.plain = c.b[1];
     t.journal_att = c.i[1] as i16;
     if !t.plain {
-        let mut e = F2rCall::new();
-        e.i[0] = 2;
-        e.p[0] = cx;
-        e.p[1] = idx;
-        e.p[2] = heap;
-        host_try(|eb| unsafe { e.r(103, eb) })?;
+        let mut e = F2rCall::new().with_i([2]).with_ptrs([cx, idx, heap]);
+        unsafe { e.r_res(103) }?;
         t.info = e.p[3];
         t.estate = e.p[4];
         t.slot = e.p[5];
@@ -193,7 +188,7 @@ unsafe fn extract_leaf_call(
     c.u[0] = rb as usize as u64;
     c.b[0] = t.direct;
     c.b[3] = is_new;
-    host_try(|eb| unsafe { c.r(103, eb) })?;
+    unsafe { c.r_res(103) }?;
     Ok((c.b[1], c.b[2]))
 }
 
@@ -207,13 +202,11 @@ unsafe fn stage_for_target(
     use crate::f2::storage::l0::ops::stage_part::sift_r3_stage_take_update;
     use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
     let mut errctx = [0u64; 25];
-    let mut oc = F2rCall::new();
-    oc.i[0] = 14;
-    oc.u[0] = u64::from(t.index);
-    oc.p[0] = td;
-    oc.p[1] = errctx.as_mut_ptr().cast();
-    oc.p[2] = tid_ptr.cast_mut();
-    host_try(|eb| unsafe { oc.r(103, eb) })?;
+    let mut oc = F2rCall::new()
+        .with_i([14])
+        .with_u([u64::from(t.index)])
+        .with_ptrs([td, errctx.as_mut_ptr().cast(), tid_ptr.cast_mut()]);
+    unsafe { oc.r_res(103) }?;
     let idx = oc.p[3];
     let spec = oc.p[4];
     let tid_u64 = oc.u[1];
@@ -226,10 +219,9 @@ unsafe fn stage_for_target(
     }
     impl Drop for CloseGuard {
         fn drop(&mut self) {
-            let mut cc = F2rCall::new();
-            cc.i[0] = 15;
-            cc.p[0] = self.idx;
-            cc.p[1] = self.errctx;
+            let mut cc = F2rCall::new()
+                .with_i([15])
+                .with_ptrs([self.idx, self.errctx]);
             unsafe { cc.r_void(103) };
         }
     }
@@ -253,9 +245,7 @@ unsafe fn stage_for_target(
     if is_update {
         let mut by = CStageBy::default();
         let mut queued = false;
-        host_try(|eb| unsafe {
-            sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued, eb)
-        })?;
+        unsafe { sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued) }?;
         let kept = if queued {
             by.unchanged
         } else {
@@ -264,21 +254,16 @@ unsafe fn stage_for_target(
         let mut range = crate::f2::storage::part::prune::CF2KeyRange::default();
         let mut has_range = false;
         if held {
-            host_try(|eb| unsafe {
+            unsafe {
                 crate::f2::storage::part::prune::sift_rs_f2_row_key_range(
                     spec,
                     t.cells,
                     &mut range,
                     &mut has_range,
-                    eb,
                 )
-            })?;
+            }?;
         }
-        let mut uc = F2rCall::new();
-        uc.i[0] = 16;
-        uc.p[0] = td;
-        uc.p[1] = idx;
-        uc.p[2] = t.stage;
+        let mut uc = F2rCall::new().with_i([16]).with_ptrs([td, idx, t.stage]);
         uc.p[3] = if has_range {
             (&raw mut range).cast()
         } else {
@@ -293,7 +278,7 @@ unsafe fn stage_for_target(
         uc.b[0] = queued;
         uc.b[1] = t.plain;
         uc.b[2] = kept;
-        host_try(|eb| unsafe { uc.r(103, eb) })?;
+        unsafe { uc.r_res(103) }?;
         staged = uc.b[3];
         if queued && !staged {
             let mut nkey = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
@@ -334,20 +319,15 @@ unsafe fn stage_for_target(
                 )
             })?;
         }
-        let mut rc = F2rCall::new();
-        rc.i[0] = 17;
-        rc.p[0] = t.slot;
-        rc.p[1] = diff_cx;
+        let mut rc = F2rCall::new().with_i([17]).with_ptrs([t.slot, diff_cx]);
         unsafe { rc.r_void(103) };
     }
     if !staged && held {
-        let mut fc = F2rCall::new();
-        fc.i[0] = 15;
-        fc.p[0] = idx;
+        let mut fc = F2rCall::new().with_i([15]).with_ptrs([idx]);
         fc.p[2] = t.stage;
         fc.u[0] = tid_u64;
         fc.b[0] = true;
-        host_try(|eb| unsafe { fc.r(103, eb) })?;
+        unsafe { fc.r_res(103) }?;
         let cur_xid = fc.u[1] as u32;
         let sub_id = fc.u[2] as u32;
         let by = CStageBy {
@@ -375,10 +355,7 @@ impl Drop for BusyGuard {
             if ctx.recursive {
                 let rcx = ctx.cx;
                 drop(Box::from_raw(self.ctx));
-                let mut dc = F2rCall::new();
-                dc.i[0] = 5;
-                dc.p[0] = self.old_cx;
-                dc.p[1] = rcx;
+                let mut dc = F2rCall::new().with_i([5]).with_ptrs([self.old_cx, rcx]);
                 dc.r_void(103);
             }
             let _ = self.entry;
@@ -394,10 +371,8 @@ pub(super) unsafe fn trk_trigger_rust(
     unsafe {
         *datum_out = 0;
         run_ffi(err, || {
-            let mut h = F2rCall::new();
-            h.i[0] = 0;
-            h.p[0] = fcinfo;
-            host_try(|eb| h.r(103, eb))?;
+            let mut h = F2rCall::new().with_i([0]).with_ptrs([fcinfo]);
+            h.r_res(103)?;
             if !h.b[0] {
                 return Ok(());
             }
@@ -411,23 +386,21 @@ pub(super) unsafe fn trk_trigger_rust(
 
             if test_no_track {
                 if !muted && entry_index != 0 {
-                    let mut oc = F2rCall::new();
-                    oc.i[0] = 6;
-                    oc.u[0] = u64::from(entry_index);
-                    oc.b[0] = true;
-                    host_try(|eb| oc.r(103, eb))?;
+                    let mut oc = F2rCall::new()
+                        .with_i([6])
+                        .with_u([u64::from(entry_index)])
+                        .with_b([true]);
+                    oc.r_res(103)?;
                     let idx = oc.p[0];
                     let m = read_meta_inner(idx)?;
                     if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
                         set_heard_inner(idx, false, 0, 0)?;
                     }
-                    let mut cc = F2rCall::new();
-                    cc.i[0] = 6;
-                    cc.p[0] = idx;
-                    cc.p[1] = entry;
-                    cc.b[0] = false;
-                    cc.b[1] = true;
-                    host_try(|eb| cc.r(103, eb))?;
+                    let mut cc = F2rCall::new()
+                        .with_i([6])
+                        .with_ptrs([idx, entry])
+                        .with_b([false, true]);
+                    cc.r_res(103)?;
                 }
                 return Ok(());
             }
@@ -435,10 +408,8 @@ pub(super) unsafe fn trk_trigger_rust(
             let mut cur_cx = ptr::null_mut();
             let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
             if !ctx_ptr.is_null() && (*ctx_ptr).busy {
-                let mut rc = F2rCall::new();
-                rc.i[0] = 7;
-                rc.b[0] = true;
-                host_try(|eb| rc.r(103, eb))?;
+                let mut rc = F2rCall::new().with_i([7]).with_b([true]);
+                rc.r_res(103)?;
                 cur_cx = rc.p[0];
                 let boxed = Box::new(TrackCtxRs {
                     cid: 0,
@@ -462,11 +433,11 @@ pub(super) unsafe fn trk_trigger_rust(
                 if !ctx_ptr.is_null() {
                     drop(Box::from_raw(ctx_ptr));
                 }
-                let mut rc = F2rCall::new();
-                rc.i[0] = 7;
-                rc.b[0] = false;
-                rc.p[0] = entry;
-                host_try(|eb| rc.r(103, eb))?;
+                let mut rc = F2rCall::new()
+                    .with_i([7])
+                    .with_b([false])
+                    .with_ptrs([entry]);
+                rc.r_res(103)?;
                 let boxed = Box::new(TrackCtxRs {
                     cid: 0,
                     generation: 0,
@@ -481,11 +452,11 @@ pub(super) unsafe fn trk_trigger_rust(
                     recursive: false,
                 });
                 ctx_ptr = Box::into_raw(boxed);
-                let mut sc = F2rCall::new();
-                sc.i[0] = 8;
-                sc.p[0] = entry;
-                sc.p[1] = ctx_ptr.cast();
-                sc.p[2] = trk_ctx_release_cb as *mut c_void;
+                let mut sc = F2rCall::new().with_i([8]).with_ptrs([
+                    entry,
+                    ctx_ptr.cast(),
+                    trk_ctx_release_cb as *mut c_void,
+                ]);
                 sc.r_void(103);
             }
 
@@ -498,21 +469,19 @@ pub(super) unsafe fn trk_trigger_rust(
             let ctx = &mut *ctx_ptr;
 
             if ctx.generation == 0 {
-                let mut lc = F2rCall::new();
-                lc.i[0] = 9;
-                lc.u[0] = u64::from(entry_index);
-                lc.p[0] = tg_rel;
-                lc.p[1] = ctx.cx;
-                host_try(|eb| lc.r(103, eb))?;
+                let mut lc = F2rCall::new()
+                    .with_i([9])
+                    .with_u([u64::from(entry_index)])
+                    .with_ptrs([tg_rel, ctx.cx]);
+                lc.r_res(103)?;
                 let live = lc.b[0];
                 if live {
                     let idx = lc.p[2];
                     if lc.b[1] {
                         setup_target(ctx.cx, idx, tg_rel, &mut ctx.own)?;
                     }
-                    let mut ilc = F2rCall::new();
-                    ilc.p[0] = tg_rel;
-                    host_try(|eb| ilc.jt(64, eb))?;
+                    let mut ilc = F2rCall::new().with_ptrs([tg_rel]);
+                    ilc.jt_res(64)?;
                     let oids: *mut u32 = ilc.p[1].cast();
                     let noids = ilc.i[0] as usize;
                     for i in 0..noids {
@@ -520,10 +489,8 @@ pub(super) unsafe fn trk_trigger_rust(
                         if cand == entry_index {
                             continue;
                         }
-                        let mut cc = F2rCall::new();
-                        cc.i[0] = 10;
-                        cc.u[0] = u64::from(cand);
-                        host_try(|eb| cc.r(103, eb))?;
+                        let mut cc = F2rCall::new().with_i([10]).with_u([u64::from(cand)]);
+                        cc.r_res(103)?;
                         let cr = cc.p[0];
                         if cr.is_null() {
                             continue;
@@ -534,22 +501,18 @@ pub(super) unsafe fn trk_trigger_rust(
                             setup_target(ctx.cx, cr, tg_rel, &mut ct)?;
                             ctx.copies.push(ct);
                         }
-                        let mut cl = F2rCall::new();
-                        cl.i[0] = 11;
-                        cl.p[0] = cr;
-                        cl.b[0] = copy;
-                        host_try(|eb| cl.r(103, eb))?;
+                        let mut cl = F2rCall::new().with_i([11]).with_ptrs([cr]).with_b([copy]);
+                        cl.r_res(103)?;
                     }
                     if !oids.is_null() {
                         pg_free(oids.cast());
                     }
                     ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
-                    let mut dc = F2rCall::new();
-                    dc.i[0] = 12;
-                    dc.p[0] = ctx.cx;
-                    dc.p[1] = idx;
-                    dc.b[0] = ctx.live;
-                    host_try(|eb| dc.r(103, eb))?;
+                    let mut dc = F2rCall::new()
+                        .with_i([12])
+                        .with_ptrs([ctx.cx, idx])
+                        .with_b([ctx.live]);
+                    dc.r_res(103)?;
                     ctx.diff_cx = dc.p[2];
                 }
                 ctx.cid = cur_cid;
@@ -572,11 +535,8 @@ pub(super) unsafe fn trk_trigger_rust(
                         journal_ended_inner(cp.index, cp.journal_att, tg_rel, trig_tup, new_tup)?;
                     }
                 }
-                let mut tc = F2rCall::new();
-                tc.i[0] = 13;
-                tc.p[0] = td;
-                tc.p[1] = ctx.hot;
-                host_try(|eb| tc.r(103, eb))?;
+                let mut tc = F2rCall::new().with_i([13]).with_ptrs([td, ctx.hot]);
+                tc.r_res(103)?;
                 if !tc.b[0] {
                     let mut tid_buf = [0u16; 3];
                     tid_buf[0] = (tc.u[0] & 0xFFFF) as u16;
@@ -618,26 +578,20 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 2 => {
                     // sift_test_f2_init_fork_hash_agrees
-                    let mut c = F2rCall::new();
-                    c.i[0] = 4;
-                    c.p[0] = fcinfo;
-                    host_try(|eb| c.r(18, eb))?;
+                    let mut c = F2rCall::new().with_i([4]).with_ptrs([fcinfo]);
+                    c.r_res(18)?;
                     let idx = c.p[1];
                     let init_hash = c.u[0] as u32;
                     let m = read_meta_inner(idx)?;
-                    let mut cc = F2rCall::new();
-                    cc.i[0] = 3;
-                    cc.p[0] = idx;
+                    let mut cc = F2rCall::new().with_i([3]).with_ptrs([idx]);
                     cc.r_void(19);
                     *out = usize::from(init_hash == m.schema_hash);
                 }
                 #[cfg(feature = "testing")]
                 3 => {
                     // sift_test_f2_write_cells
-                    let mut c = F2rCall::new();
-                    c.i[0] = 5;
-                    c.p[0] = fcinfo;
-                    host_try(|eb| c.r(18, eb))?;
+                    let mut c = F2rCall::new().with_i([5]).with_ptrs([fcinfo]);
+                    c.r_res(18)?;
                     let mut d = 0u64;
                     let mut l = 0u64;
                     sift_f2s3_write_cells_take_rs(c.b[0], &mut d, &mut l);
@@ -648,10 +602,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 4 | 5 => {
                     // sift_test_f2_track_seal_step / sift_test_f2_track_seal_step_at
-                    let mut c = F2rCall::new();
-                    c.i[0] = if id == 4 { 7 } else { 8 };
-                    c.p[0] = fcinfo;
-                    host_try(|eb| c.r(18, eb))?;
+                    let mut c = F2rCall::new()
+                        .with_i([if id == 4 { 7 } else { 8 }])
+                        .with_ptrs([fcinfo]);
+                    c.r_res(18)?;
                     if c.b[0] {
                         *isnull = true;
                         return Ok(());
@@ -671,14 +625,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                             eb,
                         )
                     });
-                    let mut ci = F2rCall::new();
-                    ci.i[0] = 3;
-                    ci.p[0] = idx;
+                    let mut ci = F2rCall::new().with_i([3]).with_ptrs([idx]);
                     ci.r_void(19);
                     if !heap.is_null() {
-                        let mut ch = F2rCall::new();
-                        ch.i[0] = 7;
-                        ch.p[0] = heap;
+                        let mut ch = F2rCall::new().with_i([7]).with_ptrs([heap]);
                         ch.r_void(105);
                     }
                     sr?;
@@ -689,19 +639,17 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         5 => c"gone",
                         _ => c"other",
                     };
-                    let mut tc = F2rCall::new();
-                    tc.i[0] = 8;
-                    tc.p[0] = name.as_ptr().cast_mut().cast();
-                    host_try(|eb| tc.e(49, eb))?;
+                    let mut tc = F2rCall::new()
+                        .with_i([8])
+                        .with_ptrs([name.as_ptr().cast_mut().cast()]);
+                    tc.e_res(49)?;
                     *out = tc.u[0] as usize;
                 }
                 #[cfg(feature = "testing")]
                 6 => {
                     // sift_test_f2_track_xid
-                    let mut c = F2rCall::new();
-                    c.i[0] = 11;
-                    c.p[0] = fcinfo;
-                    host_try(|eb| c.r(18, eb))?;
+                    let mut c = F2rCall::new().with_i([11]).with_ptrs([fcinfo]);
+                    c.r_res(18)?;
                     let idx = c.p[1];
                     let heap = c.p[2];
                     let snap = c.p[3];
@@ -716,13 +664,9 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                         )
                         .ok()
                     });
-                    let mut ci = F2rCall::new();
-                    ci.i[0] = 3;
-                    ci.p[0] = idx;
+                    let mut ci = F2rCall::new().with_i([3]).with_ptrs([idx]);
                     ci.r_void(19);
-                    let mut ch = F2rCall::new();
-                    ch.i[0] = 7;
-                    ch.p[0] = heap;
+                    let mut ch = F2rCall::new().with_i([7]).with_ptrs([heap]);
                     ch.r_void(105);
                     let m = m?;
                     let h = heard == Some(0);

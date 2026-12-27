@@ -486,152 +486,149 @@ pub unsafe fn sift_r3_gbuf_single_row(
     rb_ptr: *const CRowBuf,
     r: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rb_ptr` is a valid `SiftRowBuf` and `0 <= r < rb.n`.
-        let rb = unsafe { &*rb_ptr };
-        let row = r.max(0) as usize;
-        let ncols = rb.ncols.max(0) as usize;
-        // SAFETY: `rb.tid`, `rb.xmin`, `rb.cmin` hold `rb.n` elements.
-        let (tid, xmin, cmin) = unsafe { (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row)) };
-        let mut gb_p: *mut c_void = ptr::null_mut();
-        let mut old_cx: *mut c_void = ptr::null_mut();
-        crate::guard::host_try_uninit(|eb| {
-            // SAFETY: allocates `pin_cx` + `pin` + `gb_cx` + `gb`, registers callbacks, switches to `gb->cx`.
-            unsafe {
-                sift_r3_gb_single_row_init_try(
-                    rel,
-                    e,
-                    l0_head,
-                    tid,
-                    ncols as u16,
-                    &mut gb_p,
-                    &mut old_cx,
-                    eb,
-                )
-            }
-        })?;
-
-        let res: Result<(), SiftError> = (|| {
-            let gb = CGbufPtr(gb_p.cast());
-            let tids_p = scope_alloc(8, false)?.cast::<u64>();
-            let col_dec = scope_alloc(ncols.max(1), true)?.cast::<bool>();
-            let col_i = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut i64>();
-            let col_f = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut f64>();
-            let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
-            let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
-            let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
-
-            // SAFETY: initializes allocated single-row fields inside `gb->cx`.
-            unsafe {
-                *tids_p = tid;
-                *gb.tids() = tids_p;
-                *gb.tids_sorted() = true;
-                let frozen = xmin == FROZEN_XID;
-                *gb.is_all_frozen_mut() = frozen;
-                if !frozen {
-                    *gb.is_single_xact_mut() = true;
-                    *gb.single_xmin_mut() = xmin;
-                    *gb.single_cmin_mut() = cmin;
-                }
-                *gb.col_decoded_mut() = col_dec;
-                *gb.col_i_mut() = col_i;
-                *gb.col_f_mut() = col_f;
-                *gb.col_s_mut() = col_s;
-                *gb.col_tag_mut() = col_tag;
-                *gb.col_isnull_mut() = col_isnull;
-            }
-
-            let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
-            for (c, slot) in exc_payloads.iter_mut().enumerate() {
-                // SAFETY: checks `sift_rowbuf_is_child` (`rb.parent != null && rb.parent[c] >= 0`).
-                let is_child = unsafe { !rb.parent.is_null() && *rb.parent.add(c) >= 0 };
-                if is_child {
-                    continue;
-                }
-                // SAFETY: reads column pointers for column `c` and row `row` in valid `rb`.
-                unsafe {
-                    let isnull_v = *(*rb.isnull.add(c)).add(row);
-                    *col_dec.add(c) = true;
-                    let np = scope_alloc(1, false)?.cast::<bool>();
-                    *np = isnull_v;
-                    *col_isnull.add(c) = np;
-
-                    if !rb.tag.is_null() && !(*rb.tag.add(c)).is_null() {
-                        let tv = *(*rb.tag.add(c)).add(row);
-                        if tv != 0 {
-                            let tp = scope_alloc(1, false)?.cast::<u8>();
-                            *tp = tv;
-                            *col_tag.add(c) = tp;
-                        }
-                    }
-
-                    let kind = *rb.kinds.add(c);
-                    if kind == SIFT_CELL_INT as c_int {
-                        let ip = scope_alloc(8, false)?.cast::<i64>();
-                        *ip = *(*rb.i.add(c)).add(row);
-                        *col_i.add(c) = ip;
-                    } else if kind == SIFT_CELL_F8 as c_int {
-                        let fp = scope_alloc(8, false)?.cast::<f64>();
-                        *fp = *(*rb.f.add(c)).add(row);
-                        *col_f.add(c) = fp;
-                    } else {
-                        let sp = scope_alloc(core::mem::size_of::<CStrCell>(), false)?
-                            .cast::<CStrCell>();
-                        let slen = *(*rb.slen.add(c)).add(row);
-                        if !isnull_v && slen > 0 {
-                            let src = *(*rb.s.add(c)).add(row);
-                            let dst = scope_alloc(slen as usize, false)?.cast::<c_char>();
-                            ptr::copy_nonoverlapping(src, dst, slen as usize);
-                            *sp = CStrCell {
-                                p: dst,
-                                len: slen,
-                                isnull: false,
-                            };
-                        } else {
-                            *sp = CStrCell {
-                                p: c"".as_ptr(),
-                                len: 0,
-                                isnull: isnull_v,
-                            };
-                        }
-                        *col_s.add(c) = sp;
-                    }
-
-                    if !rb.xpay.is_null() && !(*rb.xpay.add(c)).is_null() {
-                        let xp = *(*rb.xpay.add(c)).add(row);
-                        if !xp.is_null() {
-                            let xlen = *(*rb.xplen.add(c)).add(row) as usize;
-                            *slot = Some(opt_slice(xp.cast::<u8>(), xlen));
-                        }
-                    }
-                }
-            }
-
-            let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
-            let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
-            // SAFETY: copies encoded `SiftGranuleHeader` + overflow blocks into `gb->cx`.
-            unsafe {
-                opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
-                *gb.rec() = rec_ptr;
-                ptr::write_bytes(gb.view(), 0, 1);
-                let v = &mut *gb.view();
-                v.rec = rec_ptr;
-                v.len = rec_bytes.len() as u32;
-                v.hdr = rec_ptr.cast();
-                sift_f2_gbuf_track_xact(gb_p);
-            }
-            Ok(())
-        })();
-
-        // SAFETY: always restores caller's `MemoryContext`.
+) -> Result<(), SiftError> {
+    // SAFETY: `rb_ptr` is a valid `SiftRowBuf` and `0 <= r < rb.n`.
+    let rb = unsafe { &*rb_ptr };
+    let row = r.max(0) as usize;
+    let ncols = rb.ncols.max(0) as usize;
+    // SAFETY: `rb.tid`, `rb.xmin`, `rb.cmin` hold `rb.n` elements.
+    let (tid, xmin, cmin) = unsafe { (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row)) };
+    let mut gb_p: *mut c_void = ptr::null_mut();
+    let mut old_cx: *mut c_void = ptr::null_mut();
+    crate::guard::host_try_uninit(|eb| {
+        // SAFETY: allocates `pin_cx` + `pin` + `gb_cx` + `gb`, registers callbacks, switches to `gb->cx`.
         unsafe {
-            let _ = sift_r3_mcxt_switch(old_cx);
+            sift_r3_gb_single_row_init_try(
+                rel,
+                e,
+                l0_head,
+                tid,
+                ncols as u16,
+                &mut gb_p,
+                &mut old_cx,
+                eb,
+            )
         }
-        res?;
-        // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, gb_p) };
+    })?;
+
+    let res: Result<(), SiftError> = (|| {
+        let gb = CGbufPtr(gb_p.cast());
+        let tids_p = scope_alloc(8, false)?.cast::<u64>();
+        let col_dec = scope_alloc(ncols.max(1), true)?.cast::<bool>();
+        let col_i = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut i64>();
+        let col_f = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut f64>();
+        let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
+        let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
+        let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
+
+        // SAFETY: initializes allocated single-row fields inside `gb->cx`.
+        unsafe {
+            *tids_p = tid;
+            *gb.tids() = tids_p;
+            *gb.tids_sorted() = true;
+            let frozen = xmin == FROZEN_XID;
+            *gb.is_all_frozen_mut() = frozen;
+            if !frozen {
+                *gb.is_single_xact_mut() = true;
+                *gb.single_xmin_mut() = xmin;
+                *gb.single_cmin_mut() = cmin;
+            }
+            *gb.col_decoded_mut() = col_dec;
+            *gb.col_i_mut() = col_i;
+            *gb.col_f_mut() = col_f;
+            *gb.col_s_mut() = col_s;
+            *gb.col_tag_mut() = col_tag;
+            *gb.col_isnull_mut() = col_isnull;
+        }
+
+        let mut exc_payloads: Vec<Option<&[u8]>> = vec![None; ncols];
+        for (c, slot) in exc_payloads.iter_mut().enumerate() {
+            // SAFETY: checks `sift_rowbuf_is_child` (`rb.parent != null && rb.parent[c] >= 0`).
+            let is_child = unsafe { !rb.parent.is_null() && *rb.parent.add(c) >= 0 };
+            if is_child {
+                continue;
+            }
+            // SAFETY: reads column pointers for column `c` and row `row` in valid `rb`.
+            unsafe {
+                let isnull_v = *(*rb.isnull.add(c)).add(row);
+                *col_dec.add(c) = true;
+                let np = scope_alloc(1, false)?.cast::<bool>();
+                *np = isnull_v;
+                *col_isnull.add(c) = np;
+
+                if !rb.tag.is_null() && !(*rb.tag.add(c)).is_null() {
+                    let tv = *(*rb.tag.add(c)).add(row);
+                    if tv != 0 {
+                        let tp = scope_alloc(1, false)?.cast::<u8>();
+                        *tp = tv;
+                        *col_tag.add(c) = tp;
+                    }
+                }
+
+                let kind = *rb.kinds.add(c);
+                if kind == SIFT_CELL_INT as c_int {
+                    let ip = scope_alloc(8, false)?.cast::<i64>();
+                    *ip = *(*rb.i.add(c)).add(row);
+                    *col_i.add(c) = ip;
+                } else if kind == SIFT_CELL_F8 as c_int {
+                    let fp = scope_alloc(8, false)?.cast::<f64>();
+                    *fp = *(*rb.f.add(c)).add(row);
+                    *col_f.add(c) = fp;
+                } else {
+                    let sp =
+                        scope_alloc(core::mem::size_of::<CStrCell>(), false)?.cast::<CStrCell>();
+                    let slen = *(*rb.slen.add(c)).add(row);
+                    if !isnull_v && slen > 0 {
+                        let src = *(*rb.s.add(c)).add(row);
+                        let dst = scope_alloc(slen as usize, false)?.cast::<c_char>();
+                        ptr::copy_nonoverlapping(src, dst, slen as usize);
+                        *sp = CStrCell {
+                            p: dst,
+                            len: slen,
+                            isnull: false,
+                        };
+                    } else {
+                        *sp = CStrCell {
+                            p: c"".as_ptr(),
+                            len: 0,
+                            isnull: isnull_v,
+                        };
+                    }
+                    *col_s.add(c) = sp;
+                }
+
+                if !rb.xpay.is_null() && !(*rb.xpay.add(c)).is_null() {
+                    let xp = *(*rb.xpay.add(c)).add(row);
+                    if !xp.is_null() {
+                        let xlen = *(*rb.xplen.add(c)).add(row) as usize;
+                        *slot = Some(opt_slice(xp.cast::<u8>(), xlen));
+                    }
+                }
+            }
+        }
+
+        let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
+        let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
+        // SAFETY: copies encoded `SiftGranuleHeader` + overflow blocks into `gb->cx`.
+        unsafe {
+            opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
+            *gb.rec() = rec_ptr;
+            ptr::write_bytes(gb.view(), 0, 1);
+            let v = &mut *gb.view();
+            v.rec = rec_ptr;
+            v.len = rec_bytes.len() as u32;
+            v.hdr = rec_ptr.cast();
+            sift_f2_gbuf_track_xact(gb_p);
+        }
         Ok(())
-    })
+    })();
+
+    // SAFETY: always restores caller's `MemoryContext`.
+    unsafe {
+        let _ = sift_r3_mcxt_switch(old_cx);
+    }
+    res?;
+    // SAFETY: `out` is null-checked before writing.
+    unsafe { write_opt(out, gb_p) };
+    Ok(())
 }

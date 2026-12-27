@@ -607,17 +607,14 @@ pub unsafe fn sift_r3_rowbuf_reserve_child(
     rb: *mut CRowBuf,
     c: c_int,
     extra: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rb = unsafe { &mut *rb };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let parent = unsafe { *rb.parent.add(c as usize) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cur = unsafe { *rb.nelem.add(parent) };
-        reserve_elems(rb, c as usize, cur as u64 + extra as u64)
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rb = unsafe { &mut *rb };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let parent = unsafe { *rb.parent.add(c as usize) } as usize;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let cur = unsafe { *rb.nelem.add(parent) };
+    reserve_elems(rb, c as usize, cur as u64 + extra as u64)
 }
 
 /// # Safety

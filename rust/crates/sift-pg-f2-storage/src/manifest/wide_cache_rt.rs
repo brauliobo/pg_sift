@@ -98,10 +98,7 @@ unsafe fn load_slice(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
-    let mut a = SiftCoreF2PgArgs::default();
-    a.p[0] = loader.cast_mut();
-    a.p[1] = loader_arg;
-    a.p[2] = raw.cast();
+    let mut a = SiftCoreF2PgArgs::default().with_ptrs([loader.cast_mut(), loader_arg, raw.cast()]);
     host_try(|eb| unsafe { cf2_op(106, &mut a, eb) })?;
     let got = a.n[0];
     wide_stat_add(5, 1);

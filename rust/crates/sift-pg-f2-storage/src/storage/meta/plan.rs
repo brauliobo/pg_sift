@@ -581,21 +581,18 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                 return Ok(());
             }
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: performs uncached block-0 read under SIFT_HOST_TRY and populates cache.
-            unsafe {
-                sift_f2d_meta_read_tail_inline_uncached_try(
-                    rel,
-                    inline_entries,
-                    n,
-                    tail_buf,
-                    tail_cap,
-                    tail_len_out,
-                    meta_out,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: performs uncached block-0 read under SIFT_HOST_TRY and populates cache.
+        unsafe {
+            sift_f2d_meta_read_tail_inline_uncached_try(
+                rel,
+                inline_entries,
+                n,
+                tail_buf,
+                tail_cap,
+                tail_len_out,
+                meta_out,
+            )
+        }?;
         Ok(())
     })
 }

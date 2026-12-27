@@ -330,9 +330,7 @@ unsafe fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftE
                 if reserve_pool(st, bytes) {
                     let link: u64 = if st.parallel {
                         let mut dp = INVALID_DSA_POINTER;
-                        crate::guard::host_try(|eb| {
-                            sift_r3_st_dsa_alloc_no_oom_try(st.dsa, bytes, &mut dp, eb)
-                        })?;
+                        sift_r3_st_dsa_alloc_no_oom_try(st.dsa, bytes, &mut dp)?;
                         if dp == INVALID_DSA_POINTER {
                             release_pool(st, bytes);
                             if !evict_largest_partition(st, bytes)? {
@@ -563,14 +561,11 @@ pub(crate) unsafe fn stage_next_impl(
             let bucket = it.part % st.nbuckets;
             if st.parallel {
                 let name = format_bucket_name(bucket, it.worker - 1);
-                crate::guard::host_try(|eb| {
-                    sift_r3_st_buffile_open_fileset_try(
-                        st.fileset,
-                        name.as_ptr().cast(),
-                        &mut it.file,
-                        eb,
-                    )
-                })?;
+                sift_r3_st_buffile_open_fileset_try(
+                    st.fileset,
+                    name.as_ptr().cast(),
+                    &mut it.file,
+                )?;
             } else {
                 it.file = *st.spill_buckets.add(bucket as usize);
             }
@@ -681,9 +676,7 @@ pub(crate) unsafe fn stage_drop_bucket_impl(
                 continue;
             }
             let name = format_bucket_name(bucket_id, w);
-            crate::guard::host_try(|eb| {
-                sift_r3_st_buffile_delete_fileset_try(st.fileset, name.as_ptr().cast(), eb)
-            })?;
+            sift_r3_st_buffile_delete_fileset_try(st.fileset, name.as_ptr().cast())?;
         }
         Ok(())
     }

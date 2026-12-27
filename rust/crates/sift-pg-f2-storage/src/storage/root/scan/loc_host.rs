@@ -52,10 +52,8 @@ pub(super) unsafe fn loc_slab_check_rs(
             let lh = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
                 e.l0_slab_blk
             } else {
-                let mut ac = F2rCall::new();
-                ac.p[0] = rel;
-                ac.u[0] = e.part_id;
-                host_try(|eb| ac.e(114, eb))?;
+                let mut ac = F2rCall::new().with_ptrs([rel]).with_u([e.part_id]);
+                ac.e_res(114)?;
                 let in_rec = ac.b[1];
                 let ap = ac.u[2];
                 if !*l0_known_inout || in_rec || *appends_inout != ap {
@@ -93,10 +91,8 @@ pub(super) unsafe fn loc_slab_check_rs(
                 need_bounds = true;
             }
             if need_bounds {
-                let mut ec = F2rCall::new();
-                ec.i[0] = 0;
-                ec.p[0] = store.cast_mut();
-                host_try(|eb| ec.e(80, eb))?;
+                let mut ec = F2rCall::new().with_i([0]).with_ptrs([store.cast_mut()]);
+                ec.e_res(80)?;
                 let spec = ec.p[1];
                 let (mut tmin, mut tmax) = (0u64, 0u64);
                 host_try(|eb| {
@@ -160,9 +156,7 @@ impl Drop for LocOuterGuard {
                 ptr::write_bytes(self.loc, 0, 1);
             }
             pg_mcxt_reset(self.pins);
-            let mut uc = F2rCall::new();
-            uc.p[0] = self.rel;
-            uc.b[0] = self.guarded;
+            let mut uc = F2rCall::new().with_ptrs([self.rel]).with_b([self.guarded]);
             uc.e_void(63);
         }
     }
@@ -239,7 +233,7 @@ pub(super) unsafe fn loc_cb_inner(
                         ac.i[1] = i64::from(r);
                         ac.p[2] = a.arg;
                         ac.p[3] = a.accept.cast_mut();
-                        host_try(|eb| ac.e(111, eb))?;
+                        ac.e_res(111)?;
                         ac.b[0]
                     };
                     if ok {
@@ -288,10 +282,8 @@ pub(super) unsafe fn loc_point_rs(
     unsafe {
         run_ffi(err, || {
             *loc = zeroed();
-            let mut ic = F2rCall::new();
-            ic.i[0] = 0;
-            ic.p[0] = rel;
-            host_try(|eb| ic.e(115, eb))?;
+            let mut ic = F2rCall::new().with_i([0]).with_ptrs([rel]);
+            ic.e_res(115)?;
             let guarded = ic.b[0];
             let is_index = ic.b[1];
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
@@ -318,20 +310,14 @@ pub(super) unsafe fn loc_point_rs(
             struct_read_push_inner(rel, &mut rd, false)?;
             let sr = LocStructGuard(rd, true);
 
-            let mut vc = F2rCall::new();
-            vc.i[0] = 1;
-            vc.p[0] = rel;
-            vc.p[1] = pins;
-            host_try(|eb| vc.e(115, eb))?;
+            let mut vc = F2rCall::new().with_i([1]).with_ptrs([rel, pins]);
+            vc.e_res(115)?;
             let mut v: *const CSiftPlanSnapshot = vc.p[2].cast();
             let mut cv = (*v).manifest_version;
             let mut found = false;
 
             if !packed.is_null() {
-                let mut pc = F2rCall::new();
-                pc.i[0] = 2;
-                pc.p[0] = packed;
-                pc.u[0] = cv;
+                let mut pc = F2rCall::new().with_i([2]).with_ptrs([packed]).with_u([cv]);
                 pc.e_void(115);
                 let mut taken = false;
                 host_try(|eb| {
@@ -353,9 +339,7 @@ pub(super) unsafe fn loc_point_rs(
                         eb,
                     )
                 })?;
-                let mut pf = F2rCall::new();
-                pf.i[0] = 3;
-                pf.p[0] = packed;
+                let mut pf = F2rCall::new().with_i([3]).with_ptrs([packed]);
                 pf.e_void(115);
                 found = taken && pf.b[0];
             }
@@ -364,17 +348,15 @@ pub(super) unsafe fn loc_point_rs(
                 for att in 0..2u32 {
                     found = false;
                     if att != 0 {
-                        let mut rc = F2rCall::new();
-                        rc.i[0] = 1;
-                        rc.p[0] = rel;
-                        rc.p[1] = pins;
-                        rc.b[0] = true;
-                        host_try(|eb| rc.e(115, eb))?;
+                        let mut rc = F2rCall::new()
+                            .with_i([1])
+                            .with_ptrs([rel, pins])
+                            .with_b([true]);
+                        rc.e_res(115)?;
                         v = rc.p[2].cast();
                     }
                     if !range.is_null() {
-                        let mut rc = F2rCall::new();
-                        rc.i[0] = 4;
+                        let mut rc = F2rCall::new().with_i([4]);
                         rc.e_void(115);
                         let mut end_i: c_int = 0;
                         let first_i = crate::f2::storage::part::prune::sift_f2_key_partitions(
@@ -509,7 +491,7 @@ pub(super) unsafe fn loc_point_rs(
                     post.i[1] = i64::from(att);
                     post.b[0] = found;
                     post.b[1] = published;
-                    host_try(|eb| post.e(115, eb))?;
+                    post.e_res(115)?;
                     found = post.b[0];
                     cv = (*v).manifest_version;
                     let mut ok = if published {

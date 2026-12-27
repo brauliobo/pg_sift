@@ -125,22 +125,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_try(
         )
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_r3_del_part_read_tids_try(
-    rel: *mut c_void,
-    part: *const c_void,
-    dir: *const CGranuleDesc,
-    g: u32,
-    out: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_read_tids`.
-    unsafe {
-        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-            rel, part, dir, g, out, err,
-        )
-    }
-}
+pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
 #[inline]
 pub(crate) unsafe fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
     (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
@@ -184,17 +169,14 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
     fold: bool,
     spec: *const c_void,
     out_resolved: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let res = unsafe {
-            super::bulk_orch::del_bulk_range_orch(
-                rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
-            )?
-        };
-        unsafe { *out_resolved = res };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let res = unsafe {
+        super::bulk_orch::del_bulk_range_orch(
+            rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec,
+        )?
+    };
+    unsafe { *out_resolved = res };
+    Ok(())
 }
 
 #[inline]
@@ -788,14 +770,12 @@ pub unsafe fn sift_r3_del_bulk_range(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut res = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_bulk_range_try(
-                    rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res, eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_del_bulk_range_try(
+                rel, part_id, key_lo, key_hi, recs_in, n_in, fold, spec, &mut res,
+            )
+        }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out_resolved = res };
         Ok(())
@@ -817,10 +797,8 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
     crate::ffi_guard!(err, {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
         let mut out = 0usize;
         for i in 0..n.max(0) as usize {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

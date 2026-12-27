@@ -148,37 +148,34 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let (sr, dr) = unsafe { (&*sec, &mut *dir) };
+    if !range_within(off, len, dr.hdr.raw_len) {
+        return Err(corrupt_err(format!(
+            "A read of {len} bytes at {off} is past the {} bytes of section 0x{:04x}.",
+            dr.hdr.raw_len, sr.tag
+        )));
+    }
+    let blk_sz = u64::from(dr.hdr.block_size);
+    let mut out = dst.cast::<u8>();
+    while len > 0 {
+        let blk = (off / blk_sz) as u32;
+        let in_blk = (off % blk_sz) as u32;
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let (sr, dr) = unsafe { (&*sec, &mut *dir) };
-        if !range_within(off, len, dr.hdr.raw_len) {
-            return Err(corrupt_err(format!(
-                "A read of {len} bytes at {off} is past the {} bytes of section 0x{:04x}.",
-                dr.hdr.raw_len, sr.tag
-            )));
+        let blk_raw = unsafe { (*dr.descs.add(blk as usize)).raw_len };
+        let take = len.min(u64::from(blk_raw - in_blk)) as usize;
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let data = unsafe { cache_get(rel, part, sr, dr, blk)? };
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        unsafe {
+            ptr::copy_nonoverlapping(data.add(in_blk as usize), out, take);
+            out = out.add(take);
         }
-        let blk_sz = u64::from(dr.hdr.block_size);
-        let mut out = dst.cast::<u8>();
-        while len > 0 {
-            let blk = (off / blk_sz) as u32;
-            let in_blk = (off % blk_sz) as u32;
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let blk_raw = unsafe { (*dr.descs.add(blk as usize)).raw_len };
-            let take = len.min(u64::from(blk_raw - in_blk)) as usize;
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let data = unsafe { cache_get(rel, part, sr, dr, blk)? };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe {
-                ptr::copy_nonoverlapping(data.add(in_blk as usize), out, take);
-                out = out.add(take);
-            }
-            off += take as u64;
-            len -= take as u64;
-        }
-        Ok(())
-    })
+        off += take as u64;
+        len -= take as u64;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -234,52 +231,49 @@ pub unsafe fn sift_rs_part_check_blocked_section(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let sr = unsafe { &*sec };
-        if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-            let mut h = Crc32cHasher::new();
-            let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
-            let mut off = 0u64;
-            while off < sr.len {
-                let n = u64::from(SIFT_SEC_BLOCK_SIZE).min(sr.len - off);
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { check_interrupts()? };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { read_sec_raw(rel, part, sr, off, n, buf.as_mut_ptr())? };
-                h.update(&buf[..n as usize]);
-                off += n;
-            }
-            if h.finalize() != sr.crc32c {
-                return Err(corrupt_err(format!(
-                    "Section 0x{:04x} of the part does not match its checksum.",
-                    sr.tag
-                )));
-            }
-        }
-        let mut dir: *mut CSecBlockDir = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let sr = unsafe { &*sec };
+    if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
+        let mut h = Crc32cHasher::new();
+        let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
+        let mut off = 0u64;
+        while off < sr.len {
+            let n = u64::from(SIFT_SEC_BLOCK_SIZE).min(sr.len - off);
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { sift_rs_part_blocked_dir_open(rel, part, sec, ptr::null_mut(), &mut dir, eb) }
-        })?;
+            unsafe { check_interrupts()? };
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { read_sec_raw(rel, part, sr, off, n, buf.as_mut_ptr())? };
+            h.update(&buf[..n as usize]);
+            off += n;
+        }
+        if h.finalize() != sr.crc32c {
+            return Err(corrupt_err(format!(
+                "Section 0x{:04x} of the part does not match its checksum.",
+                sr.tag
+            )));
+        }
+    }
+    let mut dir: *mut CSecBlockDir = ptr::null_mut();
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let dr = unsafe { &*dir };
-        let mut scratch = vec![0u8; dr.hdr.block_size as usize];
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            for b in 0..dr.hdr.nblocks {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { check_interrupts()? };
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { decode_one_block(rel, part, sr, dr, b, scratch.as_mut_ptr())? };
-            }
-            Ok(())
-        })();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { pg_free(dir.cast::<c_void>()) };
-        res
-    })
+        unsafe { sift_rs_part_blocked_dir_open(rel, part, sec, ptr::null_mut(), &mut dir, eb) }
+    })?;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let dr = unsafe { &*dir };
+    let mut scratch = vec![0u8; dr.hdr.block_size as usize];
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        for b in 0..dr.hdr.nblocks {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { check_interrupts()? };
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { decode_one_block(rel, part, sr, dr, b, scratch.as_mut_ptr())? };
+        }
+        Ok(())
+    })();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { pg_free(dir.cast::<c_void>()) };
+    res
 }
 
 /// # Safety

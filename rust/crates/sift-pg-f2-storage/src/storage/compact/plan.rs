@@ -200,19 +200,16 @@ impl PlanHooks for PgPlanHooks<'_> {
 
     fn ranges_overlap(&mut self, a: usize, b: usize, pruning: bool) -> Result<bool, SiftError> {
         let mut ov = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `ranges`, `c_parts[a]`, `c_parts[b]` are valid; catches PG errors via `SIFT_HOST_TRY`.
-            unsafe {
-                sift_rs_compact_ranges_overlap(
-                    self.ranges,
-                    (&self.c_parts[a] as *const SiftPartDesc).cast(),
-                    (&self.c_parts[b] as *const SiftPartDesc).cast(),
-                    pruning,
-                    &mut ov,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: `ranges`, `c_parts[a]`, `c_parts[b]` are valid; catches PG errors via `SIFT_HOST_TRY`.
+        unsafe {
+            sift_rs_compact_ranges_overlap(
+                self.ranges,
+                (&self.c_parts[a] as *const SiftPartDesc).cast(),
+                (&self.c_parts[b] as *const SiftPartDesc).cast(),
+                pruning,
+                &mut ov,
+            )
+        }?;
         Ok(ov)
     }
 

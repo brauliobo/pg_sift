@@ -284,50 +284,47 @@ pub unsafe fn sift_rs_fsm_queue_push(
     forest: *mut CFsmQueueForest,
     blk: u32,
     p: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let f = unsafe { &mut *forest };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut h = unsafe { read_hdr(p) };
-        let mut dir = SiftQueueDirectory {
-            min_safexid: 0,
-            children_min: 0,
-            children_count: 0,
-            rank: 0,
-            right: INVALID_BLOCK_NUMBER,
-            after: h.next_blk,
-            repair_tree: 0,
-            repair_path: 0,
-        };
-        let mut n = f.n as usize;
-        if n >= 2 && f.trees[n - 1].dir.rank == f.trees[n - 2].dir.rank {
-            let left = f.trees[n - 1];
-            let right = f.trees[n - 2];
-            join_children(&mut dir, &left, &right);
-            n -= 2;
-        }
-        if n >= f.trees.len() {
-            return Err(internal_err(
-                "skew binary queue fits the block address space",
-            ));
-        }
-        h.flags |= SIFT_FSM_PAGE_DIRECTORY;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
-            ptr::copy_nonoverlapping(
-                (&raw const dir).cast::<u8>(),
-                fsmq_mut_ptr(p, h.nentries).cast::<u8>(),
-                size_of::<SiftQueueDirectory>(),
-            );
-            sift_fsm_queue_summarize(p);
-            f.trees[n] = queue_tree(blk, p);
-        }
-        f.n = (n + 1) as c_int;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let f = unsafe { &mut *forest };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut h = unsafe { read_hdr(p) };
+    let mut dir = SiftQueueDirectory {
+        min_safexid: 0,
+        children_min: 0,
+        children_count: 0,
+        rank: 0,
+        right: INVALID_BLOCK_NUMBER,
+        after: h.next_blk,
+        repair_tree: 0,
+        repair_path: 0,
+    };
+    let mut n = f.n as usize;
+    if n >= 2 && f.trees[n - 1].dir.rank == f.trees[n - 2].dir.rank {
+        let left = f.trees[n - 1];
+        let right = f.trees[n - 2];
+        join_children(&mut dir, &left, &right);
+        n -= 2;
+    }
+    if n >= f.trees.len() {
+        return Err(internal_err(
+            "skew binary queue fits the block address space",
+        ));
+    }
+    h.flags |= SIFT_FSM_PAGE_DIRECTORY;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
+        ptr::copy_nonoverlapping(
+            (&raw const dir).cast::<u8>(),
+            fsmq_mut_ptr(p, h.nentries).cast::<u8>(),
+            size_of::<SiftQueueDirectory>(),
+        );
+        sift_fsm_queue_summarize(p);
+        f.trees[n] = queue_tree(blk, p);
+    }
+    f.n = (n + 1) as c_int;
+    Ok(())
 }
 
 unsafe fn repair_path(rel: *mut c_void, mut head: CFsmQueueTree) -> Result<(), SiftError> {
@@ -418,10 +415,7 @@ pub unsafe fn sift_rs_fsm_queue_load(
     rel: *mut c_void,
     head: u32,
     forest: *mut CFsmQueueForest,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { queue_load_inner(rel, head, &mut *forest) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { queue_load_inner(rel, head, &mut *forest) }
 }

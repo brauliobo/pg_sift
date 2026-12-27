@@ -625,10 +625,8 @@ pub(crate) fn chunk_put_unwrapped_impl(
     } else {
         let mut promoted = false;
         if !col_in_promo(col).is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `sift_rs_chunk_put_promo` is a pure Rust FFI function.
-                unsafe { sift_rs_chunk_put_promo(out, col, n, nn, rf, opt, &mut promoted, eb) }
-            })?;
+            // SAFETY: `sift_rs_chunk_put_promo` is a pure Rust FFI function.
+            unsafe { sift_rs_chunk_put_promo(out, col, n, nn, rf, opt, &mut promoted) }?;
         }
         if !promoted {
             chunk_put_str_impl(out, col, n, nn, rf, opt)?;
@@ -714,19 +712,16 @@ pub(crate) unsafe fn sift_r3_chunk_put_int(
     nn: c_int,
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        chunk_put_int_impl(
-            unsafe { &mut *s },
-            unsafe { &*col },
-            n,
-            nn,
-            unsafe { &mut *rf },
-            unsafe { &*opt },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    chunk_put_int_impl(
+        unsafe { &mut *s },
+        unsafe { &*col },
+        n,
+        nn,
+        unsafe { &mut *rf },
+        unsafe { &*opt },
+    )
 }
 
 /// # Safety

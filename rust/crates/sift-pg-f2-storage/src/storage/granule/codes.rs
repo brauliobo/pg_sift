@@ -72,31 +72,28 @@ pub(crate) unsafe fn sift_rs_chunk_open_dict_codes(
     codes: *mut *const c_char,
     codes_len: *mut u32,
     opened_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `opened_out` is writable.
-        unsafe { *opened_out = false };
-        crate::guard::host_try(|eb| {
-            // SAFETY: arena/host-safe `sift_chunk_open`.
-            unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c, eb) }
-        })?;
-        // SAFETY: `c` is initialized.
-        if unsafe { (*c).enc } != SIFT_CENC_DICT_CODE {
-            // SAFETY: closes opened chunk.
-            unsafe { sift_chunk_close(c) };
-            return Ok(());
-        }
-        let mut deb = SiftErrBuf::zeroed();
-        // SAFETY: arena/host-safe `sift_chunk_dict`.
-        let dst = unsafe { sift_f2d_gran_chunk_dict_try(c, d, codes, codes_len, &mut deb) };
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
-        // SAFETY: `opened_out` is writable.
-        unsafe { *opened_out = true };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `opened_out` is writable.
+    unsafe { *opened_out = false };
+    crate::guard::host_try(|eb| {
+        // SAFETY: arena/host-safe `sift_chunk_open`.
+        unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c, eb) }
+    })?;
+    // SAFETY: `c` is initialized.
+    if unsafe { (*c).enc } != SIFT_CENC_DICT_CODE {
+        // SAFETY: closes opened chunk.
+        unsafe { sift_chunk_close(c) };
+        return Ok(());
+    }
+    let mut deb = SiftErrBuf::zeroed();
+    // SAFETY: arena/host-safe `sift_chunk_dict`.
+    let dst = unsafe { sift_f2d_gran_chunk_dict_try(c, d, codes, codes_len, &mut deb) };
+    if dst != SiftStatus::Ok {
+        return Err(err_from_buf(dst, &deb));
+    }
+    // SAFETY: `opened_out` is writable.
+    unsafe { *opened_out = true };
+    Ok(())
 }
 
 /// # Safety
@@ -181,21 +178,18 @@ unsafe fn open_dict_codes_chunk(
     let mut blob: *const c_char = ptr::null();
     let mut blob_len = 0u32;
     let mut opened = false;
-    crate::guard::host_try(|eb| {
-        // SAFETY: opens dict-coded chunk.
-        unsafe {
-            sift_rs_chunk_open_dict_codes(
-                v,
-                col,
-                c.as_mut_ptr(),
-                dict,
-                &mut blob,
-                &mut blob_len,
-                &mut opened,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: opens dict-coded chunk.
+    unsafe {
+        sift_rs_chunk_open_dict_codes(
+            v,
+            col,
+            c.as_mut_ptr(),
+            dict,
+            &mut blob,
+            &mut blob_len,
+            &mut opened,
+        )
+    }?;
     if !opened {
         return Ok(None);
     }

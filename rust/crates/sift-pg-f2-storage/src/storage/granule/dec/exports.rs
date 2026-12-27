@@ -196,12 +196,9 @@ pub unsafe fn sift_r3_chunk_ints(
     k0: c_int,
     k1: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk and output buffer.
-        chunk_ints_impl(unsafe { &*c }, k0, k1, out)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk and output buffer.
+    chunk_ints_impl(unsafe { &*c }, k0, k1, out)
 }
 
 /// # Safety

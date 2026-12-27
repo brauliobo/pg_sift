@@ -91,19 +91,7 @@ pub unsafe fn sift_f2d_part_read_sec_kept_try(
     }
 }
 
-#[inline]
-pub unsafe fn sift_f2d_part_read_bytes_try(
-    rel: *mut c_void,
-    part: *const c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::part::base::read::sift_r3_part_read_bytes(rel, part, off, len, dst, err)
-    }
-}
+pub use crate::f2::storage::part::base::read::sift_r3_part_read_bytes as sift_f2d_part_read_bytes_try;
 
 #[inline]
 pub unsafe fn sift_f2d_part_open_desc_try(
@@ -233,19 +221,7 @@ pub unsafe fn sift_f2d_aux_skip_budget(aux: *const c_void) -> u64 {
     unsafe { crate::f2::storage::meta::aux_budget::sift_aux_skip_budget(aux.cast()) }
 }
 
-#[inline]
-pub unsafe fn sift_f2d_aux_skip_caps(
-    budget: u64,
-    off_max: u64,
-    auto_cap: *mut u64,
-    exp_cap: *mut u64,
-) {
-    unsafe {
-        crate::f2::storage::build::stream_aux::sift_r3_saux_skip_caps(
-            budget, off_max, auto_cap, exp_cap,
-        );
-    }
-}
+pub use crate::f2::storage::build::stream_aux::sift_r3_saux_skip_caps as sift_f2d_aux_skip_caps;
 
 #[inline]
 pub unsafe fn sift_f2d_aux_bloom_ok(aux: *const c_void, ndict: u64) -> bool {
@@ -269,26 +245,7 @@ pub unsafe fn sift_f2d_aux_trigram_ok(
     }
 }
 
-#[inline]
-pub unsafe fn sift_f2d_part_read_tids_try(
-    rel: *mut c_void,
-    part: *const c_void,
-    dir: *const CGranuleDesc,
-    g: u32,
-    out_ptr: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
-            rel,
-            part,
-            dir.cast(),
-            g,
-            out_ptr,
-            err,
-        )
-    }
-}
+pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_f2d_part_read_tids_try;
 
 #[inline]
 pub unsafe fn sift_f2d_part_granule_dir_try(
@@ -363,10 +320,7 @@ pub unsafe fn sift_f2d_point_dir_open_try(
     st
 }
 
-#[inline]
-pub unsafe fn sift_f2d_xid_fxid_at(next_fxid: u64, xid: u32) -> u64 {
-    unsafe { crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at(next_fxid, xid) }
-}
+pub use crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at as sift_f2d_xid_fxid_at;
 
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const c_void) {
@@ -746,10 +700,9 @@ pub unsafe fn sift_f2d_part_sec_len_try(
 pub unsafe fn sift_f2d_main_nblocks_try(
     rel: *mut c_void,
     out_n: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe { *out_n = crate::f2::storage::abi::base::sift_f2d_rel_nblocks(rel) };
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_strinfo_len(out: *const c_void) -> c_int {
@@ -769,10 +722,7 @@ pub unsafe fn sift_f2d_strinfo_append_try(
 ) -> SiftStatus {
     unsafe { crate::c_host::sift_host_stringinfo_append(out, data, len.max(0) as usize, err) }
 }
-#[inline]
-pub unsafe fn sift_f2d_str_cmp(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> c_int {
-    unsafe { crate::f2::storage::common::sift_f2_str_cmp(a, alen, b, blen) }
-}
+pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 #[inline]
 pub unsafe fn sift_f2d_key_plan_overlaps(
     plan: *const c_void,

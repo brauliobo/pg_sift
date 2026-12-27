@@ -392,17 +392,7 @@ pub(super) fn set_cell(
             *(*rb.slen.add(c)).add(idx) = 0;
         } else {
             let mut dst: *const c_char = ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
-            let st = sift_r3_rb_str_arena_copy(
-                rb.strs.as_mut_ptr().cast(),
-                cell.s,
-                cell.slen,
-                &mut dst,
-                &mut eb,
-            );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            sift_r3_rb_str_arena_copy(rb.strs.as_mut_ptr().cast(), cell.s, cell.slen, &mut dst)?;
             *(*rb.s.add(c)).add(idx) = dst;
             *(*rb.slen.add(c)).add(idx) = cell.slen;
             rb.mem_bytes += cell.slen as u64 + 1;

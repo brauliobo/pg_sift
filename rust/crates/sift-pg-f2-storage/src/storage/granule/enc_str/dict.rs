@@ -363,15 +363,12 @@ pub(crate) unsafe fn sift_r3_dict_enc_adopt(
     n: c_int,
     ad: *const CGranulePartDict,
     out: *mut *mut CR3DictEnc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let d = dict_enc_adopt_impl(unsafe { &*col }, n, ad)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let d = dict_enc_adopt_impl(unsafe { &*col }, n, ad)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /// # Safety

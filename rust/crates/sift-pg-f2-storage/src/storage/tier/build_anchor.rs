@@ -340,12 +340,8 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void, err: *mut SiftErrBuf) 
         }
         let mut nrefs: c_int = 0;
         let mut refs: *const u8 = ptr::null();
-        let mut reb = SiftErrBuf::zeroed();
         // SAFETY: reads tier refs under SIFT_HOST_TRY.
-        let rst = unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs, &mut reb) };
-        if rst != SiftStatus::Ok {
-            return Err(err_from_buf(rst, &reb));
-        }
+        unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs) }?;
         let mut msg: [c_char; 256] = [0; 256];
         for i in 0..(nents.max(0) as usize) {
             // SAFETY: `i < nents`.
@@ -378,9 +374,8 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void, err: *mut SiftErrBuf) 
                     )));
                 }
                 let mut tst: c_int = 0;
-                let mut ceb = SiftErrBuf::zeroed();
                 // SAFETY: verifies remote object under SIFT_HOST_TRY.
-                let cst = unsafe {
+                unsafe {
                     sift_f2d_tier_check_one_try(
                         rel,
                         pgen,
@@ -388,12 +383,8 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void, err: *mut SiftErrBuf) 
                         &mut tst,
                         msg.as_mut_ptr(),
                         msg.len(),
-                        &mut ceb,
                     )
-                };
-                if cst != SiftStatus::Ok {
-                    return Err(err_from_buf(cst, &ceb));
-                }
+                }?;
                 if tier_is_damage(tst) {
                     // SAFETY: `msg` is NUL-terminated.
                     let m = unsafe { core::ffi::CStr::from_ptr(msg.as_ptr()) }
@@ -454,13 +445,8 @@ pub unsafe fn sift_rs_tier_host_open(
     ffi_guard!(err, {
         // SAFETY: `d` points to a valid `SiftPartDesc`.
         let pgen = unsafe { (*d.cast::<CSiftPartDesc>()).part_gen };
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: opens remote tiered part under SIFT_HOST_TRY.
-        let st =
-            unsafe { sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote) }?;
         Ok(())
     })
 }
@@ -488,12 +474,8 @@ pub unsafe fn sift_rs_tier_host_prime(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: primes batch of remote parts under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_tier_host_prime_try(rel, parts, n, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
         Ok(())
     })
 }
@@ -524,12 +506,8 @@ pub unsafe fn sift_rs_tier_host_pf_open(
             unsafe { *pf_out = ptr::null_mut() };
             return Ok(());
         }
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: opens tier prefetcher under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_tier_host_pf_open_try(rel, remote, pf_out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2d_tier_host_pf_open_try(rel, remote, pf_out) }?;
         Ok(())
     })
 }
@@ -579,22 +557,13 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
     ranges: *const c_void,
     n: c_int,
     dst_base: *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if n <= 0 {
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads remote ranges under SIFT_HOST_TRY.
-        let st = unsafe {
-            sift_f2d_tier_host_read_ranges_try(rel, remote, ranges, n, dst_base, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if n <= 0 {
+        return Ok(());
+    }
+    // SAFETY: reads remote ranges under SIFT_HOST_TRY.
+    unsafe { sift_f2d_tier_host_read_ranges_try(rel, remote, ranges, n, dst_base) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -694,9 +663,8 @@ pub unsafe fn sift_rs_tier_release_extents(
             {
                 continue;
             }
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: collects extents for one part under SIFT_HOST_TRY.
-            let st = unsafe {
+            unsafe {
                 sift_f2d_tier_release_one_try(
                     rel,
                     part_id as u32,
@@ -705,12 +673,8 @@ pub unsafe fn sift_rs_tier_release_extents(
                     &mut checked,
                     &mut v,
                     &mut n,
-                    &mut eb,
                 )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            }?;
         }
         // SAFETY: writes outputs.
         unsafe {

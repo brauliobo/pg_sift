@@ -328,14 +328,8 @@ pub unsafe fn sift_r3_l0_dir_pages(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(visit), None, ctx, &mut eb)
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(visit), None, ctx) }?;
         Ok(())
     })
 }
@@ -351,14 +345,8 @@ pub unsafe fn sift_r3_l0_slab_units(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, None, Some(visit), ctx, &mut eb)
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, None, Some(visit), ctx) }?;
         Ok(())
     })
 }
@@ -370,20 +358,10 @@ unsafe fn scan_dir_with_cb<T: Default>(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const c_char),
 ) -> Result<T, SiftError> {
     let mut acc = T::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: scans directory with `cb` into `acc` under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_l0_hot_scan_dir_try(
-                rel,
-                part_id,
-                anchor,
-                Some(cb),
-                None,
-                (&raw mut acc).cast(),
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: scans directory with `cb` into `acc` under `SIFT_HOST_TRY`.
+    unsafe {
+        sift_r3_l0_hot_scan_dir_try(rel, part_id, anchor, Some(cb), None, (&raw mut acc).cast())
+    }?;
     Ok(acc)
 }
 
@@ -447,9 +425,8 @@ pub unsafe fn sift_r3_l0_settle(
         let mut other_kind = false;
         let mut l0_head = INVALID_BLOCK_NUMBER;
         let mut tv = [0u64; 36];
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
+        unsafe {
             sift_r3_l0_hot_peek_head_try(
                 rel,
                 e,
@@ -459,12 +436,8 @@ pub unsafe fn sift_r3_l0_settle(
                 &mut other_kind,
                 &mut l0_head,
                 tv.as_mut_ptr().cast(),
-                &mut eb,
             )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        }?;
         if other_kind
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             || (!is_dir && !unsafe { sift_r3_l0_hot_partition_is_hot(rel, part_id, busy) })
@@ -486,7 +459,7 @@ pub unsafe fn sift_r3_l0_settle(
             return Ok(());
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
+        let result = crate::guard::host_try(|eb| unsafe {
             sift_r3_l0_hot_settle_body_try(
                 rel,
                 t,
@@ -498,14 +471,14 @@ pub unsafe fn sift_r3_l0_settle(
                 is_dir,
                 l0_head,
                 tv.as_ptr().cast(),
-                &mut eb,
+                eb,
             )
-        };
+        });
         unhold(shm);
-        if rc != SiftStatus::Ok {
+        if let Err(error) = result {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_l0_fsm_note_orphans(rel) };
-            return Err(err_from_buf(rc, &eb));
+            return Err(error);
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = SIFT_L0_HOT };
@@ -721,12 +694,8 @@ pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
                 msg: format!("sift: no entry of the hot partitions for partition {part_id}"),
             });
         }
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0_hot_test_fatal_try(part_id, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0_hot_test_fatal_try(part_id) }?;
         Ok(())
     })
 }

@@ -26,10 +26,8 @@ use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::guard::{host_try, run_ffi};
 
 unsafe fn slab_env(store: *const c_void) -> Result<(*const c_void, *mut c_void, bool), SiftError> {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = store.cast_mut();
-    host_try(|eb| unsafe { c.e(80, eb) })?;
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([store.cast_mut()]);
+    unsafe { c.e_res(80) }?;
     Ok((c.p[1], c.p[2], c.b[0]))
 }
 
@@ -53,7 +51,7 @@ unsafe fn copy_rowbuf_filtered(
             c.p[2] = (*rb).cmin.cast();
             c.p[3] = k.as_mut_ptr().cast();
             c.i[1] = i64::from(nr);
-            if let Err(e) = host_try(|eb| c.e(80, eb)) {
+            if let Err(e) = c.e_res(80) {
                 sift_rowbuf_free(copy);
                 return Err(e);
             }
@@ -195,14 +193,11 @@ pub(super) unsafe fn slab_build_part_rs(
                         eb,
                     )
                 })?;
-                let mut c = F2rCall::new();
-                c.i[0] = 2;
-                c.p[0] = rel;
-                c.p[1] = spec.cast_mut();
-                c.p[2] = use_rb.cast();
-                c.p[3] = d_out.cast();
-                c.u[0] = part_id;
-                host_try(|eb| c.e(80, eb))?;
+                let mut c = F2rCall::new()
+                    .with_i([2])
+                    .with_ptrs([rel, spec.cast_mut(), use_rb.cast(), d_out.cast()])
+                    .with_u([part_id]);
+                c.e_res(80)?;
                 part = c.p[4].cast();
             }
             if !part_out.is_null() {
@@ -265,9 +260,7 @@ pub(super) unsafe fn slab_locate_rs(
                 }
                 if r < nr {
                     let mut gb = ptr::null_mut();
-                    host_try(|eb| {
-                        sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb, eb)
-                    })?;
+                    sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb)?;
                     let loc = &mut *loc_out.cast::<CSiftF2Loc>();
                     *loc = core::mem::zeroed();
                     loc.entry = *e;
@@ -298,13 +291,10 @@ pub(super) unsafe fn slab_hydrated_rs(
             if flush_stage && sift_stage_has_pending(rel) {
                 host_try(|eb| sift_r3_stage_flush(rel, eb))?;
             }
-            let mut c = F2rCall::new();
-            c.i[0] = 3;
-            c.p[0] = rel;
-            c.p[1] = mcxt;
-            c.p[2] = match_fn.cast_mut();
-            c.p[3] = arg;
-            host_try(|eb| c.e(80, eb))?;
+            let mut c = F2rCall::new()
+                .with_i([3])
+                .with_ptrs([rel, mcxt, match_fn.cast_mut(), arg]);
+            c.e_res(80)?;
             *snap_out = c.p[4].cast();
             Ok(())
         })

@@ -390,12 +390,8 @@ pub unsafe extern "C" fn sift_r3_stage_get(
             drop_stage(st)?;
         }
         let mut nst = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_stg_alloc_new_try(rel, spec, &mut nst, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_stg_alloc_new_try(rel, spec, &mut nst) }?;
         STAGES.with(|c| c.borrow_mut().push(nst));
         STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

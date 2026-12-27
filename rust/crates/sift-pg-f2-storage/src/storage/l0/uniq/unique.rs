@@ -244,14 +244,8 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
                     == core::slice::from_raw_parts(u.prev_ptr, u.prev_len)
             }
         {
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_uniq_order_violation_try(u.heap, u.index, u.f, u.cur_ptr, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_uniq_order_violation_try(u.heap, u.index, u.f, u.cur_ptr) }?;
         }
         core::mem::swap(&mut u.prev_ptr, &mut u.cur_ptr);
         core::mem::swap(&mut u.prev_len, &mut u.cur_len);
@@ -525,12 +519,8 @@ pub unsafe fn sift_r3_f2_unique_build_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_build_end_try(u, partial, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_uniq_build_end_try(u, partial) }?;
         Ok(())
     })
 }

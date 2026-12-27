@@ -200,12 +200,9 @@ pub unsafe fn sift_f2d_parts_joinable_try(
     n: c_int,
     freeze: bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::f2::storage::granule::part::join::sift_r3_parts_joinable(
-            rel, src, n, freeze, ok_out, err,
-        )
+        crate::f2::storage::granule::part::join::sift_r3_parts_joinable(rel, src, n, freeze, ok_out)
     }
 }
 

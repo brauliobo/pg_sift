@@ -405,21 +405,18 @@ pub unsafe fn sift_rs_f2_pull_prune_pred_all(
             pr_ref.op == (SIFT_COLOP_KEY_EXISTS as i32),
         );
         let mut verdict: c_int = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: evaluates zone verdict under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_zone_verdict_try(
-                    cols.add(pr_ref.col as usize).cast::<c_void>(),
-                    p,
-                    zk.add(g as usize),
-                    nrows,
-                    exc,
-                    pset,
-                    &mut verdict,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: evaluates zone verdict under SIFT_HOST_TRY.
+        unsafe {
+            sift_f2d_zone_verdict_try(
+                cols.add(pr_ref.col as usize).cast::<c_void>(),
+                p,
+                zk.add(g as usize),
+                nrows,
+                exc,
+                pset,
+                &mut verdict,
+            )
+        }?;
         // SAFETY: `all_out` is writable.
         unsafe { *all_out = verdict == Z_ALL };
         Ok(())

@@ -518,13 +518,7 @@ pub(crate) unsafe fn tier_backend_try_impl(
             getenv_fn: None,
         };
         let mut be = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe {
-            crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { crate::f2::storage::tier::io::sift_rs_tier_open(&open, err, &mut be) }?;
         or.backend = be;
     }
     Ok(or.backend)

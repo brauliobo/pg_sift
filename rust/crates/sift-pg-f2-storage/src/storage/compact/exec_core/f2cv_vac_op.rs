@@ -35,16 +35,7 @@ unsafe extern "C" {
 use crate::pg::externs::GetCurrentTransactionId;
 pub use crate::pg::externs::list_free;
 
-#[inline]
-pub(crate) unsafe fn sift_manifest_read_range(
-    rel: *mut c_void,
-    lo: *const u8,
-    hi: *const u8,
-) -> CSiftManifestRead {
-    unsafe {
-        crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_range(rel, lo, hi)
-    }
-}
+pub(crate) use crate::f2::storage::compact::exec_core::drop_api::sift_manifest_read_range;
 
 #[cfg(feature = "testing")]
 #[inline]

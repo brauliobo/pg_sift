@@ -166,8 +166,7 @@ unsafe fn q_zone(q: *const u8) -> *const CSiftGpuZoneCmp {
 }
 
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
+    let mut r = SiftF2StorReq::default().with_i32s([8]);
     r.p[1] = si;
     let mut eb = SiftErrBuf::zeroed();
     if unsafe { st_op(2, &mut r, &mut eb) } != SiftStatus::Ok {
@@ -273,10 +272,9 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         let s0 = unsafe { stor_store_info(store.cast(), 0) };
         let kp = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<R3KeyPrune>())? }
             .cast::<R3KeyPrune>();
-        let mut fr = SiftF2StorReq::default();
-        fr.i32s[0] = 7;
-        fr.p[0] = store.cast();
-        fr.p[1] = unsafe { ptr::addr_of_mut!((*kp).f).cast() };
+        let mut fr = SiftF2StorReq::default()
+            .with_i32s([7])
+            .with_ptrs([store.cast(), unsafe { ptr::addr_of_mut!((*kp).f).cast() }]);
         unsafe { st_op_res(6, &mut fr)? };
         let nz = unsafe { q_nzone(q) } as usize;
         let nin = unsafe { q_nin(q) } as usize;
@@ -371,16 +369,15 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
         let s0 = unsafe { stor_store_info(store.cast(), 0) };
         if s0.i32s[7] != 0 {
             let mut meta = [0u8; 384];
-            let mut mr = SiftF2StorReq::default();
-            mr.i32s[0] = 6;
-            mr.p[0] = rel;
-            mr.p[1] = meta.as_mut_ptr().cast();
+            let mut mr = SiftF2StorReq::default()
+                .with_i32s([6])
+                .with_ptrs([rel, meta.as_mut_ptr().cast()]);
             unsafe { st_op_res(6, &mut mr)? };
-            let mut vr = SiftF2StorReq::default();
-            vr.i32s[0] = 5;
-            vr.p[0] = rel;
-            vr.p[1] = store.cast();
-            vr.p[2] = meta.as_mut_ptr().cast();
+            let mut vr = SiftF2StorReq::default().with_i32s([5]).with_ptrs([
+                rel,
+                store.cast(),
+                meta.as_mut_ptr().cast(),
+            ]);
             unsafe { st_op_res(3, &mut vr)? };
             unsafe { *vet_out = vr.u64s[0] != 0 };
         }
@@ -404,11 +401,10 @@ unsafe fn heap_vm_clean(vm: &mut R3HeapVm, first: u32, last: u32) -> Result<bool
                 ));
             }
         }
-        let mut vr = SiftF2StorReq::default();
-        vr.i32s[0] = 2;
-        vr.i32s[1] = vm.vmbuf;
-        vr.u32s[0] = b;
-        vr.p[0] = vm.heap;
+        let mut vr = SiftF2StorReq::default()
+            .with_i32s([2, vm.vmbuf])
+            .with_u32s([b])
+            .with_ptrs([vm.heap]);
         unsafe { st_op_res(6, &mut vr)? };
         vm.vmbuf = vr.i32s[1];
         if (vr.u32s[1] & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 || vr.p[1].is_null() {
@@ -469,26 +465,20 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         let w = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<R3PlanWalk>())? }
             .cast::<R3PlanWalk>();
         let store = store_open_impl(rel)?;
-        let mut pr = SiftF2StorReq::default();
-        pr.i32s[0] = 8;
-        pr.i32s[1] = 0;
-        pr.p[0] = rel;
-        pr.p[1] = mcxt.cast();
+        let mut pr = SiftF2StorReq::default()
+            .with_i32s([8, 0])
+            .with_ptrs([rel, mcxt.cast()]);
         unsafe { st_op_res(6, &mut pr)? };
         let mut view = pr.p[2];
         if plan_tails(view).is_null() {
-            let mut hr = SiftF2StorReq::default();
-            hr.i32s[0] = 8;
-            hr.i32s[1] = 1;
-            hr.p[0] = rel;
-            hr.p[1] = plan_cx.cast();
+            let mut hr = SiftF2StorReq::default()
+                .with_i32s([8, 1])
+                .with_ptrs([rel, plan_cx.cast()]);
             unsafe { st_op_res(6, &mut hr)? };
             view = hr.p[2];
         }
         let ver = plan_manifest_ver(view);
-        let mut si = SiftF2StorReq::default();
-        si.i32s[0] = 4;
-        si.p[0] = snap;
+        let mut si = SiftF2StorReq::default().with_i32s([4]).with_ptrs([snap]);
         unsafe { st_fast(1, &mut si) };
         unsafe {
             (*w).q = q;
@@ -502,12 +492,10 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
                 (*w).vm.heap = q_heap(q);
                 (*w).vm.mvcc = si.i32s[2] != 0;
             }
-            let mut vr = SiftF2StorReq::default();
-            vr.i32s[0] = 5;
-            vr.i32s[1] = 0;
-            vr.p[0] = rel;
-            vr.p[1] = unsafe { (*w).vm.guard.as_mut_ptr().cast() };
-            vr.u64s[0] = ver;
+            let mut vr = SiftF2StorReq::default()
+                .with_i32s([5, 0])
+                .with_ptrs([rel, unsafe { (*w).vm.guard.as_mut_ptr().cast() }])
+                .with_u64s([ver]);
             unsafe { st_op_res(6, &mut vr)? };
         }
         let mut bloom = 0u64;
@@ -518,10 +506,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
                     q_leaf(q, c),
                 )
             };
-            let mut br = SiftF2StorReq::default();
-            br.i32s[0] = 8;
-            br.i32s[1] = 10;
-            br.i32s[2] = i32::from(att);
+            let mut br = SiftF2StorReq::default().with_i32s([8, 10, i32::from(att)]);
             unsafe { st_fast(2, &mut br) };
             bloom |= br.u64s[0];
         }
@@ -557,13 +542,11 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
     let tv = unsafe { plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW) };
     let part_id = unsafe { *e.cast::<u64>() };
     let pd_head = u32::from_ne_bytes(unsafe { *(tv.add(48).cast::<[u8; 4]>()) });
-    let mut pr = SiftF2StorReq::default();
-    pr.i32s[0] = 3;
-    pr.i32s[1] = i32::from(!unsafe { q_heap(w.q) }.is_null());
-    pr.p[0] = unsafe { q_rel(w.q) };
-    pr.p[1] = unsafe { q_snap(w.q) };
-    pr.u64s[0] = part_id;
-    pr.u32s[0] = pd_head;
+    let mut pr = SiftF2StorReq::default()
+        .with_i32s([3, i32::from(!unsafe { q_heap(w.q) }.is_null())])
+        .with_ptrs([unsafe { q_rel(w.q) }, unsafe { q_snap(w.q) }])
+        .with_u64s([part_id])
+        .with_u32s([pd_head]);
     let st = unsafe { st_op(6, &mut pr, err) };
     if st == SiftStatus::Ok {
         w.cur_pdel = pr.p[2];
@@ -650,20 +633,17 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let tid_max = unsafe { *d.cast::<u8>().add(184).cast::<u64>() };
             let mut clean = false;
             if w.vm.mvcc && tid_max != 0 {
-                let mut pr = SiftF2StorReq::default();
-                pr.i32s[0] = 5;
-                pr.i32s[1] = 1;
-                pr.p[0] = rel;
-                pr.p[1] = w.vm.guard.as_mut_ptr().cast();
-                pr.p[2] = e.cast_mut().cast();
-                pr.p[3] = d.cast_mut().cast();
+                let mut pr = SiftF2StorReq::default().with_i32s([5, 1]).with_ptrs([
+                    rel,
+                    w.vm.guard.as_mut_ptr().cast(),
+                    e.cast_mut().cast(),
+                    d.cast_mut().cast(),
+                ]);
                 unsafe { st_op_res(6, &mut pr)? };
                 if unsafe {
                     heap_vm_clean(&mut w.vm, (tid_min >> 16) as u32, (tid_max >> 16) as u32)?
                 } {
-                    let mut cr = SiftF2StorReq::default();
-                    cr.i32s[0] = 5;
-                    cr.i32s[1] = 2;
+                    let mut cr = SiftF2StorReq::default().with_i32s([5, 2]);
                     cr.p[1] = w.vm.guard.as_mut_ptr().cast();
                     unsafe { st_op_res(6, &mut cr)? };
                     clean = cr.i32s[2] != 0;
@@ -683,23 +663,18 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
         if has_cd {
             let mut bloom = w.att_bloom;
             if (!w.cur_pdel.is_null() || w.has_vm) && !unsafe { q_heap(q) }.is_null() {
-                let mut br = SiftF2StorReq::default();
-                br.i32s[0] = 8;
-                br.i32s[1] = 10;
-                br.i32s[2] = i32::from(SIFT_CD_ATT_TID_REMAP);
+                let mut br =
+                    SiftF2StorReq::default().with_i32s([8, 10, i32::from(SIFT_CD_ATT_TID_REMAP)]);
                 unsafe { st_fast(2, &mut br) };
                 bloom |= br.u64s[0];
             }
-            let mut cr = SiftF2StorReq::default();
-            cr.i32s[0] = 4;
-            cr.p[0] = rel;
-            cr.p[1] = e.cast_mut().cast();
-            cr.p[2] = tv.cast_mut().cast();
-            cr.p[3] = unsafe { q_snap(q) };
-            cr.u64s[0] = unsafe { pp.part_gen() };
-            cr.u64s[1] = plan_manifest_ver(w.view);
-            cr.u64s[2] = bloom;
-            cr.u32s[0] = ng;
+            let mut cr = SiftF2StorReq::default()
+                .with_i32s([4])
+                .with_ptrs([rel, e.cast_mut().cast(), tv.cast_mut().cast(), unsafe {
+                    q_snap(q)
+                }])
+                .with_u64s([unsafe { pp.part_gen() }, plan_manifest_ver(w.view), bloom])
+                .with_u32s([ng]);
             unsafe { st_op_res(6, &mut cr)? };
             if cr.i32s[1] != 0 {
                 unsafe {
@@ -873,10 +848,7 @@ pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
         w.cur_pdel = ptr::null_mut();
     }
     if w.vm.vmbuf != INVALID_BUFFER {
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 8;
-        r.i32s[1] = 6;
-        r.i32s[2] = w.vm.vmbuf;
+        let mut r = SiftF2StorReq::default().with_i32s([8, 6, w.vm.vmbuf]);
         unsafe { st_fast(2, &mut r) };
         w.vm.vmbuf = INVALID_BUFFER;
     }

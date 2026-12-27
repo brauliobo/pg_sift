@@ -311,14 +311,8 @@ fn part_read_section_bytes_impl(
             }
         }
         let dir = blocked_dir(rel, part, sec)?;
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st = unsafe {
-            sift_r3_part_blocked_read_slice_try(rel, part, sec, dir, off, len, dst, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_r3_part_blocked_read_slice_try(rel, part, sec, dir, off, len, dst) }?;
         return Ok(());
     }
     let entry = if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
@@ -527,14 +521,8 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                 let r = unsafe { *ranges.add(i) };
                 check_range(part, r.off, r.len as u64)?;
             }
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let st = unsafe {
-                sift_r3_part_tier_read_ranges_try(rel, remote, ranges, n, dst_base, &mut eb)
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_r3_part_tier_read_ranges_try(rel, remote, ranges, n, dst_base) }?;
             return Ok(());
         }
         if is_inline(part) {

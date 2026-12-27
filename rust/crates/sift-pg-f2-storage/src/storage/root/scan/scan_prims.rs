@@ -234,8 +234,7 @@ pub(super) unsafe fn sift_f2s3_loc_rel_meta(
     relhash: *mut u32,
     is_index: *mut bool,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     unsafe {
         c.e_void(101);
         *relid = c.u[0] as u32;
@@ -263,8 +262,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
 }
 
 pub(super) unsafe fn sift_f2s3_loc_pin_uncache_if_over(pin: *mut CSiftF2PartPin) {
-    let mut c = F2rCall::new();
-    c.p[0] = pin.cast();
+    let mut c = F2rCall::new().with_ptrs([pin.cast()]);
     unsafe { c.e_void(103) };
 }
 
@@ -323,9 +321,8 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut fc = F2rCall::new();
-            fc.p[0] = rel;
-            crate::guard::host_try(|eb| fc.e(105, eb))?;
+            let mut fc = F2rCall::new().with_ptrs([rel]);
+            fc.e_res(105)?;
             let f = fc.p[1];
             if f.is_null() {
                 return Ok(());
@@ -500,14 +497,12 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                     return Ok(());
                 }
             }
-            let mut lc = F2rCall::new();
-            lc.i[0] = 0;
-            lc.p[0] = rel;
-            lc.p[1] = store;
-            lc.p[2] = pin.cast();
+            let mut lc = F2rCall::new()
+                .with_i([0])
+                .with_ptrs([rel, store, pin.cast()]);
             lc.p[5] = load_fn.cast_mut();
             lc.u[0] = u64::from(g);
-            crate::guard::host_try(|eb| lc.e(111, eb))?;
+            lc.e_res(111)?;
             let gb = lc.p[6];
             struct GbufDrop(*mut c_void);
             impl Drop for GbufDrop {
@@ -521,14 +516,14 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
             if cb_fn == (super::loc_host::loc_cb_sentinel as *const c_void) {
                 *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
             } else {
-                let mut cc = F2rCall::new();
-                cc.i[0] = 1;
-                cc.p[0] = gb;
-                cc.p[1] = entry.cast_mut().cast();
-                cc.p[2] = tail.cast_mut();
-                cc.p[3] = arg;
-                cc.p[4] = cb_fn.cast_mut();
-                crate::guard::host_try(|eb| cc.e(111, eb))?;
+                let mut cc = F2rCall::new().with_i([1]).with_ptrs([
+                    gb,
+                    entry.cast_mut().cast(),
+                    tail.cast_mut(),
+                    arg,
+                    cb_fn.cast_mut(),
+                ]);
+                cc.e_res(111)?;
                 *stop_out = cc.b[0];
             }
             Ok(())

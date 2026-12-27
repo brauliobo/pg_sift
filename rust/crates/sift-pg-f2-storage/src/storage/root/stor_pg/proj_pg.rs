@@ -12,7 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{sift_host_free, sift_host_limit_get};
-use crate::f2::storage::build::du_pg::{res_to_status, unit_to_status};
+use crate::f2::storage::build::du_pg::res_to_status;
 use crate::f2::storage::build::proj::am::{
     sift_rs_proj_merge_lineage_ok, sift_rs_proj_merge_part, sift_rs_proj_part_reusable,
     sift_rs_proj_write_part,
@@ -62,11 +62,9 @@ pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) ->
     let mut res: c_int = 0;
     let _ = unsafe { sift_rs_proj_oid_orderable(typid, &mut res, ptr::null_mut()) };
     if res < 0 {
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 6;
-        r.i32s[1] = 0;
-        r.u32s[0] = typid;
-        r.u32s[1] = collid;
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([6, 0])
+            .with_u32s([typid, collid]);
         let mut eb = SiftErrBuf::zeroed();
         return unsafe { st_op(7, &mut r, &mut eb) } == SiftStatus::Ok && r.i32s[2] != 0;
     }
@@ -90,17 +88,15 @@ unsafe fn derived_proj_spec_inner(
     spec.nkeys = nkeys;
     spec.all_columns = ri.i32s[7] != 0;
 
-    let mut expr_r = SiftF2StorReq::default();
-    expr_r.i32s[0] = 6;
-    expr_r.i32s[1] = 1;
-    expr_r.p[0] = index;
+    let mut expr_r = SiftF2StorReq::default()
+        .with_i32s([6, 1])
+        .with_ptrs([index]);
     unsafe { st_op_res(7, &mut expr_r)? };
     let has_exprs = expr_r.i32s[2] != 0;
 
-    let mut pred_r = SiftF2StorReq::default();
-    pred_r.i32s[0] = 6;
-    pred_r.i32s[1] = 2;
-    pred_r.p[0] = index;
+    let mut pred_r = SiftF2StorReq::default()
+        .with_i32s([6, 2])
+        .with_ptrs([index]);
     unsafe { st_op_res(7, &mut pred_r)? };
     let pred_ok = pred_r.i32s[2] != 0;
 
@@ -182,11 +178,9 @@ unsafe fn derived_proj_spec_inner(
     if reason.is_none() && !base.required.is_null() {
         let mut bit: i32 = -1;
         loop {
-            let mut br = SiftF2StorReq::default();
-            br.i32s[0] = 5;
-            br.i32s[1] = 6;
-            br.i32s[2] = bit;
-            br.p[0] = base.required;
+            let mut br = SiftF2StorReq::default()
+                .with_i32s([5, 6, bit])
+                .with_ptrs([base.required]);
             unsafe { st_fast(1, &mut br) };
             bit = br.i32s[1];
             if bit < 0 {
@@ -405,12 +399,9 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
 pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(index: *mut c_void, spec_si: *mut c_void) {
     let inc = unsafe { stor_rel_info(index, ptr::null_mut()).i32s[7] };
     let s = format!(" {inc}");
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = s.len() as i32;
-    r.i32s[2] = 1;
-    r.p[0] = s.as_ptr().cast_mut().cast();
-    r.p[1] = spec_si;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([8, s.len() as i32, 1])
+        .with_ptrs([s.as_ptr().cast_mut().cast(), spec_si]);
     let _ = unsafe { st_op_res(2, &mut r) };
 }
 
@@ -475,62 +466,48 @@ pub unsafe fn sift_proj_host_fill_col(
 pub unsafe fn sift_r3_pa_spool_new_try(
     budget: u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 14;
-    r.i32s[1] = 0;
-    r.u64s[0] = budget;
-    let st = unsafe { st_op(4, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.p[0] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([14, 0])
+        .with_u64s([budget]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }?;
+
+    unsafe { *out = r.p[0] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_r3_pa_spool_write_try(
     sp: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 14;
-    r.i32s[1] = 1;
-    r.p[0] = sp;
-    r.p[1] = data.cast_mut();
-    r.u64s[0] = len as u64;
-    unsafe { st_op(4, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([14, 1])
+        .with_ptrs([sp, data.cast_mut()])
+        .with_u64s([len as u64]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_r3_pa_spool_read_try(
     sp: *mut c_void,
     dst: *mut c_void,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 14;
-    r.i32s[1] = 2;
-    r.p[0] = sp;
-    r.p[1] = dst;
-    r.u64s[0] = len as u64;
-    unsafe { st_op(4, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([14, 2])
+        .with_ptrs([sp, dst])
+        .with_u64s([len as u64]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
-pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 14;
-    r.i32s[1] = 3;
-    r.p[0] = sp;
-    unsafe { st_op(4, &mut r, err) }
+pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut c_void) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default().with_i32s([14, 3]).with_ptrs([sp]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(4, &mut r) }
 }
 
 pub unsafe fn sift_r3_pa_spool_close(sp: *mut c_void) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = 7;
-    r.p[0] = sp;
+    let mut r = SiftF2StorReq::default().with_i32s([8, 7]).with_ptrs([sp]);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -545,8 +522,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
     recs_out: *mut *mut c_void,
     ncarried_out: *mut c_int,
     nrows_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let src = unsafe { &*src_ptr.cast::<SiftDerivedSourcePart>() };
     unsafe {
         *ok_out = false;
@@ -556,7 +532,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         *nrows_out = src.part.nrows;
     }
     if prev_ptr.is_null() {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let prev = unsafe { &*prev_ptr.cast::<SiftDerivedLedger>() };
     if prev.n == 0
@@ -565,9 +541,9 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         || src.part.ndead != 0
         || src.part.col_delta_nblocks != 0
     {
-        return SiftStatus::Ok;
+        return Ok(());
     }
-    let res = (|| -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let base = unsafe { &*base_ptr.cast::<CDerivedBase>() };
         let mut part: *mut c_void = ptr::null_mut();
         host_try(|eb| unsafe {
@@ -674,8 +650,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
             }
         }
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 pub unsafe fn sift_r3_pa_merge_emit_try(
@@ -685,8 +660,7 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
     order: *const c_int,
     ncarried: c_int,
     nrows: u64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     if ncarried == 0 {
         let mut rec = unsafe { core::mem::zeroed::<SiftDerivedRecord>() };
         rec.link.src_gen = unsafe { (*src_ptr.cast::<SiftDerivedSourcePart>()).part.part_gen };
@@ -699,5 +673,5 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
         }
     }
     unsafe { sift_derived_progress_carried(build.cast(), nrows) };
-    SiftStatus::Ok
+    Ok(())
 }

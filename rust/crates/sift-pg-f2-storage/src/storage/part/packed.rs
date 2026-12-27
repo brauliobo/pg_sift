@@ -181,65 +181,60 @@ pub unsafe fn sift_rs_pack_write(
     items: *const CPackItem,
     n: c_int,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut page = [0u8; 8192];
-        // SAFETY: initializes Sift page header before writing packed page payload.
-        unsafe { sift_f2d_page_init_packed(page.as_mut_ptr()) };
-        let count = n.max(0) as usize;
-        // SAFETY: `items` holds `count` entries.
-        let islice = unsafe { slice::from_raw_parts(items, count) };
-        let data = &mut page[PAGE_DATA_OFF..];
-        data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
-        data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
-        data[6..8].copy_from_slice(&(count as u16).to_le_bytes());
+) -> Result<(), sift_host::SiftError> {
+    let mut page = [0u8; 8192];
+    // SAFETY: initializes Sift page header before writing packed page payload.
+    unsafe { sift_f2d_page_init_packed(page.as_mut_ptr()) };
+    let count = n.max(0) as usize;
+    // SAFETY: `items` holds `count` entries.
+    let islice = unsafe { slice::from_raw_parts(items, count) };
+    let data = &mut page[PAGE_DATA_OFF..];
+    data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
+    data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());
+    data[6..8].copy_from_slice(&(count as u16).to_le_bytes());
 
-        let hdr_sz = core::mem::size_of::<CPartHeaderData>();
-        let mut end = SIFT_PACKED_PAGE_HDR_SIZE;
-        for (i, item) in islice.iter().enumerate() {
-            if (item.len as usize) >= hdr_sz && !item.image.is_null() {
-                // SAFETY: `item.image` has at least `hdr_sz` readable bytes.
-                let h = unsafe { ptr::read_unaligned(item.image.cast::<CPartHeaderData>()) };
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: publishes required part caps.
-                let st =
-                    unsafe { sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0, &mut eb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+    let hdr_sz = core::mem::size_of::<CPartHeaderData>();
+    let mut end = SIFT_PACKED_PAGE_HDR_SIZE;
+    for (i, item) in islice.iter().enumerate() {
+        if (item.len as usize) >= hdr_sz && !item.image.is_null() {
+            // SAFETY: `item.image` has at least `hdr_sz` readable bytes.
+            let h = unsafe { ptr::read_unaligned(item.image.cast::<CPartHeaderData>()) };
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: publishes required part caps.
+            let st =
+                unsafe { sift_rs_part_publish_caps(rel, h.version, h.fmt21_flags, 0, &mut eb) };
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &eb));
             }
-            end = maxalign(end);
-            let slot = CPackedSlot {
-                part_gen: item.part_gen,
-                part_id: item.part_id,
-                off: end as u16,
-                len: item.len,
-            };
-            let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
-            // SAFETY: writes 16-byte slot descriptor inside `SiftPackedPageData.slots[i]`.
-            unsafe {
-                ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
-                if item.len > 0 && !item.image.is_null() {
-                    ptr::copy_nonoverlapping(
-                        item.image.cast::<u8>(),
-                        data.as_mut_ptr().add(end as usize),
-                        usize::from(item.len),
-                    );
-                }
-            }
-            end += u32::from(item.len);
         }
-        data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
-        // SAFETY: sets pd_lower and seals page CRC32C.
-        unsafe { sift_f2d_page_seal_used(page.as_mut_ptr(), end) };
-        let mut blk = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: allocates meta page and writes via GenericXLog under SIFT_HOST_TRY.
-            unsafe { sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk, eb) }
-        })?;
-        // SAFETY: `blk_out` is writable.
-        unsafe { *blk_out = blk };
-        Ok(())
-    })
+        end = maxalign(end);
+        let slot = CPackedSlot {
+            part_gen: item.part_gen,
+            part_id: item.part_id,
+            off: end as u16,
+            len: item.len,
+        };
+        let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
+        // SAFETY: writes 16-byte slot descriptor inside `SiftPackedPageData.slots[i]`.
+        unsafe {
+            ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
+            if item.len > 0 && !item.image.is_null() {
+                ptr::copy_nonoverlapping(
+                    item.image.cast::<u8>(),
+                    data.as_mut_ptr().add(end as usize),
+                    usize::from(item.len),
+                );
+            }
+        }
+        end += u32::from(item.len);
+    }
+    data[12..14].copy_from_slice(&(end as u16).to_le_bytes());
+    // SAFETY: sets pd_lower and seals page CRC32C.
+    unsafe { sift_f2d_page_seal_used(page.as_mut_ptr(), end) };
+    let mut blk = 0u32;
+    // SAFETY: allocates meta page and writes via GenericXLog under SIFT_HOST_TRY.
+    unsafe { sift_f2d_xlog_write_packed_try(rel, page.as_ptr(), &mut blk) }?;
+    // SAFETY: `blk_out` is writable.
+    unsafe { *blk_out = blk };
+    Ok(())
 }

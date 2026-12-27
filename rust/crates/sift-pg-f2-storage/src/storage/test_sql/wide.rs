@@ -228,8 +228,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             Ok(())
         })();
 
-        let mut uc = F2tCall::default();
-        uc.p[0] = pin;
+        let mut uc = F2tCall::default().with_ptrs([pin]);
         let _ = host_call(134, &mut uc);
         inner
     })?;

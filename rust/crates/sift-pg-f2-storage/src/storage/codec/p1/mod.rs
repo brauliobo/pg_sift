@@ -271,8 +271,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
     n: c_int,
     out: *mut CColPromo,
     ok_out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(
             col.cast(),
@@ -281,7 +280,7 @@ pub unsafe fn sift_r3_p1_promo_infer_try(
             out.cast(),
         );
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[inline]

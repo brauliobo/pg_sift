@@ -371,10 +371,9 @@ pub unsafe fn sift_rs_granule_ints(
         // SAFETY: `c` is initialized.
         let cr = unsafe { c.assume_init_mut() };
         let mut k = cr.nnonnull as usize;
-        let mut ieb = SiftErrBuf::zeroed();
         // SAFETY: decodes all non-null ints into `out[0..k)`.
-        let ist = unsafe { sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out, &mut ieb) };
-        if ist == SiftStatus::Ok {
+        let ist = unsafe { sift_f2d_gran_chunk_ints_try(cr, 0, cr.nnonnull, out) };
+        if ist.is_ok() {
             for i in (0..(cr.nrows as usize)).rev() {
                 // SAFETY: checks validity and scatters non-nulls into `out[i]`.
                 let valid = unsafe { chunk_row_valid(cr, i as c_int) };
@@ -392,10 +391,7 @@ pub unsafe fn sift_rs_granule_ints(
         }
         // SAFETY: closes chunk.
         unsafe { sift_chunk_close(cr) };
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &ieb));
-        }
-        Ok(())
+        ist
     })
 }
 

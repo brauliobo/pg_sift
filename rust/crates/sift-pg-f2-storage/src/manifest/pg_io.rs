@@ -323,10 +323,8 @@ impl Drop for PgXlog {
 
 pub fn rel_nblocks(rel: *mut c_void) -> Result<u32, SiftError> {
     let mut n = 0u32;
-    host_try(|eb| {
-        // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-        unsafe { sift_f2_pg_rel_nblocks_try(rel, &mut n, eb) }
-    })?;
+    // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
+    unsafe { sift_f2_pg_rel_nblocks_try(rel, &mut n) }?;
     Ok(n)
 }
 

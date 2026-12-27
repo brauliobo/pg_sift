@@ -131,14 +131,11 @@ unsafe fn open_batch_cursors(
                 } else if st.parallel {
                     let name = format_bucket_name(s.bucket_id as c_int, s.worker_id as c_int);
                     if own_fds < own_fd_budget {
-                        crate::guard::host_try(|eb| {
-                            sift_r3_st_buffile_open_fileset_try(
-                                st.fileset,
-                                name.as_ptr().cast(),
-                                &mut sf,
-                                eb,
-                            )
-                        })?;
+                        sift_r3_st_buffile_open_fileset_try(
+                            st.fileset,
+                            name.as_ptr().cast(),
+                            &mut sf,
+                        )?;
                         owns_file = true;
                         own_fds += 1;
                     } else {
@@ -149,14 +146,11 @@ unsafe fn open_batch_cursors(
                             }
                         }
                         if sf.is_null() {
-                            crate::guard::host_try(|eb| {
-                                sift_r3_st_buffile_open_fileset_try(
-                                    st.fileset,
-                                    name.as_ptr().cast(),
-                                    &mut sf,
-                                    eb,
-                                )
-                            })?;
+                            sift_r3_st_buffile_open_fileset_try(
+                                st.fileset,
+                                name.as_ptr().cast(),
+                                &mut sf,
+                            )?;
                             handles.push(BatchSpillHandle {
                                 worker_id: s.worker_id,
                                 bucket_id: s.bucket_id,
@@ -226,7 +220,7 @@ unsafe fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError>
         crate::guard::host_try(|eb| sift_r3_part_stream_free(sw, eb))?;
         es.writer = ptr::null_mut();
         if stage_cut_epoch_kind(&*es.st) != SIFT_EPOCH_NONE {
-            crate::guard::host_try(|eb| sift_r3_st_gate_build_write_try(eb))?;
+            sift_r3_st_gate_build_write_try()?;
         }
         Ok(())
     }
@@ -361,15 +355,12 @@ unsafe fn stage_merge_batch(
             sb_init(&mut shared_comp)?;
             if !reduced_out.is_null() {
                 let mut hdr_written = 0usize;
-                crate::guard::host_try(|eb| {
-                    sift_r3_stage_stream_begin(
-                        reduce_out,
-                        &mut (*reduced_out).fileno,
-                        &mut (*reduced_out).offset,
-                        &mut hdr_written,
-                        eb,
-                    )
-                })?;
+                sift_r3_stage_stream_begin(
+                    reduce_out,
+                    &mut (*reduced_out).fileno,
+                    &mut (*reduced_out).offset,
+                    &mut hdr_written,
+                )?;
                 sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true);
                 crate::guard::host_try(|eb| sift_r3_bs_rowbuf_new_try(spec, &mut dst_rb, eb))?;
             }
@@ -395,17 +386,14 @@ unsafe fn stage_merge_batch(
                 st.cut.as_ptr()
             };
             let mut lt = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                sift_r3_st_loser_create_try(
-                    batch_cx,
-                    cursors.as_mut_ptr(),
-                    k,
-                    !validate && st.keys_cover_order,
-                    cut_arg,
-                    &mut lt,
-                    eb,
-                )
-            })?;
+            sift_r3_st_loser_create_try(
+                batch_cx,
+                cursors.as_mut_ptr(),
+                k,
+                !validate && st.keys_cover_order,
+                cut_arg,
+                &mut lt,
+            )?;
 
             loop {
                 let top = sift_r3_st_loser_winner(lt);
@@ -455,9 +443,7 @@ unsafe fn stage_merge_batch(
                     {
                         let freed = (*dst_rb).mem_bytes as usize;
                         let mut cw = 0usize;
-                        crate::guard::host_try(|eb| {
-                            sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw, eb)
-                        })?;
+                        sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw)?;
                         sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true);
                         build_rowbuf_reset_impl(dst_rb);
                         if freed > (*dst_rb).mem_bytes as usize {
@@ -468,7 +454,7 @@ unsafe fn stage_merge_batch(
                 }
 
                 let mut exhausted: c_int = -1;
-                crate::guard::host_try(|eb| sift_r3_st_loser_advance_try(lt, &mut exhausted, eb))?;
+                sift_r3_st_loser_advance_try(lt, &mut exhausted)?;
                 if exhausted >= 0 {
                     let ex = exhausted as usize;
                     let done_slice = *((*cursors[ex]).slice.cast::<CStageSlice>());
@@ -484,10 +470,8 @@ unsafe fn stage_merge_batch(
                 let freed = (*dst_rb).mem_bytes as usize;
                 let mut cw = 0usize;
                 let mut ew = 0usize;
-                crate::guard::host_try(|eb| {
-                    sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw, eb)
-                })?;
-                crate::guard::host_try(|eb| sift_r3_stage_stream_end(reduce_out, &mut ew, eb))?;
+                sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw)?;
+                sift_r3_stage_stream_end(reduce_out, &mut ew)?;
                 sift_r3_st_stats_add_spill(st, (cw + ew) as u64, 0, 1, true);
                 let out_fileno = (*reduced_out).fileno;
                 let out_offset = (*reduced_out).offset;

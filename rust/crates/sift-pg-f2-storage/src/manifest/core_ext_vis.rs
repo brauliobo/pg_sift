@@ -343,10 +343,8 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
     }
     if g.dv_len != 0 {
         let mut cur_len = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_vis_dv_stream_len_try(g.index, g.dv_blk, &mut cur_len, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_vis_dv_stream_len_try(g.index, g.dv_blk, &mut cur_len) }?;
         g.moved = cur_len != g.dv_len;
     }
     fence(Ordering::Acquire);

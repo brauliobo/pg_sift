@@ -472,23 +472,20 @@ fn read_dir_chain_stamp(
     sealed: *mut bool,
     stamp: &mut CChainStamp,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: queries chain stamp and directory under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_uniq_chain_stamp_try(
-                index,
-                part_id,
-                blk,
-                href,
-                ptr::null_mut(),
-                dir,
-                true,
-                sealed,
-                stamp,
-                eb,
-            )
-        }
-    })
+    // SAFETY: queries chain stamp and directory under `SIFT_HOST_TRY`.
+    unsafe {
+        sift_r3_uniq_chain_stamp_try(
+            index,
+            part_id,
+            blk,
+            href,
+            ptr::null_mut(),
+            dir,
+            true,
+            sealed,
+            stamp,
+        )
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -505,9 +502,8 @@ fn refresh_shard(
     let mut href = false;
     let mut rev = false;
     let mut stamp = CChainStamp::default();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let rc = unsafe {
+    unsafe {
         sift_r3_uniq_chain_stamp_try(
             index,
             f.part_id,
@@ -518,12 +514,8 @@ fn refresh_shard(
             false,
             ptr::null_mut(),
             &mut stamp,
-            &mut eb,
         )
-    };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    }?;
     let s_snap = if s_idx.0 {
         f.draining_shard[s_idx.1]
     } else {
@@ -557,34 +549,31 @@ fn refresh_shard(
         let mut skip = false;
         let mut tids = ptr::null_mut();
         let mut ntids = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: refreshes batch shard under `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_uniq_refresh_batches_try(
-                    index,
-                    heap,
-                    f.part_id,
-                    tail,
-                    rev,
-                    s_snap.stamped,
-                    s_snap.blk,
-                    s_snap.page_gen,
-                    s_snap.nrefs,
-                    s_snap.page_used,
-                    s_snap.stamp,
-                    &mut out_blk,
-                    &mut out_pgen,
-                    &mut out_nrefs,
-                    &mut out_pused,
-                    &mut out_stamp,
-                    &mut matched,
-                    &mut skip,
-                    &mut tids,
-                    &mut ntids,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: refreshes batch shard under `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_uniq_refresh_batches_try(
+                index,
+                heap,
+                f.part_id,
+                tail,
+                rev,
+                s_snap.stamped,
+                s_snap.blk,
+                s_snap.page_gen,
+                s_snap.nrefs,
+                s_snap.page_used,
+                s_snap.stamp,
+                &mut out_blk,
+                &mut out_pgen,
+                &mut out_nrefs,
+                &mut out_pused,
+                &mut out_stamp,
+                &mut matched,
+                &mut skip,
+                &mut tids,
+                &mut ntids,
+            )
+        }?;
         if skip {
             return Ok(());
         }

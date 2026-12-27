@@ -569,12 +569,10 @@ pub unsafe extern "C" fn sift_rs_col_delta_collect_page_by_gen(
             })?;
             if vis {
                 let mut col: *mut CSiftColDeltaCollector = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col, eb)
-                    }
-                })?;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col)
+                }?;
                 if !col.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     let rec_end = unsafe { p.add(h.rec_bytes as usize) };

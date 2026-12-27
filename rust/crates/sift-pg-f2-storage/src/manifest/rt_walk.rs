@@ -154,9 +154,7 @@ fn emit_one(
             );
         }
     }
-    host_try(|eb| unsafe {
-        sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks, eb)
-    })
+    unsafe { sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks) }
 }
 
 pub(crate) unsafe extern "C" fn bw_emit_blk_inner(
@@ -181,10 +179,8 @@ pub(crate) unsafe extern "C" fn bw_emit_blk_inner(
             );
         }
     }
-    pg_call_res(w.rel, || {
-        host_try(|eb| unsafe {
-            sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks, eb)
-        })
+    pg_call_res(w.rel, || unsafe {
+        sift_f2r_pg_emit_try(w.emit, w.ctx, kind, generation, start, nblocks)
     });
 }
 
@@ -271,7 +267,7 @@ fn walk_chain(
     let mut ok = false;
     let mut why = ptr::null();
     let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_bw_walk_chain(
             w.rel,
             w_ptr,
@@ -286,9 +282,8 @@ fn walk_chain(
             unsupported,
             &mut ok,
             &mut why,
-            eb,
         )
-    })?;
+    }?;
     if ok { Ok(true) } else { fail_walk(w, why) }
 }
 
@@ -339,9 +334,7 @@ fn walk_delta(
     let mut ext = ptr::null_mut();
     let mut n = 0i32;
     let mut bad = false;
-    host_try(|eb| unsafe {
-        sift_f2r_pg_walk_delta_try(w.rel, a, part_id, &mut ext, &mut n, &mut bad, eb)
-    })?;
+    unsafe { sift_f2r_pg_walk_delta_try(w.rel, a, part_id, &mut ext, &mut n, &mut bad) }?;
     if bad {
         if w.strict {
             return Err(SiftError::CorruptIndex {
@@ -471,7 +464,7 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
     let mut ok = false;
     let mut why = ptr::null();
     let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_bw_walk_partlist(
             run.w.rel,
             w_ptr,
@@ -482,9 +475,8 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
             nb,
             &mut ok,
             &mut why,
-            eb,
         )
-    })?;
+    }?;
     if !ok {
         return fail_walk(run.w, why);
     }
@@ -500,7 +492,7 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
         let tblk = disk_tail_blk(e);
         let mut tok = false;
         let mut twhy = ptr::null();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_bw_read_tail(
                 run.w.rel,
                 tblk,
@@ -509,9 +501,8 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
                 &mut tv,
                 &mut tok,
                 &mut twhy,
-                eb,
             )
-        })?;
+        }?;
         if !tok {
             return fail_walk(run.w, twhy);
         }
@@ -550,7 +541,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
     }
     let nb = rel_nblocks(w.rel)?;
     let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_bw_walk_allocator(
             w.rel,
             w_ptr,
@@ -563,9 +554,8 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
             SIFT_BLK_SLAB_FREE,
             &mut w.pool_lo,
             &mut w.pool_mask,
-            eb,
         )
-    })
+    }
 }
 
 fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
@@ -603,7 +593,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
         run.w.meta.partdir_level,
     );
     let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_bw_walk_partdir(
             rel,
             w_ptr,
@@ -615,9 +605,8 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             &mut nentries,
             &mut dir_ok,
             &mut why,
-            eb,
         )
-    })?;
+    }?;
     struct EntriesGuard(*mut SiftPartitionEntry, i32);
     impl Drop for EntriesGuard {
         fn drop(&mut self) {
@@ -688,7 +677,7 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             let mut jwhy = ptr::null();
             let nb2 = rel_nblocks(run.w.rel)?;
             let w_ptr2 = (run.w as *mut CSiftF2BlockWalk).cast::<c_void>();
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_bw_walk_journal(
                     run.w.rel,
                     w_ptr2,
@@ -697,9 +686,8 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
                     nb2,
                     &mut jok,
                     &mut jwhy,
-                    eb,
                 )
-            })?;
+            }?;
             ok = if jok { true } else { fail_walk(run.w, jwhy)? };
         }
     }
@@ -717,7 +705,7 @@ pub(crate) unsafe fn walk_blocks_inner(walk: &mut CSiftF2BlockWalk) -> Result<bo
     walk.packed = ptr::null_mut();
     walk.slabs = CSiftFsmSlabDir::default();
     emit_one(walk, SIFT_BLK_META, 0, 0, SIFT_FSM_BLKNO + 1)?;
-    host_try(|eb| unsafe { sift_f2r_pg_vacuum_delay_try(eb) })?;
+    unsafe { sift_f2r_pg_vacuum_delay_try() }?;
     let mut run = WalkRun {
         w: walk,
         packed: Vec::new(),
@@ -733,7 +721,7 @@ pub(crate) unsafe fn walk_blocks_inner(walk: &mut CSiftF2BlockWalk) -> Result<bo
         if run.w.emit_pool && run.w.pool_mask != 0 {
             let mut blks = [0u32; SIFT_FSM_POOL_SPAN as usize];
             let mut n = 0u32;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_block_walk_lost_pool(
                     run.w.pool_lo,
                     run.w.pool_mask,
@@ -743,13 +731,10 @@ pub(crate) unsafe fn walk_blocks_inner(walk: &mut CSiftF2BlockWalk) -> Result<bo
                     blks.as_mut_ptr(),
                     blks.len() as u32,
                     &mut n,
-                    eb,
                 )
-            })?;
+            }?;
             for &blk in &blks[..n as usize] {
-                host_try(|eb| unsafe {
-                    sift_f2r_pg_emit_try(run.w.emit, run.w.ctx, SIFT_BLK_POOL, 0, blk, 1, eb)
-                })?;
+                unsafe { sift_f2r_pg_emit_try(run.w.emit, run.w.ctx, SIFT_BLK_POOL, 0, blk, 1) }?;
             }
         }
     }

@@ -196,16 +196,15 @@ pub(crate) fn release_unpublished_inner(
         ..CFsmCtx::default()
     });
     unsafe { ctx_lock_inner(&mut cg.0)? };
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_check_release_owner(
             rel.cast::<HostRel>(),
             single_blocks,
             blocks,
             extents,
             *count,
-            eb,
         )
-    })?;
+    }?;
     while unsafe { *count } > 0 {
         pg_check_interrupts()?;
         let ok = release_unpublished_batch(&mut cg.0, single_blocks, blocks, extents, count)?;
@@ -220,9 +219,7 @@ pub(crate) fn release_unpublished_inner(
             }
         }
         if unsafe { *count } > 0 {
-            host_try(|eb| unsafe {
-                sift_f2_pg_point_try(c"sift-fsm-release-unpublished-batch".as_ptr(), eb)
-            })?;
+            unsafe { sift_f2_pg_point_try(c"sift-fsm-release-unpublished-batch".as_ptr()) }?;
         }
     }
     Ok(())
@@ -416,7 +413,7 @@ fn meta_pool_refill(rel: *mut c_void) -> Result<bool, SiftError> {
         if n < 0 {
             unsafe { sift_fsm_note_orphans(loc_rs.cast::<CRelFileLocator>()) };
             let derived = unsafe { sift_f2_pg_rel_is_derived(rel) };
-            host_try(|eb| unsafe { sift_f2_pg_maint_request_try(rel, derived, eb) })?;
+            unsafe { sift_f2_pg_maint_request_try(rel, derived) }?;
             n = 0;
         }
         Ok(n)
@@ -558,15 +555,9 @@ pub(crate) fn release_inner(
         let mut x = PgXlog::start(rel, cg.0.buf0)?;
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let root = x.register_owned(root_buf, 0)?;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_release_guard(
-                rel,
-                root.cast_const(),
-                ext.as_ptr().add(off),
-                take as c_int,
-                eb,
-            )
-        })?;
+        unsafe {
+            sift_rs_fsm_release_guard(rel, root.cast_const(), ext.as_ptr().add(off), take as c_int)
+        }?;
         release_mvcc_in_inner(rel, &mut x.raw, root, &ext[off..off + take], safexid)?;
         x.finish()?;
         off += take;
@@ -602,7 +593,7 @@ pub(crate) fn reclaim_rel_inner(
 ) -> Result<u64, SiftError> {
     let mut standby = 0u64;
     if exclusive && unsafe { sift_f2_pg_standby_streams() } {
-        host_try(|eb| unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby, eb) })?;
+        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
         if standby != 0
             && !unsafe { sift_f2_pg_standby_conflicts() }
             && standby == unsafe { sift_f2_pg_next_fxid() }

@@ -147,12 +147,10 @@ unsafe fn lock_pd_page_buf(
     part_id: u32,
     mode: c_int,
 ) -> Result<(c_int, *mut u8), SiftError> {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = mode;
-    r.p[0] = rel;
-    r.u32s[0] = blk;
-    r.u32s[1] = part_id;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([2, mode])
+        .with_ptrs([rel])
+        .with_u32s([blk, part_id]);
     unsafe { du_op_res(2, &mut r)? };
     Ok((r.i32s[2], r.p[1].cast()))
 }
@@ -375,14 +373,15 @@ pub(crate) unsafe fn pend_del_first_inner(
             "the first page of pending deletes holds all of its records",
         ));
     }
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 7;
-    r.i32s[1] = 0;
-    r.u32s[0] = page.blk;
-    r.p[0] = rel;
-    r.p[1] = x;
-    r.p[2] = (&raw const rec).cast_mut().cast();
-    r.p[3] = enc.as_ptr().cast_mut().cast();
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([7, 0])
+        .with_u32s([page.blk])
+        .with_ptrs([
+            rel,
+            x,
+            (&raw const rec).cast_mut().cast(),
+            enc.as_ptr().cast_mut().cast(),
+        ]);
     unsafe { du_op_res(2, &mut r)? };
     Ok(page.blk)
 }
@@ -479,13 +478,12 @@ pub(super) unsafe fn write_new_pages_inner(
             done += take;
             nb += 1;
         }
-        let mut r = SiftF2DuReq::default();
-        r.i32s[0] = 0;
-        r.i32s[1] = nb as i32;
-        r.p[0] = rel;
-        r.p[1] = meta.as_ptr().cast_mut().cast();
-        r.p[2] = batch.as_mut_ptr().cast();
-        r.p[3] = enc_ptrs.as_ptr().cast_mut().cast();
+        let mut r = SiftF2DuReq::default().with_i32s([0, nb as i32]).with_ptrs([
+            rel,
+            meta.as_ptr().cast_mut().cast(),
+            batch.as_mut_ptr().cast(),
+            enc_ptrs.as_ptr().cast_mut().cast(),
+        ]);
         unsafe { du_op_res(2, &mut r)? };
     }
     Ok(())
@@ -580,20 +578,20 @@ unsafe fn extend_chain_inner(
     let page = unsafe { meta_new_inner(rel, ptr::null_mut())? };
     let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
     let (rec, take) = unsafe { pd_build_new_rec(page, part_id, waiting, recs, n, &mut enc) };
-    let mut wr = SiftF2DuReq::default();
-    wr.i32s[0] = 5;
-    wr.u32s[0] = page.blk;
-    wr.p[0] = rel;
-    wr.p[1] = (&raw const rec).cast_mut().cast();
-    wr.p[2] = enc.as_ptr().cast_mut().cast();
+    let mut wr = SiftF2DuReq::default()
+        .with_i32s([5])
+        .with_u32s([page.blk])
+        .with_ptrs([
+            rel,
+            (&raw const rec).cast_mut().cast(),
+            enc.as_ptr().cast_mut().cast(),
+        ]);
     unsafe { du_op_res(2, &mut wr)? };
 
-    let mut lr = SiftF2DuReq::default();
-    lr.i32s[0] = 6;
-    lr.p[0] = rel;
-    lr.u32s[0] = part_id as u32;
-    lr.u32s[1] = old;
-    lr.u32s[2] = page.blk;
+    let mut lr = SiftF2DuReq::default()
+        .with_i32s([6])
+        .with_ptrs([rel])
+        .with_u32s([part_id as u32, old, page.blk]);
     unsafe { du_op_res(2, &mut lr)? };
     *pages += 1;
     Ok(take)
@@ -641,12 +639,11 @@ pub(super) unsafe fn pend_del_append_inner(
                     ..CXlPdAppend::default()
                 };
                 let t = unsafe { pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr()) };
-                let mut ar = SiftF2DuReq::default();
-                ar.i32s[0] = 4;
-                ar.i32s[1] = buf;
-                ar.p[0] = rel;
-                ar.p[1] = (&raw const rec).cast_mut().cast();
-                ar.p[2] = enc.as_ptr().cast_mut().cast();
+                let mut ar = SiftF2DuReq::default().with_i32s([4, buf]).with_ptrs([
+                    rel,
+                    (&raw const rec).cast_mut().cast(),
+                    enc.as_ptr().cast_mut().cast(),
+                ]);
                 unsafe { du_op_res(2, &mut ar)? };
                 t
             } else {

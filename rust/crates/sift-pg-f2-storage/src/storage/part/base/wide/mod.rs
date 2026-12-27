@@ -232,12 +232,8 @@ fn wide_block_load_inner(
     }
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if !unsafe { sift_host_colz_available(bd.alg as u8) } {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_wide_colz_require_try(bd.alg as c_int, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_r3_wide_colz_require_try(bd.alg as c_int) }?;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if !unsafe {

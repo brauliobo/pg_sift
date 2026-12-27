@@ -322,29 +322,26 @@ pub unsafe fn sift_r3_l0_dir_create(
     dir_flags: u16,
     floor: u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut d = dir_fresh(nshards, dir_gen, draining, dir_flags);
-        let mut dir_blk = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        alloc_shards(
-            io,
-            &mut d,
-            0,
-            nshards as usize,
-            (dir_flags & SIFT_L0_DIR_HEAPREF) != 0,
-        )?;
-        dir_write(io, dir_blk, &d, floor)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dir_blk };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut d = dir_fresh(nshards, dir_gen, draining, dir_flags);
+    let mut dir_blk = INVALID_BLOCK_NUMBER;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    alloc_shards(
+        io,
+        &mut d,
+        0,
+        nshards as usize,
+        (dir_flags & SIFT_L0_DIR_HEAPREF) != 0,
+    )?;
+    dir_write(io, dir_blk, &d, floor)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = dir_blk };
+    Ok(())
 }
 
 /// # Safety
@@ -355,70 +352,67 @@ pub unsafe fn sift_r3_l0_dir_promote(
     nshards: u32,
     floor: u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut dir_blk = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+) -> Result<(), sift_host::SiftError> {
+    let mut dir_blk = INVALID_BLOCK_NUMBER;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    let mut d = CL0ShardDirData::default();
+    let mut min_xid = floor;
+    let mut href = false;
+    let mut blk = cold_tail;
+    let mut steps = 0u32;
+    while blk != INVALID_BLOCK_NUMBER {
+        if steps >= SIFT_L0_HEAPREF_HARD_PAGES {
+            return Err(corrupt_err(format!(
+                "sift: the L0 chain through block {cold_tail} exceeds {SIFT_L0_HEAPREF_HARD_PAGES} pages"
+            )));
         }
-        let mut d = CL0ShardDirData::default();
-        let mut min_xid = floor;
-        let mut href = false;
-        let mut blk = cold_tail;
-        let mut steps = 0u32;
-        while blk != INVALID_BLOCK_NUMBER {
-            if steps >= SIFT_L0_HEAPREF_HARD_PAGES {
-                return Err(corrupt_err(format!(
-                    "sift: the L0 chain through block {cold_tail} exceeds {SIFT_L0_HEAPREF_HARD_PAGES} pages"
-                )));
-            }
-            let mut pg = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, eb) }
-            })?;
-            // SAFETY: reads slab page header fields from locked page.
-            let (flags, prev, cpages, crows, smn) = unsafe {
-                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-                (
-                    *sl.add(4).cast::<u16>(),
-                    *sl.add(12).cast::<u32>(),
-                    *sl.add(18).cast::<u16>(),
-                    *sl.add(20).cast::<u32>(),
-                    *sl.add(24).cast::<u64>(),
-                )
-            };
+        let mut pg = ptr::null();
+        crate::guard::host_try(|eb| {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
-            if steps == 0 {
-                href = (flags & SIFT_L0_SLAB_HEAPREF) != 0;
-                d = dir_fresh(
-                    nshards,
-                    1,
-                    INVALID_BLOCK_NUMBER,
-                    if href { SIFT_L0_DIR_HEAPREF } else { 0 },
-                );
-                d.slab_tail[0] = cold_tail;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *(&raw mut d).cast::<u8>().add(56).cast::<u16>() = cpages };
-                d.slab_rows[0] = crows as u64;
-            }
-            if smn != 0 && (min_xid == 0 || smn < min_xid) {
-                min_xid = smn;
-            }
-            blk = prev;
-            steps += 1;
+            unsafe { sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, eb) }
+        })?;
+        // SAFETY: reads slab page header fields from locked page.
+        let (flags, prev, cpages, crows, smn) = unsafe {
+            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
+            (
+                *sl.add(4).cast::<u16>(),
+                *sl.add(12).cast::<u32>(),
+                *sl.add(18).cast::<u16>(),
+                *sl.add(20).cast::<u32>(),
+                *sl.add(24).cast::<u64>(),
+            )
+        };
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_l0h_io_rdunlock(io, blk) };
+        if steps == 0 {
+            href = (flags & SIFT_L0_SLAB_HEAPREF) != 0;
+            d = dir_fresh(
+                nshards,
+                1,
+                INVALID_BLOCK_NUMBER,
+                if href { SIFT_L0_DIR_HEAPREF } else { 0 },
+            );
+            d.slab_tail[0] = cold_tail;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *(&raw mut d).cast::<u8>().add(56).cast::<u16>() = cpages };
+            d.slab_rows[0] = crows as u64;
         }
-        alloc_shards(io, &mut d, 1, nshards as usize, href)?;
-        dir_write(io, dir_blk, &d, min_xid)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dir_blk };
-        Ok(())
-    })
+        if smn != 0 && (min_xid == 0 || smn < min_xid) {
+            min_xid = smn;
+        }
+        blk = prev;
+        steps += 1;
+    }
+    alloc_shards(io, &mut d, 1, nshards as usize, href)?;
+    dir_write(io, dir_blk, &d, min_xid)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = dir_blk };
+    Ok(())
 }
 
 /// # Safety
@@ -442,14 +436,11 @@ pub unsafe fn sift_r3_l0_shm_load(
     io: *const CL0PageIO,
     shm: *mut CL0ShardShm,
     dir_blk: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let d = dir_read_impl(io, dir_blk)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        shm_install(unsafe { &*shm }, dir_blk, &d);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let d = dir_read_impl(io, dir_blk)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    shm_install(unsafe { &*shm }, dir_blk, &d);
+    Ok(())
 }
 
 /// # Safety
@@ -487,134 +478,113 @@ pub unsafe fn sift_r3_l0_flush_seal(
     f: *mut CL0Flush,
     commit_anchor: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
     cctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let fr = unsafe { &mut *f };
-        fr.active_dir = INVALID_BLOCK_NUMBER;
-        let old = dir_read_impl(fr.io, fr.old_dir)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let old_flags = unsafe { *(&raw const old).cast::<u8>().add(6).cast::<u16>() };
-        let mut active = INVALID_BLOCK_NUMBER;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0_dir_create(
-                fr.io,
-                old.nshards as u32,
-                fr.old_dir,
-                old.dir_gen + 1,
-                old_flags,
-                fr.floor,
-                &mut active,
-                &mut eb,
-            )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let v1 = dir_read_impl(fr.io, active)?;
-        if !fr.shm.is_null()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let fr = unsafe { &mut *f };
+    fr.active_dir = INVALID_BLOCK_NUMBER;
+    let old = dir_read_impl(fr.io, fr.old_dir)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let old_flags = unsafe { *(&raw const old).cast::<u8>().add(6).cast::<u16>() };
+    let mut active = INVALID_BLOCK_NUMBER;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_r3_l0_dir_create(
+            fr.io,
+            old.nshards as u32,
+            fr.old_dir,
+            old.dir_gen + 1,
+            old_flags,
+            fr.floor,
+            &mut active,
+        )
+    }?;
+    let v1 = dir_read_impl(fr.io, active)?;
+    if !fr.shm.is_null()
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             && unsafe { (*fr.shm).dir_blk.load(Ordering::Relaxed) } != INVALID_BLOCK_NUMBER
-        {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_l0_flush_pause(f, fr.old_dir, ptr::null()) };
+    {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_l0_flush_pause(f, fr.old_dir, ptr::null()) };
+    }
+    let mut totals = CL0Totals::default();
+    crate::guard::host_try(
+        |eb| // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_r3_l0s_dir_totals_try(fr.io, active, v1, true, &mut totals, eb) },
+    )?;
+    crate::guard::host_try(
+        |eb| // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_r3_l0s_call_anchor_try(commit_anchor, cctx, active, totals, eb) },
+    )?;
+    fr.active_dir = active;
+    if !fr.shm.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let shm = unsafe { &*fr.shm };
+        let mut held = [0u32; 8];
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let nheld = unsafe {
+            sift_r3_l0s_gc_lock_shards(
+                fr.gc,
+                &shm.locator,
+                shm.part_id,
+                shm.nshards.load(Ordering::Relaxed),
+                held.as_mut_ptr(),
+            )
+        };
+        shm_install(shm, fr.active_dir, &v1);
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_l0s_gc_unlock_shards(fr.gc, held.as_ptr(), nheld) };
+    }
+    let old2 = dir_read_impl(fr.io, fr.old_dir)?;
+    let op = (&raw const old2).cast::<u8>();
+    let mut targets: Vec<(u32, bool)> = Vec::with_capacity(17);
+    for s in 0..old2.nshards as usize {
+        targets.push((old2.slab_tail[s], false));
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let pd_t = unsafe { *op.add(104 + s * 4).cast::<u32>() };
+        if pd_t != INVALID_BLOCK_NUMBER {
+            targets.push((pd_t, true));
         }
-        let mut totals = CL0Totals::default();
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0s_dir_totals_try(fr.io, active, v1, true, &mut totals, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        let rc =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0s_call_anchor_try(commit_anchor, cctx, active, totals, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        fr.active_dir = active;
-        if !fr.shm.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let shm = unsafe { &*fr.shm };
-            let mut held = [0u32; 8];
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let nheld = unsafe {
-                sift_r3_l0s_gc_lock_shards(
-                    fr.gc,
-                    &shm.locator,
-                    shm.part_id,
-                    shm.nshards.load(Ordering::Relaxed),
-                    held.as_mut_ptr(),
-                )
+    }
+    targets.push((fr.old_dir, false));
+    let mut i = 0usize;
+    while i < targets.len() {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        crate::guard::host_try(|eb| unsafe { sift_r3_l0h_io_rec_begin_try(fr.io, eb) })?;
+        let end = (i + SIFT_L0_REC_PAGES).min(targets.len());
+        for &(blk, is_pd) in &targets[i..end] {
+            let mut pg = ptr::null_mut();
+            let ptype = if is_pd {
+                SIFT_PT_PEND_DEL
+            } else {
+                SIFT_PT_L0_SLAB
             };
-            shm_install(shm, fr.active_dir, &v1);
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_l0s_gc_unlock_shards(fr.gc, held.as_ptr(), nheld) };
-        }
-        let old2 = dir_read_impl(fr.io, fr.old_dir)?;
-        let op = (&raw const old2).cast::<u8>();
-        let mut targets: Vec<(u32, bool)> = Vec::with_capacity(17);
-        for s in 0..old2.nshards as usize {
-            targets.push((old2.slab_tail[s], false));
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let pd_t = unsafe { *op.add(104 + s * 4).cast::<u32>() };
-            if pd_t != INVALID_BLOCK_NUMBER {
-                targets.push((pd_t, true));
-            }
-        }
-        targets.push((fr.old_dir, false));
-        let mut i = 0usize;
-        while i < targets.len() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0h_io_rec_begin_try(fr.io, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            let end = (i + SIFT_L0_REC_PAGES).min(targets.len());
-            for &(blk, is_pd) in &targets[i..end] {
-                let mut pg = ptr::null_mut();
-                let ptype = if is_pd {
-                    SIFT_PT_PEND_DEL
-                } else {
-                    SIFT_PT_L0_SLAB
-                };
+            crate::guard::host_try(|eb| unsafe {
+                sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, &mut pg, eb)
+            })?;
+            if is_pd {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, &mut pg, &mut eb)
+                unsafe {
+                    *sift_r3_pf_page_data(pg).cast::<u8>().add(4).cast::<u16>() |=
+                        SIFT_PEND_DEL_SEALED
                 };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-                if is_pd {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        *sift_r3_pf_page_data(pg).cast::<u8>().add(4).cast::<u16>() |=
-                            SIFT_PEND_DEL_SEALED
-                    };
-                } else {
-                    let sflags =
+            } else {
+                let sflags =
                         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                         unsafe { *sift_r3_pf_page_data(pg).cast::<u8>().add(4).cast::<u16>() };
-                    if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
-                        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        unsafe { sift_l0_href_seal(pg) };
-                    } else {
-                        slab_seal(pg);
-                    }
+                if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
+                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                    unsafe { sift_l0_href_seal(pg) };
+                } else {
+                    slab_seal(pg);
                 }
             }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0h_io_rec_done_try(fr.io, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            i += SIFT_L0_REC_PAGES;
         }
-        Ok(())
-    })
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        crate::guard::host_try(|eb| unsafe { sift_r3_l0h_io_rec_done_try(fr.io, eb) })?;
+        i += SIFT_L0_REC_PAGES;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -623,57 +593,54 @@ pub unsafe fn sift_r3_l0_flush_publish(
     f: *mut CL0Flush,
     publish: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
     pctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let fr = unsafe { &mut *f };
-        fr.replacement = INVALID_BLOCK_NUMBER;
-        if !fr.shm.is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_l0_flush_pause(f, fr.active_dir, ptr::null()) };
-        }
-        let mut live = dir_read_impl(fr.io, fr.active_dir)?;
-        let mut totals = CL0Totals::default();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
-            sift_r3_l0s_dir_totals_try(fr.io, fr.active_dir, live, false, &mut totals, &mut eb)
-        };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let fr = unsafe { &mut *f };
+    fr.replacement = INVALID_BLOCK_NUMBER;
+    if !fr.shm.is_null() {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_l0_flush_pause(f, fr.active_dir, ptr::null()) };
+    }
+    let mut live = dir_read_impl(fr.io, fr.active_dir)?;
+    let mut totals = CL0Totals::default();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rc = unsafe {
+        sift_r3_l0s_dir_totals_try(fr.io, fr.active_dir, live, false, &mut totals, &mut eb)
+    };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
+    let mut v2 = INVALID_BLOCK_NUMBER;
+    if !cold {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        let rc = unsafe { sift_r3_l0h_io_alloc_try(fr.io, &mut v2, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
-        let mut v2 = INVALID_BLOCK_NUMBER;
+        fr.replacement = v2;
+        live.draining_slab_blk = INVALID_BLOCK_NUMBER;
+        live.dir_gen += 1;
+        dir_write(fr.io, v2, &live, fr.floor)?;
+    }
+    let pub_tot = if cold { CL0Totals::default() } else { totals };
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_l0s_call_anchor_try(publish, pctx, v2, pub_tot, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    if !fr.shm.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let shm = unsafe { &*fr.shm };
+        shm.flush_wanted
+            .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
         if !cold {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0h_io_alloc_try(fr.io, &mut v2, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            fr.replacement = v2;
-            live.draining_slab_blk = INVALID_BLOCK_NUMBER;
-            live.dir_gen += 1;
-            dir_write(fr.io, v2, &live, fr.floor)?;
+            // SAFETY: `fr.shm` is a valid non-null `CL0ShardShm *`.
+            note_flush_dir_impl(&live, unsafe { &*fr.shm }, fr.flush_now_pages);
+            shm_install(shm, v2, &live);
         }
-        let pub_tot = if cold { CL0Totals::default() } else { totals };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0s_call_anchor_try(publish, pctx, v2, pub_tot, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        if !fr.shm.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let shm = unsafe { &*fr.shm };
-            shm.flush_wanted
-                .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
-            if !cold {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                // SAFETY: `fr.shm` is a valid non-null `CL0ShardShm *`.
-                note_flush_dir_impl(&live, unsafe { &*fr.shm }, fr.flush_now_pages);
-                shm_install(shm, v2, &live);
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }

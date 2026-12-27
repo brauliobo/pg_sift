@@ -137,16 +137,14 @@ pub fn mf_read_meta_inner(
             None => {
                 host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(read.rel, &mut meta, eb) })?
             }
-            Some((inl_out, ninl_out)) => host_try(|eb| unsafe {
-                sift_mf_pg_col_meta_read_inline_try(read.rel, &mut meta, inl_out, ninl_out, eb)
-            })?,
+            Some((inl_out, ninl_out)) => unsafe {
+                sift_mf_pg_col_meta_read_inline_try(read.rel, &mut meta, inl_out, ninl_out)
+            }?,
         }
         return Ok(meta);
     }
     if let Some((inl_out, ninl_out)) = inl {
-        host_try(|eb| unsafe {
-            sift_mf_pg_col_meta_copy_inline_try(read.meta, inl_out, ninl_out, eb)
-        })?;
+        unsafe { sift_mf_pg_col_meta_copy_inline_try(read.meta, inl_out, ninl_out) }?;
     }
     let page = unsafe { sift_f2_pg_buf_page(read.meta) };
     meta = unsafe {
@@ -161,7 +159,7 @@ pub fn mf_read_meta_inner(
 pub(crate) fn recheck_version_inner(r: &CSiftStructRead) -> Result<u64, SiftError> {
     if r.meta == INVALID_BUFFER {
         let mut ver = 0u64;
-        host_try(|eb| unsafe { sift_mf_pg_col_meta_recheck_ver_try(r.rel, &mut ver, eb) })?;
+        unsafe { sift_mf_pg_col_meta_recheck_ver_try(r.rel, &mut ver) }?;
         Ok(ver)
     } else {
         let page = unsafe { sift_f2_pg_buf_page(r.meta) };
@@ -196,7 +194,7 @@ pub fn read_dir_buf(rel: *mut c_void, blk: u32, level: u16) -> Result<[u8; BLCKS
     unsafe {
         sift_test_manifest_dir_visits += 1;
     }
-    host_try(|eb| unsafe { sift_rs_mf_validate_dir_page(img.as_ptr(), blk, level, eb) })?;
+    unsafe { sift_rs_mf_validate_dir_page(img.as_ptr(), blk, level) }?;
     Ok(img)
 }
 
@@ -455,9 +453,7 @@ pub fn find_key_ver_inner(
         if meta.inline_len != 0 {
             let mut inl = ptr::null_mut();
             let mut ninl = 0i32;
-            host_try(|eb| unsafe {
-                sift_mf_pg_col_meta_copy_inline_try(pin.as_ref().meta, &mut inl, &mut ninl, eb)
-            })?;
+            unsafe { sift_mf_pg_col_meta_copy_inline_try(pin.as_ref().meta, &mut inl, &mut ninl) }?;
             let idx = match key {
                 None => 0usize,
                 Some(k) => unsafe { sift_rs_mf_leaf_search(inl, ninl, k.as_ptr()) as usize },
@@ -643,18 +639,18 @@ pub fn lock_part_inner(
         held: false,
         pinned: false,
     };
-    host_try(|eb| unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true, eb) })?;
+    unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true) }?;
     g.held = true;
     let (_, mut ent) = find_key_ver_inner(rel, Some(key), false)?;
     if ent.part_id != g.part_id {
         unsafe { sift_mf_pg_part_lock_release(rel, g.part_id, true) };
         g.held = false;
-        host_try(|eb| unsafe { sift_mf_pg_split_lock_try(rel, false, eb) })?;
+        unsafe { sift_mf_pg_split_lock_try(rel, false) }?;
         g.pinned = true;
         let (_, e2) = find_key_ver_inner(rel, Some(key), false)?;
         g.part_id = e2.part_id;
         *part_id = e2.part_id;
-        host_try(|eb| unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true, eb) })?;
+        unsafe { sift_mf_pg_part_lock_try(rel, g.part_id, true) }?;
         g.held = true;
         let (_, e3) = find_key_ver_inner(rel, Some(key), false)?;
         ent = e3;
@@ -691,7 +687,7 @@ pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut c_void, a: u64, b: u6
         let ids: &[u64] = if lo == hi { &[lo] } else { &[lo, hi] };
         if acquire {
             for &id in ids {
-                host_try(|eb| unsafe { sift_mf_pg_part_lock_try(rel, id, true, eb) })?;
+                unsafe { sift_mf_pg_part_lock_try(rel, id, true) }?;
             }
         } else {
             for &id in ids.iter().rev() {
@@ -762,9 +758,7 @@ pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
             pg_check_interrupts()?;
             if !match_cb.is_null() {
                 let mut ok = false;
-                host_try(|eb| unsafe {
-                    sift_mf_pg_plan_match_cb_try(ent, match_cb, arg, &mut ok, eb)
-                })?;
+                unsafe { sift_mf_pg_plan_match_cb_try(ent, match_cb, arg, &mut ok) }?;
                 if !ok {
                     return Ok(false);
                 }
@@ -832,9 +826,7 @@ pub unsafe extern "C" fn sift_manifest_any_partition(
         let walk = open_walk_from_read(rel, guard.as_ref())?;
         let res = walk_entries_inner(&walk, |ent| {
             let mut matched = false;
-            host_try(|eb| unsafe {
-                sift_mf_pg_match_cb_try(rel, ent, match_cb, arg, &mut matched, eb)
-            })?;
+            unsafe { sift_mf_pg_match_cb_try(rel, ent, match_cb, arg, &mut matched) }?;
             Ok(matched)
         });
         unsafe { free_opt(walk.inl) };

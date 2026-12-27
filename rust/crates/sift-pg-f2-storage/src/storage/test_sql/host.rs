@@ -36,7 +36,7 @@ pub const F2T_FROZEN_XID: u32 = 2;
 
 /// POD call frame matching `struct F2tCall` in `src/host_pg/f2_test_pg.c`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct F2tCall {
     pub p: [*mut c_void; 6],
     pub i: [i64; 6],
@@ -44,16 +44,13 @@ pub struct F2tCall {
     pub b: [bool; 4],
 }
 
-impl Default for F2tCall {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 6],
-            i: [0; 6],
-            u: [0; 6],
-            b: [false; 4],
-        }
-    }
-}
+crate::frame_fields!(
+    F2tCall,
+    with_ptrs => p: *mut c_void,
+    with_i => i: i64,
+    with_u => u: u64,
+    with_b => b: bool,
+);
 
 unsafe extern "C" {
     fn f2t_host_call(op: c_int, c: *mut F2tCall, err: *mut SiftErrBuf) -> SiftStatus;
@@ -61,13 +58,8 @@ unsafe extern "C" {
 
 /// Invokes a `SIFT_HOST_TRY`-guarded leaf C/PG operation in `f2_test_pg.c`.
 pub fn host_call(op: i32, c: &mut F2tCall) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `f2t_host_call` wraps all PG/C work inside `SIFT_HOST_TRY`.
-    let st = unsafe { f2t_host_call(op, c, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(())
+    // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
+    crate::guard::host_try(|eb| unsafe { f2t_host_call(op, c, eb) })
 }
 
 /// Converts a `SiftStatus` + `SiftErrBuf` from a direct `sift_rs_*`/`sift_r3_*` call.
@@ -154,35 +146,36 @@ pub fn d_i64(v: i64) -> u64 {
 }
 
 pub fn datum_text(s: &str) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = s.as_ptr().cast_mut().cast();
-    c.u[0] = s.len() as u64;
+    let mut c = F2tCall::default()
+        .with_ptrs([s.as_ptr().cast_mut().cast()])
+        .with_u([s.len() as u64]);
     host_call(4, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn datum_bytea(b: &[u8]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = b.as_ptr().cast_mut().cast();
-    c.u[0] = b.len() as u64;
+    let mut c = F2tCall::default()
+        .with_ptrs([b.as_ptr().cast_mut().cast()])
+        .with_u([b.len() as u64]);
     host_call(5, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn datum_i64_array(vals: &[i64]) -> Result<u64, SiftError> {
     let ds: Vec<u64> = vals.iter().map(|&v| d_i64(v)).collect();
-    let mut c = F2tCall::default();
-    c.p[0] = ds.as_ptr().cast_mut().cast();
-    c.i[0] = ds.len() as i64;
+    let mut c = F2tCall::default()
+        .with_ptrs([ds.as_ptr().cast_mut().cast()])
+        .with_i([ds.len() as i64]);
     host_call(6, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn datum_record(fcinfo: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
-    c.p[1] = vals.as_ptr().cast_mut().cast();
-    c.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut c = F2tCall::default().with_ptrs([
+        fcinfo,
+        vals.as_ptr().cast_mut().cast(),
+        nulls.as_ptr().cast_mut().cast(),
+    ]);
     host_call(7, &mut c)?;
     Ok(c.u[0])
 }
@@ -194,52 +187,49 @@ pub fn datum_record_i64s(fcinfo: *mut c_void, vals: &[i64]) -> Result<u64, SiftE
 }
 
 pub fn srf_begin(fcinfo: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
+    let mut c = F2tCall::default().with_ptrs([fcinfo]);
     host_call(8, &mut c)?;
     Ok(c.p[1])
 }
 
 pub fn srf_put(rsi: *mut c_void, vals: &[u64], nulls: &[bool]) -> Result<(), SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rsi;
-    c.p[1] = vals.as_ptr().cast_mut().cast();
-    c.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut c = F2tCall::default().with_ptrs([
+        rsi,
+        vals.as_ptr().cast_mut().cast(),
+        nulls.as_ptr().cast_mut().cast(),
+    ]);
     host_call(9, &mut c)
 }
 
 pub fn datum_itemptr(tid: u64) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.u[0] = tid;
+    let mut c = F2tCall::default().with_u([tid]);
     host_call(10, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn datum_payload_text(has_path: bool, is_num: bool, bytes: &[u8]) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = bytes.as_ptr().cast_mut().cast();
-    c.u[0] = bytes.len() as u64;
-    c.b[0] = has_path;
-    c.b[1] = is_num;
+    let mut c = F2tCall::default()
+        .with_ptrs([bytes.as_ptr().cast_mut().cast()])
+        .with_u([bytes.len() as u64])
+        .with_b([has_path, is_num]);
     host_call(11, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn run_subxact(kind: i32, rel: *mut c_void, mode: i32, check: bool) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.i[0] = i64::from(kind);
-    c.i[1] = i64::from(mode);
-    c.b[0] = check;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel])
+        .with_i([i64::from(kind), i64::from(mode)])
+        .with_b([check]);
     host_call(12, &mut c)?;
     Ok(c.u[0])
 }
 
 /// Reads `(raw_datum, is_null, nargs)` for SQL argument `idx`.
 pub fn arg_raw(fcinfo: *mut c_void, idx: i32) -> Result<(u64, bool, i32), SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
-    c.i[0] = i64::from(idx);
+    let mut c = F2tCall::default()
+        .with_ptrs([fcinfo])
+        .with_i([i64::from(idx)]);
     host_call(1, &mut c)?;
     Ok((c.u[0], c.b[0], c.i[1] as i32))
 }
@@ -275,9 +265,9 @@ pub fn arg_opt_bool(fcinfo: *mut c_void, idx: i32) -> Result<Option<bool>, SiftE
 }
 
 pub fn arg_bytes(fcinfo: *mut c_void, idx: i32) -> Result<Vec<u8>, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
-    c.i[0] = i64::from(idx);
+    let mut c = F2tCall::default()
+        .with_ptrs([fcinfo])
+        .with_i([i64::from(idx)]);
     host_call(2, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -298,10 +288,9 @@ pub fn arg_array_copy<T: Copy>(fcinfo: *mut c_void, idx: i32) -> Result<(Vec<T>,
     if isnull {
         return Ok((Vec::new(), false));
     }
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
-    c.i[0] = i64::from(idx);
-    c.i[1] = 0;
+    let mut c = F2tCall::default()
+        .with_ptrs([fcinfo])
+        .with_i([i64::from(idx), 0]);
     host_call(3, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -318,10 +307,9 @@ pub fn arg_text_array(fcinfo: *mut c_void, idx: i32) -> Result<Vec<String>, Sift
     if isnull {
         return Ok(Vec::new());
     }
-    let mut c = F2tCall::default();
-    c.p[0] = fcinfo;
-    c.i[0] = i64::from(idx);
-    c.i[1] = 1;
+    let mut c = F2tCall::default()
+        .with_ptrs([fcinfo])
+        .with_i([i64::from(idx), 1]);
     host_call(3, &mut c)?;
     let n = c.u[0] as usize;
     if n == 0 || c.p[1].is_null() {
@@ -331,8 +319,7 @@ pub fn arg_text_array(fcinfo: *mut c_void, idx: i32) -> Result<Vec<String>, Sift
     let ds = unsafe { slice::from_raw_parts(c.p[1].cast::<u64>(), n) };
     let mut out = Vec::with_capacity(n);
     for &d in ds {
-        let mut sc = F2tCall::default();
-        sc.u[0] = d;
+        let mut sc = F2tCall::default().with_u([d]);
         host_call(16, &mut sc)?;
         if sc.p[0].is_null() {
             out.push(String::new());
@@ -384,8 +371,7 @@ pub struct PgXactCtx {
 }
 
 pub fn pg_xact_ctx(flags: i64) -> Result<PgXactCtx, SiftError> {
-    let mut c = F2tCall::default();
-    c.i[0] = flags;
+    let mut c = F2tCall::default().with_i([flags]);
     host_call(14, &mut c)?;
     Ok(PgXactCtx {
         cur_xid: c.u[0] as u32,
@@ -416,8 +402,7 @@ pub struct TestRelationInfo {
 }
 
 pub fn rel_info(rel: *mut c_void, resolve_major: bool) -> Result<TestRelationInfo, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
+    let mut c = F2tCall::default().with_ptrs([rel]);
     c.b[2] = resolve_major;
     host_call(22, &mut c)?;
     let name = if c.p[2].is_null() {
@@ -460,10 +445,9 @@ impl RelGuard {
         close_kind: i64,
         close_lock: i64,
     ) -> Result<Self, SiftError> {
-        let mut c = F2tCall::default();
-        c.u[0] = u64::from(oid);
-        c.i[0] = lock;
-        c.i[1] = open_kind;
+        let mut c = F2tCall::default()
+            .with_u([u64::from(oid)])
+            .with_i([lock, open_kind]);
         host_call(20, &mut c)?;
         let g = Self {
             rel: c.p[0],
@@ -474,10 +458,9 @@ impl RelGuard {
             let info = rel_info(g.rel, true)?;
             if info.resolved_major != F2T_FORMAT2_MAJOR {
                 let name = info.name;
-                let mut cc = F2tCall::default();
-                cc.p[0] = g.rel;
-                cc.i[0] = lock;
-                cc.i[1] = REL_CLOSE_REL;
+                let mut cc = F2tCall::default()
+                    .with_ptrs([g.rel])
+                    .with_i([lock, REL_CLOSE_REL]);
                 let _ = host_call(21, &mut cc);
                 core::mem::forget(g);
                 return Err(err_unsupported(
@@ -540,10 +523,9 @@ impl RelGuard {
 impl Drop for RelGuard {
     fn drop(&mut self) {
         if !self.rel.is_null() {
-            let mut c = F2tCall::default();
-            c.p[0] = self.rel;
-            c.i[0] = self.close_lock;
-            c.i[1] = self.close_kind;
+            let mut c = F2tCall::default()
+                .with_ptrs([self.rel])
+                .with_i([self.close_lock, self.close_kind]);
             let _ = host_call(21, &mut c);
             self.rel = ptr::null_mut();
         }
@@ -562,11 +544,10 @@ pub struct BufPin {
 impl BufPin {
     /// `mode`: 0 = `sift_blk_read`, 1 = `ReadBuffer+LockBuffer`, 2 = `sift_col_meta_lock`.
     pub fn read(rel: *mut c_void, mode: i64, blk: u32, lock: i64) -> Result<Self, SiftError> {
-        let mut c = F2tCall::default();
-        c.p[0] = rel;
-        c.i[0] = mode;
-        c.i[1] = lock;
-        c.u[0] = u64::from(blk);
+        let mut c = F2tCall::default()
+            .with_ptrs([rel])
+            .with_i([mode, lock])
+            .with_u([u64::from(blk)]);
         host_call(23, &mut c)?;
         Ok(Self {
             buf: c.i[2],
@@ -584,8 +565,7 @@ impl BufPin {
         seal_meta_sz: Option<u64>,
         wal_newpage: bool,
     ) -> Result<(), SiftError> {
-        let mut c = F2tCall::default();
-        c.i[0] = 3;
+        let mut c = F2tCall::default().with_i([3]);
         c.i[2] = self.buf;
         c.b[0] = seal_page;
         c.b[1] = seal_meta_sz.is_some();
@@ -607,8 +587,7 @@ impl BufPin {
 impl Drop for BufPin {
     fn drop(&mut self) {
         if self.buf != 0 {
-            let mut c = F2tCall::default();
-            c.i[0] = 3;
+            let mut c = F2tCall::default().with_i([3]);
             c.i[2] = self.buf;
             let _ = host_call(23, &mut c);
             self.buf = 0;

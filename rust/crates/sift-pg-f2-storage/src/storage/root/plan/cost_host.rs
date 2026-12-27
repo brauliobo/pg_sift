@@ -108,10 +108,7 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
 pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut bc = F2rCall::new();
-            bc.i[0] = 0;
-            bc.p[0] = root;
-            bc.p[1] = rel;
+            let mut bc = F2rCall::new().with_i([0]).with_ptrs([root, rel]);
             let st = bc.r(74, eb);
             if st != SiftStatus::Ok {
                 return st;
@@ -121,9 +118,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
             let list_ptr: *mut *mut c_void = bc.p[2].cast();
             let mut out_st = SiftStatus::Ok;
             for i in 0..n {
-                let mut ic = F2rCall::new();
-                ic.i[0] = 1;
-                ic.p[0] = *list_ptr.add(i);
+                let mut ic = F2rCall::new().with_i([1]).with_ptrs([*list_ptr.add(i)]);
                 let st = ic.r(74, eb);
                 if st != SiftStatus::Ok {
                     out_st = st;
@@ -143,10 +138,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(root: *mut c_void, rel: *mut 
 pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = F2rCall::new();
-            c.i[0] = 3;
-            c.p[0] = root;
-            c.p[1] = rel;
+            let mut c = F2rCall::new().with_i([3]).with_ptrs([root, rel]);
             let st = c.r(74, eb);
             if st != SiftStatus::Ok {
                 return st;
@@ -226,10 +218,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(root: *mut c_void, rel: *mut 
             }
             if out_st == SiftStatus::Ok {
                 for np in added {
-                    let mut pc = F2rCall::new();
-                    pc.i[0] = 7;
-                    pc.p[0] = rel;
-                    pc.p[1] = np;
+                    let mut pc = F2rCall::new().with_i([7]).with_ptrs([rel, np]);
                     let st = pc.r(74, eb);
                     if st != SiftStatus::Ok {
                         return st;
@@ -252,10 +241,7 @@ pub(super) unsafe fn cost_gather_rust(
     unsafe {
         *rel_out = ptr::null_mut();
         let mut dv = [0.0f64; 9];
-        let mut c0 = F2rCall::new();
-        c0.i[0] = 0;
-        c0.p[0] = root;
-        c0.p[1] = path;
+        let mut c0 = F2rCall::new().with_i([0]).with_ptrs([root, path]);
         c0.p[4] = dv.as_mut_ptr().cast();
         let st = c0.r(75, err);
         if st != SiftStatus::Ok {
@@ -295,10 +281,7 @@ pub(super) unsafe fn cost_gather_rust(
         );
 
         let lead_corr = if has_pathkeys && has_sortopfamily {
-            let mut cc = F2rCall::new();
-            cc.i[0] = 2;
-            cc.p[0] = root;
-            cc.p[1] = path;
+            let mut cc = F2rCall::new().with_i([2]).with_ptrs([root, path]);
             let st = cc.r(75, err);
             if st != SiftStatus::Ok {
                 return st;
@@ -505,9 +488,7 @@ pub(super) unsafe fn cost_gather_rust(
                         (*sin).has_in = true;
                         if is_const && const_nonnull && nv <= 256.0 && arrs.len() < 8 {
                             if !cs_loaded {
-                                let mut vc = F2rCall::new();
-                                vc.i[0] = 5;
-                                vc.i[1] = 2;
+                                let mut vc = F2rCall::new().with_i([5, 2]);
                                 vc.p[1] = path;
                                 vc.p[2] = irel;
                                 let st = vc.r(75, err);

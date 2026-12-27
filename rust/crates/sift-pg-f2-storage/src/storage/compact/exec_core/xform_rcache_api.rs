@@ -343,7 +343,7 @@ unsafe fn rcache_lookup_ref_inner(
 ) -> Result<bool, SiftError> {
     let (mut pin_id, mut hit, tick) = (0u64, false, sift_cache_tick());
     // SAFETY: ref-keyed cache lookup.
-    crate::guard::host_try(|eb| unsafe {
+    unsafe {
         sift_rs_rcache_lookup_ref(
             loc,
             header_blk,
@@ -357,9 +357,8 @@ unsafe fn rcache_lookup_ref_inner(
             next_out,
             &mut pin_id,
             &mut hit,
-            eb,
         )
-    })?;
+    }?;
     if hit {
         attach_pin_hit(out, pin_id);
     }
@@ -550,12 +549,8 @@ pub(crate) unsafe fn rcache_install_try(
     // SAFETY: registers root cache callbacks once.
     unsafe { ensure_root_cache() };
     let mut est = 0usize;
-    let mut eb = SiftErrBuf::default();
     // SAFETY: estimates cache bytes.
-    let st = unsafe { sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_rs_rcache_est_bytes(raw_len, nroot_ext, &mut est) }?;
     // SAFETY: evicts if needed to make room in cache budget.
     let _ = unsafe { sift_cache_room(est) };
     let mut loc = CRelFileLocator::default();
@@ -565,7 +560,7 @@ pub(crate) unsafe fn rcache_install_try(
     let tick = sift_cache_tick();
     let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
     // SAFETY: installs entry into Rust root cache.
-    let st = unsafe {
+    crate::guard::host_try(|eb| unsafe {
         sift_rs_rcache_install(
             &loc,
             scope_dir_gen,
@@ -582,12 +577,9 @@ pub(crate) unsafe fn rcache_install_try(
             &mut pin_id,
             &mut rc,
             &mut ver,
-            &mut eb,
+            eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    })?;
     if rc == 1 {
         return Ok(false);
     }

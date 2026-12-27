@@ -164,10 +164,8 @@ pub(crate) fn chain_read_buf_inner(
     mode: c_int,
 ) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, blk, mode)?;
-    host_try(|eb| {
-        // SAFETY: validates chain page header/checksum.
-        unsafe { sift_rs_fsm_check_chain_page(buf.page.cast_const(), blk, eb) }
-    })?;
+    // SAFETY: validates chain page header/checksum.
+    unsafe { sift_rs_fsm_check_chain_page(buf.page.cast_const(), blk) }?;
     Ok(buf)
 }
 
@@ -456,24 +454,21 @@ unsafe fn dir_flip(
     let tbl = unsafe { dir_writable(d, p)? };
     // SAFETY: checks whether slab `k` is the host slab of chain page `p`.
     let chain_host = p > 0 && unsafe { *d.slab.add(k as usize) == table_slabs_ptr(tbl) };
-    host_try(|eb| {
-        // SAFETY: flips slab bit and updates O(1) directory bitmaps.
-        unsafe {
-            sift_rs_fsm_slab_flip_and_update(
-                *d.slab.add(k as usize),
-                blk,
-                free,
-                chain_host,
-                k,
-                d.has_free_bits,
-                d.has_partial_bits,
-                d.has_free_words,
-                &mut d.lowest_free,
-                &mut d.lowest_partial,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: flips slab bit and updates O(1) directory bitmaps.
+    unsafe {
+        sift_rs_fsm_slab_flip_and_update(
+            *d.slab.add(k as usize),
+            blk,
+            free,
+            chain_host,
+            k,
+            d.has_free_bits,
+            d.has_partial_bits,
+            d.has_free_words,
+            &mut d.lowest_free,
+            &mut d.lowest_partial,
+        )
+    }?;
     // SAFETY: updates root `meta_free_count` and seals chain page if `p > 0`.
     unsafe {
         let m = fsm_meta_mut(*d.page);
@@ -547,7 +542,7 @@ pub(crate) unsafe fn dir_add_inner(
                 let _ = buf.into_raw();
             }
             res?;
-            host_try(|eb| unsafe { sift_rs_fsm_init_chain_page(page, start, nblocks, eb) })?;
+            unsafe { sift_rs_fsm_init_chain_page(page, start, nblocks) }?;
             unsafe {
                 (*dir_writable(dir, last)?).chain = start;
                 dir_changed(dir, last);
@@ -593,7 +588,7 @@ pub(crate) unsafe fn spill_root_slab_inner(
     let mut new_img = [0u8; BLCKSZ];
     let mut action: i32 = 0;
     let mut new_blk = 0u32;
-    let res = host_try(|eb| unsafe {
+    let res = unsafe {
         sift_rs_fsm_spill_root_slab(
             root,
             chain_page,
@@ -602,9 +597,8 @@ pub(crate) unsafe fn spill_root_slab_inner(
             capacity,
             &mut action,
             &mut new_blk,
-            eb,
         )
-    });
+    };
     unsafe { sift_fsm_dir_free(&mut d) };
     res?;
     if action == 1 {

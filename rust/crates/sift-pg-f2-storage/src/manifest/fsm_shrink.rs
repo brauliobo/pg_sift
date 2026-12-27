@@ -216,10 +216,8 @@ pub unsafe fn sift_rs_fsm_suffix_blocks(
         let mut standby = INVALID_FULL_XID;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if unsafe { sift_f2_pg_standby_streams() } {
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby, eb) }
-            })?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let ph = unsafe { preview_horizon(standby) };
@@ -251,10 +249,8 @@ unsafe fn tail_shrink_pass(
     let mut standby = INVALID_FULL_XID;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_f2_pg_standby_streams() } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut standby) }?;
     }
     let _ = tail_cut(rel, relocated, false, standby, false)?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -338,10 +334,8 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_fsm_gate_tail_shrink_try(eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_fsm_gate_tail_shrink_try() }?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         if unsafe { sift_f2_pg_standby_blocks_tail() } {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

@@ -96,7 +96,7 @@ fn finish_walk_blks(
 /// # Safety
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_walk_chain(
+pub unsafe fn sift_rs_bw_walk_chain(
     rel: *mut c_void,
     emit_ctx: *mut c_void,
     kind: u32,
@@ -110,36 +110,33 @@ pub unsafe extern "C" fn sift_rs_bw_walk_chain(
     unsupported: u16,
     out_ok: *mut bool,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid output pointers.
-        let (ok_dst, why_dst) = unsafe {
-            (
-                req_mut(out_ok, "sift_rs_bw_walk_chain")?,
-                req_mut(out_why, "sift_rs_bw_walk_chain")?,
-            )
-        };
-        let spec = WalkChainSpec {
-            page_type,
-            magic,
-            verify_sum,
-            link_off: link_off as usize,
-            flags_off: (flags_off >= 0).then_some(flags_off as usize),
-            unsupported_flags: unsupported,
-        };
-        let mut blks = Vec::new();
-        let res = walk_linked_chain(
-            head,
-            nblocks,
-            spec,
-            |blk| read_raw_page(rel, blk),
-            check_c_interrupts,
-            &mut blks,
-        )?;
-        finish_walk_blks(emit_ctx, kind, blks, res, ok_dst, why_dst);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid output pointers.
+    let (ok_dst, why_dst) = unsafe {
+        (
+            req_mut(out_ok, "sift_rs_bw_walk_chain")?,
+            req_mut(out_why, "sift_rs_bw_walk_chain")?,
+        )
+    };
+    let spec = WalkChainSpec {
+        page_type,
+        magic,
+        verify_sum,
+        link_off: link_off as usize,
+        flags_off: (flags_off >= 0).then_some(flags_off as usize),
+        unsupported_flags: unsupported,
+    };
+    let mut blks = Vec::new();
+    let res = walk_linked_chain(
+        head,
+        nblocks,
+        spec,
+        |blk| read_raw_page(rel, blk),
+        check_c_interrupts,
+        &mut blks,
+    )?;
+    finish_walk_blks(emit_ctx, kind, blks, res, ok_dst, why_dst);
+    Ok(())
 }
 
 /// Walks the `PartDir` tree (`walk_tree` in `block_walk.c`), emitting dir blocks and returning
@@ -148,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_bw_walk_chain(
 /// # Safety
 /// `rel`, `emit_ctx`, `out_entries`, `out_n`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_walk_partdir(
+pub unsafe fn sift_rs_bw_walk_partdir(
     rel: *mut c_void,
     emit_ctx: *mut c_void,
     dir_kind: u32,
@@ -159,49 +156,46 @@ pub unsafe extern "C" fn sift_rs_bw_walk_partdir(
     out_n: *mut i32,
     out_ok: *mut bool,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid output pointers.
-        let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
-            unsafe { out_entries.as_mut() },
-            unsafe { out_n.as_mut() },
-            unsafe { out_ok.as_mut() },
-            unsafe { out_why.as_mut() },
-        ) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_bw_walk_partdir: null output".to_owned(),
-            });
-        };
-        match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
-            Ok(mut walked) => {
-                for b in walked.dir_blks {
-                    // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-                    unsafe { bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1) };
-                }
-                walked.entries.shrink_to_fit();
-                let len = walked.entries.len();
-                let p = if len == 0 {
-                    ptr::null_mut()
-                } else {
-                    let raw = walked.entries.as_mut_ptr();
-                    core::mem::forget(walked.entries);
-                    raw
-                };
-                *e_dst = p;
-                *n_dst = len as i32;
-                *ok_dst = true;
-                *why_dst = ptr::null();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid output pointers.
+    let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
+        unsafe { out_entries.as_mut() },
+        unsafe { out_n.as_mut() },
+        unsafe { out_ok.as_mut() },
+        unsafe { out_why.as_mut() },
+    ) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_bw_walk_partdir: null output".to_owned(),
+        });
+    };
+    match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
+        Ok(mut walked) => {
+            for b in walked.dir_blks {
+                // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
+                unsafe { bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1) };
             }
-            Err(why) => {
-                *e_dst = ptr::null_mut();
-                *n_dst = 0;
-                *ok_dst = false;
-                *why_dst = cstr_of_walk_why(why);
-            }
+            walked.entries.shrink_to_fit();
+            let len = walked.entries.len();
+            let p = if len == 0 {
+                ptr::null_mut()
+            } else {
+                let raw = walked.entries.as_mut_ptr();
+                core::mem::forget(walked.entries);
+                raw
+            };
+            *e_dst = p;
+            *n_dst = len as i32;
+            *ok_dst = true;
+            *why_dst = ptr::null();
         }
-        Ok(())
-    })
+        Err(why) => {
+            *e_dst = ptr::null_mut();
+            *n_dst = 0;
+            *ok_dst = false;
+            *why_dst = cstr_of_walk_why(why);
+        }
+    }
+    Ok(())
 }
 
 /// Frees the partition-entry array returned by `sift_rs_bw_walk_partdir`.
@@ -221,7 +215,7 @@ pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
 /// # Safety
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_walk_partlist(
+pub unsafe fn sift_rs_bw_walk_partlist(
     rel: *mut c_void,
     emit_ctx: *mut c_void,
     list_kind: u32,
@@ -231,29 +225,26 @@ pub unsafe extern "C" fn sift_rs_bw_walk_partlist(
     nblocks: u32,
     out_ok: *mut bool,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid output pointers.
-        let (ok_dst, why_dst) = unsafe {
-            (
-                req_mut(out_ok, "sift_rs_bw_walk_partlist")?,
-                req_mut(out_why, "sift_rs_bw_walk_partlist")?,
-            )
-        };
-        let mut blks = Vec::new();
-        let res = walk_partlist_chain_blks(
-            manifest_blk,
-            part_id,
-            entry_nparts,
-            nblocks,
-            |blk| read_raw_page(rel, blk),
-            check_c_interrupts,
-            &mut blks,
-        )?;
-        finish_walk_blks(emit_ctx, list_kind, blks, res, ok_dst, why_dst);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid output pointers.
+    let (ok_dst, why_dst) = unsafe {
+        (
+            req_mut(out_ok, "sift_rs_bw_walk_partlist")?,
+            req_mut(out_why, "sift_rs_bw_walk_partlist")?,
+        )
+    };
+    let mut blks = Vec::new();
+    let res = walk_partlist_chain_blks(
+        manifest_blk,
+        part_id,
+        entry_nparts,
+        nblocks,
+        |blk| read_raw_page(rel, blk),
+        check_c_interrupts,
+        &mut blks,
+    )?;
+    finish_walk_blks(emit_ctx, list_kind, blks, res, ok_dst, why_dst);
+    Ok(())
 }
 
 /// Reads, validates, and decodes a `PartTail` page during block walk (`block_walk.c`).
@@ -261,7 +252,7 @@ pub unsafe extern "C" fn sift_rs_bw_walk_partlist(
 /// # Safety
 /// `rel`, `out_tv`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_read_tail(
+pub unsafe fn sift_rs_bw_read_tail(
     rel: *mut c_void,
     blk: u32,
     part_id: u32,
@@ -269,36 +260,33 @@ pub unsafe extern "C" fn sift_rs_bw_read_tail(
     out_tv: *mut CSiftPartTailView,
     out_ok: *mut bool,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid output pointers.
-        let (tv_dst, ok_dst, why_dst) = unsafe {
-            (
-                req_mut(out_tv, "sift_rs_bw_read_tail")?,
-                req_mut(out_ok, "sift_rs_bw_read_tail")?,
-                req_mut(out_why, "sift_rs_bw_read_tail")?,
-            )
-        };
-        if blk >= nblocks {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid output pointers.
+    let (tv_dst, ok_dst, why_dst) = unsafe {
+        (
+            req_mut(out_tv, "sift_rs_bw_read_tail")?,
+            req_mut(out_ok, "sift_rs_bw_read_tail")?,
+            req_mut(out_why, "sift_rs_bw_read_tail")?,
+        )
+    };
+    if blk >= nblocks {
+        *ok_dst = false;
+        *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
+        return Ok(());
+    }
+    let page = read_raw_page(rel, blk)?;
+    match walk_check_and_decode_tail(&page, blk, part_id) {
+        Ok(v) => {
+            *tv_dst = CSiftPartTailView::from(v);
+            *ok_dst = true;
+            *why_dst = ptr::null();
+        }
+        Err(why) => {
             *ok_dst = false;
-            *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
-            return Ok(());
+            *why_dst = cstr_of_walk_why(why);
         }
-        let page = read_raw_page(rel, blk)?;
-        match walk_check_and_decode_tail(&page, blk, part_id) {
-            Ok(v) => {
-                *tv_dst = CSiftPartTailView::from(v);
-                *ok_dst = true;
-                *why_dst = ptr::null();
-            }
-            Err(why) => {
-                *ok_dst = false;
-                *why_dst = cstr_of_walk_why(why);
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Reads and emits KeyJournal blocks during block walk (`walk_journal` in `block_walk.c`).
@@ -306,7 +294,7 @@ pub unsafe extern "C" fn sift_rs_bw_read_tail(
 /// # Safety
 /// `rel`, `emit_ctx`, `out_ok`, `out_why`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_walk_journal(
+pub unsafe fn sift_rs_bw_walk_journal(
     rel: *mut c_void,
     emit_ctx: *mut c_void,
     jrnl_kind: u32,
@@ -314,34 +302,31 @@ pub unsafe extern "C" fn sift_rs_bw_walk_journal(
     nblocks: u32,
     out_ok: *mut bool,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid output pointers.
-        let (ok_dst, why_dst) = unsafe {
-            (
-                req_mut(out_ok, "sift_rs_bw_walk_journal")?,
-                req_mut(out_why, "sift_rs_bw_walk_journal")?,
-            )
-        };
-        if jrnl_blk == sift_host::BlockNo::INVALID.as_u32() {
-            *ok_dst = true;
-            *why_dst = ptr::null();
-            return Ok(());
-        }
-        if jrnl_blk >= nblocks {
-            *ok_dst = false;
-            *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
-            return Ok(());
-        }
-        let page = read_raw_page(rel, jrnl_blk)?;
-        let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
-            Ok(blks) => (blks, Ok(())),
-            Err(why) => (Vec::new(), Err(why)),
-        };
-        finish_walk_blks(emit_ctx, jrnl_kind, blks, res, ok_dst, why_dst);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid output pointers.
+    let (ok_dst, why_dst) = unsafe {
+        (
+            req_mut(out_ok, "sift_rs_bw_walk_journal")?,
+            req_mut(out_why, "sift_rs_bw_walk_journal")?,
+        )
+    };
+    if jrnl_blk == sift_host::BlockNo::INVALID.as_u32() {
+        *ok_dst = true;
+        *why_dst = ptr::null();
+        return Ok(());
+    }
+    if jrnl_blk >= nblocks {
+        *ok_dst = false;
+        *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
+        return Ok(());
+    }
+    let page = read_raw_page(rel, jrnl_blk)?;
+    let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
+        Ok(blks) => (blks, Ok(())),
+        Err(why) => (Vec::new(), Err(why)),
+    };
+    finish_walk_blks(emit_ctx, jrnl_kind, blks, res, ok_dst, why_dst);
+    Ok(())
 }
 
 /* ---- Metapage & Page Expect FFI (`meta.c`) ---- */
@@ -373,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_f2_check_page_expect(
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `rel_name` and `index_ident` are NUL-terminated C strings.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f2_validate_store_meta(
+pub unsafe fn sift_rs_f2_validate_store_meta(
     page: *const u8,
     am_kind: u16,
     min_size: usize,
@@ -381,35 +366,32 @@ pub unsafe extern "C" fn sift_rs_f2_validate_store_meta(
     rel_name: *const c_char,
     is_table: bool,
     index_ident: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes readable `BLCKSZ` buffer and valid NUL-terminated C strings.
-        let (buf, rname, ident) = unsafe {
-            let buf = page_ref(page, "sift_rs_f2_validate_store_meta")?;
-            let rname = if rel_name.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(rel_name).to_str().unwrap_or("")
-            };
-            let ident = if index_ident.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(index_ident).to_str().unwrap_or("")
-            };
-            (buf, rname, ident)
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes readable `BLCKSZ` buffer and valid NUL-terminated C strings.
+    let (buf, rname, ident) = unsafe {
+        let buf = page_ref(page, "sift_rs_f2_validate_store_meta")?;
+        let rname = if rel_name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(rel_name).to_str().unwrap_or("")
         };
-        validate_store_open_meta(
-            buf,
-            am_kind,
-            min_size,
-            default_known_compat(),
-            for_write,
-            rname,
-            is_table,
-            ident,
-        )
-    })
+        let ident = if index_ident.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(index_ident).to_str().unwrap_or("")
+        };
+        (buf, rname, ident)
+    };
+    validate_store_open_meta(
+        buf,
+        am_kind,
+        min_size,
+        default_known_compat(),
+        for_write,
+        rname,
+        is_table,
+        ident,
+    )
 }
 
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -547,7 +529,7 @@ pub(crate) unsafe fn sift_rs_vm_redo_set(
 /// # Safety
 /// `rel`, `emit_ctx`, `root_page` (BLCKSZ), `out_pool_lo`, `out_pool_mask`, `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_bw_walk_allocator(
+pub unsafe fn sift_rs_bw_walk_allocator(
     rel: *mut c_void,
     emit_ctx: *mut c_void,
     root_page: *const u8,
@@ -559,57 +541,54 @@ pub unsafe extern "C" fn sift_rs_bw_walk_allocator(
     kind_slab_free: u32,
     out_pool_lo: *mut u32,
     out_pool_mask: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable `BLCKSZ` root page and writable outputs.
-        let (rbuf, lo_dst, mask_dst) = unsafe {
-            let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
-            let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_bw_walk_allocator: null output".to_owned(),
-                });
-            };
-            (rbuf, lo, mask)
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable `BLCKSZ` root page and writable outputs.
+    let (rbuf, lo_dst, mask_dst) = unsafe {
+        let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
+        let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
+            return Err(SiftError::InvalidParam {
+                msg: "sift_rs_bw_walk_allocator: null output".to_owned(),
+            });
         };
-        let out = walk_allocator_blocks(
-            rbuf,
-            nblocks,
-            walk_free,
-            |blk| read_raw_page(rel, blk),
-            |blk, cls| {
-                let mut buf = [0u8; BLCKSZ];
-                // SAFETY: `rel` is a valid `Relation` and `buf` is writable `BLCKSZ`.
-                read_list_page_copy(rel, blk, core::ffi::c_int::from(cls), &mut buf)?;
-                Ok(buf)
-            },
-            || {
-                if CAbiHost.interrupt_pending() {
-                    CAbiHost.check_interrupts_slow()?;
-                }
-                Ok(())
-            },
-        )?;
-        *lo_dst = out.pool_lo;
-        *mask_dst = out.pool_mask;
-        for (start, nb) in out.struct_extents {
-            // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-            unsafe { bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb) };
-        }
-        for blk in out.list_pages {
-            // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-            unsafe { bw_emit_blk_inner(emit_ctx, kind_list, 0, blk, 1) };
-        }
-        for (start, nb) in out.free_extents {
-            // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-            unsafe { bw_emit_blk_inner(emit_ctx, kind_free, 0, start, nb) };
-        }
-        for (start, nb) in out.slab_free_runs {
-            // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
-            unsafe { bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb) };
-        }
-        Ok(())
-    })
+        (rbuf, lo, mask)
+    };
+    let out = walk_allocator_blocks(
+        rbuf,
+        nblocks,
+        walk_free,
+        |blk| read_raw_page(rel, blk),
+        |blk, cls| {
+            let mut buf = [0u8; BLCKSZ];
+            // SAFETY: `rel` is a valid `Relation` and `buf` is writable `BLCKSZ`.
+            read_list_page_copy(rel, blk, core::ffi::c_int::from(cls), &mut buf)?;
+            Ok(buf)
+        },
+        || {
+            if CAbiHost.interrupt_pending() {
+                CAbiHost.check_interrupts_slow()?;
+            }
+            Ok(())
+        },
+    )?;
+    *lo_dst = out.pool_lo;
+    *mask_dst = out.pool_mask;
+    for (start, nb) in out.struct_extents {
+        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
+        unsafe { bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb) };
+    }
+    for blk in out.list_pages {
+        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
+        unsafe { bw_emit_blk_inner(emit_ctx, kind_list, 0, blk, 1) };
+    }
+    for (start, nb) in out.free_extents {
+        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
+        unsafe { bw_emit_blk_inner(emit_ctx, kind_free, 0, start, nb) };
+    }
+    for (start, nb) in out.slab_free_runs {
+        // SAFETY: `emit_ctx` is a valid C `SiftF2BlockWalk *`.
+        unsafe { bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb) };
+    }
+    Ok(())
 }
 
 /// Maps granule chunk encoding (`ref->enc`) to `SiftF2CodecClass` (`progress.c`).

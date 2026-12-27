@@ -153,9 +153,8 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         }
         // SAFETY: narrows time window.
         let tw_ok = ks_ok && unsafe { sift_f2_time_window(f.cast(), pred, npred, win_ptr) };
-        let mut keb = SiftErrBuf::zeroed();
         // SAFETY: builds key plan under SIFT_HOST_TRY.
-        let kst = unsafe {
+        unsafe {
             sift_f2d_key_plan_try(
                 f.cast(),
                 cols.cast::<c_void>(),
@@ -163,12 +162,8 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
                 npred,
                 keys_ptr,
                 plan_ptr,
-                &mut keb,
             )
-        };
-        if kst != SiftStatus::Ok {
-            return Err(err_from_buf(kst, &keb));
-        }
+        }?;
         prr.possible = tw_ok && prr.plan.state != 1;
         Ok(())
     })

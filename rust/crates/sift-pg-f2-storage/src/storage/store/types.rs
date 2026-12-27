@@ -413,10 +413,7 @@ pub(crate) fn store_op_c(op: c_int, a: &mut CStorePgOp) -> Result<(), SiftError>
     }
 }
 
-/// Dispatches a store op in Rust (`op_dispatch`) or falls back to C `sift_store_pg_op`.
-pub(crate) fn store_op(op: c_int, a: &mut CStorePgOp) -> Result<(), SiftError> {
-    super::op_dispatch::dispatch_store_op(op, a)
-}
+pub(crate) use super::op_dispatch::dispatch_store_op as store_op;
 
 /// Helper to run a fallible store closure and raise any error cleanly via PG.
 pub(crate) fn run_store<T>(

@@ -752,80 +752,77 @@ pub(crate) unsafe fn sift_rs_tier_open(
     o: *const CTierOpen,
     tier_err: *mut SiftTierErrC,
     out_be: *mut *mut CTierBackend,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_be` is writable.
-        unsafe { out_be.write(ptr::null_mut()) };
-        // SAFETY: `o` is valid per caller contract.
-        let open_ref = unsafe { &*o };
-        let Some(uri_s) = cstr_to_str(open_ref.uri) else {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_be` is writable.
+    unsafe { out_be.write(ptr::null_mut()) };
+    // SAFETY: `o` is valid per caller contract.
+    let open_ref = unsafe { &*o };
+    let Some(uri_s) = cstr_to_str(open_ref.uri) else {
+        // SAFETY: `tier_err` is null or writable.
+        unsafe {
+            let _ = write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                "the location is missing or too long",
+            );
+        }
+        return Ok(());
+    };
+    let parsed = match parse_uri(uri_s) {
+        Ok(u) => u,
+        Err(e) => {
+            // SAFETY: `tier_err` is null or writable.
+            unsafe {
+                let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
+            }
+            return Ok(());
+        }
+    };
+    if parsed.scheme == TierScheme::File {
+        if let Err(e) = DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&parsed.path)
+        {
             // SAFETY: `tier_err` is null or writable.
             unsafe {
                 let _ = write_tier_err(
                     tier_err,
-                    SIFT_TIER_E_ARG,
-                    "the location is missing or too long",
+                    SIFT_TIER_E_IO,
+                    &format!("the directory {} cannot be made: {e}", parsed.path),
                 );
             }
             return Ok(());
-        };
-        let parsed = match parse_uri(uri_s) {
-            Ok(u) => u,
-            Err(e) => {
-                // SAFETY: `tier_err` is null or writable.
-                unsafe {
-                    let _ = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
-                }
-                return Ok(());
-            }
-        };
-        if parsed.scheme == TierScheme::File {
-            if let Err(e) = DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&parsed.path)
-            {
-                // SAFETY: `tier_err` is null or writable.
-                unsafe {
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("the directory {} cannot be made: {e}", parsed.path),
-                    );
-                }
-                return Ok(());
-            }
-            let raw = pg_alloc_cur(size_of::<CFileBe>(), true)?.cast::<CFileBe>();
-            // SAFETY: `raw` is valid zeroed `CFileBe` storage.
-            let fb = unsafe { &mut *raw };
-            let pb = parsed.path.as_bytes();
-            let n = pb.len().min(fb.dir.len() - 1);
-            fb.dir[..n].copy_from_slice(&pb[..n]);
-            fb.base.ops = sift_r3_tier_file_ops();
-            fb.base.is_local = true;
-            // SAFETY: `out_be` is writable.
-            unsafe { out_be.write(&raw mut fb.base) };
-            return Ok(());
         }
-        let mut b_buf = [0u8; 64];
-        let mut p_buf = [0u8; 480];
-        let bb = parsed.bucket.as_bytes();
-        b_buf[..bb.len().min(63)].copy_from_slice(&bb[..bb.len().min(63)]);
+        let raw = pg_alloc_cur(size_of::<CFileBe>(), true)?.cast::<CFileBe>();
+        // SAFETY: `raw` is valid zeroed `CFileBe` storage.
+        let fb = unsafe { &mut *raw };
         let pb = parsed.path.as_bytes();
-        p_buf[..pb.len().min(479)].copy_from_slice(&pb[..pb.len().min(479)]);
-        // SAFETY: `sift_tier_s3_open` never throws (returns NULL + SiftTierErr).
-        let s3 = unsafe {
-            sift_tier_s3_open(
-                o,
-                parsed.scheme == TierScheme::R2,
-                b_buf.as_ptr().cast(),
-                p_buf.as_ptr().cast(),
-                tier_err,
-            )
-        };
+        let n = pb.len().min(fb.dir.len() - 1);
+        fb.dir[..n].copy_from_slice(&pb[..n]);
+        fb.base.ops = sift_r3_tier_file_ops();
+        fb.base.is_local = true;
         // SAFETY: `out_be` is writable.
-        unsafe { out_be.write(s3) };
-        Ok(())
-    })
+        unsafe { out_be.write(&raw mut fb.base) };
+        return Ok(());
+    }
+    let mut b_buf = [0u8; 64];
+    let mut p_buf = [0u8; 480];
+    let bb = parsed.bucket.as_bytes();
+    b_buf[..bb.len().min(63)].copy_from_slice(&bb[..bb.len().min(63)]);
+    let pb = parsed.path.as_bytes();
+    p_buf[..pb.len().min(479)].copy_from_slice(&pb[..pb.len().min(479)]);
+    // SAFETY: `sift_tier_s3_open` never throws (returns NULL + SiftTierErr).
+    let s3 = unsafe {
+        sift_tier_s3_open(
+            o,
+            parsed.scheme == TierScheme::R2,
+            b_buf.as_ptr().cast(),
+            p_buf.as_ptr().cast(),
+            tier_err,
+        )
+    };
+    // SAFETY: `out_be` is writable.
+    unsafe { out_be.write(s3) };
+    Ok(())
 }

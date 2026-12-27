@@ -90,12 +90,8 @@ pub unsafe extern "C" fn sift_r3_stage_note_uncommitted_layout(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_sf_register_layout_cbs_try(&mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_sf_register_layout_cbs_try() }?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -116,39 +112,36 @@ pub unsafe fn sift_r3_stage_del_pages(
     st: *const c_void,
     n_out: *mut c_int,
     out: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *n_out = 0;
+        *out = ptr::null_mut();
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ndels = unsafe { *st_ndels_mut(st.cast_mut()) } as usize;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if ndels == 0 || !unsafe { sift_r3_sf_is_serializable() } {
+        return Ok(());
+    }
+    let dels = st_dels(st);
+    let mut blks: Vec<u32> = (0..ndels)
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *n_out = 0;
-            *out = ptr::null_mut();
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ndels = unsafe { *st_ndels_mut(st.cast_mut()) } as usize;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if ndels == 0 || !unsafe { sift_r3_sf_is_serializable() } {
-            return Ok(());
-        }
-        let dels = st_dels(st);
-        let mut blks: Vec<u32> = (0..ndels)
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            .map(|i| (unsafe { (*dels.add(i)).tid } >> 16) as u32)
-            .collect();
-        blks.sort_unstable();
-        blks.dedup();
-        let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
-        if !blks.is_empty() {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(blks.as_ptr(), pages, blks.len()) };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *n_out = blks.len() as c_int;
-            *out = pages;
-        }
-        Ok(())
-    })
+        .map(|i| (unsafe { (*dels.add(i)).tid } >> 16) as u32)
+        .collect();
+    blks.sort_unstable();
+    blks.dedup();
+    let pages = scope_alloc(blks.len().max(1) * 4, false)?.cast::<u32>();
+    if !blks.is_empty() {
+        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+        unsafe { ptr::copy_nonoverlapping(blks.as_ptr(), pages, blks.len()) };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *n_out = blks.len() as c_int;
+        *out = pages;
+    }
+    Ok(())
 }
 
 /// # Safety

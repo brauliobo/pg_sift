@@ -285,19 +285,7 @@ pub unsafe fn sift_r3_rb_alloc(
     unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx.cast(), bytes, zero, err) }
 }
 
-/// Reallocates `ptr` to `bytes` via `repalloc_huge`.
-///
-/// # Safety
-/// `ptr` must be a valid PG allocation; `err` valid.
-#[inline]
-pub unsafe fn sift_r3_rb_repalloc_huge(
-    ptr: *mut c_void,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    // SAFETY: delegates to `sift_f2d_repalloc_huge` (`SIFT_HOST_TRY`-guarded).
-    unsafe { crate::f2::storage::abi::base::sift_f2d_repalloc_huge(ptr, bytes, err) }
-}
+pub use crate::f2::storage::abi::base::sift_f2d_repalloc_huge as sift_r3_rb_repalloc_huge;
 
 /// Initializes a `SiftStrArena` in Rust.
 ///
@@ -319,13 +307,12 @@ pub unsafe fn sift_r3_rb_str_arena_copy(
     s: *const c_char,
     len: u32,
     out: *mut *const c_char,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: direct Rust call to `sift_str_arena_copy`.
     let p = unsafe { crate::f2::storage::root::entry::sift_str_arena_copy(arena.cast(), s, len) };
     // SAFETY: `out` is writable.
     unsafe { *out = p };
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Returns the effective `rowbuf_rows` limit.

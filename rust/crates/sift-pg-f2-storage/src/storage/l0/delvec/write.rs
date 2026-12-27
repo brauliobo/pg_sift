@@ -200,10 +200,8 @@ fn note_deleters(
             continue;
         }
         let mut fx = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_ops_fxid(b.ops, x.xmax, &mut fx, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_dv_ops_fxid(b.ops, x.xmax, &mut fx) }?;
         if lo == 0 || fx < lo {
             lo = fx;
         }
@@ -211,10 +209,8 @@ fn note_deleters(
             b.ent[ent_idx].xid_max = fx;
         }
         let mut comm = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_ops_committed(b.ops, x.xmax, &mut comm, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_dv_ops_committed(b.ops, x.xmax, &mut comm) }?;
         if !comm {
             b.flags &= !SIFT_DV_FLAG_ALL_SETTLED;
         }
@@ -537,10 +533,8 @@ fn dv_write_streams_body_impl(
     write_fn: CDvWriteFn,
 ) -> Result<(), SiftError> {
     if n > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_meta_upgrade_v2(rel, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_dv_meta_upgrade_v2(rel) }?;
     }
     let mut q = [CDvQPage {
         blk: 0,
@@ -796,12 +790,9 @@ pub unsafe fn sift_r3_dvb_raw(
     b: *mut CDvBuilder,
     src: *const CDvGranuleEntry,
     bytes: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        dvb_raw_impl(unsafe { &mut *b }, unsafe { &*src }, bytes)
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    dvb_raw_impl(unsafe { &mut *b }, unsafe { &*src }, bytes)
 }
 
 /// # Safety

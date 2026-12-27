@@ -33,7 +33,6 @@ use crate::f2::manifest::tail_xlog::{
     CSiftXlPartTailSet, sift_part_tail_apply, sift_rs_part_tail_check_redo_page,
     sift_rs_part_tail_desc, sift_rs_part_tail_parse,
 };
-use crate::guard::host_try;
 use sift_abi::ffi::CRelFileLocator;
 
 const SIFT_RMGR_ID: u8 = 142;
@@ -332,7 +331,7 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
     let legacy = len > 0;
     let mut rec: CSiftXlPartTailSet = unsafe { core::mem::zeroed() };
     let is_new = if legacy {
-        host_try(|eb| unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize, eb) })?;
+        unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
         rec.is_new != 0
     } else {
         if !has_blk {
@@ -360,14 +359,10 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
             let _ = unsafe {
                 sift_cf2_rt_xlog_redo_op(2, r, 0, &mut buf, &mut data, &mut len, &mut lsn)
             };
-            host_try(|eb| unsafe {
-                sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize, eb)
-            })?;
+            unsafe { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
         }
         if rec.is_new == 0 {
-            host_try(|eb| unsafe {
-                sift_rs_part_tail_check_redo_page(page.cast(), rec.part_id, eb)
-            })?;
+            unsafe { sift_rs_part_tail_check_redo_page(page.cast(), rec.part_id) }?;
         }
         unsafe {
             sift_part_tail_apply(page, &rec);
@@ -669,9 +664,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
 ) -> SiftStatus {
     unsafe {
         let is_idx = which == 0;
-        let mut oa = SiftCoreF2PgArgs::default();
-        oa.b[0] = is_idx;
-        oa.n[0] = relid;
+        let mut oa = SiftCoreF2PgArgs::default().with_b([is_idx]).with_n([relid]);
         let st = cf2_op(103, &mut oa, err);
         if st != SiftStatus::Ok {
             return st;
@@ -680,9 +673,7 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
         let res = match which {
             0 => {
                 let mut meta = SiftColMetaPageData::default();
-                let mut ma = SiftCoreF2PgArgs::default();
-                ma.p[0] = rel;
-                ma.p[1] = (&raw mut meta).cast();
+                let mut ma = SiftCoreF2PgArgs::default().with_ptrs([rel, (&raw mut meta).cast()]);
                 let st_m = cf2_op(17, &mut ma, err);
                 if st_m != SiftStatus::Ok {
                     st_m

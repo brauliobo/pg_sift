@@ -512,8 +512,7 @@ pub unsafe fn sift_r3_saux_point_col_put(
     n: u32,
     out: *mut CStringInfoData,
     col: *mut CPointCol,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         crate::f2::storage::part::point_dir::sift_point_col_put(
             hashes,
@@ -523,7 +522,7 @@ pub unsafe fn sift_r3_saux_point_col_put(
             col.cast(),
         );
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);

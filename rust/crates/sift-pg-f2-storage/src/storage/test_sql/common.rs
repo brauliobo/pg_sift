@@ -213,31 +213,25 @@ pub fn xmin_of_rs(arg: i64) -> Result<u32, SiftError> {
 pub fn col_meta_read(rel: *mut c_void) -> Result<SiftColMetaPageData, SiftError> {
     // SAFETY: `SiftColMetaPageData` is a C POD struct.
     let mut meta: SiftColMetaPageData = unsafe { zeroed() };
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.p[1] = (&raw mut meta).cast();
+    let mut c = F2tCall::default().with_ptrs([rel, (&raw mut meta).cast()]);
     host_call(40, &mut c)?;
     Ok(meta)
 }
 
 pub fn manifest_new_gen(rel: *mut c_void, count: u64) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.u[0] = count;
+    let mut c = F2tCall::default().with_ptrs([rel]).with_u([count]);
     host_call(43, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn manifest_check(rel: *mut c_void) -> Result<u64, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
+    let mut c = F2tCall::default().with_ptrs([rel]);
     host_call(46, &mut c)?;
     Ok(c.u[0])
 }
 
 pub fn fsm_check_rs(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
+    let mut c = F2tCall::default().with_ptrs([rel]);
     host_call(79, &mut c)?;
     let info = rel_info(rel, false)?;
     // SAFETY: `CSiftFsmStats` is a POD struct.
@@ -258,11 +252,11 @@ pub fn fsm_check_rs(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
 
 pub fn check_compact_locks_rs(rel: *mut c_void, part_id: u64) -> Result<(), SiftError> {
     let info = rel_info(rel, false)?;
-    let mut c = F2tCall::default();
-    c.i[0] = 2;
-    c.u[0] = u64::from(info.lock_db_id);
-    c.u[1] = u64::from(info.lock_rel_id);
-    c.u[2] = u64::from(F2T_SPLIT_LOCK_BLKNO);
+    let mut c = F2tCall::default().with_i([2]).with_u([
+        u64::from(info.lock_db_id),
+        u64::from(info.lock_rel_id),
+        u64::from(F2T_SPLIT_LOCK_BLKNO),
+    ]);
     host_call(28, &mut c)?;
     // SAFETY: `sift_part_lock_mode_held` is non-throwing Rust.
     let held_compact = unsafe {
@@ -728,10 +722,11 @@ pub fn part_tail_read_rs(
 ) -> Result<CF2tPartTailView, SiftError> {
     // SAFETY: POD struct with generous trailing scratch buffer for `SiftPartTailView`.
     let mut tv: CF2tPartTailView = unsafe { zeroed() };
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.p[1] = (&raw const *entry).cast_mut().cast();
-    c.p[2] = (&raw mut tv).cast();
+    let mut c = F2tCall::default().with_ptrs([
+        rel,
+        (&raw const *entry).cast_mut().cast(),
+        (&raw mut tv).cast(),
+    ]);
     if let Some(v) = ver {
         c.b[0] = true;
         c.u[0] = v;
@@ -866,10 +861,9 @@ pub fn pend_del_read_chain_rs(
     part_id: u64,
     pd_head: u32,
 ) -> Result<(*mut CPendDelRec, c_int, c_int), SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.u[0] = part_id;
-    c.u[1] = u64::from(pd_head);
+    let mut c = F2tCall::default()
+        .with_ptrs([rel])
+        .with_u([part_id, u64::from(pd_head)]);
     host_call(98, &mut c)?;
     Ok((c.p[1].cast(), c.i[0] as c_int, c.i[1] as c_int))
 }
@@ -908,9 +902,7 @@ pub fn pending_dead_vec_rs(
 /// Fetches the cached `SiftPlanSnapshot` for `rel` in `CurrentMemoryContext`.
 pub fn plan_cache_get_rs(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut pc = F2tCall::default();
-    pc.p[0] = rel;
-    pc.p[1] = cx;
+    let mut pc = F2tCall::default().with_ptrs([rel, cx]);
     host_call(113, &mut pc)?;
     Ok(pc.p[2])
 }

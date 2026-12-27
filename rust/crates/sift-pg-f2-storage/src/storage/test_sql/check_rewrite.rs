@@ -381,9 +381,7 @@ fn rewrite_part(rel: *mut c_void, mode: i32, col: i32) -> Result<String, SiftErr
     let key_sig = if info.relkind == RELKIND_INDEX_BYTE {
         0
     } else {
-        let mut sc = F2tCall::default();
-        sc.p[0] = rel;
-        sc.i[0] = 2;
+        let mut sc = F2tCall::default().with_ptrs([rel]).with_i([2]);
         host_call(110, &mut sc)?;
         // SAFETY: `sift_f2_spec_key_sig` is pure Rust over `CSiftF2Store.spec`.
         unsafe { sift_f2_spec_key_sig((&raw const (*sc.p[1].cast::<CSiftF2Store>()).spec).cast()) }

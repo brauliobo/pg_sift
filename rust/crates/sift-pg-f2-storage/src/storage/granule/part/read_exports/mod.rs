@@ -55,33 +55,30 @@ pub unsafe fn sift_r3_part_dict_strings(
     rel: *mut c_void,
     part: *const c_void,
     out: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ds = part_dicts_impl(rel, part)?;
-        if ds.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
+) -> Result<(), SiftError> {
+    let ds = part_dicts_impl(rel, part)?;
+    if ds.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dsr = unsafe { &*ds };
-        let nc = (part_ncols(part) as usize).max(1);
-        let n = scope_alloc(nc * 4, true)?.cast::<u32>();
-        for i in 0..dsr.n as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let d = unsafe { &*dsr.d.add(i) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let e = unsafe { &*dsr.dir.add(i) };
-            if u16::from(d.kind) == SIFT_DICT_KIND_STR {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *n.add(e.col as usize) = e.n };
-            }
-        }
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let dsr = unsafe { &*ds };
+    let nc = (part_ncols(part) as usize).max(1);
+    let n = scope_alloc(nc * 4, true)?.cast::<u32>();
+    for i in 0..dsr.n as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = n };
-        Ok(())
-    })
+        let d = unsafe { &*dsr.d.add(i) };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let e = unsafe { &*dsr.dir.add(i) };
+        if u16::from(d.kind) == SIFT_DICT_KIND_STR {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *n.add(e.col as usize) = e.n };
+        }
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// # Safety

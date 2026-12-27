@@ -138,8 +138,7 @@ pub fn sql_f2_check(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_f2_check_keys(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(117, &mut c)?;
     // SAFETY: `sift_f2_check_keys` returns a NUL-terminated palloc'd C string.
     let s = unsafe { CStr::from_ptr(c.p[1].cast::<c_char>()) }
@@ -203,10 +202,9 @@ fn leaves_of_granule(
         .collect();
 
     let cur_cx = pg_xact_ctx(0)?.cur_cx;
-    let mut mc = F2tCall::default();
-    mc.p[0] = cur_cx;
-    mc.p[1] = c"f2 test leaf value".as_ptr().cast_mut().cast();
-    mc.i[0] = 1;
+    let mut mc = F2tCall::default()
+        .with_ptrs([cur_cx, c"f2 test leaf value".as_ptr().cast_mut().cast()])
+        .with_i([1]);
     host_call(15, &mut mc)?;
     let row_cx = mc.p[0];
 
@@ -325,9 +323,7 @@ fn leaves_of_granule(
                             &eb,
                         )?;
                     }
-                    let mut sw = F2tCall::default();
-                    sw.p[0] = row_cx;
-                    sw.i[0] = 2;
+                    let mut sw = F2tCall::default().with_ptrs([row_cx]).with_i([2]);
                     host_call(15, &mut sw)?;
                     let old_cx = sw.p[0];
 
@@ -373,9 +369,7 @@ fn leaves_of_granule(
                         srf_put(rsi, &vals, &nulls)
                     })();
 
-                    let mut sw2 = F2tCall::default();
-                    sw2.p[0] = old_cx;
-                    sw2.i[0] = 2;
+                    let mut sw2 = F2tCall::default().with_ptrs([old_cx]).with_i([2]);
                     let _ = host_call(15, &mut sw2);
                     // SAFETY: `pg_mcxt_reset` uses `SIFT_HOST_TRY`.
                     unsafe { pg_mcxt_reset(row_cx) };
@@ -422,9 +416,7 @@ pub fn sql_f2_leaves(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rsi = srf_begin(fcinfo)?;
     let snap = pg_xact_ctx(8)?.snap;
 
-    let mut fc = F2tCall::default();
-    fc.p[0] = rel.raw();
-    fc.i[0] = 1;
+    let mut fc = F2tCall::default().with_ptrs([rel.raw()]).with_i([1]);
     host_call(110, &mut fc)?;
     // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
     let f2rel = unsafe { &*fc.p[1].cast::<CSiftF2Rel>() };
@@ -486,9 +478,7 @@ pub fn sql_f2_pending_dead(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_f2_array_layout(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_NO)?;
-    let mut fc = F2tCall::default();
-    fc.p[0] = rel.raw();
-    fc.i[0] = 1;
+    let mut fc = F2tCall::default().with_ptrs([rel.raw()]).with_i([1]);
     host_call(110, &mut fc)?;
     // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
     let f = unsafe { &*fc.p[1].cast::<CSiftF2Rel>() };

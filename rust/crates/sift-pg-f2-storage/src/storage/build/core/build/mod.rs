@@ -332,10 +332,9 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
 pub unsafe fn sift_r3_bld_rowbuf_sort_try(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_bld_progress_build_phase(name: *const core::ffi::c_char, total: c_int) {
@@ -369,59 +368,10 @@ pub unsafe fn sift_r3_bld_unique_add_try(
         )
     }
 }
-#[inline]
-pub unsafe fn sift_r3_bld_unique_begin_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    np: c_int,
-    sort: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_begin(
-            heap, index, np, sort, out, err,
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_bld_unique_end_try(
-    u: *mut c_void,
-    worker: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_end(u, worker, err) }
-}
-#[inline]
-pub unsafe fn sift_r3_bld_concurrent_scan_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    scan: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan(
-            heap, index, scan, out, err,
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_r3_bld_par_run_try(
-    heap: *mut c_void,
-    index: *mut c_void,
-    info: *mut c_void,
-    leader: *mut c_void,
-    res: *mut CIndexBuildResult,
-    ran_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::build::core::par::sift_r3_f2_build_par(
-            heap, index, info, leader, res, ran_out, err,
-        )
-    }
-}
+pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;
+pub use crate::f2::storage::build::core::validate::sift_r3_f2_concurrent_build_scan as sift_r3_bld_concurrent_scan_try;
+pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_begin as sift_r3_bld_unique_begin_try;
+pub use crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_build_end as sift_r3_bld_unique_end_try;
 
 pub use crate::f2::storage::build::core::pg_build::{
     sift_r3_bld_ambuild_after_ranges_try, sift_r3_bld_ambuild_epilogue_try,

@@ -416,8 +416,7 @@ pub fn sql_f2_visible(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_f2_pack_tails(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(118, &mut c)?;
     Ok(SqlRet::i32(c.i[0] as i32))
 }
@@ -455,18 +454,16 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let info = rel_info(rel.raw(), false)?;
     let xctx = pg_xact_ctx(8)?;
 
-    let mut sc = F2tCall::default();
-    sc.p[0] = rel.raw();
-    sc.i[0] = 2;
+    let mut sc = F2tCall::default().with_ptrs([rel.raw()]).with_i([2]);
     host_call(110, &mut sc)?;
     let store = sc.p[1].cast::<CSiftF2Store>();
 
     // SAFETY: `plan_cache_get_rs` returns a valid `SiftPlanSnapshot`.
     let plan = unsafe { &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>() };
 
-    let mut cc = F2tCall::default();
-    cc.u[0] = u64::from(info.relid);
-    cc.b[0] = false;
+    let mut cc = F2tCall::default()
+        .with_u([u64::from(info.relid)])
+        .with_b([false]);
     host_call(122, &mut cc)?;
     let card = cc.p[0].cast::<SiftCardStatsView>();
     // SAFETY: `card` is a valid `SiftCardStatsView`.
@@ -525,18 +522,16 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     }
     // SAFETY: `store` is valid.
     let store_schema = unsafe { (*store).schema.cast::<c_void>() };
-    let mut wc = F2tCall::default();
-    wc.p[0] = rel.raw();
-    wc.p[1] = xctx.snap;
+    let mut wc = F2tCall::default().with_ptrs([rel.raw(), xctx.snap]);
     wc.p[3] = store_schema;
     wc.p[4] = preds.as_ptr().cast_mut().cast();
     wc.i[0] = preds.len() as i64;
     host_call(124, &mut wc)?;
     let win = wc.p[2];
 
-    let mut ac = F2tCall::default();
-    ac.p[0] = xctx.cur_cx;
-    ac.u[0] = 64 * 1024;
+    let mut ac = F2tCall::default()
+        .with_ptrs([xctx.cur_cx])
+        .with_u([64 * 1024]);
     host_call(130, &mut ac)?;
     let arena = ac.p[1];
 
@@ -550,11 +545,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             for j in 0..plist.nparts as usize {
                 // SAFETY: `plist.parts` has `plist.nparts` entries.
                 let pd = unsafe { plist.parts.add(j) };
-                let mut poc = F2tCall::default();
-                poc.p[0] = rel.raw();
-                poc.p[1] = store.cast();
-                poc.p[2] = pd.cast();
-                poc.u[0] = pid;
+                let mut poc = F2tCall::default()
+                    .with_ptrs([rel.raw(), store.cast(), pd.cast()])
+                    .with_u([pid]);
                 host_call(132, &mut poc)?;
                 let pin = poc.p[3].cast::<CSiftF2PartPin>();
                 // SAFETY: `pin` is held and valid.
@@ -564,21 +557,16 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                         && (*(*pin).part).dicts.is_null()
                 };
                 lazy &= is_lazy;
-                let mut tc = F2tCall::default();
-                tc.p[0] = win;
-                tc.p[1] = rel.raw();
-                tc.p[2] = store_schema;
-                tc.p[3] = pin.cast();
+                let mut tc =
+                    F2tCall::default().with_ptrs([win, rel.raw(), store_schema, pin.cast()]);
                 let tres = host_call(126, &mut tc);
-                let mut uc = F2tCall::default();
-                uc.p[0] = pin.cast();
+                let mut uc = F2tCall::default().with_ptrs([pin.cast()]);
                 let _ = host_call(134, &mut uc);
                 tres?;
                 nparts += 1;
             }
         }
-        let mut ic = F2tCall::default();
-        ic.p[0] = win;
+        let mut ic = F2tCall::default().with_ptrs([win]);
         host_call(127, &mut ic)?;
         let items = ic.u[0] as u32;
         let refused = (ic.u[0] >> 32) as u32;
@@ -591,11 +579,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         let mut matches = 0u32;
         for j in 0..nparts {
             let mut active = [0u64; F2T_PIN_ACTIVE_WORDS];
-            let mut fc = F2tCall::default();
-            fc.p[0] = win;
-            fc.p[1] = arena;
-            fc.p[2] = active.as_mut_ptr().cast();
-            fc.u[0] = u64::from(j);
+            let mut fc = F2tCall::default()
+                .with_ptrs([win, arena, active.as_mut_ptr().cast()])
+                .with_u([u64::from(j)]);
             host_call(128, &mut fc)?;
             if !fc.b[0] {
                 return Err(err_msg(format!("could not filter window granule {j}")));
@@ -605,8 +591,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         Ok(matches)
     })();
 
-    let mut ec = F2tCall::default();
-    ec.p[0] = win;
+    let mut ec = F2tCall::default().with_ptrs([win]);
     let _ = host_call(129, &mut ec);
     Ok(SqlRet::i32(res? as i32))
 }
@@ -615,9 +600,7 @@ pub fn sql_f2_pin_codec(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let kind = arg_i32(fcinfo, 1)?;
 
-    let mut sc = F2tCall::default();
-    sc.p[0] = rel.raw();
-    sc.i[0] = 2;
+    let mut sc = F2tCall::default().with_ptrs([rel.raw()]).with_i([2]);
     host_call(110, &mut sc)?;
     let store = sc.p[1];
 
@@ -638,20 +621,16 @@ pub fn sql_f2_pin_codec(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             }
             // SAFETY: `plist.parts` has `plist.nparts` entries.
             let pd = unsafe { plist.parts.add(j) };
-            let mut poc = F2tCall::default();
-            poc.p[0] = rel.raw();
-            poc.p[1] = store;
-            poc.p[2] = pd.cast();
-            poc.u[0] = pid;
+            let mut poc = F2tCall::default()
+                .with_ptrs([rel.raw(), store, pd.cast()])
+                .with_u([pid]);
             host_call(132, &mut poc)?;
             let pin = poc.p[3].cast::<CSiftF2PartPin>();
 
             let inner = (|| -> Result<bool, SiftError> {
-                let mut gc = F2tCall::default();
-                gc.p[0] = rel.raw();
-                gc.p[1] = store;
-                gc.p[2] = pin.cast();
-                gc.u[0] = 0;
+                let mut gc = F2tCall::default()
+                    .with_ptrs([rel.raw(), store, pin.cast()])
+                    .with_u([0]);
                 host_call(135, &mut gc)?;
                 let gb = gc.p[3];
 
@@ -714,15 +693,12 @@ pub fn sql_f2_pin_codec(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                     Ok(false)
                 })();
 
-                let mut ugc = F2tCall::default();
-                ugc.p[0] = gb;
-                ugc.b[0] = true;
+                let mut ugc = F2tCall::default().with_ptrs([gb]).with_b([true]);
                 let _ = host_call(134, &mut ugc);
                 gb_res
             })();
 
-            let mut upc = F2tCall::default();
-            upc.p[0] = pin.cast();
+            let mut upc = F2tCall::default().with_ptrs([pin.cast()]);
             let _ = host_call(134, &mut upc);
             tested = inner?;
         }

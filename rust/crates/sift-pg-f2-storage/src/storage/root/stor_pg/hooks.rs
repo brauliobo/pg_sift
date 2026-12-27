@@ -43,11 +43,10 @@ pub unsafe fn sift_f2d_alloc_huge(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 0;
-    r.i32s[1] = i32::from(zero);
-    r.p[0] = cx.cast();
-    r.u64s[0] = bytes as u64;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([0, i32::from(zero)])
+        .with_ptrs([cx.cast()])
+        .with_u64s([bytes as u64]);
     if unsafe { st_op(1, &mut r, err) } == SiftStatus::Ok {
         r.p[1]
     } else {
@@ -60,10 +59,10 @@ pub unsafe fn sift_f2d_repalloc_huge(
     bytes: usize,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = p;
-    r.u64s[0] = bytes as u64;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([1])
+        .with_ptrs([p])
+        .with_u64s([bytes as u64]);
     if unsafe { st_op(1, &mut r, err) } == SiftStatus::Ok {
         r.p[1]
     } else {
@@ -80,11 +79,9 @@ pub unsafe fn sift_f2d_mcxt_create(
     name: *const c_char,
     err: *mut SiftErrBuf,
 ) -> *mut HostMemCtx {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 0;
-    r.p[0] = parent.cast();
-    r.p[1] = name.cast_mut().cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, 0])
+        .with_ptrs([parent.cast(), name.cast_mut().cast()]);
     if unsafe { st_op(1, &mut r, err) } == SiftStatus::Ok {
         r.p[2].cast()
     } else {
@@ -93,11 +90,9 @@ pub unsafe fn sift_f2d_mcxt_create(
 }
 
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = slen;
-    r.p[0] = src.cast_mut().cast();
-    r.p[1] = dst.cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([1, slen])
+        .with_ptrs([src.cast_mut().cast(), dst.cast()]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1]
 }
@@ -108,12 +103,9 @@ pub unsafe fn sift_f2d_pglz_decompress(
     dst: *mut c_char,
     rawsize: i32,
 ) -> i32 {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = slen;
-    r.i32s[2] = rawsize;
-    r.p[0] = src.cast_mut().cast();
-    r.p[1] = dst.cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, slen, rawsize])
+        .with_ptrs([src.cast_mut().cast(), dst.cast()]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1]
 }
@@ -127,9 +119,9 @@ pub unsafe fn sift_f2d_rel_nblocks(rel: *mut c_void) -> u32 {
 }
 
 pub unsafe fn sift_f2d_snap_info(snap: *const c_void, snap_type: *mut c_int, xmin: *mut u32) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 4;
-    r.p[0] = snap.cast_mut();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([4])
+        .with_ptrs([snap.cast_mut()]);
     unsafe { st_fast(1, &mut r) };
     unsafe {
         *snap_type = r.i32s[1];
@@ -140,31 +132,26 @@ pub unsafe fn sift_f2d_snap_info(snap: *const c_void, snap_type: *mut c_int, xmi
 pub unsafe fn sift_f2d_register_preferred_cbs(
     xact_cb: extern "C" fn(),
     subxact_cb: extern "C" fn(),
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 5;
-    r.p[0] = xact_cb as *mut c_void;
-    r.p[1] = subxact_cb as *mut c_void;
-    unsafe { st_op(1, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([5])
+        .with_ptrs([xact_cb as *mut c_void, subxact_cb as *mut c_void]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_f2d_xlog_write_packed_try(
     rel: *mut c_void,
     page_img: *const u8,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.i32s[1] = 0;
-    r.p[0] = rel;
-    r.p[1] = page_img.cast_mut().cast();
-    let st = unsafe { st_op(1, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *blk_out = r.u32s[0] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([6, 0])
+        .with_ptrs([rel, page_img.cast_mut().cast()]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(1, &mut r) }?;
+
+    unsafe { *blk_out = r.u32s[0] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_fsm_release_try(
@@ -204,32 +191,26 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     pred: *const c_void,
     out_ptr: *mut *const i64,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         *out_ptr = ptr::null();
         *out_n = 0;
     }
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.p[0] = ps;
-    r.p[1] = pred.cast_mut();
-    let st = unsafe { st_op(2, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_ptr = r.p[2].cast();
-            *out_n = r.u32s[0];
-        }
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([6])
+        .with_ptrs([ps, pred.cast_mut()]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+
+    unsafe {
+        *out_ptr = r.p[2].cast();
+        *out_n = r.u32s[0];
     }
-    st
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = 11;
-    r.i32s[2] = SIFT_CACHE_CLS_ZONE;
-    r.i32s[3] = i32::from(hit);
+    let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_ZONE, i32::from(hit)]);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -238,21 +219,20 @@ pub unsafe fn sift_f2d_range_zone_read_try(
     part: *const c_void,
     n_out: *mut c_int,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         *n_out = 0;
         *out_ptr = ptr::null_mut();
     }
     let mut r = crate::f2::storage::root::stor_pg::st_req(7, 0, rel, part.cast_mut());
-    let st = unsafe { st_op(2, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *n_out = r.i32s[1];
-            *out_ptr = r.p[2];
-        }
+    unsafe { crate::storage::root::stor_pg::st_op_res(2, &mut r) }?;
+
+    unsafe {
+        *n_out = r.i32s[1];
+        *out_ptr = r.p[2];
     }
-    st
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_dyn_deserialize_in_try(
@@ -260,21 +240,21 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
     buf: *const c_void,
     len: u64,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe { *out_ptr = ptr::null_mut() };
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(cx.cast()) };
     let mut r = SiftF2StorReq::default()
-        .with_i32s(&[12, 1])
-        .with_ptrs(&[buf.cast_mut()]);
+        .with_i32s([12, 1])
+        .with_ptrs([buf.cast_mut()]);
     r.u64s[0] = len;
-    let st = unsafe { st_op(4, &mut r, err) };
+    let result = unsafe { st_op_res(4, &mut r) };
     unsafe { sift_r3_mcxt_switch(old) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_ptr = r.p[1] };
-    }
-    st
+    result?;
+
+    unsafe { *out_ptr = r.p[1] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_f2d_xid_snapshot_sees(
@@ -283,13 +263,10 @@ pub unsafe fn sift_f2d_xid_snapshot_sees(
     cid: u32,
     is_ins: bool,
 ) -> bool {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 5;
-    r.i32s[1] = 2;
-    r.i32s[2] = i32::from(is_ins);
-    r.p[0] = snap.cast_mut();
-    r.u32s[0] = xid;
-    r.u32s[1] = cid;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([5, 2, i32::from(is_ins)])
+        .with_ptrs([snap.cast_mut()])
+        .with_u32s([xid, cid]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -300,13 +277,10 @@ pub unsafe fn sift_f2d_xid_visible_cached(
     cid: u32,
     is_ins: bool,
 ) -> bool {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 5;
-    r.i32s[1] = 3;
-    r.i32s[2] = i32::from(is_ins);
-    r.p[0] = cache;
-    r.u32s[0] = xid;
-    r.u32s[1] = cid;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([5, 3, i32::from(is_ins)])
+        .with_ptrs([cache])
+        .with_u32s([xid, cid]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -317,11 +291,10 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.p[0] = rel;
-    r.p[1] = blks.cast_mut().cast();
-    r.u32s[0] = n;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([8])
+        .with_ptrs([rel, blks.cast_mut().cast()])
+        .with_u32s([n]);
     unsafe { st_op(1, &mut r, err) }
 }
 
@@ -352,12 +325,10 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     image: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 7;
-    r.i32s[1] = 0;
-    r.p[0] = rel;
-    r.p[1] = image.cast_mut().cast();
-    r.u32s[0] = blk;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([7, 0])
+        .with_ptrs([rel, image.cast_mut().cast()])
+        .with_u32s([blk]);
     unsafe { st_op(1, &mut r, err) }
 }
 
@@ -378,9 +349,8 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
     tail_cap: usize,
     tail_len_out: *mut usize,
     meta_out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
+) -> Result<(), SiftError> {
+    (|| -> Result<(), SiftError> {
         let mut read = unsafe { core::mem::zeroed::<CSiftStructRead>() };
         struct_read_push_inner(rel, &mut read, true)?;
         struct EndG(*mut CSiftStructRead);
@@ -402,11 +372,11 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             + (m.inline_len as usize);
         let struct_size = usize::from(m.common.struct_size);
         if !inline_entries.is_null() && !n.is_null() {
-            let mut cr = SiftF2StorReq::default();
-            cr.i32s[0] = 9;
-            cr.p[0] = pg.cast();
-            cr.p[1] = inline_entries.cast();
-            cr.p[2] = n.cast();
+            let mut cr = SiftF2StorReq::default().with_i32s([9]).with_ptrs([
+                pg.cast(),
+                inline_entries.cast(),
+                n.cast(),
+            ]);
             unsafe { st_op_res(1, &mut cr)? };
         }
         let mut tlen: usize = 0;
@@ -435,8 +405,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             )
         };
         Ok(())
-    })();
-    unsafe { unit_to_status(res, err) }
+    })()
 }
 
 /* ---- vac_sparse & col_delta/diff ---- */
@@ -467,19 +436,17 @@ pub unsafe fn sift_r3_vac_record_tid_try(
     tid: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = record.cast_mut();
-    r.p[1] = arg;
-    r.u64s[0] = tid;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([1])
+        .with_ptrs([record.cast_mut(), arg])
+        .with_u64s([tid]);
     unsafe { st_op(2, &mut r, err) }
 }
 
 pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.u64s[0] = a as u64;
-    r.u64s[1] = b as u64;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([6])
+        .with_u64s([a as u64, b as u64]);
     unsafe { st_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -576,121 +543,112 @@ pub unsafe fn sift_r3_diff_update_try(
     oldt: *const c_void,
     newt: *const c_void,
     res: *mut CSiftF2DiffResult,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let run = (|| -> Result<(), SiftError> {
-        let env = unsafe { &*env_ptr.cast::<CDiffEnv>() };
-        unsafe { ptr::write_bytes(res, 0, 1) };
-        let mut ov = [0usize; INDEX_MAX_KEYS];
-        let mut nv = [0usize; INDEX_MAX_KEYS];
-        let mut on = [false; INDEX_MAX_KEYS];
-        let mut nn = [false; INDEX_MAX_KEYS];
-        let mut er1 = SiftF2StorReq::default();
-        er1.i32s[0] = 2;
-        er1.p[0] = env_ptr.cast_mut();
-        er1.p[1] = oldt.cast_mut();
-        er1.p[2] = ov.as_mut_ptr().cast();
-        er1.p[3] = on.as_mut_ptr().cast();
-        unsafe { st_op_res(2, &mut er1)? };
-        let old_in = er1.i32s[1] != 0;
-        let mut er2 = SiftF2StorReq::default();
-        er2.i32s[0] = 2;
-        er2.p[0] = env_ptr.cast_mut();
-        er2.p[1] = newt.cast_mut();
-        er2.p[2] = nv.as_mut_ptr().cast();
-        er2.p[3] = nn.as_mut_ptr().cast();
-        unsafe { st_op_res(2, &mut er2)? };
-        let new_in = er2.i32s[1] != 0;
-        let pred = sift_f2_pred_move(old_in, new_in);
-        unsafe { (*res).pred = pred };
-        if pred == SIFT_PRED_BOTH {
-            let natts = unsafe { stor_rel_info(env.index, ptr::null_mut()).i32s[3] };
-            let mut atts = [CSiftF2AttDesc {
-                attlen: 0,
-                attbyval: false,
-            }; INDEX_MAX_KEYS];
-            let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
-            for a in 0..natts as usize {
-                let ai = unsafe { stor_rel_att(env.index, a as i32) };
-                atts[a] = CSiftF2AttDesc {
-                    attlen: ai.i32s[2] as i16,
-                    attbyval: ai.i32s[3] != 0,
-                };
-                att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
+) -> Result<(), SiftError> {
+    let env = unsafe { &*env_ptr.cast::<CDiffEnv>() };
+    unsafe { ptr::write_bytes(res, 0, 1) };
+    let mut ov = [0usize; INDEX_MAX_KEYS];
+    let mut nv = [0usize; INDEX_MAX_KEYS];
+    let mut on = [false; INDEX_MAX_KEYS];
+    let mut nn = [false; INDEX_MAX_KEYS];
+    let extract = |tuple: *const c_void,
+                   values: &mut [usize; INDEX_MAX_KEYS],
+                   nulls: &mut [bool; INDEX_MAX_KEYS]| {
+        let mut req = SiftF2StorReq::default().with_i32s([2]).with_ptrs([
+            env_ptr.cast_mut(),
+            tuple.cast_mut(),
+            values.as_mut_ptr().cast(),
+            nulls.as_mut_ptr().cast(),
+        ]);
+        unsafe { st_op_res(2, &mut req) }?;
+        Ok::<_, SiftError>(req.i32s[1] != 0)
+    };
+    let old_in = extract(oldt, &mut ov, &mut on)?;
+    let new_in = extract(newt, &mut nv, &mut nn)?;
+    let pred = sift_f2_pred_move(old_in, new_in);
+    unsafe { (*res).pred = pred };
+    if pred == SIFT_PRED_BOTH {
+        let natts = unsafe { stor_rel_info(env.index, ptr::null_mut()).i32s[3] };
+        let mut atts = [CSiftF2AttDesc {
+            attlen: 0,
+            attbyval: false,
+        }; INDEX_MAX_KEYS];
+        let mut att_is_jsonb = [false; INDEX_MAX_KEYS];
+        for a in 0..natts as usize {
+            let ai = unsafe { stor_rel_att(env.index, a as i32) };
+            atts[a] = CSiftF2AttDesc {
+                attlen: ai.i32s[2] as i16,
+                attbyval: ai.i32s[3] != 0,
+            };
+            att_is_jsonb[a] = ai.u32s[0] == JSONBOID;
+        }
+        let changed = unsafe {
+            sift_f2_att_diff(
+                atts.as_ptr(),
+                natts,
+                ov.as_ptr(),
+                on.as_ptr(),
+                nv.as_ptr(),
+                nn.as_ptr(),
+            )
+        };
+        unsafe { (*res).nchanged_atts = changed.count_ones() as c_int };
+        if changed != 0 {
+            let mut rcr = SiftF2StorReq::default()
+                .with_i32s([11])
+                .with_ptrs([env.index]);
+            unsafe { st_op_res(2, &mut rcr)? };
+            let rowcxt = rcr.p[2];
+            let f = unsafe { &*env.f };
+            let nc_n = f.ncols as usize;
+            let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
+            let oc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
+            let nc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
+            let oe =
+                unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }.cast();
+            let ne =
+                unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }.cast();
+            let want = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n)? }.cast::<bool>();
+            let schema = unsafe {
+                crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(env.index)
+            };
+            unsafe {
+                diff_shred(env, rowcxt, oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
+                diff_shred(env, rowcxt, newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
             }
-            let changed = unsafe {
-                sift_f2_att_diff(
-                    atts.as_ptr(),
+            let sc = unsafe { &*schema.cast::<CSiftColSchema>() };
+            for c in 0..nc_n {
+                let attno = unsafe { (*sc.cols.add(c)).attno };
+                unsafe { *want.add(c) = ((changed >> (attno - 1)) & 1) != 0 };
+            }
+            let fin_res = unsafe {
+                sift_rs_diff_finish_shred(
+                    schema.cast(),
+                    f.kinds.cast(),
+                    f.parent,
+                    f.ncols,
                     natts,
-                    ov.as_ptr(),
-                    on.as_ptr(),
-                    nv.as_ptr(),
-                    nn.as_ptr(),
+                    att_is_jsonb.as_ptr(),
+                    f.nkey,
+                    f.key_cols.as_ptr(),
+                    changed,
+                    want,
+                    oc,
+                    oe.cast(),
+                    nc,
+                    ne.cast(),
+                    env.cx.cast(),
+                    res,
                 )
             };
-            unsafe { (*res).nchanged_atts = changed.count_ones() as c_int };
-            if changed != 0 {
-                let mut rcr = SiftF2StorReq::default();
-                rcr.i32s[0] = 11;
-                rcr.p[0] = env.index;
-                unsafe { st_op_res(2, &mut rcr)? };
-                let rowcxt = rcr.p[2];
-                let f = unsafe { &*env.f };
-                let nc_n = f.ncols as usize;
-                let cell_sz = size_of::<crate::f2::manifest::col_delta_types::CSiftCell>();
-                let oc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
-                let nc = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * cell_sz)? }.cast();
-                let oe = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }
-                    .cast();
-                let ne = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n * size_of::<*mut c_void>())? }
-                    .cast();
-                let want = unsafe { stor_mcxt_alloc_zero(rowcxt, nc_n)? }.cast::<bool>();
-                let schema = unsafe {
-                    crate::f2::storage::root::stor_pg::compact_prune::sift_f2d_col_rel_schema(
-                        env.index,
-                    )
-                };
-                unsafe {
-                    diff_shred(env, rowcxt, oldt, ov.as_ptr(), on.as_ptr(), changed, oc, oe)?;
-                    diff_shred(env, rowcxt, newt, nv.as_ptr(), nn.as_ptr(), changed, nc, ne)?;
-                }
-                let sc = unsafe { &*schema.cast::<CSiftColSchema>() };
-                for c in 0..nc_n {
-                    let attno = unsafe { (*sc.cols.add(c)).attno };
-                    unsafe { *want.add(c) = ((changed >> (attno - 1)) & 1) != 0 };
-                }
-                let fin_res = crate::guard::host_try(|eb| unsafe {
-                    sift_rs_diff_finish_shred(
-                        schema.cast(),
-                        f.kinds.cast(),
-                        f.parent,
-                        f.ncols,
-                        natts,
-                        att_is_jsonb.as_ptr(),
-                        f.nkey,
-                        f.key_cols.as_ptr(),
-                        changed,
-                        want,
-                        oc,
-                        oe.cast(),
-                        nc,
-                        ne.cast(),
-                        env.cx.cast(),
-                        res,
-                        eb,
-                    )
-                });
-                unsafe { reset_mcxt(rowcxt) };
-                fin_res?;
-            }
+            unsafe { reset_mcxt(rowcxt) };
+            fin_res?;
         }
-        if !env.direct {
-            let mut rr = SiftF2StorReq::default();
-            rr.i32s[0] = 3;
-            rr.p[0] = env.estate;
-            unsafe { st_op_res(2, &mut rr)? };
-        }
-        Ok(())
-    })();
-    unsafe { unit_to_status(run, err) }
+    }
+    if !env.direct {
+        let mut rr = SiftF2StorReq::default()
+            .with_i32s([3])
+            .with_ptrs([env.estate]);
+        unsafe { st_op_res(2, &mut rr)? };
+    }
+    Ok(())
 }

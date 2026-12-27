@@ -168,7 +168,7 @@ unsafe fn wr_check_tids_cb(
     c.p[2] = tids.as_ptr().cast_mut().cast();
     c.p[3] = is_dead.as_mut_ptr().cast();
     c.i[1] = tids.len() as i64;
-    host_try(|eb| unsafe { c.e(25, eb) })?;
+    unsafe { c.e_res(25) }?;
     for (&tid, &d) in tids.iter().zip(is_dead.iter()) {
         if d != 0 {
             dead.recs.push(PendDelRecC {
@@ -202,13 +202,15 @@ impl Drop for ProbeEnvGuard {
             if let Some(p) = self.probe.take() {
                 p.end();
             }
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
-            c.p[0] = self.part_cx;
-            c.p[1] = self.p_cx;
-            c.p[2] = self.vm_ptr;
-            c.p[3] = self.sparse_tids.cast();
-            c.u[0] = (self.dead_max * size_of::<PendDelRecC>()) as u64;
+            let mut c = F2rCall::new()
+                .with_i([4])
+                .with_ptrs([
+                    self.part_cx,
+                    self.p_cx,
+                    self.vm_ptr,
+                    self.sparse_tids.cast(),
+                ])
+                .with_u([(self.dead_max * size_of::<PendDelRecC>()) as u64]);
             c.e_void(25);
         }
     }
@@ -233,7 +235,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             sc.set_ptrs(&[rel, heap, cb.cast_mut(), cb_state]);
             sc.b[0] = validate;
             sc.b[1] = use_probe;
-            host_try(|eb| sc.e(25, eb))?;
+            sc.e_res(25)?;
             let [_, _, _, _, spec, part_cx, p_cx, vm_ptr] = sc.p;
             let dead_max = sc.u[0] as usize;
             let bg = sc.u[1] as u32;
@@ -286,15 +288,14 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
                 env.old_cx = prev_cx;
 
-                let mut pc = F2rCall::new();
-                pc.i[0] = 1;
-                pc.p[0] = rel;
-                pc.p[1] = e.cast();
-                pc.u[0] = mr.version;
+                let mut pc = F2rCall::new()
+                    .with_i([1])
+                    .with_ptrs([rel, e.cast()])
+                    .with_u([mr.version]);
                 host_try(|eb| {
                     crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try(eb)
                 })?;
-                host_try(|eb| pc.e(25, eb))?;
+                pc.e_res(25)?;
                 let rm = pc.p[2];
                 let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
                 crate::f2::manifest::mf_rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
@@ -424,9 +425,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     }
                     if validate {
                         scanned += n;
-                        let mut prg = F2rCall::new();
-                        prg.i[0] = 6;
-                        prg.u[0] = scanned;
+                        let mut prg = F2rCall::new().with_i([6]).with_u([scanned]);
                         prg.e_void(25);
                     }
                     (*stats).num_index_tuples += n as f64;
@@ -461,9 +460,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     )?;
                     if validate {
                         scanned += live;
-                        let mut prg = F2rCall::new();
-                        prg.i[0] = 6;
-                        prg.u[0] = scanned;
+                        let mut prg = F2rCall::new().with_i([6]).with_u([scanned]);
                         prg.e_void(25);
                     }
                     (*stats).num_index_tuples += live as f64;
@@ -548,17 +545,17 @@ unsafe fn wr_offer_part_rs(
         let (mut c0, mut c1) = (0, 0);
         if use_sparse {
             if !rm.is_null() {
-                let mut fc = F2rCall::new();
-                fc.i[0] = 3;
-                fc.p[0] = rel;
-                fc.p[1] = e.cast_mut().cast();
-                fc.p[2] = d.cast_mut().cast();
+                let mut fc = F2rCall::new().with_i([3]).with_ptrs([
+                    rel,
+                    e.cast_mut().cast(),
+                    d.cast_mut().cast(),
+                ]);
                 fc.p[4] = rm;
                 fc.p[5] = sparse_tids.cast_mut().cast();
                 fc.p[6] = (dead as *mut WrDeadBuf).cast();
                 fc.p[7] = wr_record_dead_cb as *mut c_void;
                 fc.i[1] = i64::from(sparse_ntids);
-                host_try(|eb| fc.e(25, eb))?;
+                fc.e_res(25)?;
                 dead.drain_pending(probe.as_deref_mut())?;
                 part = fc.p[1].cast();
                 dir = fc.p[2].cast();
@@ -620,7 +617,7 @@ unsafe fn wr_offer_part_rs(
         pc.b[1] = use_sparse
             && (*d).tid_max != 0
             && !sift_part_section(part.cast(), SEC_TID_HASH).is_null();
-        host_try(|eb| pc.e(25, eb))?;
+        pc.e_res(25)?;
         dead.drain_pending(probe.as_deref_mut())?;
         if pc.b[2] {
             sift_f2s3_vac_stat_bump_rs(1, 1);
@@ -757,19 +754,16 @@ unsafe fn wr_offer_part_rs(
                 live: 0,
             };
             let io_mode = if dead.use_probe { 0 } else { 2 }; // SIFT_IOS_FULL_SEQ : SIFT_IOS_MAINT_SEQ
-            host_try(|eb| {
-                crate::f2::storage::granule::part::read_tids::sift_r3_part_visit_tids(
-                    rel,
-                    part.cast(),
-                    dir,
-                    run.g0,
-                    run.count,
-                    io_mode,
-                    visit_collect_cb,
-                    (&raw mut vc).cast(),
-                    eb,
-                )
-            })?;
+            crate::f2::storage::granule::part::read_tids::sift_r3_part_visit_tids(
+                rel,
+                part.cast(),
+                dir,
+                run.g0,
+                run.count,
+                io_mode,
+                visit_collect_cb,
+                (&raw mut vc).cast(),
+            )?;
             wr_check_tids_cb(cb, cb_state, &vc.tids, dead, probe_part)?;
             dead.drain_pending(probe.as_deref_mut())?;
             live += vc.live;

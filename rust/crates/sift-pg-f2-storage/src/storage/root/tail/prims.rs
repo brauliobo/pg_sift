@@ -259,8 +259,7 @@ pub unsafe fn sift_f2s3_tail_stats_ptr() -> *mut RehomeStats {
 }
 
 pub unsafe fn sift_f2s3_tail_visit(tag: c_int) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(tag);
+    let mut c = F2rCall::new().with_i([i64::from(tag)]);
     unsafe { c.jt_void(81) };
 }
 
@@ -322,9 +321,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             return st;
         }
     }
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = store.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([rel, store.cast_mut()]);
     let st = unsafe { c.jt(86, err) };
     if st != SiftStatus::Ok {
         return st;
@@ -393,9 +390,7 @@ pub unsafe fn sift_f2s3_tail_cursor_get_try(
     out: *mut TailCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = out.cast();
+    let mut c = F2rCall::new().with_ptrs([rel, out.cast()]);
     unsafe { c.jt(89, err) }
 }
 
@@ -404,9 +399,7 @@ pub unsafe fn sift_f2s3_tail_cursor_set_try(
     cur: *const TailCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = cur.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([rel, cur.cast_mut().cast()]);
     unsafe { c.jt(90, err) }
 }
 
@@ -463,19 +456,7 @@ pub unsafe fn sift_f2s3_tail_fsm_release_try(
     }
 }
 
-pub unsafe fn sift_f2s3_tail_fsm_move_meta_below_try(
-    rel: *mut c_void,
-    below: u32,
-    pages: u32,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::manifest::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below(
-            rel, below, pages, ok_out, err,
-        )
-    }
-}
+pub use crate::f2::manifest::fsm_rehome_coalesce::sift_rs_fsm_move_meta_below as sift_f2s3_tail_fsm_move_meta_below_try;
 
 pub unsafe fn sift_f2s3_tail_fsm_action_try(
     rel: *mut c_void,
@@ -574,8 +555,7 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
 }
 
 pub unsafe fn sift_f2s3_tail_unlock_rel(rel: *mut c_void) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     unsafe { c.jt_void(96) };
 }
 
@@ -762,10 +742,7 @@ pub unsafe fn sift_f2s3_tail_scope_root_read_try(
     count_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
-    c.p[1] = part.cast_mut().cast();
-    c.p[2] = root_sec.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([rel, part.cast_mut().cast(), root_sec.cast_mut()]);
     let st = unsafe { c.jt(108, err) };
     unsafe {
         *chunks_out = c.p[3].cast();

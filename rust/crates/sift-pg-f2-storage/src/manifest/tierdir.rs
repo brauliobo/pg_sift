@@ -399,20 +399,17 @@ unsafe fn find_tier_one(
 ) -> Result<bool, SiftError> {
     let mut found = false;
     let mut pages = 0i32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_rs_tierdir_find(
-                rel.cast::<HostRel>(),
-                meta,
-                part_gen,
-                out_ref,
-                &mut found,
-                &mut pages,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_rs_tierdir_find(
+            rel.cast::<HostRel>(),
+            meta,
+            part_gen,
+            out_ref,
+            &mut found,
+            &mut pages,
+        )
+    }?;
     t.state.pages_read += pages;
     Ok(found)
 }

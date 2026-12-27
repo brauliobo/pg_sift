@@ -4,9 +4,9 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::storage::abi::base::{CColPred, CExtent, CVariantExcSummary};
+use crate::f2::storage::abi::base::{CColPred, CExtent};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::part::prune::CF2KeySet;
 
@@ -25,8 +25,7 @@ pub unsafe fn sift_f2d_key_plan_try(
     npreds: c_int,
     keys: *mut CF2KeySet,
     plan: *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::marks::sift_f2_key_plan(
             f,
@@ -37,7 +36,7 @@ pub unsafe fn sift_f2d_key_plan_try(
             plan,
         );
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_part_tail_read_try(
@@ -91,27 +90,8 @@ pub unsafe fn sift_f2d_router_wants(router: *const c_void, pgen: u64, g: u32) ->
 pub unsafe fn sift_f2d_prune_leaves(tests: *const c_void, ntests: c_int, leaves: *mut bool) {
     unsafe { crate::host::sift_f2_prune_leaves(tests.cast(), ntests, leaves) };
 }
-#[inline]
-pub unsafe fn sift_f2d_pin_daymask_try(
-    index: *mut c_void,
-    pin: *mut c_void,
-    dm_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask(index, pin, dm_out, err) }
-}
-#[inline]
-pub unsafe fn sift_f2d_pin_exc_try(
-    index: *mut c_void,
-    pin: *mut c_void,
-    n_out: *mut c_int,
-    out_ptr: *mut *const CVariantExcSummary,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(index, pin, n_out, out_ptr, err)
-    }
-}
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_daymask as sift_f2d_pin_daymask_try;
+pub use crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc as sift_f2d_pin_exc_try;
 #[inline]
 pub unsafe fn sift_f2d_pin_zones_try(
     index: *mut c_void,
@@ -223,16 +203,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
 pub unsafe fn sift_f2d_part_dict_max(nn: u32) -> u32 {
     crate::f2::storage::granule::enc_str::dict::sift_part_dict_max(u64::from(nn))
 }
-#[inline]
-pub unsafe fn sift_f2d_meta_resolve_minor_try(
-    rel: *mut c_void,
-    minor_out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel, minor_out, err)
-    }
-}
+pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try as sift_f2d_meta_resolve_minor_try;
 #[inline]
 pub unsafe fn sift_f2d_rowbuf_to_col_in(
     rb: *mut c_void,
@@ -273,10 +244,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
         )
     }
 }
-#[inline]
-pub unsafe fn sift_f2d_current_memctx() -> *mut HostMemCtx {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_current_mcxt() }
-}
+pub use crate::f2::storage::abi::base::sift_f2d_current_mcxt as sift_f2d_current_memctx;
 #[inline]
 pub unsafe fn sift_f2d_compact_release_part_try(
     part: *const c_void,

@@ -72,47 +72,41 @@ pub unsafe fn sift_r3_dv_ops_fxid(
     ops: *const CDvOps,
     xmax: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 0;
-    r.p[0] = ops.cast_mut().cast();
-    r.u32s[0] = xmax;
-    let st = unsafe { du_op(1, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([0])
+        .with_ptrs([ops.cast_mut().cast()])
+        .with_u32s([xmax]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
+
+    unsafe { *out = r.u64s[0] };
+
+    Ok(())
 }
 
 pub unsafe fn sift_r3_dv_ops_committed(
     ops: *const CDvOps,
     xmax: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
-    r.p[0] = ops.cast_mut().cast();
-    r.u32s[0] = xmax;
-    let st = unsafe { du_op(1, &mut r, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.u64s[0] != 0 };
-    }
-    st
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([1])
+        .with_ptrs([ops.cast_mut().cast()])
+        .with_u32s([xmax]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }?;
+
+    unsafe { *out = r.u64s[0] != 0 };
+
+    Ok(())
 }
 
-pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 2;
-    r.p[0] = rel;
-    unsafe { du_op(1, &mut r, err) }
+pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut c_void) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default().with_i32s([2]).with_ptrs([rel]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 2;
-    r.u32s[0] = dv_blk;
+    let mut r = SiftF2DuReq::default().with_i32s([2]).with_u32s([dv_blk]);
     unsafe { du_fast(3, &mut r) };
     r.i32s[1] != 0
 }
@@ -198,12 +192,11 @@ pub unsafe fn sift_r3_dv_write_fn_try(
     nq: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 3;
-    r.i32s[1] = nq;
-    r.p[0] = rel;
-    r.p[1] = write_fn as *mut c_void;
-    r.p[2] = q.cast_mut().cast();
+    let mut r = SiftF2DuReq::default().with_i32s([3, nq]).with_ptrs([
+        rel,
+        write_fn as *mut c_void,
+        q.cast_mut().cast(),
+    ]);
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -223,11 +216,11 @@ pub unsafe fn sift_r3_dv_settle_aux_try(
         }
         return st;
     }
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = if op == 1 { 7 } else { 8 };
-    r.p[0] = rel;
-    r.u32s[0] = blk;
-    r.u64s[0] = xid;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([if op == 1 { 7 } else { 8 }])
+        .with_ptrs([rel])
+        .with_u32s([blk])
+        .with_u64s([xid]);
     let st = unsafe { du_op(1, &mut r, err) };
     if st == SiftStatus::Ok && op == 2 && !out_i32.is_null() {
         unsafe { *out_i32 = r.i32s[1] };
@@ -241,25 +234,23 @@ pub unsafe fn sift_r3_dv_write_delta_try(
     append: *const CDvAppend,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 9;
-    r.p[0] = rel;
-    r.p[1] = d.cast_mut().cast();
-    r.p[2] = append.cast_mut().cast();
+    let mut r = SiftF2DuReq::default().with_i32s([9]).with_ptrs([
+        rel,
+        d.cast_mut().cast(),
+        append.cast_mut().cast(),
+    ]);
     unsafe { du_op(1, &mut r, err) }
 }
 
 pub unsafe fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
-        let mut r = SiftF2DuReq::default();
-        r.i32s[0] = which;
+        let mut r = SiftF2DuReq::default().with_i32s([which]);
         unsafe { du_fast(2, &mut r) };
     }
 }
 
 pub unsafe fn sift_r3_dv_count_image_walk() {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 0;
+    let mut r = SiftF2DuReq::default().with_i32s([0]);
     unsafe { du_fast(3, &mut r) };
 }
 
@@ -267,20 +258,16 @@ pub unsafe fn sift_r3_dv_conflict_out_try(
     rel: *mut c_void,
     xmax: u32,
     snap: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 6;
-    r.p[0] = rel;
-    r.p[1] = snap;
-    r.u32s[0] = xmax;
-    unsafe { du_op(1, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([6])
+        .with_ptrs([rel, snap])
+        .with_u32s([xmax]);
+    unsafe { crate::storage::build::du_pg::du_op_res(1, &mut r) }
 }
 
 pub unsafe fn sift_r3_dv_horizon_open_try(hz: *mut CDvHorizon, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 5;
-    r.p[0] = hz.cast();
+    let mut r = SiftF2DuReq::default().with_i32s([5]).with_ptrs([hz.cast()]);
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -294,14 +281,10 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     guard: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = n;
-    r.u32s[0] = part_id;
-    r.p[0] = rel;
-    r.p[1] = streams.cast_mut().cast();
-    r.p[2] = descs.cast();
-    r.p[3] = guard;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([4, n])
+        .with_u32s([part_id])
+        .with_ptrs([rel, streams.cast_mut().cast(), descs.cast(), guard]);
     unsafe { du_op(1, &mut r, err) }
 }
 
@@ -341,9 +324,7 @@ struct GenIdxGuard(*mut c_void);
 impl Drop for GenIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            let mut r = SiftF2DuReq::default();
-            r.i32s[0] = 3;
-            r.p[0] = self.0;
+            let mut r = SiftF2DuReq::default().with_i32s([3]).with_ptrs([self.0]);
             unsafe { du_fast(4, &mut r) };
         }
     }
@@ -376,12 +357,11 @@ unsafe fn dv_tail_stamp(
         return Ok(false);
     }
     let mut h = CDvHeaderData::default();
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 14;
-    r.p[0] = rel;
-    r.p[1] = (&raw mut h).cast();
-    r.u32s[0] = d.dv_blk;
-    r.u64s[0] = d.dv_gen;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([14])
+        .with_ptrs([rel, (&raw mut h).cast()])
+        .with_u32s([d.dv_blk])
+        .with_u64s([d.dv_gen]);
     unsafe { du_op_res(1, &mut r)? };
     let lsn = r.u64s[1];
     let ver_ok = h.version == 1 || h.version == 2;
@@ -451,8 +431,7 @@ unsafe fn dv_folds_flush(
         let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
             return Ok(0);
         };
-        let mut r = SiftF2DuReq::default();
-        r.i32s[0] = 10;
+        let mut r = SiftF2DuReq::default().with_i32s([10]);
         r.p[1] = parts.as_ptr().cast_mut().cast();
         r.i32s[1] = parts.len() as i32;
         unsafe { du_op_res(1, &mut r)? };
@@ -462,10 +441,10 @@ unsafe fn dv_folds_flush(
         let mut release: *mut CExtent = ptr::null_mut();
         let mut nrel: c_int = 0;
         for f in folds.iter() {
-            let mut fr = SiftF2DuReq::default();
-            fr.i32s[0] = 11;
-            fr.p[0] = gen_idx.0;
-            fr.u64s[0] = f.part.part_gen;
+            let mut fr = SiftF2DuReq::default()
+                .with_i32s([11])
+                .with_ptrs([gen_idx.0])
+                .with_u64s([f.part.part_gen]);
             unsafe { du_op_res(1, &mut fr)? };
             let now = fr.p[1].cast::<CPartDesc>();
             if !unsafe { dv_fold_current(rel, f, now)? } {
@@ -545,10 +524,9 @@ unsafe fn dv_fold_prepare(
     let res = (|| -> Result<DvFold, SiftError> {
         let mut part: *mut c_void = ptr::null_mut();
         host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, eb) })?;
-        let mut gr = SiftF2DuReq::default();
-        gr.i32s[0] = 12;
-        gr.p[0] = rel;
-        gr.p[1] = part;
+        let mut gr = SiftF2DuReq::default()
+            .with_i32s([12])
+            .with_ptrs([rel, part]);
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
         let ngranules = part_ngranules(part);
@@ -574,7 +552,7 @@ unsafe fn dv_fold_prepare(
                 let step = if w.patched {
                     host_try(|eb| unsafe { sift_r3_dvb_gran(builder, &g, eb) })
                 } else {
-                    host_try(|eb| unsafe { sift_r3_dvb_raw(builder, w.ent, w.bytes, eb) })
+                    unsafe { sift_r3_dvb_raw(builder, w.ent, w.bytes) }
                 };
                 unsafe { sift_dv_gran_free(&mut g) };
                 step?;

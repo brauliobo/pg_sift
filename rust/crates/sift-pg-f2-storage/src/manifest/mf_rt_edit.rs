@@ -68,7 +68,7 @@ fn write_partlist_inner(
         } else {
             ptr::null()
         };
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_partlist_format_page(
                 imgs.as_mut_ptr().add(p * BLCKSZ),
                 part_id,
@@ -77,9 +77,8 @@ fn write_partlist_inner(
                 parts.as_ptr().add(from),
                 cnt as c_int,
                 anc_ptr,
-                eb,
             )
-        })?;
+        }?;
     }
     write_pages_inner(rel, &blks, &imgs)?;
     Ok(blks[0])
@@ -102,7 +101,7 @@ fn write_delta_inner(
     let blk = created.alloc_page(rel)?;
     let mut img = [0u8; BLCKSZ];
     let anc_ptr = anchor.map_or(ptr::null(), |a| a as *const _);
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_mf_format_delta_page(
             img.as_mut_ptr(),
             part_id,
@@ -117,9 +116,8 @@ fn write_delta_inner(
             upd_parts.as_ptr(),
             upd_parts.len() as i32,
             anc_ptr,
-            eb,
         )
-    })?;
+    }?;
     write_image_inner(rel, blk, &img)?;
     Ok(blk)
 }
@@ -175,7 +173,7 @@ pub(crate) fn build_scopes_inner(
     let mut changed = false;
     let mut merged = ptr::null_mut();
     let mut nmerged = 0i32;
-    let merge_res = host_try(|eb| unsafe {
+    let merge_res = unsafe {
         sift_rs_scopedir_merge(
             cur,
             ncur,
@@ -186,9 +184,8 @@ pub(crate) fn build_scopes_inner(
             &mut changed,
             &mut merged,
             &mut nmerged,
-            eb,
         )
-    });
+    };
     unsafe { free_opt(cur) };
     merge_res?;
     if !e.expect_scopes.is_null() && !e.scope_applied.is_null() {
@@ -217,7 +214,7 @@ pub(crate) fn build_scopes_inner(
                     } else {
                         INVALID_BLOCK_NUMBER
                     };
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_scopedir_format_page(
                             imgs.as_mut_ptr().add(p * BLCKSZ),
                             gen_v,
@@ -225,9 +222,8 @@ pub(crate) fn build_scopes_inner(
                             next,
                             merged.add(from),
                             cnt as c_int,
-                            eb,
                         )
-                    })?;
+                    }?;
                 }
                 write_pages_inner(rel, &blks, &imgs)?;
                 ch.set_scopes = true;
@@ -572,7 +568,7 @@ pub unsafe extern "C" fn sift_manifest_split(
             let mut neu = SiftPartitionEntry::default();
             let mut retired_tail = INVALID_BLOCK_NUMBER;
             let rname = unsafe { sift_f2_pg_rel_name(rel) };
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_mf_split_entry(
                     rname,
                     &mut ch.ents[idx],
@@ -582,9 +578,8 @@ pub unsafe extern "C" fn sift_manifest_split(
                     parts.len() as i32,
                     &mut neu,
                     &mut retired_tail,
-                    eb,
                 )
-            })?;
+            }?;
             if retired_tail != INVALID_BLOCK_NUMBER {
                 ch.struct_release.push(retired_tail);
                 ch.note_tail_bump(ch.ents[idx].part_id);
@@ -608,7 +603,7 @@ pub(crate) fn split_empty_inner(
         let before_n = ch.ents.len();
         ch.ents
             .resize(before_n + n as usize, SiftPartitionEntry::default());
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_mf_split_empty(
                 t.meta.manifest_version,
                 ch.ents.as_mut_ptr(),
@@ -616,9 +611,8 @@ pub(crate) fn split_empty_inner(
                 keys,
                 n,
                 first_id,
-                eb,
             )
-        })?;
+        }?;
         ch.d_partitions = n;
         Ok(())
     })?;
@@ -670,9 +664,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
             }
             let rname = unsafe { sift_f2_pg_rel_name(rel) };
             let drop_ent = ch.ents[di];
-            host_try(|eb| unsafe {
-                sift_rs_mf_merge_bounds(rname, &mut ch.ents[ki], &drop_ent, di == ki + 1, eb)
-            })?;
+            unsafe { sift_rs_mf_merge_bounds(rname, &mut ch.ents[ki], &drop_ent, di == ki + 1) }?;
             for idx in [ki, di] {
                 let tblk = disk_tail_blk(&ch.ents[idx]);
                 if tblk != INVALID_BLOCK_NUMBER {

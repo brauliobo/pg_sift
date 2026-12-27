@@ -34,15 +34,14 @@ use crate::f2::storage::build::core::{
     sift_r3_bs_key_marks_aux_bytes, sift_r3_bs_key_marks_cap_subgran,
     sift_r3_bs_key_marks_finish_try, sift_r3_bs_key_marks_sound_try,
     sift_r3_bs_kll_add_section_try, sift_r3_bs_mstats_finish_try, sift_r3_bs_mstats_free,
-    sift_r3_bs_part_add_section_try, sift_r3_bs_part_add_tstride_try, sift_r3_bs_part_build_desc,
-    sift_r3_bs_part_encode_schema_try, sift_r3_bs_part_inline_sec_bytes,
-    sift_r3_bs_part_inline_sections, sift_r3_bs_part_prepare_sections_try,
-    sift_r3_bs_part_publish_caps_try, sift_r3_bs_part_secdir_init,
-    sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try, sift_r3_bs_part_write_version_try,
-    sift_r3_bs_part_zones_time_bounds, sift_r3_bs_preagg_cell_counts_try,
-    sift_r3_bs_preagg_finish_ng_try, sift_r3_bs_release_one_part_quiet,
-    sift_r3_bs_stream_point_free, sift_r3_bs_uniq_filter_finish_try,
-    sift_r3_bs_vers_maybe_compact_try,
+    sift_r3_bs_part_add_tstride_try, sift_r3_bs_part_build_desc, sift_r3_bs_part_encode_schema_try,
+    sift_r3_bs_part_inline_sec_bytes, sift_r3_bs_part_inline_sections,
+    sift_r3_bs_part_prepare_sections_try, sift_r3_bs_part_publish_caps_try,
+    sift_r3_bs_part_secdir_init, sift_r3_bs_part_write_header_try, sift_r3_bs_part_write_try,
+    sift_r3_bs_part_write_version_try, sift_r3_bs_part_zones_time_bounds,
+    sift_r3_bs_preagg_cell_counts_try, sift_r3_bs_preagg_finish_ng_try,
+    sift_r3_bs_release_one_part_quiet, sift_r3_bs_stream_point_free,
+    sift_r3_bs_uniq_filter_finish_try, sift_r3_bs_vers_maybe_compact_try,
 };
 use crate::f2::storage::build::stream_aux::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
@@ -114,9 +113,7 @@ pub(crate) unsafe fn stream_emit_page_impl(
                 *w.extents() = p;
                 *w.ext_cap() = new_cap;
             }
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_fsm_alloc_bulk_extent_try(*w.rel(), want, w.cur_ext(), w.bulk_run(), eb)
-            })?;
+            sift_r3_bs_fsm_alloc_bulk_extent_try(*w.rel(), want, w.cur_ext(), w.bulk_run())?;
             *w.cur_ext_blk() = 0;
             let idx = *w.nextents() as usize;
             *(*w.extents()).add(idx) = *w.cur_ext();
@@ -135,18 +132,15 @@ pub(crate) unsafe fn stream_emit_page_impl(
         }
         let blk = (*w.cur_ext()).start + *w.cur_ext_blk();
         *w.cur_ext_blk() += 1;
-        crate::guard::host_try(|eb| {
-            sift_r3_bs_emit_page_io_try(
-                *w.bulk_run(),
-                w.fallback_w(),
-                blk,
-                *w.part_gen(),
-                *w.part_id(),
-                payload,
-                used,
-                eb,
-            )
-        })?;
+        sift_r3_bs_emit_page_io_try(
+            *w.bulk_run(),
+            w.fallback_w(),
+            blk,
+            *w.part_gen(),
+            *w.part_id(),
+            payload,
+            used,
+        )?;
         *w.pages_written() += 1;
         Ok(())
     }

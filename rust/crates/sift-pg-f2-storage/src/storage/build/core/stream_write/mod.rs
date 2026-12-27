@@ -267,9 +267,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
 
             ensure_gran_arrays_impl(w, g)?;
             let mut rows0: CRows = core::mem::zeroed();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0, eb)
-            })?;
+            sift_r3_bs_rowbuf_rows_try(rb, *w.gcols(), spec, &mut rows0)?;
 
             let sh = *w.shared();
             for c in 0..nc as usize {
@@ -296,9 +294,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 })?;
                 if ver >= SIFT_PARTHDR_VERSION_2_3 {
                     let mut at = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_agg_totals_begin_try(nc, *w.gcols(), 16, &mut at, eb)
-                    })?;
+                    sift_r3_bs_agg_totals_begin_try(nc, *w.gcols(), 16, &mut at)?;
                     *w.agg_totals() = at;
                 }
             }
@@ -455,17 +451,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                     SIFT_GDESC_HAS_PREAGG | if added { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
 
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_derived_add_try(
-                    *w.derived(),
-                    g,
-                    *w.gcols(),
-                    cnt,
-                    gi.dicts.cast(),
-                    enc.len,
-                    eb,
-                )
-            })?;
+            sift_r3_bs_derived_add_try(*w.derived(), g, *w.gcols(), cnt, gi.dicts.cast(), enc.len)?;
 
             *w.tid_min() = if g == 0 {
                 (*gdesc).tid_min
@@ -478,61 +464,46 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 (*w.tid_max()).max((*gdesc).tid_max)
             };
 
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_granule_summarize_try(
-                    g,
-                    cnt,
-                    nc,
-                    &gi,
-                    *w.gcols(),
-                    enc.data,
-                    gdesc,
-                    (*w.tix()).add(g as usize),
-                    (*w.tid_end()).add(g as usize),
-                    (*w.zones()).add((g as usize) * (nc as usize)),
-                    1,
-                    *w.range_types(),
-                    (*spec).time_col,
-                    (*w.tstride_off()).add(g as usize),
-                    (*rb).xmin,
-                    (*rb).cmin,
-                    gi.dicts.cast(),
-                    &mut sum,
-                    eb,
-                )
-            })?;
+            sift_r3_bs_granule_summarize_try(
+                g,
+                cnt,
+                nc,
+                &gi,
+                *w.gcols(),
+                enc.data,
+                gdesc,
+                (*w.tix()).add(g as usize),
+                (*w.tid_end()).add(g as usize),
+                (*w.zones()).add((g as usize) * (nc as usize)),
+                1,
+                *w.range_types(),
+                (*spec).time_col,
+                (*w.tstride_off()).add(g as usize),
+                (*rb).xmin,
+                (*rb).cmin,
+                gi.dicts.cast(),
+                &mut sum,
+            )?;
             *w.pmin() = sum.pmin;
             *w.pmax() = sum.pmax;
             *w.unfrozen() = sum.unfrozen;
             *w.gdata_comp_bytes() = sum.comp_bytes;
 
-            crate::guard::host_try(|eb| sift_r3_stream_km_add(w.0.cast(), *w.gcols(), cnt, eb))?;
+            sift_r3_stream_km_add(w.0.cast(), *w.gcols(), cnt)?;
             if !(*w.daymask()).is_null() {
                 let tc = ((*spec).time_cols[0] - 1) as usize;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_daymask_add_try(*w.daymask(), (*w.gcols()).add(tc), cnt, eb)
-                })?;
+                sift_r3_bs_daymask_add_try(*w.daymask(), (*w.gcols()).add(tc), cnt)?;
             }
             crate::guard::host_try(|eb| {
                 sift_r3_stream_skip_add(w.0.cast(), g, *w.gcols(), cnt, eb)
             })?;
-            crate::guard::host_try(|eb| {
-                sift_r3_stream_point_add(w.0.cast(), g, *w.gcols(), cnt, eb)
-            })?;
+            sift_r3_stream_point_add(w.0.cast(), g, *w.gcols(), cnt)?;
             if *w.has_kll() {
                 let kn = *w.kll_cols().cast::<c_int>();
                 let kcol = w.kll_cols().add(4).cast::<u16>();
                 for s in 0..kn {
                     let col_i = *kcol.add(s as usize) as usize;
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_kll_add_col_try(
-                            *w.kll(),
-                            s,
-                            (*w.gcols()).add(col_i),
-                            cnt as u32,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_kll_add_col_try(*w.kll(), s, (*w.gcols()).add(col_i), cnt as u32)?;
                 }
             }
             if !(*w.uniq_filter()).is_null() {

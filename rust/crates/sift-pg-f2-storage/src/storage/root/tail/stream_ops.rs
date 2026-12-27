@@ -75,10 +75,10 @@ impl Drop for RelistGuard {
             if !self.batch.is_null() {
                 unsafe { sift_manifest_batch_end(self.batch) };
             }
-            let mut c = F2rCall::new();
-            c.i[0] = 1;
-            c.p[0] = self.rel;
-            c.b[0] = self.epoch;
+            let mut c = F2rCall::new()
+                .with_i([1])
+                .with_ptrs([self.rel])
+                .with_b([self.epoch]);
             unsafe { c.jt_void(102) };
         }
     }
@@ -164,10 +164,8 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     unsafe {
         run_ffi(err, || {
             *committed_out = false;
-            let mut bc = F2rCall::new();
-            bc.i[0] = 0;
-            bc.p[0] = rel;
-            host_try(|eb| bc.jt(102, eb))?;
+            let mut bc = F2rCall::new().with_i([0]).with_ptrs([rel]);
+            bc.jt_res(102)?;
             let key_sig = bc.u[0] as u32;
             let mut guard = RelistGuard {
                 rel,
@@ -183,7 +181,7 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
                 while source_next_inner(rel, &now, &mut sguard.cur, &mut page)? {
                     for i in 0..(page.n as usize) {
                         let part = &page.parts[i];
-                        host_try(|eb| sift_rs_mf_batch_put(guard.batch, part, eb))?;
+                        sift_rs_mf_batch_put(guard.batch, part)?;
                     }
                 }
                 drop(sguard);
@@ -246,9 +244,7 @@ pub unsafe fn tail_dv_copy_rs(
                         );
                     }
                 }
-                host_try(|eb| {
-                    sift_f2_pg_newlog_write_try(rel, blks.as_ptr(), imgs.as_ptr(), nb as c_int, eb)
-                })?;
+                sift_f2_pg_newlog_write_try(rel, blks.as_ptr(), imgs.as_ptr(), nb as c_int)?;
             }
             Ok(())
         })

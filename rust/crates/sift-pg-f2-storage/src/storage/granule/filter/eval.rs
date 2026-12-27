@@ -174,20 +174,17 @@ pub(super) fn numeric_dense(
             }
             if chunk_framed(c) {
                 let mut ok = false;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `sift_rs_frames_int_filter` calls `framed_cc_cb`.
-                    unsafe {
-                        sift_rs_frames_int_filter(
-                            c,
-                            live,
-                            dense,
-                            framed_cc_cb,
-                            (&cp.ct as *const CCTest).cast_mut().cast(),
-                            &mut ok,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: `sift_rs_frames_int_filter` calls `framed_cc_cb`.
+                unsafe {
+                    sift_rs_frames_int_filter(
+                        c,
+                        live,
+                        dense,
+                        framed_cc_cb,
+                        (&cp.ct as *const CCTest).cast_mut().cast(),
+                        &mut ok,
+                    )
+                }?;
                 return Ok(if ok {
                     dense_result_live(dense, live, nn, live_nn)
                 } else {

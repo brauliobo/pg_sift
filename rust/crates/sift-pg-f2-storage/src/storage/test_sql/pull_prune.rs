@@ -713,9 +713,7 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let (children, _) = arg_array_copy::<i32>(fcinfo, 5)?;
     let epreds = arg_text_array(fcinfo, 6)?;
 
-    let mut rc = F2tCall::default();
-    rc.p[0] = index.raw();
-    rc.i[0] = 0;
+    let mut rc = F2tCall::default().with_ptrs([index.raw()]).with_i([0]);
     host_call(110, &mut rc)?;
     // SAFETY: `op 110` returns valid `schema`, `first`, `nleaves` from `sift_col_rel`.
     let schema = unsafe { &*rc.p[2].cast::<CF2tColSchema>() };
@@ -739,17 +737,14 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     }
 
     let snap = pg_xact_ctx(8)?.snap;
-    let mut bc = F2tCall::default();
-    bc.p[0] = index.raw();
-    bc.p[1] = snap;
-    bc.p[2] = (&raw const t.spec).cast_mut().cast();
+    let mut bc =
+        F2tCall::default().with_ptrs([index.raw(), snap, (&raw const t.spec).cast_mut().cast()]);
     host_call(119, &mut bc)?;
     let pull = bc.p[3];
 
     let run_res = (|| -> Result<CF2tPullStats, SiftError> {
         loop {
-            let mut nc = F2tCall::default();
-            nc.p[0] = pull;
+            let mut nc = F2tCall::default().with_ptrs([pull]);
             host_call(120, &mut nc)?;
             if nc.p[1].is_null() {
                 break;
@@ -762,8 +757,7 @@ pub fn sql_f2_pull(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         Ok(unsafe { *sift_f2_pull_stats(pull).cast::<CF2tPullStats>() })
     })();
 
-    let mut ec = F2tCall::default();
-    ec.p[0] = pull;
+    let mut ec = F2tCall::default().with_ptrs([pull]);
     let _ = host_call(121, &mut ec);
     let st = run_res?;
 

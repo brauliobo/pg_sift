@@ -67,14 +67,8 @@ pub unsafe fn sift_rs_part_prefer_extents(
     ffi_guard!(err, {
         let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
         if need_reg {
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: registers transaction/subxact end callbacks under SIFT_HOST_TRY.
-            let st = unsafe {
-                sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb, &mut eb)
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb) }?;
             PREFERRED.with(|cell| cell.borrow_mut().registered = true);
         }
         let count = n.max(0) as usize;

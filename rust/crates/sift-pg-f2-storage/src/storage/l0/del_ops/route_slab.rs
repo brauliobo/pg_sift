@@ -173,10 +173,8 @@ fn find_entry(
 fn note_dead(rel: *mut c_void, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
     if find_entry(rel, part_id, key_lo, &mut e)? {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_maint_note_parts_try(rel, &e, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_del_maint_note_parts_try(rel, &e) }?;
     }
     Ok(())
 }
@@ -329,10 +327,8 @@ fn route_finish_impl(
                 )
             }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_gate_finish_try(eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_del_gate_finish_try() }?;
         crate::guard::host_try(|eb| {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
@@ -352,10 +348,8 @@ fn route_finish_impl(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), &mut e, eb) }
     })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_maint_note_parts_try(rel, &e, eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_del_maint_note_parts_try(rel, &e) }?;
     Ok(())
 }
 
@@ -507,10 +501,8 @@ fn request_fold_if_chain_ready(
         )?
     {
         let mut ok = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_del_maint_request_fold_try(rel, part_id, key_lo, false, &mut ok, eb) }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { sift_r3_del_maint_request_fold_try(rel, part_id, key_lo, false, &mut ok) }?;
     }
     Ok(())
 }
@@ -560,19 +552,16 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
             )?;
         if do_req {
             let mut ok = false;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_maint_request_fold_try(
-                        rel,
-                        (*e).part_id(),
-                        (*e).key_lo(),
-                        false,
-                        &mut ok,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_del_maint_request_fold_try(
+                    rel,
+                    (*e).part_id(),
+                    (*e).key_lo(),
+                    false,
+                    &mut ok,
+                )
+            }?;
         }
         Ok(())
     })
@@ -678,19 +667,16 @@ pub unsafe fn sift_r3_del_route(
                 )? {
                     let mut requested = false;
                     if !forced {
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe {
-                                sift_r3_del_maint_request_fold_try(
-                                    rel,
-                                    part_id,
-                                    key_lo,
-                                    watchdog,
-                                    &mut requested,
-                                    eb,
-                                )
-                            }
-                        })?;
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe {
+                            sift_r3_del_maint_request_fold_try(
+                                rel,
+                                part_id,
+                                key_lo,
+                                watchdog,
+                                &mut requested,
+                            )
+                        }?;
                     }
                     if forced || !requested {
                         let mut resolved = 0;

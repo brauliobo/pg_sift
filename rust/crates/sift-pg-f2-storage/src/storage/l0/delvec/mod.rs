@@ -416,14 +416,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     SiftStatus::Ok
 }
 
-/// Delegates to canonical `sift_r3_uniq_xid_is_current`.
-///
-/// # Safety
-/// Safe in PostgreSQL backend context.
-#[inline]
-pub unsafe fn sift_r3_dv_xid_is_current(xid: u32) -> bool {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current(xid) }
-}
+pub use crate::f2::storage::l0::uniq::sift_r3_uniq_xid_is_current as sift_r3_dv_xid_is_current;
 
 /// Direct Rust call to `sift_xid_horizon_init`.
 ///
@@ -433,15 +426,14 @@ pub unsafe fn sift_r3_dv_xid_is_current(xid: u32) -> bool {
 pub unsafe fn sift_r3_dv_horizon_init_try(
     hc: *mut CXidHorizonCacheBuf,
     horizon: u64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::host::sift_xid_horizon_init(
             hc.cast(),
             sift_pg_core::sys::common::CFullTransactionId { value: horizon },
         );
     }
-    SiftStatus::Ok
+    Ok(())
 }
 
 /// Pure Rust implementation of `sift_xid_horizon_older`.
@@ -473,19 +465,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(
     SiftStatus::Ok
 }
 
-/// Delegates to canonical `sift_f2d_fsm_release_try`.
-///
-/// # Safety
-/// `rel`, `exts`, and `err` must be valid.
-#[inline]
-pub unsafe fn sift_r3_dv_fsm_release_try(
-    rel: *mut c_void,
-    exts: *const CExtent,
-    n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, exts.cast(), n, err) }
-}
+pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
 
 /// Direct Rust call to `sift_ext_append`.
 ///

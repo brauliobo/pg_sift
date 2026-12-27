@@ -219,10 +219,8 @@ fn gbuf_decode_impl(gb: CGbufPtr, phys: c_int, kind: c_int) -> Result<(), SiftEr
     decode_column(gb, phys, kind)?;
     // SAFETY: reads optional patch callback on `gb`.
     if let Some(patch) = unsafe { gb.patch() } {
-        crate::guard::host_try(|eb| {
-            // SAFETY: invokes host-guarded patch hook on `gb`.
-            unsafe { sift_r3_gb_patch_try(patch, gb.0.cast(), phys, eb) }
-        })?;
+        // SAFETY: invokes host-guarded patch hook on `gb`.
+        unsafe { sift_r3_gb_patch_try(patch, gb.0.cast(), phys) }?;
     }
     Ok(())
 }

@@ -2,6 +2,24 @@
 
 use super::*;
 
+fn append_section(
+    sections: &mut [CSecInput],
+    count: &mut c_int,
+    tag: u16,
+    flags: u16,
+    data: *const c_void,
+    len: u64,
+) {
+    sections[*count as usize] = CSecInput {
+        tag,
+        flags,
+        data,
+        len,
+        ..CSecInput::default()
+    };
+    *count += 1;
+}
+
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_part_stream_finish(
@@ -78,70 +96,55 @@ pub unsafe fn sift_r3_part_stream_finish(
                 ),
                 &eb,
             )?;
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_part_add_section_try(
-                    secs.as_mut_ptr(),
-                    &mut nsec,
-                    SEC_SCHEMA,
-                    SIFT_SEC_FLAG_REQUIRED,
-                    schema.data.cast(),
-                    schema.len as u64,
-                    eb,
-                )
-            })?;
+            append_section(
+                &mut secs,
+                &mut nsec,
+                SEC_SCHEMA,
+                SIFT_SEC_FLAG_REQUIRED,
+                schema.data.cast(),
+                schema.len as u64,
+            );
             if (*spec).defaults_len > 0 {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_SCHEMA_DEFAULTS,
-                        0,
-                        (*spec).defaults,
-                        (*spec).defaults_len,
-                        eb,
-                    )
-                })?;
+                append_section(
+                    &mut secs,
+                    &mut nsec,
+                    SEC_SCHEMA_DEFAULTS,
+                    0,
+                    (*spec).defaults,
+                    (*spec).defaults_len,
+                );
             }
             let ng = *w.ngranules();
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_part_add_section_try(
-                    secs.as_mut_ptr(),
-                    &mut nsec,
-                    SEC_GRANULE_DIR,
-                    SIFT_SEC_FLAG_REQUIRED,
-                    (*w.dir()).cast(),
-                    (ng as u64) * 64,
-                    eb,
-                )
-            })?;
+            append_section(
+                &mut secs,
+                &mut nsec,
+                SEC_GRANULE_DIR,
+                SIFT_SEC_FLAG_REQUIRED,
+                (*w.dir()).cast(),
+                (ng as u64) * 64,
+            );
             let gptr = if *w.streaming_started() {
                 ptr::null()
             } else {
                 (*w.stream_buf()).data.cast()
             };
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_part_add_section_try(
-                    secs.as_mut_ptr(),
-                    &mut nsec,
-                    SEC_GRANULES,
-                    SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC,
-                    gptr,
-                    *w.gdata_bytes(),
-                    eb,
-                )
-            })?;
+            append_section(
+                &mut secs,
+                &mut nsec,
+                SEC_GRANULES,
+                SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_NO_CRC,
+                gptr,
+                *w.gdata_bytes(),
+            );
             if dict_len > 0 {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_DICTS,
-                        SIFT_SEC_FLAG_REQUIRED,
-                        dictsec.data.cast(),
-                        dict_len,
-                        eb,
-                    )
-                })?;
+                append_section(
+                    &mut secs,
+                    &mut nsec,
+                    SEC_DICTS,
+                    SIFT_SEC_FLAG_REQUIRED,
+                    dictsec.data.cast(),
+                    dict_len,
+                );
             }
 
             let mut fmt21_flags = 0u32;
@@ -153,43 +156,32 @@ pub unsafe fn sift_r3_part_stream_finish(
                 } else {
                     sift_r3_bs_format_version() >= u32::from(SIFT_F2_FMT_2_4)
                 };
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_vers_maybe_compact_try(allow_compact, w.vers(), &mut fmt21_flags, eb)
-                })?;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_VERS,
-                        SIFT_SEC_FLAG_REQUIRED,
-                        (*w.vers()).data.cast(),
-                        (*w.vers()).len,
-                        eb,
-                    )
-                })?;
+                sift_r3_bs_vers_maybe_compact_try(allow_compact, w.vers(), &mut fmt21_flags)?;
+                append_section(
+                    &mut secs,
+                    &mut nsec,
+                    SEC_VERS,
+                    SIFT_SEC_FLAG_REQUIRED,
+                    (*w.vers()).data.cast(),
+                    (*w.vers()).len,
+                );
             }
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_part_add_section_try(
-                    secs.as_mut_ptr(),
-                    &mut nsec,
-                    SEC_TID_INDEX,
-                    0,
-                    (*w.tix()).cast(),
-                    (ng as u64) * 24,
-                    eb,
-                )
-            })?;
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_part_add_section_try(
-                    secs.as_mut_ptr(),
-                    &mut nsec,
-                    SEC_TID_OFFSETS,
-                    0,
-                    (*w.tid_end()).cast(),
-                    (ng as u64) * 4,
-                    eb,
-                )
-            })?;
+            append_section(
+                &mut secs,
+                &mut nsec,
+                SEC_TID_INDEX,
+                0,
+                (*w.tix()).cast(),
+                (ng as u64) * 24,
+            );
+            append_section(
+                &mut secs,
+                &mut nsec,
+                SEC_TID_OFFSETS,
+                0,
+                (*w.tid_end()).cast(),
+                (ng as u64) * 4,
+            );
 
             let mut pa_sec = ptr::null_mut();
             if !(*w.pa()).is_null() {
@@ -197,35 +189,12 @@ pub unsafe fn sift_r3_part_stream_finish(
                 crate::guard::host_try(|eb| {
                     sift_r3_bs_preagg_finish_ng_try(*w.pa(), ng, &mut pa_len, &mut pa_sec, eb)
                 })?;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_PREAGG,
-                        0,
-                        pa_sec,
-                        pa_len,
-                        eb,
-                    )
-                })?;
+                append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, pa_sec, pa_len);
             }
-            unsafe fn add_part_sec(
-                secs: *mut CSecInput,
-                nsec: &mut c_int,
-                tag: u16,
-                data: *const c_void,
-                len: u64,
-            ) -> Result<(), SiftError> {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: appends section descriptor inside `SIFT_HOST_TRY`.
-                    unsafe { sift_r3_bs_part_add_section_try(secs, nsec, tag, 0, data, len, eb) }
-                })
-            }
-
             unsafe fn finish_optional_sec(
                 slot: *mut *mut c_void,
                 ng: u32,
-                secs: *mut CSecInput,
+                secs: &mut [CSecInput],
                 nsec: &mut c_int,
                 tag: u16,
                 finish_fn: unsafe extern "C" fn(
@@ -245,7 +214,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                         })?;
                         *slot = ptr::null_mut();
                         if !sdata.is_null() {
-                            add_part_sec(secs, nsec, tag, sdata, slen)?;
+                            append_section(secs, nsec, tag, 0, sdata, slen);
                         }
                     }
                     Ok(())
@@ -290,35 +259,37 @@ pub unsafe fn sift_r3_part_stream_finish(
             finish_optional_sec(
                 w.derived(),
                 ng,
-                secs.as_mut_ptr(),
+                &mut secs,
                 &mut nsec,
                 SEC_DERIVED_LIST,
                 sift_r3_bs_derived_finish_try,
             )?;
             let zcol = zones_by_column(w, nc as usize)?;
-            add_part_sec(
-                secs.as_mut_ptr(),
+            append_section(
+                &mut secs,
                 &mut nsec,
                 SEC_ZONES,
+                0,
                 zcol.cast(),
                 (nc as u64) * (ng as u64) * 24,
-            )?;
+            );
             finish_optional_sec(
                 w.agg_totals(),
                 ng,
-                secs.as_mut_ptr(),
+                &mut secs,
                 &mut nsec,
                 SEC_AGG_TOTALS,
                 sift_r3_bs_agg_totals_finish_try,
             )?;
             if (*w.range_zones()).len > 0 {
-                add_part_sec(
-                    secs.as_mut_ptr(),
+                append_section(
+                    &mut secs,
                     &mut nsec,
                     SEC_RANGE_ZONES,
+                    0,
                     (*w.range_zones()).data.cast(),
                     (*w.range_zones()).len,
-                )?;
+                );
             }
             if (*spec).time_col > 0 {
                 crate::guard::host_try(|eb| {
@@ -333,13 +304,14 @@ pub unsafe fn sift_r3_part_stream_finish(
                 })?;
             }
             if (*w.excs()).len > 0 {
-                add_part_sec(
-                    secs.as_mut_ptr(),
+                append_section(
+                    &mut secs,
                     &mut nsec,
                     SEC_VARIANT_EXC,
+                    0,
                     (*w.excs()).data.cast(),
                     (*w.excs()).len,
-                )?;
+                );
             }
 
             let mut aux = [0u8; SIFT_AUX_BUDGET_SIZE];
@@ -359,25 +331,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             if !(*w.km_builder()).is_null() {
                 if !*w.km_broken() && ng >= 2 {
                     sift_r3_bs_key_marks_cap_subgran(*w.km_builder(), *w.gdata_comp_bytes() / 10);
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_key_marks_finish_try(
-                            *w.km_builder(),
-                            &mut marks_len,
-                            &mut marks,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_key_marks_finish_try(*w.km_builder(), &mut marks_len, &mut marks)?;
                     let mut sound = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_key_marks_sound_try(
-                            marks,
-                            marks_len,
-                            w.km_spec(),
-                            ng,
-                            &mut sound,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_key_marks_sound_try(marks, marks_len, w.km_spec(), ng, &mut sound)?;
                     marks = sound;
                     if !marks.is_null()
                         && !sift_r3_bs_aux_marks(
@@ -390,14 +346,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                     }
                 } else {
                     let mut tmp = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_key_marks_finish_try(
-                            *w.km_builder(),
-                            &mut marks_len,
-                            &mut tmp,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_key_marks_finish_try(*w.km_builder(), &mut marks_len, &mut tmp)?;
                     scope_free(tmp);
                 }
                 *w.km_builder() = ptr::null_mut();
@@ -406,29 +355,17 @@ pub unsafe fn sift_r3_part_stream_finish(
             for c in 0..nc as usize {
                 let seen = *(*w.dict_seen()).add(c);
                 if !seen.is_null() {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_col_stats_codes_try(
-                            *w.col_stats(),
-                            c as c_int,
-                            *shared_dicts(sh).add(c),
-                            seen,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_col_stats_codes_try(
+                        *w.col_stats(),
+                        c as c_int,
+                        *shared_dicts(sh).add(c),
+                        seen,
+                    )?;
                 }
             }
             let mut statsec = ptr::null_mut();
             let mut stats_len = 0u64;
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_col_stats_finish_try(
-                    *w.col_stats(),
-                    nc,
-                    ng,
-                    &mut stats_len,
-                    &mut statsec,
-                    eb,
-                )
-            })?;
+            sift_r3_bs_col_stats_finish_try(*w.col_stats(), nc, ng, &mut stats_len, &mut statsec)?;
             *w.col_stats() = ptr::null_mut();
             let stats_in = sift_r3_bs_aux_col_stats(aux.as_mut_ptr().cast(), stats_len);
 
@@ -449,17 +386,14 @@ pub unsafe fn sift_r3_part_stream_finish(
             })?;
             if skip_ok {
                 sift_r3_bs_aux_charge(aux.as_mut_ptr().cast(), skipsec.len);
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_SKIP_INDEX,
-                        0,
-                        skipsec.data.cast(),
-                        skipsec.len,
-                        eb,
-                    )
-                })?;
+                append_section(
+                    &mut secs,
+                    &mut nsec,
+                    SEC_SKIP_INDEX,
+                    0,
+                    skipsec.data.cast(),
+                    skipsec.len,
+                );
             }
 
             let mut pointsec = CStringInfoData {
@@ -471,27 +405,16 @@ pub unsafe fn sift_r3_part_stream_finish(
             };
             sb_init(&mut pointsec)?;
             let mut pt_ok = false;
-            crate::guard::host_try(|eb| {
-                sift_r3_stream_point_finish(
-                    w.0.cast(),
-                    *w.gdata_bytes(),
-                    &mut pointsec,
-                    &mut pt_ok,
-                    eb,
-                )
-            })?;
+            sift_r3_stream_point_finish(w.0.cast(), *w.gdata_bytes(), &mut pointsec, &mut pt_ok)?;
             if pt_ok {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_POINT,
-                        0,
-                        pointsec.data.cast(),
-                        pointsec.len as u64,
-                        eb,
-                    )
-                })?;
+                append_section(
+                    &mut secs,
+                    &mut nsec,
+                    SEC_POINT,
+                    0,
+                    pointsec.data.cast(),
+                    pointsec.len as u64,
+                );
             }
             sift_r3_bs_stream_point_free(w.0.cast());
 
@@ -510,61 +433,26 @@ pub unsafe fn sift_r3_part_stream_finish(
                 }
             }
             if !marks.is_null() {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_KEY_MARKS,
-                        0,
-                        marks,
-                        marks_len,
-                        eb,
-                    )
-                })?;
+                append_section(&mut secs, &mut nsec, SEC_KEY_MARKS, 0, marks, marks_len);
             }
-            crate::guard::host_try(|eb| {
-                sift_r3_bs_daymask_add_section_try(w.daymask(), secs.as_mut_ptr(), &mut nsec, eb)
-            })?;
+            sift_r3_bs_daymask_add_section_try(w.daymask(), secs.as_mut_ptr(), &mut nsec)?;
             if stats_in {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_add_section_try(
-                        secs.as_mut_ptr(),
-                        &mut nsec,
-                        SEC_COL_STATS,
-                        0,
-                        statsec,
-                        stats_len,
-                        eb,
-                    )
-                })?;
+                append_section(&mut secs, &mut nsec, SEC_COL_STATS, 0, statsec, stats_len);
             }
             if !(*w.mstats()).is_null() {
                 if *w.total_rows() >= 64 {
                     let mut mlen = 0u64;
                     let mut msec = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_mstats_finish_try(
-                            *w.mstats(),
-                            ng,
-                            *w.total_rows(),
-                            &mut mlen,
-                            &mut msec,
-                            eb,
-                        )
-                    })?;
+                    sift_r3_bs_mstats_finish_try(
+                        *w.mstats(),
+                        ng,
+                        *w.total_rows(),
+                        &mut mlen,
+                        &mut msec,
+                    )?;
                     *w.mstats() = ptr::null_mut();
                     if !msec.is_null() && mlen > 0 {
-                        crate::guard::host_try(|eb| {
-                            sift_r3_bs_part_add_section_try(
-                                secs.as_mut_ptr(),
-                                &mut nsec,
-                                SEC_MERGEABLE_STATS,
-                                0,
-                                msec,
-                                mlen,
-                                eb,
-                            )
-                        })?;
+                        append_section(&mut secs, &mut nsec, SEC_MERGEABLE_STATS, 0, msec, mlen);
                     }
                 } else {
                     sift_r3_bs_mstats_free(*w.mstats());
@@ -574,21 +462,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             if !(*w.uniq_filter()).is_null() {
                 let mut uflen = 0u64;
                 let mut ufsec = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_uniq_filter_finish_try(*w.uniq_filter(), &mut uflen, &mut ufsec, eb)
-                })?;
+                sift_r3_bs_uniq_filter_finish_try(*w.uniq_filter(), &mut uflen, &mut ufsec)?;
                 if !ufsec.is_null() && uflen > 0 {
-                    crate::guard::host_try(|eb| {
-                        sift_r3_bs_part_add_section_try(
-                            secs.as_mut_ptr(),
-                            &mut nsec,
-                            SEC_UNIQUE_FILTER,
-                            0,
-                            ufsec,
-                            uflen,
-                            eb,
-                        )
-                    })?;
+                    append_section(&mut secs, &mut nsec, SEC_UNIQUE_FILTER, 0, ufsec, uflen);
                 }
             }
 
@@ -751,24 +627,21 @@ pub unsafe fn sift_r3_part_stream_finish(
                     sift_r3_bs_fsm_alloc_meta_page_try(*w.rel(), &mut hdr_blk, eb)
                 })?;
                 *w.hdr_blk() = hdr_blk;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_write_header_try(
-                        *w.rel(),
-                        hdr_blk,
-                        hdr_ver,
-                        &pin,
-                        secs.as_ptr(),
-                        dir.as_ptr(),
-                        nsec,
-                        *w.stream_off(),
-                        *w.extents(),
-                        ninline,
-                        *w.nextents() as u32,
-                        extlist,
-                        inline_bytes,
-                        eb,
-                    )
-                })?;
+                sift_r3_bs_part_write_header_try(
+                    *w.rel(),
+                    hdr_blk,
+                    hdr_ver,
+                    &pin,
+                    secs.as_ptr(),
+                    dir.as_ptr(),
+                    nsec,
+                    *w.stream_off(),
+                    *w.extents(),
+                    ninline,
+                    *w.nextents() as u32,
+                    extlist,
+                    inline_bytes,
+                )?;
                 if !compressed.is_null() {
                     sift_r3_rb_ctx_delete(compressed);
                 }

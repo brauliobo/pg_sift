@@ -183,48 +183,45 @@ pub unsafe fn sift_r3_l0_href_submit(
     n: u32,
     applied: *mut u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
+) -> Result<(), sift_host::SiftError> {
+    let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *applied = 0 };
+    let mut done = 0u32;
+    let mut eb = SiftErrBuf::zeroed();
+    while done < n {
+        let take = (n - done).min(max_refs);
+        let mut result = 0u32;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *applied = 0 };
-        let mut done = 0u32;
-        let mut eb = SiftErrBuf::zeroed();
-        while done < n {
-            let take = (n - done).min(max_refs);
-            let mut result = 0u32;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_l0h_gc_submit_href_try(
-                    gc,
-                    ctx,
-                    loc,
-                    part_id,
-                    (shard as u16) | SIFT_L0_GC_SHARD_HEAPREF,
-                    anchor,
-                    refs.add(done as usize),
-                    take * 12,
-                    &mut result,
-                    &mut eb,
-                )
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            if result != SIFT_L0_GC_APPLIED {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out = result };
-                return Ok(());
-            }
-            done += take;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *applied = done };
+        let rc = unsafe {
+            sift_r3_l0h_gc_submit_href_try(
+                gc,
+                ctx,
+                loc,
+                part_id,
+                (shard as u16) | SIFT_L0_GC_SHARD_HEAPREF,
+                anchor,
+                refs.add(done as usize),
+                take * 12,
+                &mut result,
+                &mut eb,
+            )
+        };
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
         }
+        if result != SIFT_L0_GC_APPLIED {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out = result };
+            return Ok(());
+        }
+        done += take;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = SIFT_L0_GC_APPLIED };
-        Ok(())
-    })
+        unsafe { *applied = done };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = SIFT_L0_GC_APPLIED };
+    Ok(())
 }
 
 pub unsafe extern "C" fn sift_href_io_spare_fill(h: *mut c_void) {
@@ -250,12 +247,8 @@ pub(crate) unsafe fn sift_r3_href_io_spare_fill(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_spare_fill_try(h, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0h_spare_fill_try(h) }?;
         Ok(())
     })
 }
@@ -267,12 +260,8 @@ pub(crate) unsafe fn sift_r3_href_io_spare_release(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_l0h_spare_release_try(h, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_l0h_spare_release_try(h) }?;
         Ok(())
     })
 }
@@ -511,13 +500,11 @@ pub unsafe fn sift_r3_l0_href_append_deleting(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_l0h_append_deleting_try(
-                    rel, part_id, key_lo, key_hi, refs, n, bounds, dels, ndel, out, eb,
-                )
-            }
-        })
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_l0h_append_deleting_try(
+                rel, part_id, key_lo, key_hi, refs, n, bounds, dels, ndel, out,
+            )
+        }
     })
 }

@@ -398,16 +398,12 @@ pub(crate) fn trim_settled_impl(
         *released = rel_buf;
         *nreleased = nrel as c_int;
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pend_wal_conflict_try(rel, removed, eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_pend_wal_conflict_try(rel, removed) }?;
     if keep == 0 {
         return Ok(INVALID_BLOCK_NUMBER);
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1], eb) }
-    })?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_pend_clear_prev_try(rel, part_id, blocks[keep - 1]) }?;
     Ok(head)
 }

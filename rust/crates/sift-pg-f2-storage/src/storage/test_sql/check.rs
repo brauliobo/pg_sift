@@ -87,8 +87,7 @@ pub(super) fn am_is_derived(am: u16) -> bool {
 }
 
 pub(super) fn derived_part_id(rel: *mut c_void) -> Result<u32, SiftError> {
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
+    let mut c = F2tCall::default().with_ptrs([rel]);
     host_call(152, &mut c)?;
     Ok(c.u[0] as u32)
 }
@@ -185,10 +184,11 @@ pub(super) fn derived_ledger_read_rs(rel: *mut c_void) -> Result<SiftDerivedLedg
     }
     // SAFETY: `SiftDerivedLedger` is POD.
     let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.p[1] = (&raw const meta).cast_mut().cast();
-    c.p[2] = (&raw mut ledger).cast();
+    let mut c = F2tCall::default().with_ptrs([
+        rel,
+        (&raw const meta).cast_mut().cast(),
+        (&raw mut ledger).cast(),
+    ]);
     host_call(150, &mut c)?;
     Ok(ledger)
 }
@@ -216,9 +216,7 @@ fn first_derived_part(rel: *mut c_void, want_delvec: bool) -> Result<*mut CSiftP
 
 fn first_scope_part(rel: *mut c_void) -> Result<*mut CSiftPart, SiftError> {
     let meta = col_meta_read(rel)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel;
-    c.p[1] = (&raw const meta).cast_mut().cast();
+    let mut c = F2tCall::default().with_ptrs([rel, (&raw const meta).cast_mut().cast()]);
     host_call(49, &mut c)?;
     let n = c.u[0] as usize;
     if n > 0 && !c.p[2].is_null() {

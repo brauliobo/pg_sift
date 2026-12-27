@@ -4,7 +4,6 @@
 
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::ops_helpers::{
     append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
     compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, fsm_xid_matured,
@@ -15,8 +14,6 @@ use sift_f2_fsm::wire::{
     SiftFsmExtent, SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, high_water_check,
 };
 use sift_host::{BlockNo, ExtentRange};
-
-use crate::ffi_guard;
 
 use super::{CSiftExtent, in_slice, page_mut, page_ref};
 
@@ -46,17 +43,14 @@ pub(crate) unsafe extern "C" fn sift_fsm_slab_page_seal(page: *mut u8) {
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` writable bytes; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_init_chain_page(
+pub unsafe fn sift_rs_fsm_init_chain_page(
     page: *mut u8,
     start: u32,
     nblocks: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a writable `BLCKSZ` page buffer.
-        let buf = unsafe { page_mut(page, "sift_rs_fsm_init_chain_page") }?;
-        init_chain_page_buf(buf, BlockNo::new(start), nblocks)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a writable `BLCKSZ` page buffer.
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_init_chain_page") }?;
+    init_chain_page_buf(buf, BlockNo::new(start), nblocks)
 }
 
 /// Live `fsm.c:sift_fsm_init_list_page`.
@@ -79,51 +73,43 @@ pub unsafe extern "C" fn sift_rs_fsm_init_list_page(
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_fsm_check_root(
-    page: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable `BLCKSZ` page buffer.
-        let buf = unsafe { page_ref(page, "sift_rs_fsm_check_root") }?;
-        check_root_page_buf(buf)
-    })
+pub unsafe fn sift_rs_fsm_check_root(page: *const u8) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable `BLCKSZ` page buffer.
+    let buf = unsafe { page_ref(page, "sift_rs_fsm_check_root") }?;
+    check_root_page_buf(buf)
 }
 
 /// Live `fsm.c:sift_fsm_high_water_check`.
 ///
 /// # Safety
 /// `err` valid or null.
-pub unsafe fn sift_rs_fsm_high_water_check(start: u32, n: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, { high_water_check(BlockNo::new(start), n) })
+pub unsafe fn sift_rs_fsm_high_water_check(start: u32, n: u32) -> Result<(), sift_host::SiftError> {
+    high_water_check(BlockNo::new(start), n)
 }
 
 /// Live `fsm.c:sift_fsm_pop_class_in` page pop & seal.
 ///
 /// # Safety
 /// `page` writable `BLCKSZ`; `out_ext`, `out_emptied`, `out_next_blk` writable; `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_pop_list_head(
+pub unsafe fn sift_rs_fsm_pop_list_head(
     page: *mut u8,
     cls: u16,
     out_ext: *mut SiftFsmExtent,
     out_emptied: *mut bool,
     out_next_blk: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `page` is writable `BLCKSZ` and outputs are writable.
-        let buf = unsafe { page_mut(page, "sift_rs_fsm_pop_list_head") }?;
-        let (ext, emptied_next) = pop_list_head_in_buf(buf, cls)?;
-        // SAFETY: caller provides valid output pointers.
-        unsafe {
-            *out_ext = ext;
-            *out_emptied = emptied_next.is_some();
-            if let Some(nb) = emptied_next {
-                *out_next_blk = nb;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `page` is writable `BLCKSZ` and outputs are writable.
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_pop_list_head") }?;
+    let (ext, emptied_next) = pop_list_head_in_buf(buf, cls)?;
+    // SAFETY: caller provides valid output pointers.
+    unsafe {
+        *out_ext = ext;
+        *out_emptied = emptied_next.is_some();
+        if let Some(nb) = emptied_next {
+            *out_next_blk = nb;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Live `reclaim.c:xid_matured`.
@@ -158,55 +144,49 @@ pub unsafe fn sift_rs_fsm_fits_repack(m: *const SiftFsmMetaPageData) -> bool {
 ///
 /// # Safety
 /// `page` writable `BLCKSZ`; `eligible` holds `SIFT_FSM_PAGE_CAP` writable bools; `out_more` & `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_compact_queue(
+pub unsafe fn sift_rs_fsm_compact_queue(
     page: *mut u8,
     eligible: *mut bool,
     eligible_len: usize,
     out_more: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `page` is writable `BLCKSZ` and `eligible` holds `eligible_len` writable bools.
-        let (buf, elig) = unsafe {
-            (
-                page_mut(page, "sift_rs_fsm_compact_queue")?,
-                slice::from_raw_parts_mut(eligible, eligible_len),
-            )
-        };
-        let more = compact_queue_page_buf(buf, elig)?;
-        // SAFETY: `out_more` is writable.
-        unsafe { *out_more = more };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `page` is writable `BLCKSZ` and `eligible` holds `eligible_len` writable bools.
+    let (buf, elig) = unsafe {
+        (
+            page_mut(page, "sift_rs_fsm_compact_queue")?,
+            slice::from_raw_parts_mut(eligible, eligible_len),
+        )
+    };
+    let more = compact_queue_page_buf(buf, elig)?;
+    // SAFETY: `out_more` is writable.
+    unsafe { *out_more = more };
+    Ok(())
 }
 
 /// Live `reclaim.c:sift_fsm_release_mvcc_in`.
 ///
 /// # Safety
 /// `root_page` & `head_page` writable `BLCKSZ`; `ext` holds `n` readable `CSiftExtent`s; `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_release_mvcc_in(
+pub unsafe fn sift_rs_fsm_release_mvcc_in(
     root_page: *mut u8,
     head_page: *mut u8,
     ext: *const CSiftExtent,
     n: i32,
     safexid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `root_page` and `head_page` are writable `BLCKSZ` buffers; `ext` holds `n` readable entries.
-        let (root_buf, head_buf, slice) = unsafe {
-            (
-                page_mut(root_page, "sift_rs_fsm_release_mvcc_in")?,
-                page_mut(head_page, "sift_rs_fsm_release_mvcc_in")?,
-                in_slice(ext, n.max(0) as usize, "sift_rs_fsm_release_mvcc_in")?,
-            )
-        };
-        let mut ranges = Vec::with_capacity(slice.len());
-        for e in slice {
-            ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
-        }
-        append_mvcc_release_in_buf(root_buf, head_buf, &ranges, safexid)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `root_page` and `head_page` are writable `BLCKSZ` buffers; `ext` holds `n` readable entries.
+    let (root_buf, head_buf, slice) = unsafe {
+        (
+            page_mut(root_page, "sift_rs_fsm_release_mvcc_in")?,
+            page_mut(head_page, "sift_rs_fsm_release_mvcc_in")?,
+            in_slice(ext, n.max(0) as usize, "sift_rs_fsm_release_mvcc_in")?,
+        )
+    };
+    let mut ranges = Vec::with_capacity(slice.len());
+    for e in slice {
+        ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
+    }
+    append_mvcc_release_in_buf(root_buf, head_buf, &ranges, safexid)
 }
 
 /// Live `reclaim.c:promote_entries` post-push accounting.

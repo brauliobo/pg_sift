@@ -89,8 +89,7 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
     out_blks: *mut u32,
     max_blks: c_int,
     out_n: *mut c_int,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let n = unsafe {
         crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
             vm.cast(),
@@ -101,7 +100,7 @@ unsafe fn sift_r3_vac_vm_dirty_collect_try(
         )
     };
     unsafe { *out_n = n };
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -392,20 +391,17 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let mut dirty_blks = vec![0u32; max_dirty.max(1)];
         let mut ndirty_i: c_int = 0;
         let mut eb = SiftErrBuf::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_vac_vm_dirty_collect_try(
-                    vm,
-                    0,
-                    nheap - 1,
-                    dirty_blks.as_mut_ptr(),
-                    max_dirty as c_int,
-                    &mut ndirty_i,
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_vac_vm_dirty_collect_try(
+                vm,
+                0,
+                nheap - 1,
+                dirty_blks.as_mut_ptr(),
+                max_dirty as c_int,
+                &mut ndirty_i,
+            )
+        }?;
         if ndirty_i < 0 {
             return Ok(());
         }

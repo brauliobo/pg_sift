@@ -187,8 +187,7 @@ where
             );
             first_vecs[k][g] = (cells[k].len as usize / csize) as u32;
             if p0 < p1 {
-                let mut uc = F2tCall::default();
-                uc.p[0] = (&raw const cds[k]).cast_mut().cast();
+                let mut uc = F2tCall::default().with_ptrs([(&raw const cds[k]).cast_mut().cast()]);
                 uc.p[1] = sec[cds[k].cells_off as usize + p0 as usize..]
                     .as_ptr()
                     .cast_mut()
@@ -417,8 +416,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
             );
             cdir[k][g] = (cells[k].len as usize / csize) as u32;
             if p0 < p1 {
-                let mut uc = F2tCall::default();
-                uc.p[0] = (&raw const *cd).cast_mut().cast();
+                let mut uc = F2tCall::default().with_ptrs([(&raw const *cd).cast_mut().cast()]);
                 uc.p[1] = sec[cd.cells_off as usize + p0 as usize..]
                     .as_ptr()
                     .cast_mut()
@@ -707,11 +705,12 @@ pub(super) fn preagg_wire_op(
         if rewritten == 0 {
             return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
         }
-        let mut wc = F2tCall::default();
-        wc.p[0] = rel;
-        wc.p[1] = (&raw const next).cast_mut().cast();
-        wc.p[2] = (&raw const ledger).cast_mut().cast();
-        wc.p[3] = (&raw mut guard).cast();
+        let mut wc = F2tCall::default().with_ptrs([
+            rel,
+            (&raw const next).cast_mut().cast(),
+            (&raw const ledger).cast_mut().cast(),
+            (&raw mut guard).cast(),
+        ]);
         host_call(154, &mut wc)?;
         return Ok(Some(format!("v{old_ver}->v{new_ver}")));
     }

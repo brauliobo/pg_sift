@@ -183,56 +183,53 @@ pub unsafe fn sift_r3_pend_del_unpair(
     keep: *mut *mut CPendDelRec,
     nkeep: *mut c_int,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let mut nk = 0usize;
-        for i in 0..nu {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if (unsafe { (*recs.add(i)).tid } & SIFT_PD_TID_SUCC) == 0 && pair_kept(recs, i, nu) {
-                nk += 2;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    let mut nk = 0usize;
+    for i in 0..nu {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        if (unsafe { (*recs.add(i)).tid } & SIFT_PD_TID_SUCC) == 0 && pair_kept(recs, i, nu) {
+            nk += 2;
         }
-        let kbuf = alloc_huge(
-            (nk + spare.max(0) as usize).max(1) * core::mem::size_of::<CPendDelRec>(),
-            false,
-        )?
-        .cast::<CPendDelRec>();
-        let mut kpos = 0usize;
-        let mut out = 0usize;
-        for i in 0..nu {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let r = unsafe { *recs.add(i) };
-            if (r.tid & SIFT_PD_TID_SUCC) != 0 {
-                continue;
-            }
-            if pair_kept(recs, i, nu) {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    *kbuf.add(kpos) = r;
-                    *kbuf.add(kpos + 1) = *recs.add(i + 1);
-                }
-                kpos += 2;
-            }
+    }
+    let kbuf = alloc_huge(
+        (nk + spare.max(0) as usize).max(1) * core::mem::size_of::<CPendDelRec>(),
+        false,
+    )?
+    .cast::<CPendDelRec>();
+    let mut kpos = 0usize;
+    let mut out = 0usize;
+    for i in 0..nu {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let r = unsafe { *recs.add(i) };
+        if (r.tid & SIFT_PD_TID_SUCC) != 0 {
+            continue;
+        }
+        if pair_kept(recs, i, nu) {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                *recs.add(out) = CPendDelRec {
-                    tid: r.tid & SIFT_PD_TID_MASK,
-                    xmax: r.xmax,
-                    cmax: r.cmax,
-                };
+                *kbuf.add(kpos) = r;
+                *kbuf.add(kpos + 1) = *recs.add(i + 1);
             }
-            out += 1;
+            kpos += 2;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            *keep = kbuf;
-            *nkeep = kpos as c_int;
-            *out_n = out as c_int;
+            *recs.add(out) = CPendDelRec {
+                tid: r.tid & SIFT_PD_TID_MASK,
+                xmax: r.xmax,
+                cmax: r.cmax,
+            };
         }
-        Ok(())
-    })
+        out += 1;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *keep = kbuf;
+        *nkeep = kpos as c_int;
+        *out_n = out as c_int;
+    }
+    Ok(())
 }
 
 /// # Safety

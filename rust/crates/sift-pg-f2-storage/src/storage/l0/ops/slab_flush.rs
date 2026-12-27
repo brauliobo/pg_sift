@@ -176,15 +176,12 @@ pub unsafe fn sift_r3_l0_slab_flush_cold(
     head: u32,
     started: *const u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, started, out, eb)
-            }
-        })
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, started, out, eb)
+        }
     })
 }
 
@@ -458,18 +455,15 @@ pub(crate) fn hot_widen_bounds_impl(
             tv.as_mut_ptr().cast(),
         )?;
         if l0_head == dir {
-            crate::guard::host_try(|eb| {
-                // SAFETY: widens part tail bounds under `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_l0_part_tail_widen_bounds_try(
-                        rel,
-                        entry.as_ptr().cast(),
-                        tv.as_ptr().cast(),
-                        bounds,
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: widens part tail bounds under `SIFT_HOST_TRY`.
+            unsafe {
+                sift_r3_l0_part_tail_widen_bounds_try(
+                    rel,
+                    entry.as_ptr().cast(),
+                    tv.as_ptr().cast(),
+                    bounds,
+                )
+            }?;
         }
         Ok(l0_head == dir)
     })();

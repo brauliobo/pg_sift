@@ -432,10 +432,8 @@ fn stream_point_finish_impl(
         cols[k].nleaves = 1;
         cols[k].leaves = [SIFT_POINT_NO_LEAF; SIFT_POINT_MAX_COMP];
         cols[k].leaves[0] = pc.col;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k], eb) }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k]) }?;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
@@ -470,11 +468,8 @@ pub unsafe fn sift_r3_stream_km_add(
     w: *mut c_void,
     gcols: *const CColIn,
     cnt: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        stream_km_add_impl(&CStreamWriterPtr(w.cast::<u8>()), gcols, cnt)
-    })
+) -> Result<(), sift_host::SiftError> {
+    stream_km_add_impl(&CStreamWriterPtr(w.cast::<u8>()), gcols, cnt)
 }
 
 /// # Safety
@@ -517,11 +512,8 @@ pub unsafe fn sift_r3_stream_point_add(
     g: u32,
     gcols: *const CColIn,
     cnt: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        stream_point_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
-    })
+) -> Result<(), sift_host::SiftError> {
+    stream_point_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
 }
 
 /// # Safety
@@ -531,15 +523,12 @@ pub unsafe fn sift_r3_stream_point_finish(
     part_bytes: u64,
     out: *mut CStringInfoData,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ok = stream_point_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), part_bytes, unsafe {
-            &mut *out
-        })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ok = stream_point_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), part_bytes, unsafe {
+        &mut *out
+    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *ok_out = ok };
+    Ok(())
 }

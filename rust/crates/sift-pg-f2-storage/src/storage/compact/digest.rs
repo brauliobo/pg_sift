@@ -470,106 +470,100 @@ pub unsafe fn sift_rs_xform_build_folded_gs(
     nsrcs: u32,
     srcs: *const u8,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = ptr::null_mut() };
-        if ev.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `ev` points to a valid `SiftTransformEventView`.
-        let evr = unsafe { &*ev.cast::<CSiftTransformEventView>() };
-        let ver = evr.hdr.version;
-        let hflags = evr.hdr.flags;
-        let nstates = evr.hdr.nstates;
-        if ver < SIFT_TRANSFORM_VERSION_V2
-            || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0
-            || nstates == 0
-        {
-            return Ok(());
-        }
-        let srcs_p = srcs.cast::<CSiftCompactLineageSrc>();
-        let mut src_base = Vec::with_capacity(nsrcs as usize);
-        let mut base = 0u32;
-        for i in 0..(nsrcs as usize) {
-            src_base.push(base);
-            // SAFETY: `i < nsrcs`.
-            base += unsafe { (*srcs_p.add(i)).ngranules };
-        }
-        let states = evr.states;
-        let cdigs = evr.col_digests.cast::<CTransformColDigest>();
-        let ncdigs = u64::from(evr.ncol_digests);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = ptr::null_mut() };
+    if ev.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `ev` points to a valid `SiftTransformEventView`.
+    let evr = unsafe { &*ev.cast::<CSiftTransformEventView>() };
+    let ver = evr.hdr.version;
+    let hflags = evr.hdr.flags;
+    let nstates = evr.hdr.nstates;
+    if ver < SIFT_TRANSFORM_VERSION_V2 || (hflags & SIFT_XFORM_F_COL_LINEAGE) == 0 || nstates == 0 {
+        return Ok(());
+    }
+    let srcs_p = srcs.cast::<CSiftCompactLineageSrc>();
+    let mut src_base = Vec::with_capacity(nsrcs as usize);
+    let mut base = 0u32;
+    for i in 0..(nsrcs as usize) {
+        src_base.push(base);
+        // SAFETY: `i < nsrcs`.
+        base += unsafe { (*srcs_p.add(i)).ngranules };
+    }
+    let states = evr.states;
+    let cdigs = evr.col_digests.cast::<CTransformColDigest>();
+    let ncdigs = u64::from(evr.ncol_digests);
 
-        let mut entries: Vec<CGranuleState> = Vec::new();
-        let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
-        for i in 0..(nstates as usize) {
-            // SAFETY: `i < nstates`.
-            let st = unsafe { &*states.add(i) };
-            if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
-                continue;
-            }
-            let sidx = st.src_idx;
-            let gran = st.granule;
-            if sidx >= nsrcs {
-                continue;
-            }
-            // SAFETY: `sidx < nsrcs`.
-            let sng = unsafe { (*srcs_p.add(sidx as usize)).ngranules };
-            if gran >= sng {
-                continue;
-            }
-            let dhi = st.delta_hash_hi;
-            let col_off = (dhi & 0xFFFF_FFFF) as u32;
-            let col_count = (dhi >> 32) as u32;
-            if col_count == 0 || u64::from(col_off) + u64::from(col_count) > ncdigs {
-                continue;
-            }
-            let out_off = cols_buf.len() as u32;
-            for c in 0..(col_count as usize) {
-                // SAFETY: `col_off + c < ncdigs`.
-                cols_buf.push(unsafe { *cdigs.add((col_off as usize) + c) });
-            }
-            let dv_gen = st.dv_gen;
-            entries.push(CGranuleState {
-                slot: src_base[sidx as usize] + gran,
-                flags: (SIFT_GSTATE_HAS_DELTA
-                    | SIFT_GSTATE_EXACT_DIGEST
-                    | if dv_gen != 0 {
-                        SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED
-                    } else {
-                        0
-                    }) as u16,
-                pad0: 0,
-                dv_gen,
-                delta_cut: st.delta_cut,
-                hash_lo: st.delta_hash_lo,
-                hash_hi: dhi,
-                ndead: st.ndead,
-                dv_slice: SIFT_GSTATE_NO_DV_SLICE,
-                col_off: out_off,
-                col_count,
-            });
+    let mut entries: Vec<CGranuleState> = Vec::new();
+    let mut cols_buf: Vec<CTransformColDigest> = Vec::new();
+    for i in 0..(nstates as usize) {
+        // SAFETY: `i < nstates`.
+        let st = unsafe { &*states.add(i) };
+        if (st.flags & u32::from(SIFT_XFORM_STATE_GRAN_FOLD)) == 0 {
+            continue;
         }
-        if entries.is_empty() {
-            return Ok(());
+        let sidx = st.src_idx;
+        let gran = st.granule;
+        if sidx >= nsrcs {
+            continue;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: serializes granule state section under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_granule_state_serialize_cols_try(
-                    entries.as_ptr().cast::<c_void>(),
-                    entries.len() as u32,
-                    cols_buf.as_ptr(),
-                    cols_buf.len() as u32,
-                    SIFT_GSTATE_HDR_FOLDED,
-                    out_ptr,
-                    eb,
-                )
-            }
-        })?;
-        Ok(())
-    })
+        // SAFETY: `sidx < nsrcs`.
+        let sng = unsafe { (*srcs_p.add(sidx as usize)).ngranules };
+        if gran >= sng {
+            continue;
+        }
+        let dhi = st.delta_hash_hi;
+        let col_off = (dhi & 0xFFFF_FFFF) as u32;
+        let col_count = (dhi >> 32) as u32;
+        if col_count == 0 || u64::from(col_off) + u64::from(col_count) > ncdigs {
+            continue;
+        }
+        let out_off = cols_buf.len() as u32;
+        for c in 0..(col_count as usize) {
+            // SAFETY: `col_off + c < ncdigs`.
+            cols_buf.push(unsafe { *cdigs.add((col_off as usize) + c) });
+        }
+        let dv_gen = st.dv_gen;
+        entries.push(CGranuleState {
+            slot: src_base[sidx as usize] + gran,
+            flags: (SIFT_GSTATE_HAS_DELTA
+                | SIFT_GSTATE_EXACT_DIGEST
+                | if dv_gen != 0 {
+                    SIFT_GSTATE_HAS_DV | SIFT_GSTATE_DV_SETTLED
+                } else {
+                    0
+                }) as u16,
+            pad0: 0,
+            dv_gen,
+            delta_cut: st.delta_cut,
+            hash_lo: st.delta_hash_lo,
+            hash_hi: dhi,
+            ndead: st.ndead,
+            dv_slice: SIFT_GSTATE_NO_DV_SLICE,
+            col_off: out_off,
+            col_count,
+        });
+    }
+    if entries.is_empty() {
+        return Ok(());
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: serializes granule state section under SIFT_HOST_TRY.
+        unsafe {
+            sift_f2d_granule_state_serialize_cols_try(
+                entries.as_ptr().cast::<c_void>(),
+                entries.len() as u32,
+                cols_buf.as_ptr(),
+                cols_buf.len() as u32,
+                SIFT_GSTATE_HDR_FOLDED,
+                out_ptr,
+                eb,
+            )
+        }
+    })?;
+    Ok(())
 }
 
 const _: () = assert!(size_of::<CSiftTransformState>() == size_of::<SiftTransformState>());

@@ -11,205 +11,190 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
     ref_: *mut CChunkRef,
     opt: *const CChunkOpts,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ok_out` is writable and `col` is valid.
-        unsafe { *ok_out = false };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let cr = unsafe { &*col };
-        // SAFETY: `col.promo` is at offset 112 in `CColIn` (`_tail` bytes 7..15).
-        let pm_ptr =
-            unsafe { ptr::read_unaligned(col.cast::<u8>().add(112).cast::<*const CPromoSpec>()) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let pm = unsafe { *pm_ptr };
-        let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
-        let mut px = CPromoPrefix {
-            plen: 0,
-            min_digits: 0,
-            prefix: [0; 32],
-        };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        if prefixed && !unsafe { sift_prefix_derive(col, n, &mut px) } {
-            nn = 0;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ok_out` is writable and `col` is valid.
+    unsafe { *ok_out = false };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let cr = unsafe { &*col };
+    // SAFETY: `col.promo` is at offset 112 in `CColIn` (`_tail` bytes 7..15).
+    let pm_ptr =
+        unsafe { ptr::read_unaligned(col.cast::<u8>().add(112).cast::<*const CPromoSpec>()) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let pm = unsafe { *pm_ptr };
+    let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;
+    let mut px = CPromoPrefix {
+        plen: 0,
+        min_digits: 0,
+        prefix: [0; 32],
+    };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    if prefixed && !unsafe { sift_prefix_derive(col, n, &mut px) } {
+        nn = 0;
+    }
+    let nnu = nn.max(0) as usize;
+    let mut typed: Vec<i64> = Vec::with_capacity(nnu.max(1));
+    let mut xrank: Vec<u16> = Vec::new();
+    let mut xoff: Vec<u32> = Vec::new();
+    let mut xbytes: Vec<u8> = Vec::new();
+    let mut rank = 0u16;
+    for i in 0..(n.max(0) as usize) {
+        // SAFETY: `cr.isnull` is null or holds `n` bools.
+        if !cr.isnull.is_null() && unsafe { *cr.isnull.add(i) } {
+            continue;
         }
-        let nnu = nn.max(0) as usize;
-        let mut typed: Vec<i64> = Vec::with_capacity(nnu.max(1));
-        let mut xrank: Vec<u16> = Vec::new();
-        let mut xoff: Vec<u32> = Vec::new();
-        let mut xbytes: Vec<u8> = Vec::new();
-        let mut rank = 0u16;
-        for i in 0..(n.max(0) as usize) {
-            // SAFETY: `cr.isnull` is null or holds `n` bools.
-            if !cr.isnull.is_null() && unsafe { *cr.isnull.add(i) } {
-                continue;
-            }
-            // SAFETY: reads string and optional tag for row `i`.
-            let sb = unsafe { col_str_bytes(cr, i) };
-            let tag = if cr.tag.is_null() {
-                0
-            } else {
-                // SAFETY: `cr.tag` holds `n` bytes.
-                unsafe { *cr.tag.add(i) }
-            };
-            let mut tv = 0i64;
-            let ok = if nn > 0 {
-                if prefixed {
-                    // SAFETY: tests prefix-int conformance.
-                    unsafe {
-                        sift_prefix_typed(
-                            &px,
-                            sb.as_ptr().cast::<c_char>(),
-                            sb.len() as u32,
-                            tag,
-                            &mut tv,
-                        )
-                    }
-                } else if let Some(v) = row_is_typed(pm, sb, tag) {
-                    tv = v;
-                    true
-                } else {
-                    false
+        // SAFETY: reads string and optional tag for row `i`.
+        let sb = unsafe { col_str_bytes(cr, i) };
+        let tag = if cr.tag.is_null() {
+            0
+        } else {
+            // SAFETY: `cr.tag` holds `n` bytes.
+            unsafe { *cr.tag.add(i) }
+        };
+        let mut tv = 0i64;
+        let ok = if nn > 0 {
+            if prefixed {
+                // SAFETY: tests prefix-int conformance.
+                unsafe {
+                    sift_prefix_typed(
+                        &px,
+                        sb.as_ptr().cast::<c_char>(),
+                        sb.len() as u32,
+                        tag,
+                        &mut tv,
+                    )
                 }
+            } else if let Some(v) = row_is_typed(pm, sb, tag) {
+                tv = v;
+                true
             } else {
                 false
-            };
-            if ok {
-                typed.push(tv);
-            } else {
-                xrank.push(rank);
-                xoff.push(xbytes.len() as u32);
-                xbytes.extend_from_slice(sb);
             }
-            rank = rank.wrapping_add(1);
-        }
-        let nt = typed.len();
-        if nt == 0 || (nt as i64) * 100 < (nn as i64) * SIFT_PROMO_GRANULE_PERCENT {
-            return Ok(());
-        }
-        xoff.push(xbytes.len() as u32);
-        let mut inner = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
+        } else {
+            false
         };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: initializes `inner` buffer.
-        let ist = unsafe { sift_f2d_gran_sb_init(&mut inner, &mut eb) };
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &eb));
+        if ok {
+            typed.push(tv);
+        } else {
+            xrank.push(rank);
+            xoff.push(xbytes.len() as u32);
+            xbytes.extend_from_slice(sb);
         }
-        let mut iref = CChunkRef::default();
-        let t_col = CColIn {
-            kind: (SIFT_CELL_INT as i32),
-            _pad0: 0,
-            i: typed.as_ptr(),
-            f: ptr::null(),
-            s: ptr::null(),
-            slen: ptr::null(),
-            isnull: ptr::null(),
-            tag: ptr::null(),
-            hint: if pm.kind == SIFT_PROMO_BOOL {
-                SIFT_CHINT_BOOL
-            } else if pm.kind == SIFT_PROMO_NUM64 {
-                SIFT_CHINT_NUM64
-            } else {
-                SIFT_CHINT_AUTO
-            },
-            _pad1: 0,
-            scale: pm.param as i8,
-            _pad2: 0,
-            group1: 0,
-            _pad3: 0,
-            eoff: ptr::null(),
-            _res0: ptr::null(),
-            _res1: ptr::null(),
-            dcode: ptr::null(),
-            pdict: ptr::null(),
-            astext: false,
-            _tail: [0; 15],
-        };
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let mut peb = SiftErrBuf::zeroed();
-            // SAFETY: encodes promoted integers into `inner`.
-            let pst = unsafe {
-                sift_f2d_gran_chunk_put_int_try(
-                    &mut inner,
-                    &t_col,
-                    nt as c_int,
-                    nt as c_int,
-                    &mut iref,
-                    opt,
-                    &mut peb,
-                )
-            };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
-            let hdr = [xrank.len() as u32, u32::from(iref.enc)];
-            let mut aeb = SiftErrBuf::zeroed();
-            // SAFETY: appends promoted chunk header and payloads to `s`.
-            let st1 =
-                unsafe { sift_f2d_gran_sb_append(s, (&raw const pm).cast::<u8>(), 8, &mut aeb) };
-            if st1 != SiftStatus::Ok {
-                return Err(err_from_buf(st1, &aeb));
-            }
+        rank = rank.wrapping_add(1);
+    }
+    let nt = typed.len();
+    if nt == 0 || (nt as i64) * 100 < (nn as i64) * SIFT_PROMO_GRANULE_PERCENT {
+        return Ok(());
+    }
+    xoff.push(xbytes.len() as u32);
+    let mut inner = CStringInfoData {
+        data: ptr::null_mut(),
+        len: 0,
+        maxlen: 0,
+        cursor: 0,
+        pad: 0,
+    };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: initializes `inner` buffer.
+    let ist = unsafe { sift_f2d_gran_sb_init(&mut inner, &mut eb) };
+    if ist != SiftStatus::Ok {
+        return Err(err_from_buf(ist, &eb));
+    }
+    let mut iref = CChunkRef::default();
+    let t_col = CColIn {
+        kind: (SIFT_CELL_INT as i32),
+        _pad0: 0,
+        i: typed.as_ptr(),
+        f: ptr::null(),
+        s: ptr::null(),
+        slen: ptr::null(),
+        isnull: ptr::null(),
+        tag: ptr::null(),
+        hint: if pm.kind == SIFT_PROMO_BOOL {
+            SIFT_CHINT_BOOL
+        } else if pm.kind == SIFT_PROMO_NUM64 {
+            SIFT_CHINT_NUM64
+        } else {
+            SIFT_CHINT_AUTO
+        },
+        _pad1: 0,
+        scale: pm.param as i8,
+        _pad2: 0,
+        group1: 0,
+        _pad3: 0,
+        eoff: ptr::null(),
+        _res0: ptr::null(),
+        _res1: ptr::null(),
+        dcode: ptr::null(),
+        pdict: ptr::null(),
+        astext: false,
+        _tail: [0; 15],
+    };
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        // SAFETY: encodes promoted integers into `inner`.
+        unsafe {
+            sift_f2d_gran_chunk_put_int_try(
+                &mut inner,
+                &t_col,
+                nt as c_int,
+                nt as c_int,
+                &mut iref,
+                opt,
+            )
+        }?;
+        let hdr = [xrank.len() as u32, u32::from(iref.enc)];
+        let mut aeb = SiftErrBuf::zeroed();
+        // SAFETY: appends promoted chunk header and payloads to `s`.
+        let st1 = unsafe { sift_f2d_gran_sb_append(s, (&raw const pm).cast::<u8>(), 8, &mut aeb) };
+        if st1 != SiftStatus::Ok {
+            return Err(err_from_buf(st1, &aeb));
+        }
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let st2 = unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb) };
+        if st2 != SiftStatus::Ok {
+            return Err(err_from_buf(st2, &aeb));
+        }
+        if prefixed {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let st2 = unsafe { sift_f2d_gran_sb_append(s, hdr.as_ptr().cast::<u8>(), 8, &mut aeb) };
-            if st2 != SiftStatus::Ok {
-                return Err(err_from_buf(st2, &aeb));
+            let stp = unsafe { sift_f2d_gran_prefix_put_head_try(s, &px, &mut aeb) };
+            if stp != SiftStatus::Ok {
+                return Err(err_from_buf(stp, &aeb));
             }
-            if prefixed {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let stp = unsafe { sift_f2d_gran_prefix_put_head_try(s, &px, &mut aeb) };
-                if stp != SiftStatus::Ok {
-                    return Err(err_from_buf(stp, &aeb));
-                }
+        }
+        if !xrank.is_empty() {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let st3 = unsafe {
+                sift_f2d_gran_sb_append(s, xrank.as_ptr().cast::<u8>(), xrank.len() * 2, &mut aeb)
+            };
+            if st3 != SiftStatus::Ok {
+                return Err(err_from_buf(st3, &aeb));
             }
-            if !xrank.is_empty() {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let st3 = unsafe {
-                    sift_f2d_gran_sb_append(
-                        s,
-                        xrank.as_ptr().cast::<u8>(),
-                        xrank.len() * 2,
-                        &mut aeb,
-                    )
-                };
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &aeb));
-                }
-            }
-            let pad_and_append =
-                |ptr_b: *const u8, len_b: usize| -> Result<(), sift_host::SiftError> {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: pads and appends chunk bytes in section buffer.
-                        unsafe { sift_f2d_gran_sb_pad8(s, eb) }
-                    })?;
-                    if len_b > 0 {
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: appends `len_b` bytes from `ptr_b` to `s`.
-                            unsafe { sift_f2d_gran_sb_append(s, ptr_b, len_b, eb) }
-                        })?;
-                    }
-                    Ok(())
-                };
-            pad_and_append(xoff.as_ptr().cast::<u8>(), xoff.len() * 4)?;
-            pad_and_append(xbytes.as_ptr(), xbytes.len())?;
-            pad_and_append(inner.data.cast::<u8>(), inner.len as usize)?;
-            // SAFETY: updates chunk encoding and returns true.
-            unsafe {
-                (*ref_).enc |= SIFT_CENC_STR_PROMO;
-                *ok_out = true;
+        }
+        let pad_and_append = |ptr_b: *const u8, len_b: usize| -> Result<(), sift_host::SiftError> {
+            crate::guard::host_try(|eb| {
+                // SAFETY: pads and appends chunk bytes in section buffer.
+                unsafe { sift_f2d_gran_sb_pad8(s, eb) }
+            })?;
+            if len_b > 0 {
+                crate::guard::host_try(|eb| {
+                    // SAFETY: appends `len_b` bytes from `ptr_b` to `s`.
+                    unsafe { sift_f2d_gran_sb_append(s, ptr_b, len_b, eb) }
+                })?;
             }
             Ok(())
-        })();
-        // SAFETY: frees temporary `inner` buffer.
-        unsafe { sift_f2d_scope_free(inner.data.cast::<c_void>()) };
-        res
-    })
+        };
+        pad_and_append(xoff.as_ptr().cast::<u8>(), xoff.len() * 4)?;
+        pad_and_append(xbytes.as_ptr(), xbytes.len())?;
+        pad_and_append(inner.data.cast::<u8>(), inner.len as usize)?;
+        // SAFETY: updates chunk encoding and returns true.
+        unsafe {
+            (*ref_).enc |= SIFT_CENC_STR_PROMO;
+            *ok_out = true;
+        }
+        Ok(())
+    })();
+    // SAFETY: frees temporary `inner` buffer.
+    unsafe { sift_f2d_scope_free(inner.data.cast::<c_void>()) };
+    res
 }
 
 /// # Safety
@@ -361,20 +346,15 @@ pub unsafe fn sift_rs_promo_strs(
         if arena.is_null() {
             return Err(oom_err());
         }
-        let mut ieb = SiftErrBuf::zeroed();
         // SAFETY: decodes inner promoted integers for `[k0 - x0 .. k1 - x1)`.
-        let ist = unsafe {
+        unsafe {
             sift_f2d_gran_chunk_ints_try(
                 &ic,
                 k0 - (x0 as c_int),
                 k1 - (x1 as c_int),
                 tv.as_mut_ptr(),
-                &mut ieb,
             )
-        };
-        if ist != SiftStatus::Ok {
-            return Err(err_from_buf(ist, &ieb));
-        }
+        }?;
         let mut xi = x0;
         let mut ti = 0usize;
         for r in k0..k1 {

@@ -82,15 +82,13 @@ struct CF2tMetaCommonHead {
 
 pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut sr = F2tCall::default();
-    sr.p[0] = rel.raw();
+    let mut sr = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(61, &mut sr)?;
     let sr_ptr = sr.p[1];
 
     let res = (|| -> Result<(i32, i32, i32), SiftError> {
         let (entry, expected) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
-        let mut sc = F2tCall::default();
-        sc.p[0] = (&raw const entry).cast_mut().cast();
+        let mut sc = F2tCall::default().with_ptrs([(&raw const entry).cast_mut().cast()]);
         host_call(64, &mut sc)?;
         let cur = sc.p[1];
 
@@ -100,11 +98,12 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         // SAFETY: `CF2tSourcePage` is a C POD struct.
         let mut page: CF2tSourcePage = unsafe { zeroed() };
         loop {
-            let mut nc = F2tCall::default();
-            nc.p[0] = rel.raw();
-            nc.p[1] = (&raw const entry).cast_mut().cast();
-            nc.p[2] = cur;
-            nc.p[3] = (&raw mut page).cast();
+            let mut nc = F2tCall::default().with_ptrs([
+                rel.raw(),
+                (&raw const entry).cast_mut().cast(),
+                cur,
+                (&raw mut page).cast(),
+            ]);
             host_call(65, &mut nc)?;
             depth = nc.i[0] as i32;
             if !nc.b[0] {
@@ -142,8 +141,7 @@ pub fn sql_source_pages(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         Ok((count as i32, pages, depth))
     })();
 
-    let mut end_c = F2tCall::default();
-    end_c.p[0] = sr_ptr;
+    let mut end_c = F2tCall::default().with_ptrs([sr_ptr]);
     let _ = host_call(62, &mut end_c);
     let (count, pages, depth) = res?;
     let v = [d_i32(count), d_i32(pages), d_i32(depth)];
@@ -164,10 +162,10 @@ pub fn sql_upgrade_format(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             "sift: invalid target_minor {target_minor}"
         )));
     }
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.i[0] = i64::from(target_minor);
-    c.u[0] = add_flags;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_i([i64::from(target_minor)])
+        .with_u([add_flags]);
     host_call(42, &mut c)?;
     let m = col_meta_read(rel.raw())?;
     SqlRet::text(&format!(
@@ -269,10 +267,9 @@ fn meta_flags_edit(
     ro_clear: u64,
 ) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = F2tCall::default();
-    xc.p[0] = rel;
-    xc.i[0] = 0;
-    xc.i[1] = pin.into_buf();
+    let mut xc = F2tCall::default()
+        .with_ptrs([rel])
+        .with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     // SAFETY: `xc.p[3]` points to the WAL-registered `SiftMetaCommon` on block 0.
     let struct_size = unsafe {
@@ -330,10 +327,9 @@ pub fn sql_corrupt_cost_synopsis(fcinfo: *mut c_void) -> Result<SqlRet, SiftErro
     )?;
     let off = arg_i32(fcinfo, 1)?;
     let pin = BufPin::read(rel.raw(), 2, 0, BUF_LOCK_EXCL)?;
-    let mut xc = F2tCall::default();
-    xc.p[0] = rel.raw();
-    xc.i[0] = 0;
-    xc.i[1] = pin.into_buf();
+    let mut xc = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_i([0, pin.into_buf()]);
     host_call(24, &mut xc)?;
     let base_end = xc.u[0] as usize;
     // SAFETY: `xc.p[3]` points to the WAL-registered block-0 metapage payload.
@@ -442,8 +438,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let snap = pg_xact_ctx(8)?.snap;
     let (mr_ver, entries) = crate::f2::storage::test_sql::common::read_all_partitions(rel.raw())?;
 
-    let mut vc = F2tCall::default();
-    vc.p[0] = rel.raw();
+    let mut vc = F2tCall::default().with_ptrs([rel.raw()]);
     vc.u[0] = if stale {
         mr_ver.wrapping_sub(1)
     } else {

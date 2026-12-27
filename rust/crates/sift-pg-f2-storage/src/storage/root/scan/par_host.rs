@@ -108,12 +108,12 @@ unsafe fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), Si
     let res = (|| {
         let alloc = unsafe { sift_f2s3_tail_mcxt_bytes(s.cx, true) };
         par_charge_rs(s, alloc)?;
-        let mut c = F2rCall::new();
-        c.i[0] = 1;
-        c.p[0] = s.emit.cast_mut();
-        c.p[1] = s.arg;
-        c.p[2] = ptr::from_ref(page).cast_mut().cast();
-        host_try(|eb| unsafe { c.e(93, eb) })
+        let mut c = F2rCall::new().with_i([1]).with_ptrs([
+            s.emit.cast_mut(),
+            s.arg,
+            ptr::from_ref(page).cast_mut().cast(),
+        ]);
+        unsafe { c.e_res(93) }
     })();
     unsafe { sift_f2s3_chk_mcxt_switch(old) };
     res
@@ -217,11 +217,8 @@ where
         ));
     }
     let caller = unsafe { sift_f2s3_tail_mcxt_current() };
-    let mut mc = F2rCall::new();
-    mc.i[0] = 0;
-    mc.p[0] = rel;
-    mc.p[1] = caller;
-    host_try(|eb| unsafe { mc.e(93, eb) })?;
+    let mut mc = F2rCall::new().with_i([0]).with_ptrs([rel, caller]);
+    unsafe { mc.e_res(93) }?;
     let scx = mc.p[2];
     let part_cx = mc.p[3];
     let in_rec = mc.b[0];
@@ -278,21 +275,19 @@ where
         }
         let mut tv = CSiftPartTailView::none(false);
         part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-        let mut vc = F2rCall::new();
-        vc.i[0] = 4;
-        vc.b[0] = has_match;
-        vc.p[0] = (&raw const tv).cast_mut().cast();
+        let mut vc = F2rCall::new()
+            .with_i([4])
+            .with_b([has_match])
+            .with_ptrs([(&raw const tv).cast_mut().cast()]);
         unsafe { vc.e_void(93) };
 
         stream.cd_view_off = 0;
         if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let mut dc = F2rCall::new();
-            dc.i[0] = 3;
-            dc.p[0] = rel;
-            dc.p[1] = (&raw const tv).cast_mut().cast();
-            dc.u[0] = e.part_id;
-            dc.u[1] = ver;
-            host_try(|eb| unsafe { dc.e(93, eb) })?;
+            let mut dc = F2rCall::new()
+                .with_i([3])
+                .with_ptrs([rel, (&raw const tv).cast_mut().cast()])
+                .with_u([e.part_id, ver]);
+            unsafe { dc.e_res(93) }?;
             let clen = dc.u[2] as u32;
             let cdata = dc.p[2];
             if clen > 0 && !cdata.is_null() {
@@ -371,27 +366,28 @@ pub(super) unsafe fn par_stream_parts_rs(
                 arg,
                 !match_fn.is_null(),
                 |e| {
-                    let mut c = F2rCall::new();
-                    c.i[0] = 2;
-                    c.b[0] = true;
-                    c.p[0] = match_fn.cast_mut();
-                    c.p[1] = ptr::from_ref(e).cast_mut().cast();
-                    c.p[2] = state;
-                    host_try(|eb| c.e(93, eb))?;
+                    let mut c = F2rCall::new().with_i([2]).with_b([true]).with_ptrs([
+                        match_fn.cast_mut(),
+                        ptr::from_ref(e).cast_mut().cast(),
+                        state,
+                    ]);
+                    c.e_res(93)?;
                     Ok(c.b[1])
                 },
                 |stream, e, tv, ver, d| {
-                    let mut c = F2rCall::new();
-                    c.i[0] = 2;
-                    c.b[0] = false;
-                    c.p[0] = visit.cast_mut();
-                    c.p[1] = state;
-                    c.p[2] = ptr::from_mut(stream).cast();
-                    c.p[3] = ptr::from_ref(e).cast_mut().cast();
-                    c.p[4] = ptr::from_ref(tv).cast_mut().cast();
-                    c.p[5] = d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast());
-                    c.u[0] = ver;
-                    host_try(|eb| c.e(93, eb))
+                    let mut c = F2rCall::new()
+                        .with_i([2])
+                        .with_b([false])
+                        .with_ptrs([
+                            visit.cast_mut(),
+                            state,
+                            ptr::from_mut(stream).cast(),
+                            ptr::from_ref(e).cast_mut().cast(),
+                            ptr::from_ref(tv).cast_mut().cast(),
+                            d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast()),
+                        ])
+                        .with_u([ver]);
+                    c.e_res(93)
                 },
             )?;
             *peak_out = peak;
@@ -520,11 +516,10 @@ impl ParPlanAcc {
         } else if !self.shared_si.is_null() && tv.ncd_entries > 0 {
             if self.last_cd_off == 0 || self.last_cd_part_id != e.part_id {
                 self.last_cd_part_id = e.part_id;
-                let mut ac = F2rCall::new();
-                ac.i[0] = 4;
-                ac.p[0] = self.shared_si;
-                ac.p[1] = ptr::from_ref(tv).cast_mut().cast();
-                host_try(|eb| unsafe { ac.e(94, eb) })?;
+                let mut ac = F2rCall::new()
+                    .with_i([4])
+                    .with_ptrs([self.shared_si, ptr::from_ref(tv).cast_mut().cast()]);
+                unsafe { ac.e_res(94) }?;
                 self.last_cd_off = ac.u[0] as u32;
             }
             r.cd_view_off = self.last_cd_off;
@@ -564,14 +559,16 @@ impl ParPlanAcc {
         if desc.ngranules != 0 && self.npreds == 0 && !self.union_keys {
             return unsafe { self.add_span(&mut r, 0, desc.ngranules) };
         }
-        let mut sc = F2rCall::new();
-        sc.i[0] = 1;
-        sc.p[0] = rel;
-        sc.p[1] = self.scan_s;
-        sc.p[2] = self.f.cast_mut();
-        sc.p[3] = ptr::from_ref(desc).cast_mut().cast();
-        sc.u[0] = e.part_id;
-        host_try(|eb| unsafe { sc.e(94, eb) })?;
+        let mut sc = F2rCall::new()
+            .with_i([1])
+            .with_ptrs([
+                rel,
+                self.scan_s,
+                self.f.cast_mut(),
+                ptr::from_ref(desc).cast_mut().cast(),
+            ])
+            .with_u([e.part_id]);
+        unsafe { sc.e_res(94) }?;
         let nspans = sc.i[1].max(0) as usize;
         let items: *const [u32; 2] = sc.p[4].cast();
         let res = (|| {
@@ -637,10 +634,8 @@ pub(super) unsafe fn par_plan_build_rs(
                 cdview: ptr::null_mut(),
                 cdview_bytes: 0,
             };
-            let mut pc = F2rCall::new();
-            pc.i[0] = 0;
-            pc.p[0] = scan;
-            host_try(|eb| pc.e(94, eb))?;
+            let mut pc = F2rCall::new().with_i([0]).with_ptrs([scan]);
+            pc.e_res(94)?;
             if !pc.b[0] {
                 return Ok(());
             }
@@ -667,7 +662,7 @@ pub(super) unsafe fn par_plan_build_rs(
             wc.p[4] = collect_unit_cb as *mut c_void;
             wc.p[5] = (&raw mut units).cast();
             wc.u[0] = SIFT_PAR_VIEW_MAGIC;
-            let wr = host_try(|eb| wc.e(94, eb));
+            let wr = wc.e_res(94);
             if !staged.is_null() {
                 pg_free(staged.cast());
             }
@@ -689,10 +684,8 @@ pub(super) unsafe fn par_plan_build_rs(
             for u in &units {
                 acc.plan_unit(irel, &u.e, &u.tv, u.ver, u.d.as_ref())?;
             }
-            let mut fc = F2rCall::new();
-            fc.i[0] = 5;
-            fc.p[0] = shared_si;
-            host_try(|eb| fc.e(94, eb))?;
+            let mut fc = F2rCall::new().with_i([5]).with_ptrs([shared_si]);
+            fc.e_res(94)?;
             out.staged_dead = fc.p[1].cast();
             out.nstaged = fc.u[0] as u32;
             if !acc.refs.is_empty() {
@@ -718,10 +711,8 @@ pub(super) unsafe fn par_plan_stream_rs(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut pc = F2rCall::new();
-            pc.i[0] = 0;
-            pc.p[0] = scan;
-            host_try(|eb| pc.e(94, eb))?;
+            let mut pc = F2rCall::new().with_i([0]).with_ptrs([scan]);
+            pc.e_res(94)?;
             if !pc.b[0] {
                 *peak_out = 0;
                 return Ok(());
@@ -781,16 +772,16 @@ pub(super) unsafe fn par_plan_stream_rs(
                     } else if survey {
                         return Ok(());
                     }
-                    let mut wc = F2rCall::new();
-                    wc.i[0] = 3;
-                    wc.p[0] = irel;
-                    wc.p[1] = scan_s;
-                    wc.p[2] = ptr::from_ref(e).cast_mut().cast();
-                    wc.p[3] = ptr::from_ref(tv).cast_mut().cast();
+                    let mut wc = F2rCall::new().with_i([3]).with_ptrs([
+                        irel,
+                        scan_s,
+                        ptr::from_ref(e).cast_mut().cast(),
+                        ptr::from_ref(tv).cast_mut().cast(),
+                    ]);
                     if let Some(desc) = d {
                         wc.p[4] = ptr::from_ref(desc).cast_mut().cast();
                     }
-                    host_try(|eb| wc.e(94, eb))?;
+                    wc.e_res(94)?;
                     if !wc.b[0] {
                         return Ok(());
                     }

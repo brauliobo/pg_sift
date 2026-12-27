@@ -100,8 +100,7 @@ unsafe extern "C" {
 
 pub fn sql_scan_counters(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let reset = arg_bool(fcinfo, 0)?;
-    let mut cc = F2tCall::default();
-    cc.b[0] = reset;
+    let mut cc = F2tCall::default().with_b([reset]);
     host_call(97, &mut cc)?;
     let kernel = cc.u[0];
     // SAFETY: backend-local non-TLS scan stats global.
@@ -191,8 +190,7 @@ pub fn sql_plan_cache_drop(_fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_scan_owns_cddir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(116, &mut c)?;
     // SAFETY: `sift_f2_scan_plan_get` returns a valid `SiftPlanSnapshot` with `tails`.
     let plan = unsafe { &*c.p[1].cast::<CPlanSnap>() };
@@ -214,9 +212,7 @@ pub fn sql_plan_snapshot(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let cx = pg_xact_ctx(0)?.cur_cx;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.p[1] = cx;
+    let mut c = F2tCall::default().with_ptrs([rel.raw(), cx]);
     host_call(113, &mut c)?;
     // SAFETY: `sift_plan_cache_get` returns a valid `SiftPlanSnapshot`.
     let snap = unsafe { &*c.p[2].cast::<CPlanSnap>() };
@@ -243,12 +239,10 @@ pub fn sql_f2_init(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         REL_CLOSE_INDEX,
         LOCK_NO,
     )?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.i[0] = F2T_AM_COL;
-    c.u[0] = 0;
-    c.u[1] = 0x5EED;
-    c.u[2] = F2T_META_FLAG_UNKEYED;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_i([F2T_AM_COL])
+        .with_u([0, 0x5EED, F2T_META_FLAG_UNKEYED]);
     host_call(41, &mut c)?;
     Ok(SqlRet::Void)
 }
@@ -318,9 +312,7 @@ pub fn sql_f2_scope_dir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let rsi = srf_begin(fcinfo)?;
     let m = col_meta_read(rel.raw())?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.p[1] = (&raw const m).cast_mut().cast();
+    let mut c = F2tCall::default().with_ptrs([rel.raw(), (&raw const m).cast_mut().cast()]);
     host_call(49, &mut c)?;
     let n = c.u[0] as usize;
     if n > 0 && !c.p[2].is_null() {

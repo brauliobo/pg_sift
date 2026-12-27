@@ -209,18 +209,10 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols) };
             if nextra > 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_cdi_load_leaves_try(
-                            load_leaves,
-                            load_ctx,
-                            extra.as_ptr(),
-                            nextra,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)
+                }?;
             }
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -364,87 +356,84 @@ pub unsafe fn sift_rs_cdi_exceptions(
     ncols: c_int,
     nout: *mut c_int,
     out_ptr: *mut *const CSiftVariantExcSummary,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *nout = nexc };
+    if map.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *nout = nexc };
-        if map.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ptr = exc };
-            return Ok(());
-        }
+        unsafe { *out_ptr = exc };
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let m = unsafe { &*map };
+    let nc = ncols.max(0) as usize;
+    let pruned = if nc == 0 {
+        &[]
+    } else {
+        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
+        unsafe { slice::from_raw_parts(pruned_leaf, nc) }
+    };
+    let mut cds = Vec::with_capacity(nc);
+    let mut extra = 0usize;
+    for gi in 0..m.ndirty_granules as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let m = unsafe { &*map };
-        let nc = ncols.max(0) as usize;
-        let pruned = if nc == 0 {
-            &[]
-        } else {
-            // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-            unsafe { slice::from_raw_parts(pruned_leaf, nc) }
-        };
-        let mut cds = Vec::with_capacity(nc);
-        let mut extra = 0usize;
-        for gi in 0..m.ndirty_granules as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
-            extra += cds.len();
-        }
-        if extra == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ptr = exc };
-            return Ok(());
-        }
-        let nexc_u = nexc.max(0) as usize;
+        unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
+        extra += cds.len();
+    }
+    if extra == 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let out: *mut CSiftVariantExcSummary = unsafe {
-            r3_alloc(
-                sift_r3_current_mcxt(),
-                (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
-                false,
-                false,
-            )?
-            .cast()
-        };
-        let mut n = 0usize;
-        let mut i = 0usize;
-        for gi in 0..m.ndirty_granules as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
-            for cd in &cds {
-                while i < nexc_u {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let cur = unsafe { &*exc.add(i) };
-                    match exc_cmp(cur, cd) {
-                        Ordering::Less => {
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { *out.add(n) = *cur };
-                            n += 1;
-                            i += 1;
-                        }
-                        Ordering::Equal => {
-                            i += 1;
-                            break;
-                        }
-                        Ordering::Greater => break,
-                    }
-                }
+        unsafe { *out_ptr = exc };
+        return Ok(());
+    }
+    let nexc_u = nexc.max(0) as usize;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let out: *mut CSiftVariantExcSummary = unsafe {
+        r3_alloc(
+            sift_r3_current_mcxt(),
+            (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
+            false,
+            false,
+        )?
+        .cast()
+    };
+    let mut n = 0usize;
+    let mut i = 0usize;
+    for gi in 0..m.ndirty_granules as usize {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds) };
+        for cd in &cds {
+            while i < nexc_u {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out.add(n) = *cd };
-                n += 1;
+                let cur = unsafe { &*exc.add(i) };
+                match exc_cmp(cur, cd) {
+                    Ordering::Less => {
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe { *out.add(n) = *cur };
+                        n += 1;
+                        i += 1;
+                    }
+                    Ordering::Equal => {
+                        i += 1;
+                        break;
+                    }
+                    Ordering::Greater => break,
+                }
             }
-        }
-        while i < nexc_u {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out.add(n) = *exc.add(i) };
+            unsafe { *out.add(n) = *cd };
             n += 1;
-            i += 1;
         }
+    }
+    while i < nexc_u {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *nout = n as c_int;
-            *out_ptr = out;
-        }
-        Ok(())
-    })
+        unsafe { *out.add(n) = *exc.add(i) };
+        n += 1;
+        i += 1;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *nout = n as c_int;
+        *out_ptr = out;
+    }
+    Ok(())
 }

@@ -371,12 +371,8 @@ pub unsafe fn sift_r3_dv_conflict_out(
             {
                 continue;
             }
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let st = unsafe { sift_r3_dv_conflict_out_try(rel, xmax, snap, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_r3_dv_conflict_out_try(rel, xmax, snap) }?;
             last = xmax;
         }
         Ok(())
@@ -397,12 +393,8 @@ pub unsafe fn sift_r3_dv_settle(
         let dv = unsafe { &*dv };
         let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let mut hc = CXidHorizonCacheBuf([0; 528]);
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_dv_horizon_init_try(&mut hc, horizon, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_r3_dv_horizon_init_try(&mut hc, horizon) }?;
         let mut strip = 0u64;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {

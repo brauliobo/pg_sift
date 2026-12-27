@@ -147,27 +147,24 @@ pub unsafe fn sift_r3_part_write_header_page(
     extlist: u32,
     inline_bytes: u32,
     inline_stream: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        part_write_header_page_impl(
-            rel,
-            hdr_blk,
-            hdr_ver,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { &*pin },
-            secs,
-            dir,
-            nsec,
-            stream_bytes,
-            ext,
-            ninline,
-            total_extents,
-            extlist,
-            inline_bytes,
-            inline_stream,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    part_write_header_page_impl(
+        rel,
+        hdr_blk,
+        hdr_ver,
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { &*pin },
+        secs,
+        dir,
+        nsec,
+        stream_bytes,
+        ext,
+        ninline,
+        total_extents,
+        extlist,
+        inline_bytes,
+        inline_stream,
+    )
 }
 
 /// # Safety

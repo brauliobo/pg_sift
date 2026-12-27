@@ -101,31 +101,17 @@ pub unsafe fn sift_rs_del_combine_recs(
             }
         }
         let mut unp = 0;
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: unpairs update records in `recs_ptr[..tot_u]`.
-        let st = unsafe {
-            sift_r3_pend_del_unpair(
-                recs_ptr,
-                tot_u as c_int,
-                0,
-                keep_out,
-                nkeep_out,
-                &mut unp,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe {
+            sift_r3_pend_del_unpair(recs_ptr, tot_u as c_int, 0, keep_out, nkeep_out, &mut unp)
+        }?;
         let run_ptr =
             scope_alloc_huge((unp.max(1) as usize) * core::mem::size_of::<bool>())?.cast::<bool>();
         let mut out_cnt = 0;
         // SAFETY: drops aborted XIDs from `recs_ptr[..unp]` and populates `run_ptr`.
-        let st2 =
-            unsafe { sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt, &mut eb) };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
+        crate::guard::host_try(|eb| unsafe {
+            sift_r3_del_drop_aborted(recs_ptr, unp, run_ptr, &mut out_cnt, eb)
+        })?;
         // SAFETY: writes output pointers and count.
         unsafe {
             *recs_out = recs_ptr;

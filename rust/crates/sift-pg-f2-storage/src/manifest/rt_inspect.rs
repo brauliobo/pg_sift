@@ -175,7 +175,7 @@ struct InspectHorizonGuard {
 impl InspectHorizonGuard {
     fn enter(rel: *mut c_void) -> Result<Self, SiftError> {
         let mut guarded = false;
-        host_try(|eb| unsafe { sift_f2i_pg_horizon_guard_try(rel, &mut guarded, eb) })?;
+        unsafe { sift_f2i_pg_horizon_guard_try(rel, &mut guarded) }?;
         Ok(Self { rel, guarded })
     }
 }
@@ -277,7 +277,7 @@ pub unsafe fn sift_f2_inspect_partitions(
                 return Ok(true);
             };
             let mut more = false;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_f2i_pg_visit_cb_try(
                     cb,
                     rel,
@@ -287,9 +287,8 @@ pub unsafe fn sift_f2_inspect_partitions(
                     parts.len() as c_int,
                     arg,
                     &mut more,
-                    eb,
                 )
-            })?;
+            }?;
             Ok(more)
         })
     })
@@ -303,9 +302,9 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut c_void) -> bool {
             let (l0_count, l0_bytes, settled) = tally_l0_backlog(parts);
             if l0_count > 0 {
                 let mut is_due = false;
-                host_try(|eb| unsafe {
-                    sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled, &mut is_due, eb)
-                })?;
+                unsafe {
+                    sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled, &mut is_due)
+                }?;
                 if is_due {
                     due = true;
                     return Ok(false);
@@ -404,16 +403,15 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         let mut cow_dead = 0u64;
         if derived {
             let mut nparts = 0i32;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_f2i_pg_derived_space_try(
                     rel,
                     &meta,
                     rel_info.am == SIFT_API_SCOPE,
                     &mut nparts,
                     &mut cow_dead,
-                    eb,
                 )
-            })?;
+            }?;
             sp.parts = nparts;
         } else {
             let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
@@ -461,16 +459,14 @@ pub unsafe extern "C" fn sift_rs_f2_parts(row: *mut c_void, rel: *mut c_void) {
         if unsafe { sift_f2_pg_rel_is_derived(rel) } {
             let _hg = InspectHorizonGuard::enter(rel)?;
             let meta = col_meta_read(rel)?;
-            host_try(|eb| unsafe { sift_f2i_pg_derived_parts_try(rel, &meta, row, eb) })?;
+            unsafe { sift_f2i_pg_derived_parts_try(rel, &meta, row) }?;
         } else {
             let _ = inspect_partitions_with(rel, true, |e, tail, parts| {
                 for p in parts {
-                    host_try(|eb| unsafe {
-                        sift_f2i_pg_emit_part_try(rel, e.part_id, p, row, eb)
-                    })?;
+                    unsafe { sift_f2i_pg_emit_part_try(rel, e.part_id, p, row) }?;
                 }
                 if tail.l0_head != INVALID_BLOCK_NUMBER {
-                    host_try(|eb| unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, row, eb) })?;
+                    unsafe { sift_f2i_pg_emit_buffer_try(e.part_id, row) }?;
                 }
                 Ok(true)
             })?;

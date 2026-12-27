@@ -326,10 +326,7 @@ pub fn stage_rowbuf_used(rb: &CRowBuf) -> u64 {
     (rb.n as u64) * (rb.row_slot_bytes as u64) + var_bytes
 }
 
-#[inline]
-pub unsafe fn sift_r3_st_temp_file_limit() -> c_int {
-    unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit() }
-}
+pub use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit as sift_r3_st_temp_file_limit;
 #[inline]
 pub unsafe fn sift_r3_st_mem_maint_kb() -> usize {
     crate::host::sift_mem_maint_kb() as usize
@@ -338,10 +335,7 @@ pub unsafe fn sift_r3_st_mem_maint_kb() -> usize {
 pub unsafe fn sift_r3_st_chunk_cx(ptr: *const c_void) -> *mut c_void {
     unsafe { sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut()) }
 }
-#[inline]
-pub unsafe fn sift_r3_st_index_nkeys(index: *mut c_void) -> c_int {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts(index) }
-}
+pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
 #[inline]
 pub unsafe fn sift_r3_st_unique_order_matches_try(
     index: *mut c_void,
@@ -422,25 +416,7 @@ pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
     }
     SiftStatus::Ok
 }
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub unsafe fn sift_r3_st_rowbuf_add_try(
-    rb: *mut CRowBuf,
-    tid: u64,
-    xmin: u32,
-    cmin: u32,
-    subxid: u32,
-    key: *const u8,
-    cells: *const CCell,
-    elem: *const *const CCell,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(
-            rb, tid, xmin, cmin, subxid, key, cells, elem, err,
-        )
-    }
-}
+pub use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add as sift_r3_st_rowbuf_add_try;
 #[inline]
 pub unsafe fn sift_r3_st_p1_free(p1: *mut c_void) {
     unsafe { crate::f2::storage::codec::p1::sift_p1_summary_free(p1.cast()) };
@@ -465,8 +441,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
     keys_cover_order: bool,
     cut: *const u8,
     out: *mut *mut CLoserTree,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::storage::tier::build_anchor::sift_loser_tree_create(
             cx.cast(),
@@ -477,7 +452,7 @@ pub unsafe fn sift_r3_st_loser_create_try(
         )
         .cast();
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_winner(lt: *const CLoserTree) -> *mut CStageSliceCursor {
@@ -487,12 +462,11 @@ pub unsafe fn sift_r3_st_loser_winner(lt: *const CLoserTree) -> *mut CStageSlice
 pub unsafe fn sift_r3_st_loser_advance_try(
     lt: *mut CLoserTree,
     exhausted: *mut c_int,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::tier::build_anchor::sift_loser_tree_advance(lt.cast(), exhausted);
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_st_unique_order_visit_try(

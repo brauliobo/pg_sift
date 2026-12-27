@@ -734,10 +734,8 @@ pub unsafe fn sift_rs_f2_check_section_sums(
             // SAFETY: `i < nsec`.
             let s = unsafe { &*secdir.add(i) };
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: checks blocked section CRC and blocks.
-                    unsafe { sift_rs_part_check_blocked_section(rel, part, s, eb) }
-                })?;
+                // SAFETY: checks blocked section CRC and blocks.
+                unsafe { sift_rs_part_check_blocked_section(rel, part, s) }?;
                 continue;
             }
             if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
@@ -827,10 +825,8 @@ pub unsafe fn sift_rs_walk_grow(w: *mut CWalk, blk: u32, err: *mut SiftErrBuf) -
         // SAFETY: `w` is valid.
         let wr = unsafe { &mut *w };
         let mut nblks = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads relation block count under SIFT_HOST_TRY.
-            unsafe { sift_f2d_main_nblocks_try(wr.rel, &mut nblks, eb) }
-        })?;
+        // SAFETY: reads relation block count under SIFT_HOST_TRY.
+        unsafe { sift_f2d_main_nblocks_try(wr.rel, &mut nblks) }?;
         wr.bound = u64::from(nblks).max(SIFT_WALK_EAGER);
         if wr.steps > wr.bound {
             // SAFETY: `wr.what` is a static C string literal.

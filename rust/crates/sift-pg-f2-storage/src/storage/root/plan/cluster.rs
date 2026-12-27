@@ -208,24 +208,18 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
                         msg: "width_pct must be between 0 and 100".to_owned(),
                     });
                 }
-                let mut oc = F2rCall::new();
-                oc.i[0] = 4;
-                oc.u[0] = u64::from(relid);
+                let mut oc = F2rCall::new().with_i([4]).with_u([u64::from(relid)]);
                 host_try(|e| oc.r(19, e))?;
                 let idx = oc.p[0];
                 struct CloseIdx(*mut c_void);
                 impl Drop for CloseIdx {
                     fn drop(&mut self) {
-                        let mut cc = F2rCall::new();
-                        cc.i[0] = 3;
-                        cc.p[0] = self.0;
+                        let mut cc = F2rCall::new().with_i([3]).with_ptrs([self.0]);
                         unsafe { cc.r_void(19) };
                     }
                 }
                 let _cg = CloseIdx(idx);
-                let mut sc = F2rCall::new();
-                sc.i[0] = 2;
-                sc.p[0] = fcinfo;
+                let mut sc = F2rCall::new().with_i([2]).with_ptrs([fcinfo]);
                 host_try(|e| sc.e(49, e))?;
                 col_clustering_inner(idx, sc.p[1], width)?;
                 *out = 0;

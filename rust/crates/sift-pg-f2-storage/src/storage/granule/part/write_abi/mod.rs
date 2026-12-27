@@ -18,12 +18,10 @@ pub use sift_abi::format::{
 pub use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 pub mod externs;
 pub use self::externs::{
-    dict_enc_n, dict_enc_row_codes_slot, gd_data_off_mut, gd_flags_mut, gd_max_xid_mut,
-    gd_min_xid_mut, gd_row_base_mut, gd_single_cmin_mut, gd_tid_max, gd_tid_min, part_granule_rows,
-    part_max_xid, part_min_xid, pdesc_ext_flags_mut, pdesc_flags, pdesc_key_hi_mut,
-    pdesc_key_hi_ptr, pdesc_key_lo_mut, pdesc_key_lo_ptr, pdesc_part_gen, pdesc_time_max,
-    pdesc_time_max_mut, pdesc_time_min, pdesc_time_min_mut, rows_admission, rows_defaults_len,
-    rows_defaults_stamp, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
+    dict_enc_n, dict_enc_row_codes_slot, part_granule_rows, part_max_xid, part_min_xid,
+    pdesc_ext_flags_mut, pdesc_flags, pdesc_key_hi_mut, pdesc_key_hi_ptr, pdesc_key_lo_mut,
+    pdesc_key_lo_ptr, pdesc_part_gen, pdesc_time_max, pdesc_time_max_mut, pdesc_time_min,
+    pdesc_time_min_mut, sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks,
     sift_cc_policy_tier, sift_colin_slice, sift_key_marks_aux_bytes, sift_maint_stage,
     sift_preagg_decl_dim, sift_preagg_decl_distinct, sift_r3_gpw_agg_totals_add_try,
     sift_r3_gpw_agg_totals_begin_try, sift_r3_gpw_agg_totals_finish_try,
@@ -290,194 +288,16 @@ pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
     unsafe { *c.cast::<u8>().add(112).cast::<*const CColPromo>() = p }
 }
 
-// Verified SiftRows accessors (sizeof == 320).
+pub(crate) use crate::storage::l0::rowbuf::CRows;
+
 #[inline]
-pub fn rows_nrows(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(0).cast() }
+pub fn rows_col_ids(rows: *const c_void) -> *const CPartColIdentity {
+    // SAFETY: The column host passes a live SiftRows for this batch.
+    unsafe { (*rows.cast::<CRows>()).col_ids.cast() }
 }
+
 #[inline]
-pub fn rows_ncols(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(4).cast() }
-}
-#[inline]
-pub fn rows_tid(r: *const c_void) -> *const u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(8).cast() }
-}
-#[inline]
-pub fn rows_xmin(r: *const c_void) -> *const u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(16).cast() }
-}
-#[inline]
-pub fn rows_cmin(r: *const c_void) -> *const u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(24).cast() }
-}
-#[inline]
-pub fn rows_cols(r: *const c_void) -> *const CColIn {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(32).cast() }
-}
-#[inline]
-pub fn rows_keys(r: *const c_void) -> *const [u8; SIFT_BOUND_BYTES] {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(40).cast() }
-}
-#[inline]
-pub fn rows_sort_cols(r: *const c_void) -> *const u16 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(48).cast() }
-}
-#[inline]
-pub fn rows_sort_flags(r: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(56).cast() }
-}
-#[inline]
-pub fn rows_nsort(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(64).cast() }
-}
-#[inline]
-pub fn rows_key_lo(r: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(72).cast() }
-}
-#[inline]
-pub fn rows_key_hi(r: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(80).cast() }
-}
-#[inline]
-pub fn rows_preagg(r: *const c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(88).cast() }
-}
-#[inline]
-pub fn rows_defer_preagg(r: *const c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(89).cast() }
-}
-#[inline]
-pub fn rows_preagg_decl(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(96).cast() }
-}
-#[inline]
-pub fn rows_time_col(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(128).cast() }
-}
-#[inline]
-pub fn rows_time_cols(r: *const c_void) -> [c_int; 2] {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(132).cast() }
-}
-#[inline]
-pub fn rows_part_flags(r: *const c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(140).cast() }
-}
-#[inline]
-pub fn rows_compress_alg(r: *const c_void) -> u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(144).cast() }
-}
-#[inline]
-pub fn rows_adopt_dicts(r: *const c_void) -> *const CPartDicts {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(152).cast() }
-}
-#[inline]
-pub fn rows_adopt_str_dicts(r: *const c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(160).cast() }
-}
-#[inline]
-pub fn rows_kll(r: *const c_void) -> *const CF2KllCols {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(168).cast() }
-}
-#[inline]
-pub fn rows_skip_decl(r: *const c_void) -> *const u8 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(176).cast() }
-}
-#[inline]
-pub fn rows_col_ids(r: *const c_void) -> *const CPartColIdentity {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(184).cast() }
-}
-#[inline]
-pub fn rows_ncol_ids(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(192).cast() }
-}
-#[inline]
-pub fn rows_sources(r: *const c_void) -> *const CGranuleSource {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(200).cast() }
-}
-#[inline]
-pub fn rows_source_order(r: *const c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(208).cast() }
-}
-#[inline]
-pub fn rows_nsource_gens(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(212).cast() }
-}
-#[inline]
-pub fn rows_granule_ends(r: *const c_void) -> *const u32 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(216).cast() }
-}
-#[inline]
-pub fn rows_ngranule_ends(r: *const c_void) -> c_int {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(224).cast() }
-}
-#[inline]
-pub fn rows_compact_lineage(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(232).cast() }
-}
-#[inline]
-pub fn rows_compact_lineage_len(r: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(240).cast() }
-}
-#[inline]
-pub fn rows_transform_event(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(248).cast() }
-}
-#[inline]
-pub fn rows_transform_event_len(r: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(256).cast() }
-}
-#[inline]
-pub fn rows_granule_state(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(264).cast() }
-}
-#[inline]
-pub fn rows_granule_state_len(r: *const c_void) -> u64 {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(272).cast() }
-}
-#[inline]
-pub fn rows_bulk_tail(r: *const c_void) -> bool {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(280).cast() }
-}
-#[inline]
-pub fn rows_defaults(r: *const c_void) -> *const c_void {
-    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    unsafe { *r.cast::<u8>().add(288).cast() }
+pub fn rows_ncol_ids(rows: *const c_void) -> c_int {
+    // SAFETY: The column host passes a live SiftRows for this batch.
+    unsafe { (*rows.cast::<CRows>()).ncol_ids }
 }

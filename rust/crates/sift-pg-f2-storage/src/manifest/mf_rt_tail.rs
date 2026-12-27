@@ -465,7 +465,7 @@ fn plan_needs_hydration(
     }
     for e in slice {
         let mut matched = false;
-        host_try(|eb| unsafe { sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched, eb) })?;
+        unsafe { sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched) }?;
         if matched && plan_needs_hydration_all(core::slice::from_ref(e)) {
             return Ok(true);
         }
@@ -522,9 +522,7 @@ fn read_plan_tails(
         let tv = unsafe { &mut *tails.add(i) };
         if !match_cb.is_null() {
             let mut matched = false;
-            host_try(|eb| unsafe {
-                sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched, eb)
-            })?;
+            unsafe { sift_mf_pg_plan_match_cb_try(e, match_cb, arg, &mut matched) }?;
             if !matched {
                 *tv = CSiftPartTailView::none(is_tail_backed(e));
                 continue;
@@ -584,9 +582,7 @@ fn plan_tails_inner(
         let m = mf_read_meta_inner(guard.as_ref(), None)?;
         let mut matched = false;
         let mut new_plan = ptr::null();
-        host_try(|eb| unsafe {
-            sift_mf_pg_plan_cache_get_try(rel, &m, mcxt, true, &mut new_plan, &mut matched, eb)
-        })?;
+        unsafe { sift_mf_pg_plan_cache_get_try(rel, &m, mcxt, true, &mut new_plan, &mut matched) }?;
         if matched {
             *plan_p = new_plan;
             false
@@ -606,9 +602,7 @@ fn plan_tails_inner(
         let m = mf_read_meta_inner(guard.as_ref(), None)?;
         let mut new_plan = ptr::null();
         let mut dummy = false;
-        host_try(|eb| unsafe {
-            sift_mf_pg_plan_cache_get_try(rel, &m, mcxt, false, &mut new_plan, &mut dummy, eb)
-        })?;
+        unsafe { sift_mf_pg_plan_cache_get_try(rel, &m, mcxt, false, &mut new_plan, &mut dummy) }?;
         *plan_p = new_plan;
     }
     let pv = plan_view(*plan_p);
@@ -866,10 +860,10 @@ pub(crate) fn update_in_place_inner(
         set_l0_bounds,
         l0_bounds,
     )?;
-    host_try(|eb| unsafe { sift_mf_pg_test_fault_try(1, eb) })?;
+    unsafe { sift_mf_pg_test_fault_try(1) }?;
     let c_rec_ptr = (&raw const core_rec).cast::<CSiftXlPartTailSet>();
     let raw_buf = buf.into_raw(); // `sift_part_tail_write_xlog` releases `buf`
-    host_try(|eb| unsafe { sift_mf_pg_write_part_tail_xlog_try(rel, raw_buf, c_rec_ptr, eb) })
+    unsafe { sift_mf_pg_write_part_tail_xlog_try(rel, raw_buf, c_rec_ptr) }
 }
 
 #[unsafe(no_mangle)]

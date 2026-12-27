@@ -161,9 +161,7 @@ pub unsafe extern "C" fn sift_skip_join(
             ngs[i] = unsafe { (*p).hdr.ngranules };
             ncols = ncols.max(unsafe { u32::from((*p).hdr.ncols) });
         }
-        let mut cc = F2rCall::new();
-        cc.i[0] = 1;
-        cc.p[0] = aux.cast_mut();
+        let mut cc = F2rCall::new().with_i([1]).with_ptrs([aux.cast_mut()]);
         unsafe { cc.e_void(205) };
         unsafe {
             sift_rs_skip_join(
@@ -203,9 +201,9 @@ pub unsafe extern "C" fn sift_slc_merge(
     let st = (|| -> SiftStatus {
         let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
         for i in 0..count {
-            let mut c = F2rCall::new();
-            c.i[0] = 1;
-            c.p[0] = unsafe { (*src.add(i)).cast_mut() };
+            let mut c = F2rCall::new()
+                .with_i([1])
+                .with_ptrs([unsafe { (*src.add(i)).cast_mut() }]);
             let s = unsafe { c.e(206, &mut eb) };
             if s != SiftStatus::Ok {
                 for p in &secs {
@@ -350,9 +348,7 @@ pub unsafe extern "C" fn sift_scope_list_meas_write(out: *mut c_void, lists: *co
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
-    let mut c = F2rCall::new();
-    c.i[0] = 2;
-    c.p[0] = meta;
+    let mut c = F2rCall::new().with_i([2]).with_ptrs([meta]);
     unsafe { c.e_void(206) };
     let (buf, len) = unsafe { read_scope_sec_bytes(sec) };
     let ok = !buf.is_null()
@@ -462,12 +458,10 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
     ft: *mut COptStreamFooter,
 ) -> bool {
     let mut hdr = [0u8; size_of::<COptDirHdr>()];
-    let mut c = F2rCall::new();
-    c.i[0] = 3;
-    c.p[0] = opt_dir.cast_mut();
-    c.p[1] = hdr.as_mut_ptr().cast();
-    c.u[0] = 0;
-    c.u[1] = hdr.len() as u64;
+    let mut c = F2rCall::new()
+        .with_i([3])
+        .with_ptrs([opt_dir.cast_mut(), hdr.as_mut_ptr().cast()])
+        .with_u([0, hdr.len() as u64]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.e(206, &mut eb) };
     unsafe { check_pg_st(st, &eb) };
@@ -491,18 +485,18 @@ pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
         let mut lens = [0u32; SIFT_OPT_STREAM_RESTART as usize];
         let cnt = SIFT_OPT_STREAM_RESTART.min(ft_ref.nframes - b * SIFT_OPT_STREAM_RESTART);
         let mut eb = SiftErrBuf::zeroed();
-        let mut c1 = F2rCall::new();
-        c1.i[0] = 3;
-        c1.p[0] = dir_sec.cast_mut();
-        c1.p[1] = (&raw mut roff).cast();
-        c1.u[0] = ft_ref.restarts_off + u64::from(b) * size_of::<u64>() as u64;
-        c1.u[1] = size_of::<u64>() as u64;
+        let mut c1 = F2rCall::new()
+            .with_i([3])
+            .with_ptrs([dir_sec.cast_mut(), (&raw mut roff).cast()])
+            .with_u([
+                ft_ref.restarts_off + u64::from(b) * size_of::<u64>() as u64,
+                size_of::<u64>() as u64,
+            ]);
         let st1 = unsafe { c1.e(206, &mut eb) };
         unsafe { check_pg_st(st1, &eb) };
-        let mut c2 = F2rCall::new();
-        c2.i[0] = 3;
-        c2.p[0] = dir_sec.cast_mut();
-        c2.p[1] = lens.as_mut_ptr().cast();
+        let mut c2 = F2rCall::new()
+            .with_i([3])
+            .with_ptrs([dir_sec.cast_mut(), lens.as_mut_ptr().cast()]);
         c2.u[0] = ft_ref.lengths_off
             + u64::from(b) * (SIFT_OPT_STREAM_RESTART as u64) * size_of::<u32>() as u64;
         c2.u[1] = u64::from(cnt) * size_of::<u32>() as u64;
@@ -522,9 +516,7 @@ pub unsafe extern "C" fn sift_opt_stream_verify_v2(
     opt_dir: *const c_void,
     expect_magic: u32,
 ) -> bool {
-    let mut c = F2rCall::new();
-    c.i[0] = 4;
-    c.p[0] = pay_sec.cast_mut();
+    let mut c = F2rCall::new().with_i([4]).with_ptrs([pay_sec.cast_mut()]);
     unsafe { c.e_void(206) };
     let pay_len = c.u[0];
     if pay_len == 0 {

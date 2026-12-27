@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::uniq::{
     CItemPointerData, CRelFileLocator, CShmUniqEntry, CUniqHit, CUniqHits, CUniqKey, SIFT_FIB64,
     SIFT_UNIQ_HITS, SIFT_UNIQ_INLINE_MAX, SIFT_UNIQ_LEN_EXTERNAL, SIFT_UNIQ_SHM_BUCKETS,
@@ -530,12 +530,8 @@ pub(crate) fn uniq_shm_reserve_impl(
 ) -> Result<bool, SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let u = unsafe { &mut *registry()? };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_uniq_register_shm_cbs_try(&mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    unsafe { sift_r3_uniq_register_shm_cbs_try() }?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     if unsafe { sift_r3_uniq_test_dsm_fail_owned() } {
         return Err(SiftError::Oom {
@@ -593,12 +589,9 @@ pub(crate) fn uniq_shm_reserve_impl(
 pub unsafe fn sift_r3_uniq_shm_probe(
     k: *const CUniqKey,
     hits: *mut CUniqHits,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        uniq_shm_probe_impl(unsafe { &*k }, unsafe { &mut *hits })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    uniq_shm_probe_impl(unsafe { &*k }, unsafe { &mut *hits })
 }
 
 /// # Safety

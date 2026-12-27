@@ -550,15 +550,7 @@ pub unsafe fn sift_f2d_pack_prefix(
     true
 }
 
-#[inline]
-pub unsafe fn sift_f2d_key_trusted_gen_try(
-    rel: *mut c_void,
-    sig: u32,
-    out_gen: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::f2::storage::root::entry::sift_rs_f2_key_trusted_gen(rel, sig, out_gen, err) }
-}
+pub use crate::f2::storage::root::entry::sift_rs_f2_key_trusted_gen as sift_f2d_key_trusted_gen_try;
 
 pub unsafe fn sift_f2d_row_key_prefix_next(
     spec: *const c_void,
@@ -698,8 +690,7 @@ pub unsafe fn sift_f2d_cdi_exceptions_try(
     ncols: c_int,
     out_n: *mut c_int,
     out_ptr: *mut *const crate::f2::storage::abi::base::CVariantExcSummary,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::manifest::col_delta_idx::patch::exports::sift_rs_cdi_exceptions(
             cd.cast(),
@@ -709,7 +700,6 @@ pub unsafe fn sift_f2d_cdi_exceptions_try(
             ncols,
             out_n,
             out_ptr.cast(),
-            err,
         )
     }
 }
@@ -775,8 +765,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
     exc: bool,
     pset: *mut c_void,
     out_v: *mut c_int,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let v = unsafe {
         crate::f2::storage::l0::zone_verdict::sift_f2_zone_verdict(
             col_def.cast(),
@@ -788,7 +777,7 @@ pub unsafe fn sift_f2d_zone_verdict_try(
         )
     };
     unsafe { *out_v = v as c_int };
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[inline]

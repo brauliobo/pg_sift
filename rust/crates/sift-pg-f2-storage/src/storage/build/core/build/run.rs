@@ -20,7 +20,7 @@ pub(super) unsafe fn write_part_rb(
             sift_r3_bld_rowbuf_cluster_try(rb, spec, SIFT_TIER_COLD_L2, eb)
         })?;
         let mut rows: CRows = core::mem::zeroed();
-        crate::guard::host_try(|eb| sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows, eb))?;
+        sift_r3_bs_rowbuf_rows_try(rb, cols, spec, &mut rows)?;
         rows.part_flags = flags;
         rows.derived = b.derived_ptr().cast_mut();
         rows.bulk_tail = true;
@@ -72,12 +72,12 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         let spec = f2rel_spec(b.f());
 
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-        crate::guard::host_try(|eb| sift_r3_bld_gate_write_try(eb))?;
+        sift_r3_bld_gate_write_try()?;
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(*b_runcx(b));
         let res = (|| -> Result<(), SiftError> {
             if !*b_presorted(b) {
-                crate::guard::host_try(|eb| sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec, eb))?;
+                sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
             }
             let cuts_split =
                 epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut.as_ptr(), spec);
@@ -85,18 +85,15 @@ pub(super) unsafe fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             let mut single_ep = 0i64;
             let mut did_split = false;
             if cuts_split {
-                crate::guard::host_try(|eb| {
-                    sift_r3_bld_epoch_split_try(
-                        cut.as_ptr(),
-                        spec,
-                        *b_rb(b),
-                        &mut es,
-                        *b_runcx(b),
-                        &mut single_ep,
-                        &mut did_split,
-                        eb,
-                    )
-                })?;
+                sift_r3_bld_epoch_split_try(
+                    cut.as_ptr(),
+                    spec,
+                    *b_rb(b),
+                    &mut es,
+                    *b_runcx(b),
+                    &mut single_ep,
+                    &mut did_split,
+                )?;
             }
             if did_split {
                 for i in 0..es.nbuckets as usize {
@@ -248,9 +245,7 @@ pub(crate) unsafe fn build_sample_plan(
         let mut pages = 0u32;
         let mut tuples = 0.0f64;
         let mut toast_pages = 0u32;
-        crate::guard::host_try(|eb| {
-            sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages, eb)
-        })?;
+        sift_r3_bld_sample_plan_try(heap, &mut pages, &mut tuples, &mut toast_pages)?;
         let cap = build_sample_capacity(
             ((pages as f64) + (toast_pages as f64)) * (BLCKSZ as f64),
             budget,
@@ -329,9 +324,9 @@ pub(super) unsafe fn build_ranges(
                 let used_mem = srb_ref.mem_bytes
                     - ((srb_ref.max - srb_ref.n) as u64) * (srb_ref.row_slot_bytes as u64);
                 let mb = ((used_mem as f64) / (srb_ref.n as f64)).max(1.0);
-                crate::guard::host_try(|eb| sift_r3_bld_rowbuf_sort_try(sample.rb, spec, eb))?;
+                sift_r3_bld_rowbuf_sort_try(sample.rb, spec)?;
                 let mut mlen = 0usize;
-                crate::guard::host_try(|eb| sift_r3_stage_measure_slice(sample.rb, &mut mlen, eb))?;
+                sift_r3_stage_measure_slice(sample.rb, &mut mlen)?;
                 let cb = ((mlen as f64) / (srb_ref.n as f64)).max(1.0);
                 (mb, cb)
             } else {
@@ -480,17 +475,7 @@ pub unsafe extern "C" fn sift_r3_build_cb(
         let mut cmin = 0u32;
         if !tuple_is_alive {
             let mut held = false;
-            crate::guard::host_try(|eb| {
-                sift_r3_bld_read_ended_try(
-                    b.heap(),
-                    tid,
-                    &mut xmin,
-                    &mut cmin,
-                    &mut del,
-                    &mut held,
-                    eb,
-                )
-            })?;
+            sift_r3_bld_read_ended_try(b.heap(), tid, &mut xmin, &mut cmin, &mut del, &mut held)?;
             if !held {
                 return Ok(());
             }
@@ -525,24 +510,21 @@ unsafe fn shred_f2_row(
     key: &mut [u8; SIFT_BOUND_BYTES],
 ) -> Result<u64, SiftError> {
     let mut tid64 = 0u64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_bld_f2_row_try(
-                b.index(),
-                b.f(),
-                *b_rowcxt(b),
-                tid,
-                values,
-                isnull,
-                *b_cells(b),
-                *b_elem(b),
-                key.as_mut_ptr(),
-                &mut tid64,
-                eb,
-            )
-        }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_r3_bld_f2_row_try(
+            b.index(),
+            b.f(),
+            *b_rowcxt(b),
+            tid,
+            values,
+            isnull,
+            *b_cells(b),
+            *b_elem(b),
+            key.as_mut_ptr(),
+            &mut tid64,
+        )
+    }?;
     Ok(tid64)
 }
 
@@ -596,18 +578,15 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
             let tid64 = shred_f2_row(b, tid, values, isnull, &mut key)?;
             push_shredded_row(b, sample.rb, tid64, FROZEN_TRANSACTION_ID, 0, &key)?;
         } else {
-            crate::guard::host_try(|eb| {
-                sift_r3_bld_f2_key_of_try(
-                    b.index(),
-                    b.f(),
-                    *b_cells(b),
-                    tid,
-                    values,
-                    isnull,
-                    key.as_mut_ptr(),
-                    eb,
-                )
-            })?;
+            sift_r3_bld_f2_key_of_try(
+                b.index(),
+                b.f(),
+                *b_cells(b),
+                tid,
+                values,
+                isnull,
+                key.as_mut_ptr(),
+            )?;
         }
         if sample.n > 0 && key < sample.last {
             sample.inversions += 1;

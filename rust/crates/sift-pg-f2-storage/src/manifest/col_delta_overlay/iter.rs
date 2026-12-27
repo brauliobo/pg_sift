@@ -200,10 +200,10 @@ pub unsafe fn sift_rs_col_delta_part_map_hold_in(
     ffi_guard!(err, {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let held = unsafe { part_map_ref(map) };
-        if let Err(e) = crate::guard::host_try(|eb| {
+        if let Err(e) =
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_register_pm_hold_try(cx, held, eb) }
-        }) {
+            unsafe { sift_r3_register_pm_hold_try(cx, held) }
+        {
             if !held.is_null() {
                 let mut eb2 = SiftErrBuf::default();
                 // SAFETY: releases the reference taken above after callback registration failed.

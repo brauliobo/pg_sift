@@ -2,7 +2,6 @@
 //! non-throwing Rust helpers for `delvec_ffi`, `del_ops_ffi`, and `uniq_ffi`.
 
 use core::ffi::{c_int, c_void};
-use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -13,7 +12,7 @@ use crate::guard::host_try;
 
 /// Unified request struct matching `SiftF2DuReq` in `src/host_pg/f2_del_uniq_pg.c`.
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 pub(crate) struct SiftF2DuReq {
     pub u64s: [u64; 6],
     pub i64s: [i64; 2],
@@ -22,18 +21,13 @@ pub(crate) struct SiftF2DuReq {
     pub i32s: [i32; 8],
 }
 
-impl Default for SiftF2DuReq {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            u64s: [0; 6],
-            i64s: [0; 2],
-            p: [ptr::null_mut(); 8],
-            u32s: [0; 8],
-            i32s: [0; 8],
-        }
-    }
-}
+crate::frame_fields!(
+    SiftF2DuReq,
+    with_u64s => u64s: u64,
+    with_ptrs => p: *mut c_void,
+    with_u32s => u32s: u32,
+    with_i32s => i32s: i32,
+);
 
 unsafe extern "C" {
     pub(crate) fn sift_pg_f2_du_fast_pg(op: u32, r: *mut SiftF2DuReq);
@@ -65,12 +59,7 @@ pub(crate) unsafe fn du_fast(op: u32, r: &mut SiftF2DuReq) {
 
 #[inline]
 pub(crate) fn du_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2DuReq {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = k;
-    r.i32s[1] = s;
-    r.p[0] = p0;
-    r.p[1] = p1;
-    r
+    SiftF2DuReq::default().with_i32s([k, s]).with_ptrs([p0, p1])
 }
 
 #[inline(always)]
@@ -87,13 +76,8 @@ pub(crate) unsafe fn du_op(op: u32, r: &mut SiftF2DuReq, err: *mut SiftErrBuf) -
 
 #[inline(always)]
 pub(crate) unsafe fn du_op_res(op: u32, r: &mut SiftF2DuReq) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { du_op(op, r, &mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(crate::f2::storage::common::err_from_buf(st, &eb))
-    }
+    // SAFETY: The host call catches PostgreSQL errors and writes to the supplied buffer.
+    crate::guard::host_try(|eb| unsafe { du_op(op, r, eb) })
 }
 
 #[inline]
@@ -163,11 +147,9 @@ pub(crate) unsafe fn part_change_unlock(rel: *mut c_void, part_id: u64) {
 
 /// Non-throwing Rust helper to check `sift_maint_step_can_write_est`.
 pub(crate) unsafe fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 4;
-    r.i32s[1] = i32::from(force_one);
-    r.u64s[0] = budget;
-    r.u64s[1] = bytes;
+    let mut r = SiftF2DuReq::default()
+        .with_i32s([4, i32::from(force_one)])
+        .with_u64s([budget, bytes]);
     unsafe { du_fast(1, &mut r) };
     r.i32s[1] != 0
 }
@@ -177,9 +159,7 @@ pub(crate) unsafe fn alloc_small_cx(
     parent: *mut c_void,
     name: *const core::ffi::c_char,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 13;
-    r.p[0] = parent;
+    let mut r = SiftF2DuReq::default().with_i32s([13]).with_ptrs([parent]);
     r.p[2] = name.cast_mut().cast();
     unsafe { du_op_res(1, &mut r)? };
     Ok(r.p[1])
@@ -187,25 +167,19 @@ pub(crate) unsafe fn alloc_small_cx(
 
 /// Resets a PG `MemoryContext` (`MemoryContextReset`).
 pub(crate) unsafe fn reset_mcxt(cx: *mut c_void) {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 0;
-    r.p[0] = cx;
+    let mut r = SiftF2DuReq::default().with_i32s([0]).with_ptrs([cx]);
     unsafe { du_fast(4, &mut r) };
 }
 
 /// Calls `UnlockReleaseBuffer(buf)`.
 pub(crate) unsafe fn unlock_release_buf(buf: c_int) {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = buf;
+    let mut r = SiftF2DuReq::default().with_i32s([1, buf]);
     unsafe { du_fast(4, &mut r) };
 }
 
 /// Returns `(BufferGetPage(buf), BufferGetBlockNumber(buf))`.
 pub(crate) unsafe fn buf_page_and_blk(buf: c_int) -> (*mut u8, u32) {
-    let mut r = SiftF2DuReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = buf;
+    let mut r = SiftF2DuReq::default().with_i32s([2, buf]);
     unsafe { du_fast(4, &mut r) };
     (r.p[0].cast(), r.u32s[0])
 }

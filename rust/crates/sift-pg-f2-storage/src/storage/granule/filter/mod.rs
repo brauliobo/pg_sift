@@ -827,18 +827,15 @@ fn float_dense(
     // SAFETY: `dense` has `SIFT_CFILT_DENSE_WORDS` words.
     unsafe { ptr::write_bytes(dense, 0, (nn as usize).div_ceil(64)) };
     if alp_rd {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_rs_alp_rd_open(
-                    c.body.cast::<u8>(),
-                    c.body_len,
-                    nn,
-                    (&mut rd as *mut CAlpRd).cast(),
-                    eb,
-                )
-            }
-        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_rs_alp_rd_open(
+                c.body.cast::<u8>(),
+                c.body_len,
+                nn,
+                (&mut rd as *mut CAlpRd).cast(),
+            )
+        }?;
     }
     let mut base = 0u32;
     while base < nn {
@@ -856,18 +853,15 @@ fn float_dense(
         }
         let mut f = [0.0f64; GRANULE_FRAME_ROWS as usize];
         if alp_rd {
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_rs_alp_rd_f8(
-                        (&rd as *const CAlpRd).cast(),
-                        base as c_int,
-                        (base + n) as c_int,
-                        f.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_rs_alp_rd_f8(
+                    (&rd as *const CAlpRd).cast(),
+                    base as c_int,
+                    (base + n) as c_int,
+                    f.as_mut_ptr(),
+                )
+            }?;
         } else {
             chunk_f8_impl(c, base as c_int, (base + n) as c_int, f.as_mut_ptr())?;
         }

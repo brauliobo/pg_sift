@@ -174,11 +174,9 @@ pub(crate) unsafe fn pin_slot_detach(s: *mut CGbufPinSlot) {
 
 #[inline]
 unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 10;
-    r.i32s[1] = i32::from(is_gbuf);
-    r.i32s[2] = kind;
-    r.p[0] = obj;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([10, i32::from(is_gbuf), kind])
+        .with_ptrs([obj]);
     unsafe { st_fast(1, &mut r) };
 }
 
@@ -372,8 +370,7 @@ pub unsafe extern "C" fn sift_r3_gbuf_on_subxact(is_commit: bool, my_sub: u32, p
 }
 
 unsafe fn ensure_xact_hooks() {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 10;
+    let mut r = SiftF2StorReq::default().with_i32s([10]);
     r.i32s[2] = 3;
     unsafe { st_fast(1, &mut r) };
 }
@@ -452,8 +449,7 @@ pub unsafe fn sift_r3_gb_pin_cache_cx_try(
     cx_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 0;
+    let mut r = SiftF2StorReq::default().with_i32s([0]);
     let st = unsafe { st_op(6, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *cx_out = r.p[0] };
@@ -492,12 +488,10 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                 *pin.add(24).cast::<u32>() = part_id;
                 *pin.add(PIN_CX).cast::<*mut c_void>() = cx;
             }
-            let mut vr = SiftF2StorReq::default();
-            vr.i32s[0] = 9;
-            vr.p[0] = rel;
-            vr.p[1] = store;
-            vr.p[2] = d.cast_mut().cast();
-            vr.u32s[0] = part_id;
+            let mut vr = SiftF2StorReq::default()
+                .with_i32s([9])
+                .with_ptrs([rel, store, d.cast_mut().cast()])
+                .with_u32s([part_id]);
             unsafe { st_op_res(6, &mut vr)? };
             let part = vr.p[2];
             unsafe {
@@ -505,20 +499,17 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                 // SiftPart.pin is at offset 104
                 *part.cast::<u8>().add(104).cast::<*mut u8>() = pin;
             }
-            let mut gr = SiftF2DuReq::default();
-            gr.i32s[0] = 12;
-            gr.p[0] = rel;
-            gr.p[1] = part;
+            let mut gr = SiftF2DuReq::default()
+                .with_i32s([12])
+                .with_ptrs([rel, part]);
             unsafe { du_op_res(1, &mut gr)? };
             let gdir = gr.p[1].cast::<CGranuleDesc>();
             unsafe { *pin.add(PIN_GDIR).cast::<*mut CGranuleDesc>() = gdir };
             let s0 = unsafe { stor_store_info(store, 0) };
             if s0.i32s[5] != 0 {
-                let mut cmr = SiftF2StorReq::default();
-                cmr.i32s[0] = 3;
-                cmr.p[0] = rel;
-                cmr.p[1] = store;
-                cmr.p[2] = part;
+                let mut cmr = SiftF2StorReq::default()
+                    .with_i32s([3])
+                    .with_ptrs([rel, store, part]);
                 cmr.p[4] = cx;
                 unsafe { st_op_res(3, &mut cmr)? };
                 unsafe {
@@ -588,11 +579,7 @@ pub unsafe fn sift_r3_gb_rel_key_info(
 }
 
 pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = 11;
-    r.i32s[2] = SIFT_CACHE_CLS_PIN;
-    r.i32s[3] = i32::from(hit);
+    let mut r = SiftF2StorReq::default().with_i32s([8, 11, SIFT_CACHE_CLS_PIN, i32::from(hit)]);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -666,18 +653,12 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
 }
 
 pub unsafe fn sift_r3_gb_count_dv_full_load() {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.i32s[1] = 6;
-    r.i32s[2] = 0;
+    let mut r = SiftF2StorReq::default().with_i32s([6, 6, 0]);
     unsafe { st_fast(2, &mut r) };
 }
 
 pub unsafe fn sift_r3_gb_count_dv_v2_neg_hit() {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 6;
-    r.i32s[1] = 6;
-    r.i32s[2] = 1;
+    let mut r = SiftF2StorReq::default().with_i32s([6, 6, 1]);
     unsafe { st_fast(2, &mut r) };
 }
 
@@ -685,21 +666,17 @@ pub unsafe fn sift_r3_gb_patch_try(
     patch: unsafe extern "C" fn(*mut c_void, c_int),
     gb: *mut c_void,
     phys: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 1;
-    r.i32s[1] = phys;
-    r.p[0] = patch as *mut c_void;
-    r.p[1] = gb;
-    unsafe { st_op(6, &mut r, err) }
+) -> Result<(), SiftError> {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([1, phys])
+        .with_ptrs([patch as *mut c_void, gb]);
+    unsafe { crate::storage::root::stor_pg::st_op_res(6, &mut r) }
 }
 
 pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 8;
-    r.i32s[1] = 13;
-    r.p[0] = hold;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([8, 13])
+        .with_ptrs([hold]);
     unsafe { st_fast(2, &mut r) };
 }
 

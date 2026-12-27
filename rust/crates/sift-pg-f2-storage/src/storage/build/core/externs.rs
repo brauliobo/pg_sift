@@ -87,15 +87,12 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_reserve_child_try(
     rb: *mut CRowBuf,
     c: c_int,
     cnt: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_rowbuf_reserve_child`.
-    unsafe { sift_r3_rowbuf_reserve_child(rb.cast(), c, cnt, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_rowbuf_reserve_child(rb.cast(), c, cnt) }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_row_elems_fit_try(add_e: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_row_elems_fit`.
-    unsafe { sift_r3_row_elems_fit(add_e, err) }
+pub(crate) unsafe fn sift_r3_bs_row_elems_fit_try(add_e: u64) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_r3_row_elems_fit(add_e) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
@@ -190,9 +187,7 @@ pub(crate) unsafe fn sift_r3_bs_granule_summarize_try(
     cmin: *const u32,
     dicts: *const *const c_void,
     sum: *mut CGranuleSummaryState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_granule_summarize`.
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_granule_summarize(
             g,
@@ -213,7 +208,6 @@ pub(crate) unsafe fn sift_r3_bs_granule_summarize_try(
             cmin,
             dicts,
             sum.cast(),
-            err,
         )
     }
 }
@@ -349,9 +343,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_header_try(
     nextents: u32,
     extlist: u32,
     inline_bytes: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards directly to Rust `sift_r3_part_write_header_page`.
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_part_write_header_page(
             rel,
@@ -368,7 +360,6 @@ pub(crate) unsafe fn sift_r3_bs_part_write_header_try(
             extlist,
             inline_bytes,
             false,
-            err,
         )
     }
 }

@@ -291,14 +291,16 @@ pub(crate) unsafe fn combine_submit_try(
             req.delta = *d;
             let q_val = qpin[1] as *mut u8;
             let q_ptr = align_cl(q_val).cast::<c_void>();
-            let mut a = SiftCoreF2PgArgs::default();
-            a.b[0] = true;
-            a.p[0] = (&raw const arena).cast_mut().cast();
-            a.p[1] = q_ptr;
-            a.p[2] = (&raw const ops).cast_mut().cast();
-            a.p[3] = (&raw mut cctx).cast();
-            a.p[4] = (&raw mut req).cast();
-            a.u[0] = SIFT_MC_SLOT_SIZE as u64;
+            let mut a = SiftCoreF2PgArgs::default()
+                .with_b([true])
+                .with_ptrs([
+                    (&raw const arena).cast_mut().cast(),
+                    q_ptr,
+                    (&raw const ops).cast_mut().cast(),
+                    (&raw mut cctx).cast(),
+                    (&raw mut req).cast(),
+                ])
+                .with_u([SIFT_MC_SLOT_SIZE as u64]);
             let st = cf2_op(48, &mut a, err);
             MC_QDIR_LOC.with(|cell| {
                 let mut q = cell.borrow_mut();
@@ -309,13 +311,13 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = SiftCoreF2PgArgs::default();
-        a.b[0] = false;
-        a.p[0] = base.add(MC_MC_OFF).cast();
-        a.p[1] = (&raw const loc).cast_mut().cast();
-        a.p[2] = d.cast_mut().cast();
-        a.p[3] = (publish as usize) as *mut c_void;
-        a.p[4] = ctx;
+        let mut a = SiftCoreF2PgArgs::default().with_b([false]).with_ptrs([
+            base.add(MC_MC_OFF).cast(),
+            (&raw const loc).cast_mut().cast(),
+            d.cast_mut().cast(),
+            (publish as usize) as *mut c_void,
+            ctx,
+        ]);
         let st = cf2_op(48, &mut a, err);
         if st == SiftStatus::Ok {
             *out_ver = a.u[0];

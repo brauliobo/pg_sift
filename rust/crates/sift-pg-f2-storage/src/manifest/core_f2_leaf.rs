@@ -14,7 +14,7 @@ use sift_abi::ffi::CRelFileLocator;
 
 /// Flat argument block shared with `src/host_pg/core_f2_pg_leaf.c`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCoreF2PgArgs {
     pub p: [*mut c_void; 8],
     pub u: [u64; 4],
@@ -23,17 +23,14 @@ pub struct SiftCoreF2PgArgs {
     pub b: [bool; 4],
 }
 
-impl Default for SiftCoreF2PgArgs {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            u: [0; 4],
-            i: [0; 4],
-            n: [0; 6],
-            b: [false; 4],
-        }
-    }
-}
+crate::frame_fields!(
+    SiftCoreF2PgArgs,
+    with_ptrs => p: *mut c_void,
+    with_u => u: u64,
+    with_i => i: i64,
+    with_n => n: u32,
+    with_b => b: bool,
+);
 
 #[allow(clashing_extern_declarations)]
 unsafe extern "C" {
@@ -284,17 +281,13 @@ pub(crate) unsafe fn sift_xlog_abort_release(x: *mut CSiftXlog) {
 
 #[inline]
 pub(crate) unsafe fn sift_lru_hold(owner: *mut c_void) {
-    let mut a = SiftCoreF2PgArgs::default();
-    a.n[0] = 6;
-    a.p[0] = owner;
+    let mut a = SiftCoreF2PgArgs::default().with_n([6]).with_ptrs([owner]);
     unsafe { cf2_q(5, &mut a) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_lru_release(owner: *mut c_void) {
-    let mut a = SiftCoreF2PgArgs::default();
-    a.n[0] = 7;
-    a.p[0] = owner;
+    let mut a = SiftCoreF2PgArgs::default().with_n([7]).with_ptrs([owner]);
     unsafe { cf2_q(5, &mut a) };
 }
 
@@ -356,8 +349,7 @@ pub(crate) unsafe fn cf2_q(op: u32, a: &mut SiftCoreF2PgArgs) {
 
 #[inline]
 pub(crate) unsafe fn cf2_rel_flags(rel: *mut c_void) -> SiftCoreF2PgArgs {
-    let mut a = SiftCoreF2PgArgs::default();
-    a.p[0] = rel;
+    let mut a = SiftCoreF2PgArgs::default().with_ptrs([rel]);
     unsafe { cf2_q(3, &mut a) };
     a
 }
@@ -422,3 +414,11 @@ pub(crate) unsafe fn cf2_op_two_ptrs(
 }
 
 pub use sift_pg_table::types::sift_manifest_publish_unlock;
+
+#[inline]
+pub(crate) unsafe fn cf2_op_res(
+    op: u32,
+    a: &mut SiftCoreF2PgArgs,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|err| unsafe { sift_core_f2_pg_op(op, a, err) })
+}

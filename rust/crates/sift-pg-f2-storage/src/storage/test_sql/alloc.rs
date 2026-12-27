@@ -52,9 +52,7 @@ unsafe extern "C" {
 pub(super) fn slab_spec(rel: *mut c_void) -> Result<CSiftPartSpec, SiftError> {
     let info = rel_info(rel, false)?;
     if info.is_col_index && info.col_format_major == F2T_FORMAT2_MAJOR {
-        let mut c = F2tCall::default();
-        c.p[0] = rel;
-        c.i[0] = 1;
+        let mut c = F2tCall::default().with_ptrs([rel]).with_i([1]);
         host_call(110, &mut c)?;
         // SAFETY: `sift_f2_rel` returns a valid `CSiftF2Rel`.
         return Ok(unsafe { (*c.p[1].cast::<CSiftF2Rel>()).spec });
@@ -113,8 +111,7 @@ pub fn sql_f2_alloc_stream(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_f2_meta_alloc(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(73, &mut c)?;
     Ok(SqlRet::i64(c.u[0] as i64))
 }
@@ -139,11 +136,10 @@ pub fn sql_f2_release(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             nblocks: if split { 1 } else { cnt },
         })
         .collect();
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.p[1] = ext.as_ptr().cast_mut().cast();
-    c.i[0] = n as i64;
-    c.u[0] = x;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw(), ext.as_ptr().cast_mut().cast()])
+        .with_i([n as i64])
+        .with_u([x]);
     host_call(74, &mut c)?;
     Ok(SqlRet::Void)
 }
@@ -180,10 +176,9 @@ pub fn sql_f2_release_retry(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         check_st(track_st, &eb)?;
     }
 
-    let mut rc = F2tCall::default();
-    rc.p[0] = rel.raw();
-    rc.p[1] = (&raw mut *guard).cast();
-    rc.i[0] = 2;
+    let mut rc = F2tCall::default()
+        .with_ptrs([rel.raw(), (&raw mut *guard).cast()])
+        .with_i([2]);
     let first = host_call(80, &mut rc);
     let res = if first.is_err() {
         // SAFETY: `guard.ext` has `guard.next` entries remaining.
@@ -193,8 +188,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                 "the interrupted release must have one partial extent left",
             ))
         } else {
-            let mut pc = F2tCall::default();
-            pc.i[0] = 3;
+            let mut pc = F2tCall::default().with_i([3]);
             host_call(80, &mut pc)?;
             host_call(80, &mut rc)
         }
@@ -231,9 +225,7 @@ pub fn sql_f2_release_uncommitted(fcinfo: *mut c_void) -> Result<SqlRet, SiftErr
 pub fn sql_f2_epoch_unwind(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     let enter = arg_bool(fcinfo, 1)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.b[0] = enter;
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]).with_b([enter]);
     host_call(86, &mut c)?;
     let ok = if enter {
         c.u[0] != 0
@@ -245,24 +237,21 @@ pub fn sql_f2_epoch_unwind(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
 pub fn sql_f2_reclaim(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(75, &mut c)?;
     Ok(SqlRet::i64(c.u[0] as i64))
 }
 
 pub fn sql_f2_reclaim_batch(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(81, &mut c)?;
     Ok(SqlRet::Void)
 }
 
 pub fn sql_f2_sweep(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
+    let mut c = F2tCall::default().with_ptrs([rel.raw()]);
     host_call(76, &mut c)?;
     Ok(SqlRet::i64(c.u[0] as i64))
 }
@@ -270,10 +259,10 @@ pub fn sql_f2_sweep(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_extend_file(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let blocks = arg_i64(fcinfo, 1)?;
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.i[0] = 5;
-    c.u[0] = blocks as u64;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw()])
+        .with_i([5])
+        .with_u([blocks as u64]);
     host_call(23, &mut c)?;
     Ok(SqlRet::i64(blocks))
 }
@@ -286,10 +275,9 @@ pub fn sql_f2_bulk_extent(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     c.u[0] = arg_i32(fcinfo, 1)? as u32 as u64;
     c.p[1] = (&raw mut e).cast();
     host_call(77, &mut c)?;
-    let mut rc = F2tCall::default();
-    rc.p[0] = rel.raw();
-    rc.p[1] = (&raw const e).cast_mut().cast();
-    rc.i[0] = 1;
+    let mut rc = F2tCall::default()
+        .with_ptrs([rel.raw(), (&raw const e).cast_mut().cast()])
+        .with_i([1]);
     host_call(74, &mut rc)?;
     Ok(SqlRet::i64(i64::from(e.start)))
 }
@@ -316,22 +304,15 @@ pub fn sql_f2_tail_shrink(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 pub fn sql_f2_tail_relocate(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_col_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
     let step = arg_opt_bool(fcinfo, 1)?.unwrap_or(false);
-    let mut bc = F2tCall::default();
-    bc.p[0] = rel.raw();
-    bc.i[0] = 0;
+    let mut bc = F2tCall::default().with_ptrs([rel.raw()]).with_i([0]);
     bc.b[1] = step;
     host_call(88, &mut bc)?;
     let trace = bc.b[0];
 
-    let mut rc = F2tCall::default();
-    rc.p[0] = rel.raw();
-    rc.i[0] = 1;
+    let mut rc = F2tCall::default().with_ptrs([rel.raw()]).with_i([1]);
     let run_res = host_call(88, &mut rc);
 
-    let mut ec = F2tCall::default();
-    ec.i[0] = 2;
-    ec.b[0] = trace;
-    ec.b[1] = step;
+    let mut ec = F2tCall::default().with_i([2]).with_b([trace, step]);
     let _ = host_call(88, &mut ec);
     run_res?;
     Ok(SqlRet::i64(i64::from(rel_info(rel.raw(), false)?.nblocks)))
@@ -356,10 +337,9 @@ pub fn sql_f2_meta_inline(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
     // SAFETY: `SiftColMetaPageData` is POD.
     let mut m: SiftColMetaPageData = unsafe { zeroed() };
-    let mut c = F2tCall::default();
-    c.p[0] = rel.raw();
-    c.p[1] = (&raw mut m).cast();
-    c.b[0] = true;
+    let mut c = F2tCall::default()
+        .with_ptrs([rel.raw(), (&raw mut m).cast()])
+        .with_b([true]);
     host_call(40, &mut c)?;
     let n = c.u[0] as i32;
     let _ = manifest_check(rel.raw())?;
@@ -453,9 +433,7 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         F2T_COLOP_IN
     };
     let lit = arg_bytes(fcinfo, 5)?;
-    let mut rc = F2tCall::default();
-    rc.p[0] = rel.raw();
-    rc.i[0] = 0;
+    let mut rc = F2tCall::default().with_ptrs([rel.raw()]).with_i([0]);
     host_call(110, &mut rc)?;
     // SAFETY: `op 110` returns valid `CF2tColSchema`.
     let col_def = unsafe { &*(*rc.p[2].cast::<CF2tColSchema>()).cols.add(leaf as usize) };

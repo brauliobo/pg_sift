@@ -196,19 +196,19 @@ pub(crate) fn part_add_tstride_section_impl(
 }
 
 pub(super) fn part_promos(
-    rows: *const c_void,
+    rows: &CRows,
     dicts: *mut *mut c_void,
     npromo: &mut c_int,
 ) -> Result<*mut CColPromo, SiftError> {
-    let nc = rows_ncols(rows);
+    let nc = rows.ncols;
     let pm = scope_alloc(
         (nc.max(1) as usize) * core::mem::size_of::<CColPromo>(),
         true,
     )?
     .cast::<CColPromo>();
-    let cols = rows_cols(rows);
-    let decl = rows_preagg_decl(rows);
-    let nrows = rows_nrows(rows);
+    let cols = rows.cols;
+    let decl = rows.preagg_decl;
+    let nrows = rows.nrows;
     let mut eb = SiftErrBuf::zeroed();
     for c in 0..nc as usize {
         let dict = if !dicts.is_null() {
@@ -264,7 +264,8 @@ pub(super) fn write_rows_impl(
 ) -> Result<CPartDesc, SiftError> {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_gpw_phase_visit(0) };
-    let n = rows_nrows(rows);
+    let input = unsafe { &*rows.cast::<CRows>() };
+    let n = input.nrows;
     if n < 1 {
         return Err(invalid_err("sift: a part holds at least one row"));
     }
@@ -292,16 +293,16 @@ pub(super) fn write_rows_impl(
         while from < n {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *(*w).gstart.add(ng as usize) = from };
-            from += rows_granule_len_impl(rows, from)?;
+            from += rows_granule_len_impl(input, from)?;
             ng += 1;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *(*w).gstart.add(ng as usize) = n };
-        let summarize = level > 0 && !(rows_defer_preagg(rows) && ng < 16);
+        let summarize = level > 0 && !(input.defer_preagg && ng < 16);
         if tier >= SIFT_TIER_WARM_L1 {
-            let dicts = part_dict_encs(rows)?;
+            let dicts = part_dict_encs(input)?;
             let mut npromo = 0;
-            let promos = part_promos(rows, dicts, &mut npromo)?;
+            let promos = part_promos(input, dicts, &mut npromo)?;
             let mut codecs = ptr::null_mut();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
@@ -310,7 +311,7 @@ pub(super) fn write_rows_impl(
                     tier,
                     dicts.cast(),
                     promos,
-                    rows_adopt_dicts(rows),
+                    input.adopt_dicts.cast::<CPartDicts>(),
                     &mut codecs,
                     &mut eb,
                 )
@@ -328,22 +329,21 @@ pub(super) fn write_rows_impl(
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             if !dicts.is_null() || unsafe { (*codecs).nentries } > 0 {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                put_dicts(rows, tier, dicts, codecs, unsafe { &mut (*w).dictsec })?;
+                put_dicts(input, tier, dicts, codecs, unsafe { &mut (*w).dictsec })?;
             }
         }
         if summarize && memory.is_null() {
             let mut dl = ptr::null_mut();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_gpw_derived_begin_try(rel, rows_ncols(rows), rows, &mut dl, &mut eb)
-            };
+            let rc =
+                unsafe { sift_r3_gpw_derived_begin_try(rel, input.ncols, rows, &mut dl, &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { (*w).dl = dl };
         }
-        if summarize && rows_preagg(rows) {
+        if summarize && input.preagg {
             let mut pa = ptr::null_mut();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let rc = unsafe {
@@ -368,7 +368,7 @@ pub(super) fn write_rows_impl(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_mcxt_switch(old) };
     res?;
-    part_rows_writer_append_impl(w, rows)?;
+    part_rows_writer_append_impl(w, input)?;
     part_rows_writer_finish_impl(w)
 }
 
@@ -377,9 +377,10 @@ pub(super) fn write_rows_impl(
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64) -> u64 {
-    let nc = rows_ncols(rows) as usize;
-    let nr = rows_nrows(rows) as u64;
-    let cols = rows_cols(rows);
+    let input = unsafe { &*rows.cast::<CRows>() };
+    let nc = input.ncols as usize;
+    let nr = input.nrows as u64;
+    let cols = input.cols;
     let mut raw = 0u64;
     for c in 0..nc {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -494,8 +495,8 @@ pub unsafe extern "C" fn sift_part_add_section(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe fn sift_r3_row_elems_fit(n: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, { row_elems_fit_impl(n) })
+pub(crate) unsafe fn sift_r3_row_elems_fit(n: u64) -> Result<(), sift_host::SiftError> {
+    row_elems_fit_impl(n)
 }
 
 /// # Safety
@@ -507,7 +508,7 @@ pub unsafe fn sift_r3_rows_granule_len(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        let n = rows_granule_len_impl(rows, from)?;
+        let n = rows_granule_len_impl(unsafe { &*rows.cast::<CRows>() }, from)?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *out = n };
         Ok(())
@@ -536,30 +537,27 @@ pub(crate) unsafe fn sift_r3_granule_summarize(
     cmin: *const u32,
     dicts: *const *const c_void,
     st: *mut CGranuleSummaryState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        granule_summarize_impl(
-            g,
-            cnt,
-            nc,
-            gi,
-            gcols,
-            rec,
-            gd,
-            tix,
-            tid_end,
-            zones_out,
-            zone_stride,
-            range_types,
-            time_col,
-            tstride_off,
-            xmin,
-            cmin,
-            dicts,
-            st,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    granule_summarize_impl(
+        g,
+        cnt,
+        nc,
+        gi,
+        gcols,
+        rec,
+        gd,
+        tix,
+        tid_end,
+        zones_out,
+        zone_stride,
+        range_types,
+        time_col,
+        tstride_off,
+        xmin,
+        cmin,
+        dicts,
+        st,
+    )
 }
 
 /// # Safety

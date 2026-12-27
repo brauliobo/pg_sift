@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_bulk_extend(rel: *mut c_void, ext: *const CSiftExt
             end = end.max(e.start.wrapping_add(e.nblocks));
         }
         if end > rel_nblocks(rel)? {
-            host_try(|eb| unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, end, eb) })?;
+            unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, end) }?;
         }
         Ok(())
     });
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: *mut 
 fn bulk_end_inner(w: &mut CSiftPartBulkWriter) -> Result<(), SiftError> {
     let n = w.n;
     if n > 0 {
-        host_try(|eb| unsafe { sift_f2r_pg_log_pages_try(w.rel, w.buf.as_ptr(), w.page, n, eb) })?;
+        unsafe { sift_f2r_pg_log_pages_try(w.rel, w.buf.as_ptr(), w.page, n) }?;
     }
     for i in 0..n.max(0) as usize {
         unsafe { sift_f2_pg_buf_unlock_release(w.buf[i]) };
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_bulk_page(w: *mut CSiftPartBulkWriter, blk: u32) -
             bulk_end_inner(bw)?;
         }
         if bw.page.is_null() {
-            host_try(|eb| unsafe { sift_f2r_pg_alloc_io_aligned_try(bw.limit, &mut bw.page, eb) })?;
+            unsafe { sift_f2r_pg_alloc_io_aligned_try(bw.limit, &mut bw.page) }?;
         }
         let b = PgBuf::new_blk(bw.rel, blk)?;
         let idx = bw.n as usize;
@@ -230,8 +230,7 @@ fn bulk_run_start_fresh_inner(
         )?
         .cast()
     };
-    let mut state = ptr::null_mut();
-    host_try(|eb| unsafe { sift_f2r_pg_smgr_bulk_start_try(rel, &mut state, eb) })?;
+    let state = unsafe { sift_f2r_pg_smgr_bulk_start_try(rel) }?;
     unsafe {
         (*run).fresh = fresh;
         (*run).nfresh = ext.len() as c_int;
@@ -275,7 +274,7 @@ fn alloc_bulk_extent_inner(
         }
         return Ok(true);
     }
-    host_try(|eb| unsafe { sift_f2r_pg_ext_prepare_try(rel, eb) })?;
+    unsafe { sift_f2r_pg_ext_prepare_try(rel) }?;
     let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
     let mut reused = CSiftExtent::default();
     if !empty_only
@@ -306,7 +305,7 @@ fn alloc_bulk_extent_inner(
     let _ext_guard = ExtUnlock(rel);
     host_try(|eb| unsafe { sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, &mut eof, eb) })?;
     high_water_check_inner(eof, want_blocks)?;
-    host_try(|eb| unsafe { sift_f2r_pg_test_bulk_extent_fail_try(eb) })?;
+    unsafe { sift_f2r_pg_test_bulk_extent_fail_try() }?;
     let mut x = PgXlog::start(rel, cg.0.buf0)?;
     unsafe { set_high_water_inner(&cg.0, &mut x.raw, eof + want_blocks)? };
     x.finish()?;
@@ -372,15 +371,14 @@ pub unsafe extern "C" fn sift_bulk_run_begin(
     pg_call_res(rel, || {
         let mut sorted = unsafe { core::slice::from_raw_parts(ext, next as usize) }.to_vec();
         let mut max_end = 0u32;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_bulk_run_sort_extents(
                 sorted.as_mut_ptr(),
                 sorted.len() as i32,
                 MAX_BLOCK_NUMBER,
                 &mut max_end,
-                eb,
             )
-        })?;
+        }?;
         host_try(|eb| unsafe { sift_f2r_pg_test_disk_full_try(max_end, eb) })?;
         let mut fresh = Vec::with_capacity(sorted.len());
         for e in &sorted {
@@ -416,8 +414,7 @@ pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
     pg_call_res(ptr::null_mut(), || {
-        let mut p = ptr::null_mut();
-        host_try(|eb| unsafe { sift_f2r_pg_smgr_bulk_get_buf_try((*run).state, &mut p, eb) })?;
+        let p = unsafe { sift_f2r_pg_smgr_bulk_get_buf_try((*run).state) }?;
         unsafe { ptr::write_bytes(p, 0, BLCKSZ) };
         Ok(p)
     })
@@ -427,7 +424,7 @@ pub unsafe extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
 pub unsafe extern "C" fn sift_bulk_run_write(run: *mut CSiftBulkRun, blk: u32, page: *mut u8) {
     pg_call_res(ptr::null_mut(), || {
         host_try(|eb| unsafe { sift_f2r_pg_test_disk_full_try(blk + 1, eb) })?;
-        host_try(|eb| unsafe { sift_f2r_pg_smgr_bulk_write_try((*run).state, blk, page, eb) })?;
+        unsafe { sift_f2r_pg_smgr_bulk_write_try((*run).state, blk, page) }?;
         unsafe { (*run).written = true };
         Ok(())
     });
@@ -479,22 +476,12 @@ pub(crate) unsafe fn pages_write_inner(
     for i in 0..nu {
         let p = (nu - 1 - i) as c_int;
         rev_blks.push(unsafe { *blks.add(p as usize) });
-        host_try(|eb| unsafe {
-            sift_f2r_pg_pages_fill_cb_try(
-                fill,
-                imgs.as_mut_ptr().add(i * BLCKSZ),
-                p,
-                blks,
-                n,
-                arg,
-                eb,
-            )
-        })?;
-        host_try(|eb| unsafe { sift_f2r_pg_test_chain_write_fail_try(eb) })?;
+        unsafe {
+            sift_f2r_pg_pages_fill_cb_try(fill, imgs.as_mut_ptr().add(i * BLCKSZ), p, blks, n, arg)
+        }?;
+        unsafe { sift_f2r_pg_test_chain_write_fail_try() }?;
     }
-    host_try(|eb| unsafe {
-        sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), n, eb)
-    })
+    unsafe { sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), n) }
 }
 
 #[unsafe(no_mangle)]
@@ -524,9 +511,7 @@ pub(crate) unsafe fn chain_write_inner(
     let mut blks = Vec::with_capacity(npages);
     for _ in 0..npages {
         let mut b = INVALID_BLOCK_NUMBER;
-        host_try(|eb| unsafe {
-            sift_f2r_pg_blk_alloc_cb_try(spec.alloc, rel, spec.alloc_arg, &mut b, eb)
-        })?;
+        unsafe { sift_f2r_pg_blk_alloc_cb_try(spec.alloc, rel, spec.alloc_arg, &mut b) }?;
         blks.push(b);
     }
     let mut rev_blks = Vec::with_capacity(npages);
@@ -541,7 +526,7 @@ pub(crate) unsafe fn chain_write_inner(
             INVALID_BLOCK_NUMBER
         };
         rev_blks.push(blks[p]);
-        host_try(|eb| unsafe {
+        unsafe {
             sift_f2r_pg_chain_fill_cb_try(
                 spec.fill,
                 imgs.as_mut_ptr().add(i * BLCKSZ),
@@ -549,14 +534,11 @@ pub(crate) unsafe fn chain_write_inner(
                 cnt,
                 next,
                 spec.arg,
-                eb,
             )
-        })?;
-        host_try(|eb| unsafe { sift_f2r_pg_test_chain_write_fail_try(eb) })?;
+        }?;
+        unsafe { sift_f2r_pg_test_chain_write_fail_try() }?;
     }
-    host_try(|eb| unsafe {
-        sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), npages as c_int, eb)
-    })?;
+    unsafe { sift_f2_pg_newlog_write_try(rel, rev_blks.as_ptr(), imgs.as_ptr(), npages as c_int) }?;
     Ok(blks[0])
 }
 
@@ -627,7 +609,7 @@ pub(crate) unsafe fn chain_read_inner(
             unsafe { *spec.pages += 1 };
         }
         let mut next = INVALID_BLOCK_NUMBER;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_f2r_pg_chain_page_cb_try(
                 spec.on_page,
                 rel,
@@ -635,9 +617,8 @@ pub(crate) unsafe fn chain_read_inner(
                 img.as_mut_ptr(),
                 spec.arg,
                 &mut next,
-                eb,
             )
-        })?;
+        }?;
         blk = next;
     }
     Ok(())

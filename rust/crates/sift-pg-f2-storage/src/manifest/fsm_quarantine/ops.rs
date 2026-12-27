@@ -22,67 +22,64 @@ pub unsafe fn sift_rs_fsm_queue_select(
     head: u32,
     minimum: u64,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2_pg_phase_visit(PV_QUEUE_SELECT) };
-        let mut forest = CFsmQueueForest {
-            trees: [CFsmQueueTree::default(); 32],
-            n: 0,
-        };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_f2_pg_phase_visit(PV_QUEUE_SELECT) };
+    let mut forest = CFsmQueueForest {
+        trees: [CFsmQueueTree::default(); 32],
+        n: 0,
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { queue_load_inner(rel, head, &mut forest)? };
+    if forest.trees[0].dir.rank == u32::MAX {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { queue_load_inner(rel, head, &mut forest)? };
-        if forest.trees[0].dir.rank == u32::MAX {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = false };
-            return Ok(());
+        unsafe { *out_ok = false };
+        return Ok(());
+    }
+    let mut first = forest.trees[(forest.n - 1) as usize];
+    let mut i = forest.n;
+    while i > 0 {
+        i -= 1;
+        let mut tree = forest.trees[i as usize];
+        if !has_minimum(&tree, minimum) {
+            continue;
         }
-        let mut first = forest.trees[(forest.n - 1) as usize];
-        let mut i = forest.n;
-        while i > 0 {
-            i -= 1;
-            let mut tree = forest.trees[i as usize];
-            if !has_minimum(&tree, minimum) {
-                continue;
+        let mut path = 0u32;
+        let mut bit = 1u32;
+        first.dir.repair_tree = tree.blk;
+        while tree.dir.min_safexid != minimum || tree.local_count == 0 {
+            if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
+                return Err(corrupt_err(format!(
+                    "Invalid quarantine minimum at block {}.",
+                    tree.blk
+                )));
             }
-            let mut path = 0u32;
-            let mut bit = 1u32;
-            first.dir.repair_tree = tree.blk;
-            while tree.dir.min_safexid != minimum || tree.local_count == 0 {
-                if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
-                    return Err(corrupt_err(format!(
-                        "Invalid quarantine minimum at block {}.",
-                        tree.blk
-                    )));
-                }
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let left = unsafe { read_tree(rel, tree.next)? };
+            if has_minimum(&left, minimum) {
+                tree = left;
+            } else {
+                path |= bit;
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let left = unsafe { read_tree(rel, tree.next)? };
-                if has_minimum(&left, minimum) {
-                    tree = left;
-                } else {
-                    path |= bit;
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    tree = unsafe { read_tree(rel, tree.dir.right)? };
-                }
-                bit <<= 1;
+                tree = unsafe { read_tree(rel, tree.dir.right)? };
             }
-            if tree.blk != head {
-                first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
-                write_tree(rel, head, &first.dir, tree.blk)?;
-                if first.dir.repair_path != 0 {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { repair_path(rel, first)? };
-                }
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_ok = true };
-            return Ok(());
+            bit <<= 1;
         }
-        Err(corrupt_err(
-            "The quarantine directory disagrees with its root.",
-        ))
-    })
+        if tree.blk != head {
+            first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
+            write_tree(rel, head, &first.dir, tree.blk)?;
+            if first.dir.repair_path != 0 {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe { repair_path(rel, first)? };
+            }
+        }
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { *out_ok = true };
+        return Ok(());
+    }
+    Err(corrupt_err(
+        "The quarantine directory disagrees with its root.",
+    ))
 }
 
 pub(super) unsafe fn queue_summary(
@@ -136,48 +133,45 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
     rel: *mut c_void,
     root: *mut u8,
     queue: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let h = unsafe { read_hdr(queue) };
-        let mut dir = SiftQueueDirectory {
-            min_safexid: 0,
-            children_min: 0,
-            children_count: 0,
-            rank: 0,
-            right: 0,
-            after: 0,
-            repair_tree: 0,
-            repair_path: 0,
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                fsmq_ptr(queue, h.nentries).cast::<u8>(),
-                (&raw mut dir).cast::<u8>(),
-                size_of::<SiftQueueDirectory>(),
-            );
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut summary = unsafe { queue_summary(rel, dir.after, false)? };
-        note_min(&mut summary, dir.children_min, dir.children_count);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { note_page(&mut summary, queue, false) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let v2_ptr: *mut SiftFsmRootV2 = unsafe {
-            root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
-                .cast()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
-            (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_f2_pg_phase_visit(PV_QUARANTINE_REFRESH) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let h = unsafe { read_hdr(queue) };
+    let mut dir = SiftQueueDirectory {
+        min_safexid: 0,
+        children_min: 0,
+        children_count: 0,
+        rank: 0,
+        right: 0,
+        after: 0,
+        repair_tree: 0,
+        repair_path: 0,
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            fsmq_ptr(queue, h.nentries).cast::<u8>(),
+            (&raw mut dir).cast::<u8>(),
+            size_of::<SiftQueueDirectory>(),
+        );
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut summary = unsafe { queue_summary(rel, dir.after, false)? };
+    note_min(&mut summary, dir.children_min, dir.children_count);
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { note_page(&mut summary, queue, false) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let v2_ptr: *mut SiftFsmRootV2 = unsafe {
+        root.add(SIFT_PAGE_DATA_OFFSET + SIFT_FSM_ROOT_V2_OFF)
+            .cast()
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        (*v2_ptr).quarantine_min_safexid = summary.quarantine_min_safexid;
+        (*v2_ptr).quarantine_min_count = summary.quarantine_min_count;
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn quarantine_lag_inner(
@@ -198,15 +192,12 @@ pub unsafe fn sift_rs_fsm_quarantine_lag(
     held: u64,
     standby_lag: u64,
     out_lag: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let lag = unsafe { quarantine_lag_inner(rel, held, standby_lag)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_lag = lag };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let lag = unsafe { quarantine_lag_inner(rel, held, standby_lag)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_lag = lag };
+    Ok(())
 }
 
 pub(crate) unsafe fn quarantine_peek_inner(
@@ -256,9 +247,7 @@ pub(crate) unsafe fn quarantine_peek_inner(
     p.feedback_horizon = unsafe { sift_f2_pg_feedback_horizon() };
     p.standby_horizon = if unsafe { sift_f2_pg_standby_streams() } {
         let mut sh = 0u64;
-        crate::guard::host_try(|eb| unsafe {
-            sift_f2_pg_standby_safe_horizon_try(rel, &mut sh, eb)
-        })?;
+        unsafe { sift_f2_pg_standby_safe_horizon_try(rel, &mut sh) }?;
         sh
     } else {
         0

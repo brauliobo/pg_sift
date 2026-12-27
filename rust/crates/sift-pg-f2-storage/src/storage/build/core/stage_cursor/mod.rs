@@ -214,15 +214,12 @@ unsafe fn cursor_read_spill(
             } else {
                 cursor_seek(cur)?;
                 let mut got = 0usize;
-                crate::guard::host_try(|eb| {
-                    sift_r3_st_buffile_read_try(
-                        cur.spill_file,
-                        cur.io_buf.cast(),
-                        cur.io_cap as usize,
-                        &mut got,
-                        eb,
-                    )
-                })?;
+                sift_r3_st_buffile_read_try(
+                    cur.spill_file,
+                    cur.io_buf.cast(),
+                    cur.io_cap as usize,
+                    &mut got,
+                )?;
                 if !cur.owns_file {
                     crate::guard::host_try(|eb| {
                         sift_r3_stage_buffile_tell(
@@ -483,9 +480,7 @@ unsafe fn cursor_ensure_comp(
     unsafe {
         if !cur.comp_scratch.is_null() {
             sift_host_stringinfo_reset(cur.comp_scratch.cast());
-            crate::guard::host_try(|eb| {
-                sift_r3_st_sb_enlarge_try(cur.comp_scratch, need as c_int, eb)
-            })?;
+            sift_r3_st_sb_enlarge_try(cur.comp_scratch, need as c_int)?;
             return Ok((*cur.comp_scratch).data);
         }
         let cur_ptr: *const CStageSliceCursor = cur;

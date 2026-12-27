@@ -248,17 +248,14 @@ pub unsafe fn sift_rs_fsm_slab_first_free(s: *const SiftFsmSlab) -> u32 {
 ///
 /// # Safety
 /// `page` points to `BLCKSZ` readable bytes; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_check_chain_page(
+pub unsafe fn sift_rs_fsm_check_chain_page(
     page: *const u8,
     blk: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable BLCKSZ page buffer.
-        let buf = unsafe { page_ref(page, "sift_rs_fsm_check_chain_page") }?;
-        let _ = FsmChainPage::decode(BlockNo::new(blk), buf)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable BLCKSZ page buffer.
+    let buf = unsafe { page_ref(page, "sift_rs_fsm_check_chain_page") }?;
+    let _ = FsmChainPage::decode(BlockNo::new(blk), buf)?;
+    Ok(())
 }
 
 /// Live `plan_empty_batch` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab_reclaim::plan_empty_slabs`.
@@ -396,31 +393,28 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_host_move(
 ///
 /// # Safety
 /// `page` points to a writable `BLCKSZ` buffer; `ext` holds `n` readable entries; `out_taken` & `err` valid.
-pub unsafe extern "C" fn sift_rs_fsm_list_insert_sorted(
+pub unsafe fn sift_rs_fsm_list_insert_sorted(
     page: *mut u8,
     ext: *const SiftFsmExtent,
     n: i32,
     out_taken: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid writable `out_taken`.
-        let Some(taken_dst) = (unsafe { out_taken.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_list_insert_sorted: out_taken must not be null".to_owned(),
-            });
-        };
-        if n <= 0 {
-            *taken_dst = 0;
-            return Ok(());
-        }
-        // SAFETY: `ext` holds `n` readable entries.
-        let slice = unsafe { in_slice(ext, n as usize, "sift_rs_fsm_list_insert_sorted") }?;
-        // SAFETY: `page` points to `BLCKSZ` writable bytes.
-        let buf = unsafe { page_mut(page, "sift_rs_fsm_list_insert_sorted") }?;
-        *taken_dst = FsmListPage::insert_sorted_desc_in_buf(buf, slice)? as i32;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a valid writable `out_taken`.
+    let Some(taken_dst) = (unsafe { out_taken.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_list_insert_sorted: out_taken must not be null".to_owned(),
+        });
+    };
+    if n <= 0 {
+        *taken_dst = 0;
+        return Ok(());
+    }
+    // SAFETY: `ext` holds `n` readable entries.
+    let slice = unsafe { in_slice(ext, n as usize, "sift_rs_fsm_list_insert_sorted") }?;
+    // SAFETY: `page` points to `BLCKSZ` writable bytes.
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_list_insert_sorted") }?;
+    *taken_dst = FsmListPage::insert_sorted_desc_in_buf(buf, slice)? as i32;
+    Ok(())
 }
 
 /// Live `append_entries` (`struct_queue.c`) backed by `append_entries_to_page_buf`.
@@ -428,7 +422,7 @@ pub unsafe extern "C" fn sift_rs_fsm_list_insert_sorted(
 /// # Safety
 /// `page` is a writable `BLCKSZ` buffer; `ext` holds `n` readable `CSiftExtent`s; `err` valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_append_queue_entries(
+pub unsafe fn sift_rs_fsm_append_queue_entries(
     page: *mut u8,
     ext: *const CSiftExtent,
     n: i32,
@@ -436,26 +430,22 @@ pub unsafe extern "C" fn sift_rs_fsm_append_queue_entries(
     f24_ext_write_allowed: bool,
     format_version: u16,
     out_is_queue: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `page` points to `BLCKSZ` writable bytes.
-        let buf = unsafe { page_mut(page, "sift_rs_fsm_append_queue_entries") }?;
-        // SAFETY: `ext` holds `n.max(0)` readable `CSiftExtent`s.
-        let slice =
-            unsafe { in_slice(ext, n.max(0) as usize, "sift_rs_fsm_append_queue_entries") }?;
-        let mut ranges = Vec::with_capacity(slice.len());
-        for e in slice {
-            ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
-        }
-        let is_q =
-            append_entries_to_page_buf(buf, &ranges, fence, f24_ext_write_allowed, format_version)?;
-        // SAFETY: `out_is_queue` checked non-null.
-        if let Some(dst) = unsafe { out_is_queue.as_mut() } {
-            *dst = is_q;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `page` points to `BLCKSZ` writable bytes.
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_append_queue_entries") }?;
+    // SAFETY: `ext` holds `n.max(0)` readable `CSiftExtent`s.
+    let slice = unsafe { in_slice(ext, n.max(0) as usize, "sift_rs_fsm_append_queue_entries") }?;
+    let mut ranges = Vec::with_capacity(slice.len());
+    for e in slice {
+        ranges.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
+    }
+    let is_q =
+        append_entries_to_page_buf(buf, &ranges, fence, f24_ext_write_allowed, format_version)?;
+    // SAFETY: `out_is_queue` checked non-null.
+    if let Some(dst) = unsafe { out_is_queue.as_mut() } {
+        *dst = is_q;
+    }
+    Ok(())
 }
 
 /// Live `sift_fsm_walk_struct_queue` entry validation (`struct_queue.c`).
@@ -466,15 +456,12 @@ pub unsafe fn sift_rs_fsm_validate_struct_entries(
     entries: *const SiftFsmExtent,
     n: usize,
     struct_epoch: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let slice = {
-            // SAFETY: `entries` holds `n` readable `SiftFsmExtent`s.
-            unsafe { crate::guard::opt_slice(entries, n) }
-        };
-        validate_struct_queue_entries(slice, struct_epoch)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let slice = {
+        // SAFETY: `entries` holds `n` readable `SiftFsmExtent`s.
+        unsafe { crate::guard::opt_slice(entries, n) }
+    };
+    validate_struct_queue_entries(slice, struct_epoch)
 }
 
 /// Live `reclaim_head` drain & replay-fence evaluation (`struct_queue.c`).
@@ -482,7 +469,7 @@ pub unsafe fn sift_rs_fsm_validate_struct_entries(
 /// # Safety
 /// `root_page` and `head_page` are readable `BLCKSZ` buffers; `out` and `err` are writable.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_eval_struct_head_drain(
+pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
     root_page: *const u8,
     head_page: *const u8,
     head_blk: u32,
@@ -497,84 +484,81 @@ pub unsafe extern "C" fn sift_rs_fsm_eval_struct_head_drain(
     meta_format_minor: u16,
     meta_compat_flags: u64,
     out: *mut CRsStructDrainEval,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes readable `BLCKSZ` pages and writable `out`.
-        let root_buf = unsafe { page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain") }?;
-        // SAFETY: caller passes readable `BLCKSZ` head page.
-        let head_buf = unsafe { page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain") }?;
-        // SAFETY: caller passes writable `out`.
-        let Some(dst) = (unsafe { out.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_eval_struct_head_drain: out must not be null".to_owned(),
-            });
-        };
-        let root = FsmRootPage::decode(root_buf)?;
-        let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;
-        head.page_lsn = page_lsn;
-        let dec = evaluate_struct_head_drain(
-            &root,
-            &head,
-            BlockNo::new(head_blk),
-            limit as usize,
-            oldest_reader_epoch,
-            replayed_lsn,
-            root_lsn,
-            drain_tail,
-            f24_ext_write_allowed,
-            format_version,
-            meta_format_minor,
-            meta_compat_flags,
-        );
-        let fill_fence = |dst: &mut CRsStructDrainEval, f: Option<SiftFsmStructFence>| {
-            if let Some(fence) = f {
-                dst.has_fence = true;
-                dst.fence_epoch = fence.epoch;
-                dst.fence_lsn = fence.lsn;
-            }
-        };
-        *dst = CRsStructDrainEval::default();
-        match dec {
-            StructQueueDrainDecision::Empty => dst.kind = 0,
-            StructQueueDrainDecision::BlockedByReader { through, .. } => {
-                dst.kind = 1;
-                dst.through = through;
-            }
-            StructQueueDrainDecision::BlockedByReplay {
-                fence,
-                freshly_fenced,
-                ..
-            } => {
-                dst.kind = 2;
-                dst.freshly_fenced = freshly_fenced;
-                fill_fence(dst, Some(fence));
-            }
-            StructQueueDrainDecision::NeedHeadCapBit51 {
-                through,
-                freshly_fenced,
-            } => {
-                dst.kind = 3;
-                dst.through = through;
-                dst.freshly_fenced = freshly_fenced;
-                if freshly_fenced {
-                    let mut sim = root;
-                    let _ = record_replay_fence(&mut sim, &head, root_lsn, page_lsn, replayed_lsn);
-                    fill_fence(dst, Some(sim.fence));
-                }
-            }
-            StructQueueDrainDecision::Drain {
-                through,
-                freshly_fenced,
-                fence,
-                ..
-            } => {
-                dst.kind = 4;
-                dst.through = through;
-                dst.freshly_fenced = freshly_fenced;
-                fill_fence(dst, fence);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes readable `BLCKSZ` pages and writable `out`.
+    let root_buf = unsafe { page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain") }?;
+    // SAFETY: caller passes readable `BLCKSZ` head page.
+    let head_buf = unsafe { page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain") }?;
+    // SAFETY: caller passes writable `out`.
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_eval_struct_head_drain: out must not be null".to_owned(),
+        });
+    };
+    let root = FsmRootPage::decode(root_buf)?;
+    let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;
+    head.page_lsn = page_lsn;
+    let dec = evaluate_struct_head_drain(
+        &root,
+        &head,
+        BlockNo::new(head_blk),
+        limit as usize,
+        oldest_reader_epoch,
+        replayed_lsn,
+        root_lsn,
+        drain_tail,
+        f24_ext_write_allowed,
+        format_version,
+        meta_format_minor,
+        meta_compat_flags,
+    );
+    let fill_fence = |dst: &mut CRsStructDrainEval, f: Option<SiftFsmStructFence>| {
+        if let Some(fence) = f {
+            dst.has_fence = true;
+            dst.fence_epoch = fence.epoch;
+            dst.fence_lsn = fence.lsn;
+        }
+    };
+    *dst = CRsStructDrainEval::default();
+    match dec {
+        StructQueueDrainDecision::Empty => dst.kind = 0,
+        StructQueueDrainDecision::BlockedByReader { through, .. } => {
+            dst.kind = 1;
+            dst.through = through;
+        }
+        StructQueueDrainDecision::BlockedByReplay {
+            fence,
+            freshly_fenced,
+            ..
+        } => {
+            dst.kind = 2;
+            dst.freshly_fenced = freshly_fenced;
+            fill_fence(dst, Some(fence));
+        }
+        StructQueueDrainDecision::NeedHeadCapBit51 {
+            through,
+            freshly_fenced,
+        } => {
+            dst.kind = 3;
+            dst.through = through;
+            dst.freshly_fenced = freshly_fenced;
+            if freshly_fenced {
+                let mut sim = root;
+                let _ = record_replay_fence(&mut sim, &head, root_lsn, page_lsn, replayed_lsn);
+                fill_fence(dst, Some(sim.fence));
             }
         }
-        Ok(())
-    })
+        StructQueueDrainDecision::Drain {
+            through,
+            freshly_fenced,
+            fence,
+            ..
+        } => {
+            dst.kind = 4;
+            dst.through = through;
+            dst.freshly_fenced = freshly_fenced;
+            fill_fence(dst, fence);
+        }
+    }
+    Ok(())
 }

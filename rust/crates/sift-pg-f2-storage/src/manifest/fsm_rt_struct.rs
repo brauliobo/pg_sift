@@ -157,14 +157,9 @@ pub(crate) unsafe fn walk_struct_queue_inner(
             detail: String::new(),
         });
     }
-    host_try(|eb| unsafe {
-        sift_rs_fsm_validate_struct_entries(
-            (*out).v.add(first),
-            (*out).n - first,
-            q.struct_epoch,
-            eb,
-        )
-    })
+    unsafe {
+        sift_rs_fsm_validate_struct_entries((*out).v.add(first), (*out).n - first, q.struct_epoch)
+    }
 }
 
 pub(crate) fn struct_release_room_inner(
@@ -173,9 +168,9 @@ pub(crate) fn struct_release_room_inner(
     check_pressure: bool,
 ) -> Result<bool, SiftError> {
     let mut room = false;
-    host_try(|eb| unsafe {
-        sift_rs_fsm_struct_release_room(rel.cast::<HostRel>(), n, check_pressure, &mut room, eb)
-    })?;
+    unsafe {
+        sift_rs_fsm_struct_release_room(rel.cast::<HostRel>(), n, check_pressure, &mut room)
+    }?;
     Ok(room)
 }
 
@@ -235,7 +230,7 @@ fn append_entries_inner(
     fence: u64,
 ) -> Result<(), SiftError> {
     let mut is_queue = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_append_queue_entries(
             page,
             ext,
@@ -244,9 +239,8 @@ fn append_entries_inner(
             sift_f2_pg_f24_write_allowed(),
             sift_f2_pg_format_version() as u16,
             &mut is_queue,
-            eb,
         )
-    })?;
+    }?;
     if is_queue {
         unsafe { sift_f2_pg_phase_visit(1) };
     }
@@ -266,9 +260,7 @@ pub(crate) fn stage_batch_inner(
     }
     {
         let root = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
-        host_try(|eb| unsafe {
-            sift_rs_fsm_release_guard(rel, root.page, batch.ext, batch.used, eb)
-        })?;
+        unsafe { sift_rs_fsm_release_guard(rel, root.page, batch.ext, batch.used) }?;
     }
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let nbuf = PgBuf::new_blk(rel, blk)?;
@@ -296,7 +288,7 @@ fn fence_batch_inner(
     let is_queue = b.cls == SIFT_FSM_CLASS_QUEUE;
     let mut forest = unsafe { core::mem::zeroed::<CFsmQueueForest>() };
     if is_queue {
-        host_try(|eb| unsafe { sift_rs_fsm_queue_load(rel, *head, &mut forest, eb) })?;
+        unsafe { sift_rs_fsm_queue_load(rel, *head, &mut forest) }?;
     }
     let mut left = b.count;
     while left > 0 {
@@ -305,7 +297,7 @@ fn fence_batch_inner(
         let page = x.register_owned(lbuf, 0)?;
         let mut n = 0u32;
         let mut old_next = INVALID_BLOCK_NUMBER;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_fsm_stamp_detached_page(
                 page,
                 blk,
@@ -317,14 +309,11 @@ fn fence_batch_inner(
                 *head,
                 &mut n,
                 &mut old_next,
-                eb,
             )
-        })?;
+        }?;
         left -= n as c_int;
         if is_queue {
-            host_try(|eb| unsafe {
-                sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET), eb)
-            })?;
+            unsafe { sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET)) }?;
             if *head == INVALID_BLOCK_NUMBER {
                 *tail = blk;
             }
@@ -391,10 +380,10 @@ pub(crate) fn attach_batches_inner(
     let s = &r.structural;
     let p = &r.payload;
     if s.used > 0 {
-        host_try(|eb| unsafe { sift_rs_fsm_release_guard(rel, root, s.ext, s.used, eb) })?;
+        unsafe { sift_rs_fsm_release_guard(rel, root, s.ext, s.used) }?;
     }
     if p.used > 0 {
-        host_try(|eb| unsafe { sift_rs_fsm_release_guard(rel, root, p.ext, p.used, eb) })?;
+        unsafe { sift_rs_fsm_release_guard(rel, root, p.ext, p.used) }?;
     }
     if s.count > 0 {
         let q = unsafe { fsm_struct_mut(root) };
@@ -507,7 +496,7 @@ fn reclaim_struct_head(
         && meta.common.format_minor >= SIFT_F2_FMT_2_4;
     let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
     let mut ev = CRsStructDrainEval::default();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_eval_struct_head_drain(
             root.cast_const(),
             page.cast_const(),
@@ -523,9 +512,8 @@ fn reclaim_struct_head(
             meta.common.format_minor,
             meta.common.compat_flags,
             &mut ev,
-            eb,
         )
-    })?;
+    }?;
     if ev.kind == 1 || ev.kind == 2 {
         unsafe { sift_f2_pg_struct_epoch_bump_stat(c_int::from(ev.kind)) };
     }
@@ -609,9 +597,9 @@ fn reclaim_struct_head(
         unsafe { slab_put_inner(rel, &mut x.raw, root, head)? };
     }
     if n > 0 {
-        host_try(|eb| unsafe { sift_f2_pg_struct_reuse_log_try(rel, live_ptr, n, eb) })?;
+        unsafe { sift_f2_pg_struct_reuse_log_try(rel, live_ptr, n) }?;
     }
-    host_try(|eb| unsafe { sift_rs_fsm_advance_struct_head(page, n, allow_head, eb) })?;
+    unsafe { sift_rs_fsm_advance_struct_head(page, n, allow_head) }?;
     q.blocks -= u64::from(n);
     q.extents -= n;
     unsafe { sift_fsm_root_seal(root) };
@@ -712,9 +700,9 @@ pub(crate) unsafe fn exec_empty_victim_rs(
     };
     let mut res = CRsEmptyDropOut::default();
     let hw = unsafe { sift_fsm_high_water(c) };
-    host_try(|eb| unsafe {
-        sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating, &mut res, eb)
-    })?;
+    unsafe {
+        sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating, &mut res)
+    }?;
     if !res.accepted {
         x.abort();
         return Ok(u32::MAX);
@@ -729,7 +717,7 @@ pub(crate) unsafe fn exec_empty_victim_rs(
         unsafe { set_high_water_inner(c, &mut x.raw, res.new_hw)? };
     }
     x.finish()?;
-    host_try(|eb| unsafe { sift_f2_pg_point_try(c"sift-fsm-recycle-after-unlink".as_ptr(), eb) })?;
+    unsafe { sift_f2_pg_point_try(c"sift-fsm-recycle-after-unlink".as_ptr()) }?;
     if !res.at_end {
         push_free_run_inner(c, v.start, v.nblocks)?;
     }
@@ -749,16 +737,15 @@ pub(crate) unsafe fn exec_host_move_rs(
     let mut valid = false;
     let mut target_idx = 0u32;
     let mut new_blk = INVALID_BLOCK_NUMBER;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_validate_host_move(
             extra_buf.page.cast_const(),
             p,
             &mut valid,
             &mut target_idx,
             &mut new_blk,
-            eb,
         )
-    })?;
+    }?;
     if !valid {
         x.abort();
         return Ok(false);
@@ -772,7 +759,7 @@ pub(crate) unsafe fn exec_host_move_rs(
     let nbuf = PgBuf::new_blk(c.rel, new_blk)?;
     let new_page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
     let mut ok = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_apply_host_move(
             root,
             extra_buf.page.cast_const(),
@@ -782,9 +769,8 @@ pub(crate) unsafe fn exec_host_move_rs(
             target_idx,
             new_blk,
             &mut ok,
-            eb,
         )
-    })?;
+    }?;
     if !ok {
         x.abort();
         return Ok(false);
@@ -811,9 +797,7 @@ pub(crate) unsafe fn exec_suffix_victim_rs(
     };
     let mut res = CRsSuffixTrimOut::default();
     let hw = unsafe { sift_fsm_high_water(c) };
-    host_try(|eb| unsafe {
-        sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw, &mut res, eb)
-    })?;
+    unsafe { sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw, &mut res) }?;
     if !res.accepted {
         x.abort();
         return Ok(0);

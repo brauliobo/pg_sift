@@ -355,14 +355,8 @@ unsafe fn restore_rows_impl(
             // SAFETY: `CStageBy` is POD.
             let mut by: CStageBy = unsafe { zeroed() };
             let mut popped = false;
-            let mut pop_eb = SiftErrBuf::zeroed();
             // SAFETY: pops next update from Rust stage.
-            let pst = unsafe {
-                sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped, &mut pop_eb)
-            };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &pop_eb));
-            }
+            unsafe { sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped) }?;
             if !popped {
                 break;
             }

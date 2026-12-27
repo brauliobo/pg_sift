@@ -4,7 +4,7 @@
 
 use core::slice;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::journal::{
     SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2,
     SiftKeyJrnlHeader, SiftKeyJrnlPageHdr,
@@ -15,7 +15,6 @@ use sift_f2_wire::tags::{SIFT_PACKED_MAX_SLOTS, SiftPackedPageData};
 use sift_host::{BlockNo, Host, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 
 use super::{page_mut, require_rel};
 
@@ -79,60 +78,55 @@ pub(crate) unsafe fn sift_rs_journal_read_header(
     rel: *mut HostRel,
     out_hdr: *mut SiftKeyJrnlHeader,
     out_present: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_hdr.is_null() || out_present.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_journal_read_header: output pointers must not be null".to_owned(),
-            });
-        }
-        let rel_h = require_rel(rel, "sift_rs_journal_read_header")?;
-        let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
-        let blk = BlockNo::new(meta.data.jrnl_blk);
-        if !blk.is_valid() {
-            // SAFETY: `out_present` checked non-null above.
-            unsafe { *out_present = false };
-            return Ok(());
-        }
-        let mut page = [0u8; sift_abi::SIFT_RS_BLCKSZ];
-        CAbiHost.read_page(rel_h, blk.as_u32(), &mut page)?;
-        let pr = PageReader::open(&page)?;
-        pr.expect(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
-        pr.verify_sum()?;
-        if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {}: invalid key journal slot length.", blk.as_u32()),
-                detail: String::new(),
-            });
-        }
-        let hdr = SiftKeyJrnlHeader::decode(pr.payload())?;
-        let ver = hdr.version & SIFT_KJ_VER_MASK;
-        if hdr.magic != SIFT_KJ_MAGIC
-            || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
-        {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {}: the key journal page is damaged.", blk.as_u32()),
-                detail: String::new(),
-            });
-        }
-        if usize::from(hdr.nslots) != SIFT_KJ_SLOTS || hdr.lineage == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the key journal header names {} record pages.",
-                    blk.as_u32(),
-                    hdr.nslots
-                ),
-                detail: String::new(),
-            });
-        }
-        // SAFETY: `out_hdr` and `out_present` checked non-null above.
-        unsafe {
-            *out_hdr = hdr;
-            *out_present = true;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if out_hdr.is_null() || out_present.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_journal_read_header: output pointers must not be null".to_owned(),
+        });
+    }
+    let rel_h = require_rel(rel, "sift_rs_journal_read_header")?;
+    let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
+    let blk = BlockNo::new(meta.data.jrnl_blk);
+    if !blk.is_valid() {
+        // SAFETY: `out_present` checked non-null above.
+        unsafe { *out_present = false };
+        return Ok(());
+    }
+    let mut page = [0u8; sift_abi::SIFT_RS_BLCKSZ];
+    CAbiHost.read_page(rel_h, blk.as_u32(), &mut page)?;
+    let pr = PageReader::open(&page)?;
+    pr.expect(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
+    pr.verify_sum()?;
+    if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
+        return Err(SiftError::CorruptIndex {
+            msg: format!("Block {}: invalid key journal slot length.", blk.as_u32()),
+            detail: String::new(),
+        });
+    }
+    let hdr = SiftKeyJrnlHeader::decode(pr.payload())?;
+    let ver = hdr.version & SIFT_KJ_VER_MASK;
+    if hdr.magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) {
+        return Err(SiftError::CorruptIndex {
+            msg: format!("Block {}: the key journal page is damaged.", blk.as_u32()),
+            detail: String::new(),
+        });
+    }
+    if usize::from(hdr.nslots) != SIFT_KJ_SLOTS || hdr.lineage == 0 {
+        return Err(SiftError::CorruptIndex {
+            msg: format!(
+                "Block {}: the key journal header names {} record pages.",
+                blk.as_u32(),
+                hdr.nslots
+            ),
+            detail: String::new(),
+        });
+    }
+    // SAFETY: `out_hdr` and `out_present` checked non-null above.
+    unsafe {
+        *out_hdr = hdr;
+        *out_present = true;
+    }
+    Ok(())
 }
 
 /// First-fit-decreasing (FFD) segment-tree bin packing for small parts

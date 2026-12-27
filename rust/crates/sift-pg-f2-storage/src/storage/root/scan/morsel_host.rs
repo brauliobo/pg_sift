@@ -16,7 +16,7 @@ use crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release;
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release;
 use crate::f2::storage::root::host::F2rCall;
 use crate::f2::storage::root::scan::par_host::CSiftParPartRef;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use crate::host::sift_par_cdview_attach;
 
 use crate::f2::consts::SIFT_PAR_PART_L0_SLAB;
@@ -44,10 +44,9 @@ impl MorselCxRs {
     unsafe fn release_pin(&mut self) {
         let pin = self.pin;
         if !pin.is_null() {
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
-            c.p[0] = pin.cast();
-            c.p[1] = self.pin_slot.as_mut_ptr().cast();
+            let mut c = F2rCall::new()
+                .with_i([4])
+                .with_ptrs([pin.cast(), self.pin_slot.as_mut_ptr().cast()]);
             unsafe { c.e_void(98) };
             unsafe { sift_f2_pin_release(pin.cast()) };
         }
@@ -107,7 +106,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             c.i[0] = i64::from(nleaves);
             c.p[4] = raw.cast();
             c.p[5] = morsel_drop_cb as *mut c_void;
-            if let Err(e) = host_try(|eb| c.e(96, eb)) {
+            if let Err(e) = c.e_res(96) {
                 drop(Box::from_raw(raw));
                 return Err(e);
             }
@@ -128,8 +127,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
 }
 
 unsafe fn get_morsel(scan: *mut c_void) -> *mut MorselCxRs {
-    let mut c = F2rCall::new();
-    c.p[0] = scan;
+    let mut c = F2rCall::new().with_ptrs([scan]);
     unsafe { c.e_void(97) };
     c.p[1].cast()
 }
@@ -188,20 +186,18 @@ pub(super) unsafe fn par_morsel_run_rs(
                 sift_pdel_idx_release(m.px.cast(), m.staged_px.cast());
                 m.px = ptr::null_mut();
             }
-            host_try(|eb| c.e(98, eb))?;
+            c.e_res(98)?;
             if c.b[0] {
                 m.px = c.p[2];
                 m.px_part_id = r.part_id;
                 m.have_px = true;
             }
             if (r.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
-                let mut sc = F2rCall::new();
-                sc.i[0] = 1;
-                sc.p[0] = scan;
-                sc.p[1] = (&raw const e).cast_mut().cast();
-                sc.p[2] = m.px;
-                sc.u[0] = u64::from(r.l0_head);
-                return host_try(|eb| sc.e(98, eb));
+                let mut sc = F2rCall::new()
+                    .with_i([1])
+                    .with_ptrs([scan, (&raw const e).cast_mut().cast(), m.px])
+                    .with_u([u64::from(r.l0_head)]);
+                return sc.e_res(98);
             }
             if m.pin.is_null() || m.part_gen != r.desc.part_gen || m.part_id != r.part_id {
                 let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
@@ -221,13 +217,11 @@ pub(super) unsafe fn par_morsel_run_rs(
                     let base = if !m.view.is_null() {
                         m.view
                     } else if !m.cdview_read.is_null() {
-                        let mut rc = F2rCall::new();
-                        rc.i[0] = 5;
-                        rc.p[0] = m.cdview_read.cast_mut();
-                        rc.p[1] = m.cdview_arg;
-                        rc.p[2] = m.part_cx;
-                        rc.u[0] = u64::from(r.cd_view_off);
-                        host_try(|eb| rc.e(98, eb))?;
+                        let mut rc = F2rCall::new()
+                            .with_i([5])
+                            .with_ptrs([m.cdview_read.cast_mut(), m.cdview_arg, m.part_cx])
+                            .with_u([u64::from(r.cd_view_off)]);
+                        rc.e_res(98)?;
                         rc.p[3]
                     } else {
                         ptr::null()
@@ -250,19 +244,15 @@ pub(super) unsafe fn par_morsel_run_rs(
                 oc.u[0] = r.part_id;
                 oc.u[1] = r.manifest_ver;
                 oc.p[7] = (&raw mut m.pin).cast();
-                host_try(|eb| oc.e(98, eb))?;
+                oc.e_res(98)?;
                 m.open = oc.b[0];
             }
-            let mut rc = F2rCall::new();
-            rc.i[0] = 3;
-            rc.p[0] = scan;
-            rc.p[1] = m.pin.cast();
-            rc.p[2] = m.cx_buf;
-            rc.p[3] = m.px;
-            rc.u[0] = u64::from(r.g_base + first);
-            rc.u[1] = u64::from(n);
-            rc.b[0] = m.open;
-            host_try(|eb| rc.e(98, eb))
+            let mut rc = F2rCall::new()
+                .with_i([3])
+                .with_ptrs([scan, m.pin.cast(), m.cx_buf, m.px])
+                .with_u([u64::from(r.g_base + first), u64::from(n)])
+                .with_b([m.open]);
+            rc.e_res(98)
         })
     }
 }

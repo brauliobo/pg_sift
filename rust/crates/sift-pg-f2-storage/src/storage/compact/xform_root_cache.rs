@@ -335,7 +335,7 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_fast(
 /// # Safety
 /// Output pointers must be valid or null where optional.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_ref(
+pub(crate) unsafe fn sift_rs_rcache_lookup_ref(
     locator: *const CRelFileLocator,
     header_blk: u32,
     meta_gen: u64,
@@ -348,41 +348,38 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_ref(
     next_out: *mut c_int,
     pin_id_out: *mut u64,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if locator.is_null() || hit_out.is_null() {
-            return Err(invalid_err("null lookup_ref arg"));
-        }
-        // SAFETY: `locator` is non-null.
-        let loc = to_locator(unsafe { &*locator });
-        let upd = if update_dir {
-            Some((scope_dir_gen, scope_dir_blk))
+) -> Result<(), sift_host::SiftError> {
+    if locator.is_null() || hit_out.is_null() {
+        return Err(invalid_err("null lookup_ref arg"));
+    }
+    // SAFETY: `locator` is non-null.
+    let loc = to_locator(unsafe { &*locator });
+    let upd = if update_dir {
+        Some((scope_dir_gen, scope_dir_blk))
+    } else {
+        None
+    };
+    ROOT_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if let Some(pinned) = cache.lookup_by_ref(loc, header_blk, meta_gen, upd, tick) {
+            // SAFETY: caller-provided output pointers.
+            unsafe {
+                write_pinned_outputs(
+                    &pinned,
+                    ptr::null_mut(),
+                    view_out,
+                    ext_out,
+                    next_out,
+                    pin_id_out,
+                )?
+            };
+            // SAFETY: `hit_out` is non-null.
+            unsafe { *hit_out = true };
         } else {
-            None
-        };
-        ROOT_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            if let Some(pinned) = cache.lookup_by_ref(loc, header_blk, meta_gen, upd, tick) {
-                // SAFETY: caller-provided output pointers.
-                unsafe {
-                    write_pinned_outputs(
-                        &pinned,
-                        ptr::null_mut(),
-                        view_out,
-                        ext_out,
-                        next_out,
-                        pin_id_out,
-                    )?
-                };
-                // SAFETY: `hit_out` is non-null.
-                unsafe { *hit_out = true };
-            } else {
-                // SAFETY: `hit_out` is non-null.
-                unsafe { *hit_out = false };
-            }
-            Ok(())
-        })
+            // SAFETY: `hit_out` is non-null.
+            unsafe { *hit_out = false };
+        }
+        Ok(())
     })
 }
 
@@ -390,21 +387,18 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_ref(
 ///
 /// # Safety
 /// `bytes_out` must be writable.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_est_bytes(
+pub(crate) unsafe fn sift_rs_rcache_est_bytes(
     raw_len: u64,
     nroot_ext: c_int,
     bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if bytes_out.is_null() {
-            return Err(invalid_err("null bytes_out"));
-        }
-        let est = RootCache::estimate_entry_bytes(raw_len as usize, nroot_ext.max(0) as usize);
-        // SAFETY: `bytes_out` is non-null.
-        unsafe { *bytes_out = est };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if bytes_out.is_null() {
+        return Err(invalid_err("null bytes_out"));
+    }
+    let est = RootCache::estimate_entry_bytes(raw_len as usize, nroot_ext.max(0) as usize);
+    // SAFETY: `bytes_out` is non-null.
+    unsafe { *bytes_out = est };
+    Ok(())
 }
 
 /// Validates and installs a `TransformRoot` byte slice into the per-backend `RootCache`.

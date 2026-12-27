@@ -82,52 +82,47 @@ pub unsafe fn sift_rs_fsm_release_guard(
     root: *const u8,
     ext: *const CSiftExtent,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_release_guard_check_batch(ext, n, eb) }
-        })?;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if unsafe { sift_r3_fsm_testing_assert_enabled() } && n > 0 {
-            let mut held = CFsmExtVec {
-                v: ptr::null_mut(),
-                n: 0,
-                max: 0,
-            };
-            if let Err(e) = unsafe { collect_held(rel, root, &mut held) } {
-                if !held.v.is_null() {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_pfree(held.v.cast()) };
-                }
-                return Err(e);
-            }
-            let slice = if held.n == 0 {
-                &[]
-            } else {
-                // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                unsafe { core::slice::from_raw_parts(held.v, held.n) }
-            };
-            // SAFETY: caller guarantees `ext` has `n` readable entries.
-            let ext_slice = unsafe { core::slice::from_raw_parts(ext, n as usize) };
-            let held_ranges: Vec<ExtentRange> = slice
-                .iter()
-                .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
-                .collect();
-            let check_ranges: Vec<ExtentRange> = ext_slice
-                .iter()
-                .filter_map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks).ok())
-                .collect();
-            let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_rs_fsm_release_guard_check_batch(ext, n) }?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if unsafe { sift_r3_fsm_testing_assert_enabled() } && n > 0 {
+        let mut held = CFsmExtVec {
+            v: ptr::null_mut(),
+            n: 0,
+            max: 0,
+        };
+        if let Err(e) = unsafe { collect_held(rel, root, &mut held) } {
             if !held.v.is_null() {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_r3_pfree(held.v.cast()) };
             }
-            check_res?;
+            return Err(e);
         }
-        Ok(())
-    })
+        let slice = if held.n == 0 {
+            &[]
+        } else {
+            // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
+            unsafe { core::slice::from_raw_parts(held.v, held.n) }
+        };
+        // SAFETY: caller guarantees `ext` has `n` readable entries.
+        let ext_slice = unsafe { core::slice::from_raw_parts(ext, n as usize) };
+        let held_ranges: Vec<ExtentRange> = slice
+            .iter()
+            .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
+            .collect();
+        let check_ranges: Vec<ExtentRange> = ext_slice
+            .iter()
+            .filter_map(|e| ExtentRange::new(BlockNo::new(e.start), e.nblocks).ok())
+            .collect();
+        let check_res = release_guard_check_unheld(&check_ranges, &held_ranges);
+        if !held.v.is_null() {
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_r3_pfree(held.v.cast()) };
+        }
+        check_res?;
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_fsm_release_quiet`.

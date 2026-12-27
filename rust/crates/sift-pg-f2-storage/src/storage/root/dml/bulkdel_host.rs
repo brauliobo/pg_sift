@@ -32,22 +32,15 @@ impl Drop for BulkDelGuard {
     fn drop(&mut self) {
         if self.horizon_active {
             self.horizon_active = false;
-            let mut c = F2rCall::new();
-            c.i[0] = 3;
-            c.p[0] = self.irel;
+            let mut c = F2rCall::new().with_i([3]).with_ptrs([self.irel]);
             unsafe { c.e_void(26) };
         }
         if self.active {
             self.active = false;
-            let mut c = F2rCall::new();
-            c.i[0] = 4;
-            c.p[0] = self.irel;
-            c.p[1] = self.heaprel;
-            c.p[2] = self.ctx_buf;
-            c.p[3] = self.tr_buf;
-            c.b[0] = self.scope_replaced;
-            c.b[1] = self.custom;
-            c.b[2] = self.report_progress;
+            let mut c = F2rCall::new()
+                .with_i([4])
+                .with_ptrs([self.irel, self.heaprel, self.ctx_buf, self.tr_buf])
+                .with_b([self.scope_replaced, self.custom, self.report_progress]);
             unsafe { c.e_void(26) };
         }
     }
@@ -63,11 +56,8 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let mut bc = F2rCall::new();
-            bc.i[0] = 0;
-            bc.p[0] = info;
-            bc.p[1] = stats_in;
-            host_try(|eb| bc.e(26, eb))?;
+            let mut bc = F2rCall::new().with_i([0]).with_ptrs([info, stats_in]);
+            bc.e_res(26)?;
             let irel = bc.p[2];
             let heaprel = bc.p[3];
             let stats = if !stats_in.is_null() {
@@ -101,12 +91,11 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let mut own_trig = 0u32;
             let mut seal = false;
             if report_progress && track_on {
-                let mut wc = F2rCall::new();
-                wc.i[0] = 1;
-                wc.p[0] = irel;
-                wc.p[1] = heaprel;
-                wc.u[0] = u64::from(origin);
-                host_try(|eb| wc.e(26, eb))?;
+                let mut wc = F2rCall::new()
+                    .with_i([1])
+                    .with_ptrs([irel, heaprel])
+                    .with_u([u64::from(origin)]);
+                wc.e_res(26)?;
                 let cs = wc.b[0];
                 let mut sw_ok = false;
                 let (mut w0, mut w1) = (0u32, 0u32);
@@ -141,18 +130,14 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             })?;
 
             if report_progress {
-                let mut vc = F2rCall::new();
-                vc.i[0] = 2;
-                vc.p[0] = irel;
-                vc.p[1] = heaprel;
-                vc.u[0] = u64::from(origin);
-                vc.u[1] = u64::from(own_trig);
-                vc.u[2] = u64::from(witness);
-                vc.b[0] = track_on;
-                vc.b[1] = seal;
+                let mut vc = F2rCall::new()
+                    .with_i([2])
+                    .with_ptrs([irel, heaprel])
+                    .with_u([u64::from(origin), u64::from(own_trig), u64::from(witness)])
+                    .with_b([track_on, seal]);
                 let mut def = false;
                 sift_f2s3_write_set_cic_scope_rs(true, ptr::null_mut());
-                let vr = host_try(|eb| vc.e(26, eb));
+                let vr = vc.e_res(26);
                 sift_f2s3_write_set_cic_scope_rs(false, &mut def);
                 vr?;
                 guard.scope_replaced = vc.b[2];
@@ -190,34 +175,26 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     if seal && origin != 0 {
                         let mut xc = F2rCall::new();
                         xc.b[1] = true;
-                        host_try(|eb| xc.jt(51, eb))?;
+                        xc.jt_res(51)?;
                         set_probed_inner(irel, witness, xc.u[2] as u32)?;
                     }
                     if jrnl_on {
                         let mut xc = F2rCall::new();
-                        host_try(|eb| xc.jt(51, eb))?;
+                        xc.jt_res(51)?;
                         host_try(|eb| sift_f2s3_jrnl_raise_trim_try(irel, xc.u[3] as u32, eb))?;
                     }
                 }
             }
 
             guard.horizon_active = false;
-            let mut hc = F2rCall::new();
-            hc.i[0] = 3;
-            hc.p[0] = irel;
-            host_try(|eb| hc.e(26, eb))?;
+            let mut hc = F2rCall::new().with_i([3]).with_ptrs([irel]);
+            hc.e_res(26)?;
             guard.active = false;
-            let mut fc = F2rCall::new();
-            fc.i[0] = 4;
-            fc.p[0] = irel;
-            fc.p[1] = heaprel;
-            fc.p[2] = ctx_buf;
-            fc.p[3] = tr_buf;
-            fc.b[0] = guard.scope_replaced;
-            fc.b[1] = custom;
-            fc.b[2] = report_progress;
-            fc.b[3] = true;
-            host_try(|eb| fc.e(26, eb))?;
+            let mut fc = F2rCall::new()
+                .with_i([4])
+                .with_ptrs([irel, heaprel, ctx_buf, tr_buf])
+                .with_b([guard.scope_replaced, custom, report_progress, true]);
+            fc.e_res(26)?;
             *res_out = stats;
             Ok(())
         })

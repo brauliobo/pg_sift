@@ -60,18 +60,10 @@ pub unsafe fn sift_rs_skip_query(
                 && (qr.ent[SkipKind::IntBitset64 as usize] >= 0
                     || qr.ent[SkipKind::ExactSet as usize] >= 0)
             {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe {
-                        sift_f2d_pred_i64_set_try(
-                            ps,
-                            p.cast::<c_void>(),
-                            &mut qr.ivals,
-                            &mut qr.nivals,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe {
+                    sift_f2d_pred_i64_set_try(ps, p.cast::<c_void>(), &mut qr.ivals, &mut qr.nivals)
+                }?;
                 if qr.ivals.is_null() {
                     return Ok(());
                 }

@@ -5,12 +5,11 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{run_pg, run_pg_out};
-use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
+use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::cache_api::{sift_tier_cache_forget, sift_tier_cache_stats};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_OK, SiftTierErrC, SiftTierPlanRangeC, SiftTierRawRangeC, sift_tier_plan_ranges,
@@ -256,11 +255,7 @@ fn check_location(uri: *const c_char, endpoint: *const c_char) -> Result<(), Sif
         getenv_fn: None,
     };
     let mut be = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_rs_tier_open(&open, &mut err, &mut be, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_rs_tier_open(&open, &mut err, &mut be) }?;
     if be.is_null() {
         tier_raise_err(
             err.code,

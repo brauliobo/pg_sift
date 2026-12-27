@@ -30,7 +30,6 @@ use crate::f2::storage::meta::plan::{
 };
 use crate::f2::storage::root::host::F2rCall;
 use crate::f2::storage::root::rel::meta_api::copy_inline_inner;
-use crate::guard::host_try;
 
 use crate::f2::storage::abi::consts::SIFT_MAGIC;
 const SIFT_META_OK_BURST_US: i64 = 5_000_000;
@@ -76,10 +75,8 @@ pub(crate) fn read_meta_now_inner(
     if unsafe { sift_col_meta_plan_get_meta(loc.cast(), out.cast()) } {
         return Ok(true);
     }
-    let mut c = F2rCall::new();
-    c.i[0] = 9;
-    c.p[0] = rel;
-    host_try(|eb| unsafe { c.r(27, eb) })?;
+    let mut c = F2rCall::new().with_i([9]).with_ptrs([rel]);
+    unsafe { c.r_res(27) }?;
     if !c.b[0] {
         return Ok(false);
     }
@@ -157,10 +154,8 @@ pub unsafe extern "C" fn sift_col_meta_note_ok(
     burst: bool,
 ) {
     pg_call_res(rel, || {
-        let mut c = F2rCall::new();
-        c.i[0] = 10;
-        c.p[0] = rel;
-        host_try(|eb| unsafe { c.r(27, eb) })?;
+        let mut c = F2rCall::new().with_i([10]).with_ptrs([rel]);
+        unsafe { c.r_res(27) }?;
         if c.b[0] {
             return Ok(());
         }
@@ -189,10 +184,8 @@ pub unsafe extern "C" fn sift_col_meta_note_ok(
         }
         x.finish()?;
         if job == SIFT_JOB_ROLLUP && is_derived {
-            let mut cc = F2rCall::new();
-            cc.i[0] = 11;
-            cc.p[0] = rel;
-            host_try(|eb| unsafe { cc.r(27, eb) })?;
+            let mut cc = F2rCall::new().with_i([11]).with_ptrs([rel]);
+            unsafe { cc.r_res(27) }?;
         }
         Ok(())
     });
@@ -263,19 +256,15 @@ pub(crate) fn meta_edit_inner(
     try_lock: bool,
 ) -> Result<bool, SiftError> {
     if skip_rec {
-        let mut rc = F2rCall::new();
-        rc.i[0] = 10;
-        rc.p[0] = rel;
-        host_try(|eb| unsafe { rc.r(27, eb) })?;
+        let mut rc = F2rCall::new().with_i([10]).with_ptrs([rel]);
+        unsafe { rc.r_res(27) }?;
         if rc.b[0] {
             return Ok(false);
         }
     }
     let buf = if try_lock {
-        let mut tc = F2rCall::new();
-        tc.i[0] = 1;
-        tc.p[0] = rel;
-        host_try(|eb| unsafe { tc.r(27, eb) })?;
+        let mut tc = F2rCall::new().with_i([1]).with_ptrs([rel]);
+        unsafe { tc.r_res(27) }?;
         if !tc.b[0] {
             return Ok(false);
         }
@@ -311,11 +300,11 @@ pub(crate) fn meta_set_schema_hash_inner(rel: *mut c_void, hash: u32) -> Result<
         sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
     }
     x.finish()?;
-    let mut uc = F2rCall::new();
-    uc.i[0] = 3;
-    uc.p[0] = rel;
-    uc.u[0] = u64::from(hash);
-    host_try(|eb| unsafe { uc.r(27, eb) })?;
+    let mut uc = F2rCall::new()
+        .with_i([3])
+        .with_ptrs([rel])
+        .with_u([u64::from(hash)]);
+    unsafe { uc.r_res(27) }?;
     Ok(())
 }
 
@@ -324,11 +313,11 @@ pub(crate) fn meta_init_inner(
     cb: unsafe extern "C" fn(*mut u8, *mut u8, *mut u8, *const c_void),
     arg: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut ec = F2rCall::new();
-    ec.i[0] = 4;
-    ec.p[0] = rel;
-    ec.u[0] = u64::from(SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS);
-    host_try(|eb| unsafe { ec.r(27, eb) })?;
+    let mut ec = F2rCall::new()
+        .with_i([4])
+        .with_ptrs([rel])
+        .with_u([u64::from(SIFT_FIRST_SLAB_BLKNO + SIFT_FIRST_SLAB_BLOCKS)]);
+    unsafe { ec.r_res(27) }?;
     let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
     let b0 = PgBuf::new_blk(rel, 0)?;
     let b1 = PgBuf::new_blk(rel, SIFT_FIRST_SLAB_BLKNO)?;

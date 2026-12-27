@@ -36,25 +36,15 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
             let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
             let mut refs = core::ptr::null_mut();
             let mut nt: c_int = 0;
-            crate::guard::host_try(|eb| {
-                crate::f2::manifest::aux::sift_rs_tierdir_read(
-                    rel.cast(),
-                    &m,
-                    &mut refs,
-                    &mut nt,
-                    eb,
-                )
-            })?;
+            crate::f2::manifest::aux::sift_rs_tierdir_read(rel.cast(), &m, &mut refs, &mut nt)?;
             let mut only: c_int = 0;
             for i in 0..(nt.max(0) as usize) {
                 if ((*refs.add(i)).flags & 1) != 0 {
                     only += 1;
                 }
             }
-            let mut c = F2rCall::new();
-            c.p[0] = rel;
-            c.b[0] = is_index;
-            crate::guard::host_try(|eb| c.r(60, eb))?;
+            let mut c = F2rCall::new().with_ptrs([rel]).with_b([is_index]);
+            c.r_res(60)?;
             *ncols_out = c.i[0] as c_int;
             *nblocks_out = c.u[0] as u32;
             *state_flags_out = m.state_flags;
@@ -129,14 +119,15 @@ pub(super) unsafe fn sift_f2s3_choices_put_row_try(
     off: *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = rsi;
-    c.p[1] = qname.cast_mut().cast();
-    c.p[2] = choice.cast_mut().cast();
-    c.p[3] = value.cast_mut().cast();
-    c.p[4] = cost.cast_mut().cast();
-    c.p[5] = why.cast_mut().cast();
-    c.p[6] = off.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([
+        rsi,
+        qname.cast_mut().cast(),
+        choice.cast_mut().cast(),
+        value.cast_mut().cast(),
+        cost.cast_mut().cast(),
+        why.cast_mut().cast(),
+        off.cast_mut().cast(),
+    ]);
     unsafe { c.r(64, err) }
 }
 
@@ -151,10 +142,8 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.p[0] = index;
-            c.b[0] = true;
-            crate::guard::host_try(|eb| c.r(60, eb))?;
+            let mut c = F2rCall::new().with_ptrs([index]).with_b([true]);
+            c.r_res(60)?;
             *ncols_out = c.i[0] as c_int;
             let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
                 index,
@@ -175,9 +164,7 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_col_scored(index: *mut c_void, col: c_int) -> bool {
-    let mut c = F2rCall::new();
-    c.p[0] = index;
-    c.i[0] = i64::from(col);
+    let mut c = F2rCall::new().with_ptrs([index]).with_i([i64::from(col)]);
     unsafe { c.r_void(66) };
     c.b[0]
 }
@@ -196,11 +183,10 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.p[0] = index;
-            c.p[1] = desc.cast_mut().cast();
-            c.u[0] = u64::from(part_id);
-            crate::guard::host_try(|eb| c.r(67, eb))?;
+            let mut c = F2rCall::new()
+                .with_ptrs([index, desc.cast_mut().cast()])
+                .with_u([u64::from(part_id)]);
+            c.r_res(67)?;
             let pin: *mut CSiftF2PartPin = c.p[2].cast();
             *pin_out = pin;
             let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
@@ -225,8 +211,7 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cluster_pin_unhold(pin: *mut CSiftF2PartPin) {
-    let mut c = F2rCall::new();
-    c.p[0] = pin.cast();
+    let mut c = F2rCall::new().with_ptrs([pin.cast()]);
     unsafe { c.r_void(68) };
 }
 
@@ -268,22 +253,20 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
             let mut tbls = [0u32; 32];
             let mut idxs = [0u32; 32];
             let mut atts = [0i16; 32];
-            let mut lc = F2rCall::new();
-            lc.i[0] = 0;
+            let mut lc = F2rCall::new().with_i([0]);
             let out = [
                 tbls.as_mut_ptr().cast(),
                 idxs.as_mut_ptr().cast(),
                 atts.as_mut_ptr().cast(),
             ];
             lc.p[..5].copy_from_slice(&[heap, index, out[0], out[1], out[2]]);
-            crate::guard::host_try(|eb| lc.r(70, eb))?;
+            lc.r_res(70)?;
             let n = lc.i[1].max(0) as usize;
             for i in 0..n {
-                let mut oc = F2rCall::new();
-                oc.i[0] = 1;
-                oc.u[0] = u64::from(tbls[i]);
-                oc.u[1] = u64::from(idxs[i]);
-                crate::guard::host_try(|eb| oc.r(70, eb))?;
+                let mut oc = F2rCall::new()
+                    .with_i([1])
+                    .with_u([u64::from(tbls[i]), u64::from(idxs[i])]);
+                oc.r_res(70)?;
                 let parent = oc.p[0];
                 let pindex = oc.p[1];
                 let track_on = oc.b[0];
@@ -296,11 +279,10 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 let wanted = match wanted_res {
                     Ok(w) => w,
                     Err(e) => {
-                        let mut cc = F2rCall::new();
-                        cc.i[0] = 3;
-                        cc.p[0] = parent;
-                        cc.p[1] = pindex;
-                        cc.b[0] = true;
+                        let mut cc = F2rCall::new()
+                            .with_i([3])
+                            .with_ptrs([parent, pindex])
+                            .with_b([true]);
                         cc.r_void(70);
                         return Err(e);
                     }
@@ -308,11 +290,10 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                 if pass_kind == 1 && wanted {
                     let pname =
                         crate::f2::storage::root::journal::prims::rel_or_att_name(pindex, 0)?;
-                    let mut cc = F2rCall::new();
-                    cc.i[0] = 3;
-                    cc.p[0] = parent;
-                    cc.p[1] = pindex;
-                    cc.b[0] = true;
+                    let mut cc = F2rCall::new()
+                        .with_i([3])
+                        .with_ptrs([parent, pindex])
+                        .with_b([true]);
                     cc.r_void(70);
                     return Err(crate::f2::storage::root::host::pg_sqlstate_err(
                         *b"55000",
@@ -320,18 +301,17 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                         "Repair the parent journal before reindexing the connected index concurrently.",
                     ));
                 }
-                let mut cl = F2rCall::new();
-                cl.i[0] = 3;
+                let mut cl = F2rCall::new().with_i([3]);
                 cl.p[1] = pindex;
                 cl.b[0] = true;
                 cl.r_void(70);
                 let step_res: Result<(), sift_host::SiftError> = (|| {
                     if wanted && (pass_kind == 0 || pass_kind == 3) {
-                        let mut lk = F2rCall::new();
-                        lk.i[0] = 2;
-                        lk.p[0] = parent;
-                        lk.b[0] = pass_kind == 3;
-                        crate::guard::host_try(|eb| lk.r(70, eb))?;
+                        let mut lk = F2rCall::new()
+                            .with_i([2])
+                            .with_ptrs([parent])
+                            .with_b([pass_kind == 3]);
+                        lk.r_res(70)?;
                         if !lk.b[1] {
                             let tname = crate::f2::storage::root::journal::prims::rel_or_att_name(
                                 parent, 0,
@@ -352,7 +332,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                         ac.u[0] = u64::from(idxs[i]);
                         ac.i[1] = i64::from(atts[i]);
                         ac.b[0] = pass_kind == 2;
-                        crate::guard::host_try(|eb| ac.r(70, eb))?;
+                        ac.r_res(70)?;
                         if pass_kind == 3 {
                             let pi = ac.p[1];
                             let r = (|| {
@@ -365,8 +345,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                                     parent, pi, atts[i],
                                 )
                             })();
-                            let mut cp = F2rCall::new();
-                            cp.i[0] = 3;
+                            let mut cp = F2rCall::new().with_i([3]);
                             cp.p[1] = pi;
                             cp.b[0] = false;
                             cp.r_void(70);
@@ -375,9 +354,7 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
                     }
                     Ok(())
                 })();
-                let mut cp = F2rCall::new();
-                cp.i[0] = 3;
-                cp.p[0] = parent;
+                let mut cp = F2rCall::new().with_i([3]).with_ptrs([parent]);
                 cp.r_void(70);
                 step_res?;
             }
@@ -392,9 +369,7 @@ pub(super) unsafe fn sift_f2s3_connect_resolve_prelude_try(
     is_ric_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
+    let mut c = F2rCall::new().with_ptrs([heap, index]);
     let st = unsafe { c.r(71, err) };
     unsafe { *is_ric_out = c.b[0] };
     st
@@ -405,9 +380,7 @@ pub(super) unsafe fn sift_f2s3_connect_resolve_finish_try(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
+    let mut c = F2rCall::new().with_ptrs([heap, index]);
     unsafe { c.r(72, err) }
 }
 
@@ -419,11 +392,8 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = F2rCall::new();
-            c.i[0] = 0;
-            c.p[0] = heap;
-            c.p[1] = index;
-            crate::guard::host_try(|eb| c.r(73, eb))?;
+            let mut c = F2rCall::new().with_i([0]).with_ptrs([heap, index]);
+            c.r_res(73)?;
             let idx_oid = c.u[0] as u32;
             let hoid = c.u[1] as u32;
             let track_on = c.b[0];
@@ -432,27 +402,22 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
             let mut wanted = false;
             for pass in 0..2 {
                 if pass == 1 {
-                    let mut sc = F2rCall::new();
-                    sc.i[0] = 1;
-                    sc.p[0] = heap;
-                    sc.p[1] = index;
-                    crate::guard::host_try(|eb| sc.r(73, eb))?;
+                    let mut sc = F2rCall::new().with_i([1]).with_ptrs([heap, index]);
+                    sc.r_res(73)?;
                     origin = sc.u[0] as u32;
                     if origin == 0 {
                         break;
                     }
                 }
-                let mut dc = F2rCall::new();
-                dc.u[0] = u64::from(origin);
-                dc.b[0] = true;
-                crate::guard::host_try(|eb| dc.jt(63, eb))?;
+                let mut dc = F2rCall::new().with_u([u64::from(origin)]).with_b([true]);
+                dc.jt_res(63)?;
                 let edges = dc.p[0];
                 let nedges = dc.i[0].max(0) as usize;
                 for ei in 0..nedges {
-                    let mut ec = F2rCall::new();
-                    ec.i[0] = 7;
-                    ec.p[0] = edges.cast::<u8>().add(ei * 16).cast();
-                    ec.u[0] = u64::from(hoid);
+                    let mut ec = F2rCall::new()
+                        .with_i([7])
+                        .with_ptrs([edges.cast::<u8>().add(ei * 16).cast()])
+                        .with_u([u64::from(hoid)]);
                     let st = ec.jt(65, err);
                     if st != SiftStatus::Ok {
                         if !edges.is_null() {
@@ -475,16 +440,12 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
             if wanted && track_on {
                 let mut bound: i16 = 0;
                 if origin != idx_oid {
-                    let mut oc = F2rCall::new();
-                    oc.i[0] = 2;
-                    oc.u[0] = u64::from(origin);
-                    crate::guard::host_try(|eb| oc.r(19, eb))?;
+                    let mut oc = F2rCall::new().with_i([2]).with_u([u64::from(origin)]);
+                    oc.r_res(19)?;
                     if !oc.p[0].is_null() {
                         let r =
                             crate::f2::storage::root::journal::identity::peek_bound_att(oc.p[0]);
-                        let mut cc = F2rCall::new();
-                        cc.i[0] = 3;
-                        cc.p[0] = oc.p[0];
+                        let mut cc = F2rCall::new().with_i([3]).with_ptrs([oc.p[0]]);
                         cc.r_void(19);
                         bound = r?;
                     }
@@ -521,9 +482,7 @@ pub(super) unsafe fn sift_f2s3_cost_gather_try(
 pub(super) unsafe fn sift_f2s3_cost_finish_close(rel: *mut c_void) {
     crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
     if !rel.is_null() {
-        let mut c = F2rCall::new();
-        c.i[0] = 1;
-        c.p[0] = rel;
+        let mut c = F2rCall::new().with_i([1]).with_ptrs([rel]);
         unsafe { c.r_void(19) };
     }
 }
@@ -591,11 +550,9 @@ pub(super) unsafe fn sift_f2s3_cost_pages_fetched(
     pages_total: f64,
     index_pages: f64,
 ) -> f64 {
-    let mut c = F2rCall::new();
-    c.p[0] = root;
-    c.p[1] = path;
-    c.u[0] = pages_total.to_bits();
-    c.u[1] = index_pages.to_bits();
+    let mut c = F2rCall::new()
+        .with_ptrs([root, path])
+        .with_u([pages_total.to_bits(), index_pages.to_bits()]);
     unsafe { c.r_void(78) };
     f64::from_bits(c.u[2])
 }
@@ -612,9 +569,7 @@ pub(super) unsafe fn sift_f2s3_cost_native_order_cols_try(
     eligible_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = index;
-    c.p[1] = cols_out.cast();
+    let mut c = F2rCall::new().with_ptrs([index, cols_out.cast()]);
     let st = unsafe { c.r(80, err) };
     unsafe {
         *n_out = c.i[0] as c_int;
@@ -631,8 +586,7 @@ pub(super) unsafe fn sift_f2s3_cost_def_fields(
     kind: *mut u8,
     flags: *mut u16,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = d.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([d.cast_mut()]);
     unsafe {
         c.r_void(81);
         *col_type = c.u[0] as u8;
@@ -652,11 +606,8 @@ pub(super) unsafe fn sift_f2s3_order_visit_stored_try(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = sample.cast_mut().cast();
-    c.p[2] = visit as *mut c_void;
-    c.p[3] = arg;
+    let mut c =
+        F2rCall::new().with_ptrs([heap, sample.cast_mut().cast(), visit as *mut c_void, arg]);
     unsafe { c.r(82, err) }
 }
 
@@ -715,10 +666,9 @@ pub(super) unsafe fn sift_f2s3_order_collect_try(
     budget: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = sample.cast();
-    c.u[0] = budget as u64;
+    let mut c = F2rCall::new()
+        .with_ptrs([heap, sample.cast()])
+        .with_u([budget as u64]);
     unsafe { c.r(85, err) }
 }
 
@@ -730,10 +680,7 @@ pub(super) unsafe fn sift_f2s3_order_auto_prelude_try(
     paths_pending_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.p[2] = sample.cast_mut().cast();
+    let mut c = F2rCall::new().with_ptrs([heap, index, sample.cast_mut().cast()]);
     let st = unsafe { c.r(86, err) };
     unsafe {
         *need_sample_out = c.b[0];
@@ -750,11 +697,9 @@ pub(super) unsafe fn sift_f2s3_order_cands_try(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.p[2] = out.cast();
-    c.i[0] = i64::from(max_out);
+    let mut c = F2rCall::new()
+        .with_ptrs([heap, index, out.cast()])
+        .with_i([i64::from(max_out)]);
     let st = unsafe { c.r(87, err) };
     unsafe { *n_out = c.i[1] as c_int };
     st
@@ -788,10 +733,8 @@ pub(super) unsafe fn sift_f2s3_order_set_picked_try(
     time_hatt: i16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = F2rCall::new();
-    c.p[0] = heap;
-    c.p[1] = index;
-    c.i[0] = i64::from(entity_hatt);
-    c.i[1] = i64::from(time_hatt);
+    let mut c = F2rCall::new()
+        .with_ptrs([heap, index])
+        .with_i([i64::from(entity_hatt), i64::from(time_hatt)]);
     unsafe { c.r(89, err) }
 }

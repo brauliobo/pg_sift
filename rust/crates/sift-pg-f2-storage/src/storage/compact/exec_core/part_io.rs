@@ -547,10 +547,8 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
                 return Ok(());
             }
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates to `sift_parts_joinable` under SIFT_HOST_TRY.
-            unsafe { sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out, eb) }
-        })?;
+        // SAFETY: delegates to `sift_parts_joinable` under SIFT_HOST_TRY.
+        unsafe { sift_f2d_parts_joinable_try(rel, src, n, freeze, ok_out) }?;
         let _ = (
             sift_host_check_interrupts,
             sift_f2_spec_key_sig,

@@ -162,35 +162,32 @@ pub unsafe extern "C" fn sift_fsm_tail_coarse_eligible(
 ///
 /// # Safety
 /// `ext` must point to `n` readable `CSiftExtent`s when `n > 0`; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_release_guard_check_batch(
+pub unsafe fn sift_rs_fsm_release_guard_check_batch(
     ext: *const CSiftExtent,
     n: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if n <= 0 {
-            return Ok(());
-        }
-        if ext.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null"
-                    .to_owned(),
+) -> Result<(), sift_host::SiftError> {
+    if n <= 0 {
+        return Ok(());
+    }
+    if ext.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null".to_owned(),
+        });
+    }
+    // SAFETY: caller guarantees `ext` has `n` readable entries.
+    let slice = unsafe { slice::from_raw_parts(ext, n as usize) };
+    let mut ranges = Vec::with_capacity(slice.len());
+    for e in slice {
+        if e.nblocks == 0 {
+            return Err(SiftError::CorruptIndex {
+                msg: format!(
+                    "A release of {} blocks at block {} is not a range of blocks that can be freed.",
+                    e.nblocks, e.start
+                ),
+                detail: String::new(),
             });
         }
-        // SAFETY: caller guarantees `ext` has `n` readable entries.
-        let slice = unsafe { slice::from_raw_parts(ext, n as usize) };
-        let mut ranges = Vec::with_capacity(slice.len());
-        for e in slice {
-            if e.nblocks == 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "A release of {} blocks at block {} is not a range of blocks that can be freed.",
-                        e.nblocks, e.start
-                    ),
-                    detail: String::new(),
-                });
-            }
-            let r = ExtentRange::new(BlockNo::new(e.start), e.nblocks).map_err(|_| {
+        let r = ExtentRange::new(BlockNo::new(e.start), e.nblocks).map_err(|_| {
                 SiftError::CorruptIndex {
                     msg: format!(
                         "A release of {} blocks at block {} is not a range of blocks that can be freed.",
@@ -199,10 +196,9 @@ pub unsafe extern "C" fn sift_rs_fsm_release_guard_check_batch(
                     detail: String::new(),
                 }
             })?;
-            ranges.push(r);
-        }
-        release_guard_check_batch(&ranges)
-    })
+        ranges.push(r);
+    }
+    release_guard_check_batch(&ranges)
 }
 
 /// Coalesces `in_ext[0..n]` into sorted non-overlapping runs and cuts them into

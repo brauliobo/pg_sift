@@ -84,8 +84,7 @@ pub unsafe extern "C" fn sift_col_meta_shm(
     rel: *mut c_void,
     m: *const SiftColMetaPageData,
 ) -> CShmIndexMeta {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     unsafe { c.r_void(26) };
     let mr = unsafe { &*m };
     let l0_plus_one = if (mr.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 {
@@ -125,9 +124,7 @@ pub unsafe extern "C" fn sift_col_meta_shm(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut c_void) -> u64 {
-    let mut c = F2rCall::new();
-    c.i[0] = 0;
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_i([0]).with_ptrs([rel]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.r(27, &mut eb) };
     unsafe { check_pg(st, &eb) };
@@ -314,11 +311,10 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut c_void, err: *cons
         now_ts: 0,
         msg: [0u8; SIFT_COL_MAINT_ERR_LEN],
     };
-    let mut c = F2rCall::new();
-    c.i[0] = 8;
-    c.p[0] = err.cast_mut();
-    c.p[1] = note.msg.as_mut_ptr().cast();
-    c.u[0] = SIFT_COL_MAINT_ERR_LEN as u64;
+    let mut c = F2rCall::new()
+        .with_i([8])
+        .with_ptrs([err.cast_mut(), note.msg.as_mut_ptr().cast()])
+        .with_u([SIFT_COL_MAINT_ERR_LEN as u64]);
     unsafe { c.r_void(27) };
     note.errcode = c.u[1] as u32;
     note.now_ts = c.i[1];
@@ -336,7 +332,7 @@ pub(crate) unsafe fn copy_inline_inner(
     page: *const u8,
     inline_entries: *mut *mut CSiftPartitionEntry,
     n: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         *inline_entries = ptr::null_mut();
         *n = 0;
@@ -535,9 +531,7 @@ unsafe fn prepare_build_arg(
     schema_hash: u32,
     state_flags: u32,
 ) -> BuildPagesArg {
-    let mut c = F2rCall::new();
-    c.i[0] = 6;
-    c.i[1] = i64::from(am);
+    let mut c = F2rCall::new().with_i([6, i64::from(am)]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.r(27, &mut eb) };
     unsafe { check_pg(st, &eb) };
@@ -589,13 +583,14 @@ pub unsafe extern "C" fn sift_col_meta_init_fork(
     state_flags: u32,
 ) {
     let a = unsafe { prepare_build_arg(am, compat_flags, schema_hash, state_flags) };
-    let mut c = F2rCall::new();
-    c.i[0] = 5;
-    c.p[0] = rel;
-    c.p[1] = build_pages_cb as *mut c_void;
-    c.p[2] = (&raw const a).cast_mut().cast();
-    c.b[0] = true;
-    c.b[1] = true;
+    let mut c = F2rCall::new()
+        .with_i([5])
+        .with_ptrs([
+            rel,
+            build_pages_cb as *mut c_void,
+            (&raw const a).cast_mut().cast(),
+        ])
+        .with_b([true, true]);
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { c.r(27, &mut eb) };
     unsafe { check_pg(st, &eb) };

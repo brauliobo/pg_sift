@@ -208,45 +208,13 @@ pub unsafe fn sift_chunk_close(c: *mut CChunk) {
     unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_close(c.cast()) }
 }
 
-/// # Safety
-/// Caller upholds `sift_chunk_release_strs` invariants.
-#[inline]
-pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
-    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_release_strs(c.cast()) }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_chunk_release_strs;
 
-/// # Safety
-/// Caller upholds `sift_chunk_rank` invariants.
-#[inline]
-pub unsafe fn sift_chunk_rank(c: *const CChunk, row: c_int) -> c_int {
-    unsafe { crate::f2::storage::granule::dec::exports::sift_chunk_rank(c.cast(), row) }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_chunk_rank;
 
-/// # Safety
-/// Caller upholds `sift_chunk_rank_advance` invariants.
-#[inline]
-pub unsafe fn sift_chunk_rank_advance(
-    c: *const CChunk,
-    word: *mut c_int,
-    rank: *mut c_int,
-    row: c_int,
-) -> c_int {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_chunk_rank_advance(
-            c.cast(),
-            word,
-            rank,
-            row,
-        )
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_chunk_rank_advance;
 
-/// # Safety
-/// Caller upholds `sift_chunk_payload` invariants.
-#[inline]
-pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
-    unsafe { crate::f2::storage::granule::enc_str::dict::sift_chunk_payload(col.cast(), n) }
-}
+pub use crate::f2::storage::granule::enc_str::dict::sift_chunk_payload;
 
 /// # Safety
 /// Caller upholds `sift_fsst_read_table` invariants.
@@ -292,55 +260,11 @@ pub unsafe fn sift_prefix_format(px: *const CPromoPrefix, v: i64, out: *mut c_ch
     unsafe { crate::f2::storage::codec::granule_promo::sift_prefix_format(px.cast(), v, out) }
 }
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_open_try(
-    v: *const CGranuleView,
-    idx: c_int,
-    c: *mut CChunk,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_open(v.cast(), idx, c.cast(), err)
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_open as sift_f2d_gran_chunk_open_try;
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_dict_try(
-    c: *const CChunk,
-    d: *mut CGranuleDict,
-    codes: *mut *const c_char,
-    codes_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_dict(
-            c.cast(),
-            d.cast(),
-            codes,
-            codes_len,
-            err,
-        )
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_dict as sift_f2d_gran_chunk_dict_try;
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_ints_try(
-    c: *const CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints(c.cast(), k0, k1, out, err)
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_ints as sift_f2d_gran_chunk_ints_try;
 
 /// # Safety
 /// Caller upholds C-ABI pointer and lifetime invariants.
@@ -363,35 +287,9 @@ pub unsafe fn sift_f2d_gran_chunk_ints_sel_try(
     }
 }
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_f8_try(
-    c: *const CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8(c.cast(), k0, k1, out, err)
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8 as sift_f2d_gran_chunk_f8_try;
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_f8_sel_try(
-    c: *const CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8_sel(c.cast(), idx, m, out, err)
-    }
-}
+pub use crate::f2::storage::granule::dec::exports::sift_r3_chunk_f8_sel as sift_f2d_gran_chunk_f8_sel_try;
 
 /// # Safety
 /// Caller upholds C-ABI pointer and lifetime invariants.
@@ -455,28 +353,7 @@ pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
     }
 }
 
-/// # Safety
-/// Caller upholds C-ABI pointer and lifetime invariants.
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_put_try(
-    body: *mut CStringInfoData,
-    col: *const CColIn,
-    n: c_int,
-    ref_: *mut CChunkRef,
-    opt: *const CChunkOpts,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::storage::granule::enc::f8::sift_r3_chunk_put(
-            body.cast(),
-            col.cast(),
-            n,
-            ref_.cast(),
-            opt.cast(),
-            err,
-        )
-    }
-}
+pub use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put as sift_f2d_gran_chunk_put_try;
 
 /// # Safety
 /// Caller upholds C-ABI pointer and lifetime invariants.
@@ -488,8 +365,7 @@ pub unsafe fn sift_f2d_gran_chunk_put_int_try(
     nn: c_int,
     ref_: *mut CChunkRef,
     opt: *const CChunkOpts,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int(
             body.cast(),
@@ -498,7 +374,6 @@ pub unsafe fn sift_f2d_gran_chunk_put_int_try(
             nn,
             ref_.cast(),
             opt.cast(),
-            err,
         )
     }
 }

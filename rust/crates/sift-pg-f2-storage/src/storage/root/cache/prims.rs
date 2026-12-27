@@ -29,22 +29,17 @@ struct PlanPreaggHdr {
 }
 
 pub(super) unsafe fn sift_f2s3_cache_stat_bump(which: c_int, delta: i64) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(which);
-    c.i[1] = delta;
+    let mut c = F2rCall::new().with_i([i64::from(which), delta]);
     unsafe { c.r_void(1) };
 }
 
 pub(super) unsafe fn sift_f2s3_cache_step_visit(which: c_int, delta: u64) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(which);
-    c.u[0] = delta;
+    let mut c = F2rCall::new().with_i([i64::from(which)]).with_u([delta]);
     unsafe { c.r_void(2) };
 }
 
 pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut c_void, out: *mut F2CacheEnv) {
-    let mut c = F2rCall::new();
-    c.p[0] = rel;
+    let mut c = F2rCall::new().with_ptrs([rel]);
     unsafe {
         c.r_void(3);
         *out = F2CacheEnv {
@@ -74,8 +69,7 @@ pub(super) unsafe fn sift_f2s3_cache_init_cx_try(
 }
 
 pub(super) unsafe fn sift_f2s3_cache_counted_note(hit: bool) -> bool {
-    let mut c = F2rCall::new();
-    c.b[0] = hit;
+    let mut c = F2rCall::new().with_b([hit]);
     unsafe { c.r_void(5) };
     c.b[1]
 }
@@ -99,8 +93,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
                     false,
                 )?;
             }
-            let mut sc = F2rCall::new();
-            sc.i[0] = 8;
+            let mut sc = F2rCall::new().with_i([8]);
             sc.r_void(2);
             let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
             let mut sc_ptr = ptr::null_mut();
@@ -164,10 +157,9 @@ pub(super) unsafe fn sift_f2s3_cache_cx_ops(
     parent: *mut c_void,
     ok_out: *mut bool,
 ) {
-    let mut c = F2rCall::new();
-    c.i[0] = i64::from(op);
-    c.p[0] = cx;
-    c.p[1] = parent;
+    let mut c = F2rCall::new()
+        .with_i([i64::from(op)])
+        .with_ptrs([cx, parent]);
     unsafe { c.r_void(9) };
     if !ok_out.is_null() {
         unsafe { *ok_out = c.b[0] };
@@ -186,8 +178,7 @@ pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
     ord: *mut u16,
     meta_gen: *mut u64,
 ) {
-    let mut c = F2rCall::new();
-    c.p[0] = m.cast_mut();
+    let mut c = F2rCall::new().with_ptrs([m.cast_mut()]);
     unsafe {
         c.r_void(11);
         *loaded = c.b[0];

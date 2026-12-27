@@ -59,9 +59,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0usize, |ret, eb| {
             let res = (|| -> Result<usize, SiftError> {
-                let mut fr = SiftF2StorReq::default();
-                fr.i32s[0] = 10;
-                fr.i32s[1] = 0;
+                let mut fr = SiftF2StorReq::default().with_i32s([10, 0]);
                 fr.i32s[3] = i32::from(scalar);
                 fr.p[0] = fcinfo;
                 st_op_res(1, &mut fr)?;
@@ -85,11 +83,10 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar
                 let ps_vec: Vec<f64> = if scalar {
                     vec![fr.f64s[0]]
                 } else {
-                    let mut ar = SiftF2StorReq::default();
-                    ar.i32s[0] = 10;
-                    ar.i32s[1] = 1;
-                    ar.p[0] = fcinfo;
-                    ar.u64s[0] = fr.u64s[0];
+                    let mut ar = SiftF2StorReq::default()
+                        .with_i32s([10, 1])
+                        .with_ptrs([fcinfo])
+                        .with_u64s([fr.u64s[0]]);
                     st_op_res(1, &mut ar)?;
                     if ar.i32s[2] != 0 {
                         return Err(sql_err(
@@ -127,10 +124,9 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar
                     )
                 })?;
                 if mode == 0 {
-                    let mut nr = SiftF2StorReq::default();
-                    nr.i32s[0] = 10;
-                    nr.i32s[1] = 3;
-                    nr.p[0] = fcinfo;
+                    let mut nr = SiftF2StorReq::default()
+                        .with_i32s([10, 3])
+                        .with_ptrs([fcinfo]);
                     st_op_res(1, &mut nr)?;
                     return Ok(0);
                 }
@@ -140,12 +136,9 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar
                 if scalar {
                     return Ok(out_vals[0].to_bits() as usize);
                 }
-                let mut cr = SiftF2StorReq::default();
-                cr.i32s[0] = 10;
-                cr.i32s[1] = 2;
-                cr.i32s[2] = np as i32;
-                cr.p[0] = fcinfo;
-                cr.p[1] = out_vals.as_ptr().cast_mut().cast();
+                let mut cr = SiftF2StorReq::default()
+                    .with_i32s([10, 2, np as i32])
+                    .with_ptrs([fcinfo, out_vals.as_ptr().cast_mut().cast()]);
                 st_op_res(1, &mut cr)?;
                 Ok(cr.u64s[0] as usize)
             })();
@@ -248,9 +241,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             ));
         }
         if typid == NUMERICOID {
-            let mut nr = SiftF2StorReq::default();
-            nr.i32s[0] = 0;
-            nr.p[0] = ai.p[2];
+            let mut nr = SiftF2StorReq::default().with_i32s([0]).with_ptrs([ai.p[2]]);
             unsafe { st_op_res(7, &mut nr)? };
             if nr.i32s[1] == 0 {
                 return Err(sql_err(
@@ -263,9 +254,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
         }
         unsafe { *typid_out = typid };
         if !r_ptr.is_null() {
-            let mut lr = SiftF2StorReq::default();
-            lr.i32s[0] = 5;
-            lr.i32s[1] = 7;
+            let mut lr = SiftF2StorReq::default().with_i32s([5, 7]);
             lr.i32s[3] = att + 1;
             lr.p[0] = index;
             lr.p[1] = r_ptr.cast_mut();
@@ -299,9 +288,7 @@ unsafe fn kll_index_column(idx: *mut c_void, heap_att: i16) -> Result<c_int, Sif
     let indkey = ri.p[2].cast::<i16>();
     for i in 0..indnatts {
         if unsafe { *indkey.add(i) } == heap_att {
-            let mut lr = SiftF2StorReq::default();
-            lr.i32s[0] = 5;
-            lr.i32s[1] = 6;
+            let mut lr = SiftF2StorReq::default().with_i32s([5, 6]);
             lr.i32s[3] = (i as i32) + 1;
             lr.p[0] = idx;
             unsafe { st_op_res(7, &mut lr)? };
@@ -312,10 +299,9 @@ unsafe fn kll_index_column(idx: *mut c_void, heap_att: i16) -> Result<c_int, Sif
 }
 
 unsafe fn kll_rel_close_op(rel: *mut c_void, sub: i32) {
-    let mut cr = SiftF2StorReq::default();
-    cr.i32s[0] = 2;
-    cr.i32s[1] = sub;
-    cr.p[0] = rel;
+    let mut cr = SiftF2StorReq::default()
+        .with_i32s([2, sub])
+        .with_ptrs([rel]);
     let _ = unsafe { st_op_res(7, &mut cr) };
 }
 
@@ -329,9 +315,7 @@ unsafe fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<b
     let mut ok = false;
     let step = (|| -> Result<(), SiftError> {
         if ci.i32s[1] != 0 {
-            let mut wi = SiftF2StorReq::default();
-            wi.i32s[0] = 9;
-            wi.p[0] = idx;
+            let mut wi = SiftF2StorReq::default().with_i32s([9]).with_ptrs([idx]);
             unsafe { st_fast(1, &mut wi) };
             let leaf = unsafe { kll_index_column(idx, t.heap_att)? };
             t.leaf = leaf;
@@ -386,10 +370,10 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let mut r = SiftF2StorReq::default();
-        r.i32s[0] = 1;
-        r.u32s[0] = relid;
-        r.p[0] = col.cast_mut().cast();
+        let mut r = SiftF2StorReq::default()
+            .with_i32s([1])
+            .with_u32s([relid])
+            .with_ptrs([col.cast_mut().cast()]);
         unsafe { st_op_res(7, &mut r)? };
         let t = unsafe { &mut *t_ptr };
         t.heap = r.u32s[0];
@@ -397,17 +381,14 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
         let kind = r.i32s[1];
         t.heap_att = r.i32s[2] as i16;
         if sift_f2_kll_type_ok(t.typid) {
-            let mut or = SiftF2StorReq::default();
-            or.i32s[0] = 2;
-            or.i32s[1] = 0;
-            or.u32s[0] = relid;
+            let mut or = SiftF2StorReq::default()
+                .with_i32s([2, 0])
+                .with_u32s([relid]);
             unsafe { st_op_res(7, &mut or)? };
             let rel = or.p[1];
             let inner = (|| -> Result<(), SiftError> {
                 if kind == RELKIND_INDEX {
-                    let mut wi = SiftF2StorReq::default();
-                    wi.i32s[0] = 9;
-                    wi.p[0] = rel;
+                    let mut wi = SiftF2StorReq::default().with_i32s([9]).with_ptrs([rel]);
                     unsafe { st_fast(1, &mut wi) };
                     if wi.i32s[3] == SIFT_AM_PREAGG {
                         t.index = relid;
@@ -415,10 +396,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
                         let _ = unsafe { kll_f2_index_with_col(relid, t)? };
                     }
                 } else {
-                    let mut lr = SiftF2StorReq::default();
-                    lr.i32s[0] = 2;
-                    lr.i32s[1] = 7;
-                    lr.p[0] = rel;
+                    let mut lr = SiftF2StorReq::default().with_i32s([2, 7]).with_ptrs([rel]);
                     unsafe { st_op_res(7, &mut lr)? };
                     let oids = lr.p[1].cast::<u32>();
                     let n = lr.i32s[2] as usize;
@@ -447,10 +425,7 @@ pub unsafe fn sift_r3_kll_sql_can_sketch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = false };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 8;
-    r.u32s[0] = heap;
+    let mut r = SiftF2StorReq::default().with_i32s([2, 8]).with_u32s([heap]);
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.i32s[2] != 0 };
@@ -471,12 +446,9 @@ unsafe fn kll_parts_sketch(
     sr.i32s[0] = 3;
     unsafe { crate::f2::storage::build::du_pg::du_op_res(10, &mut sr)? };
     let snap = sr.p[1];
-    let mut hr = SiftF2StorReq::default();
-    hr.i32s[0] = 5;
-    hr.i32s[1] = 4;
-    hr.p[0] = idx;
-    hr.p[1] = heap;
-    hr.p[2] = snap;
+    let mut hr = SiftF2StorReq::default()
+        .with_i32s([5, 4])
+        .with_ptrs([idx, heap, snap]);
     unsafe { st_op_res(7, &mut hr)? };
     let heard_xmin = if hr.i32s[2] != 0 {
         unsafe { crate::f2::storage::part::vis::sift_vis_snap_xmin(snap) }
@@ -503,19 +475,16 @@ unsafe fn kll_parts_sketch(
         let partition_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll partition".as_ptr(), 0)? };
         let part_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll part".as_ptr(), 0)? };
         let mut vis = [0u8; 152];
-        let mut vr = SiftF2StorReq::default();
-        vr.i32s[0] = 5;
-        vr.i32s[1] = 0;
-        vr.p[0] = vis.as_mut_ptr().cast();
-        vr.p[1] = read_cx;
+        let mut vr = SiftF2StorReq::default()
+            .with_i32s([5, 0])
+            .with_ptrs([vis.as_mut_ptr().cast(), read_cx]);
         unsafe { st_op_res(7, &mut vr)? };
         struct VisFree(*mut u8);
         impl Drop for VisFree {
             fn drop(&mut self) {
-                let mut fr = SiftF2StorReq::default();
-                fr.i32s[0] = 8;
-                fr.i32s[1] = 9;
-                fr.p[0] = self.0.cast();
+                let mut fr = SiftF2StorReq::default()
+                    .with_i32s([8, 9])
+                    .with_ptrs([self.0.cast()]);
                 unsafe { st_fast(2, &mut fr) };
             }
         }
@@ -544,17 +513,12 @@ unsafe fn kll_parts_sketch(
             None,
             false,
         )?;
-        let mut gr = SiftF2StorReq::default();
-        gr.i32s[0] = 5;
-        gr.i32s[1] = 5;
+        let mut gr = SiftF2StorReq::default().with_i32s([5, 5]);
         unsafe { st_op_res(7, &mut gr)? };
-        let mut fnr = SiftF2StorReq::default();
-        fnr.i32s[0] = 5;
-        fnr.i32s[1] = 1;
-        fnr.p[0] = idx;
-        fnr.p[1] = vis.as_mut_ptr().cast();
-        fnr.p[2] = snap;
-        fnr.u64s[0] = ver;
+        let mut fnr = SiftF2StorReq::default()
+            .with_i32s([5, 1])
+            .with_ptrs([idx, vis.as_mut_ptr().cast(), snap])
+            .with_u64s([ver]);
         unsafe { st_op_res(7, &mut fnr)? };
 
         let mut rows_total = 0u64;
@@ -637,25 +601,20 @@ unsafe fn kll_parts_sketch(
                     break;
                 }
                 let d = unsafe { &*(p as *const _ as *const CSiftPartDesc) };
-                let mut pr = SiftF2StorReq::default();
-                pr.i32s[0] = 5;
-                pr.i32s[1] = 1;
-                pr.p[0] = idx;
-                pr.p[1] = unsafe { vis.as_mut_ptr().add(48).cast() };
-                pr.p[2] = e as *const _ as *mut c_void;
-                pr.p[3] = d as *const _ as *mut c_void;
+                let mut pr = SiftF2StorReq::default().with_i32s([5, 1]).with_ptrs([
+                    idx,
+                    unsafe { vis.as_mut_ptr().add(48).cast() },
+                    e as *const _ as *mut c_void,
+                    d as *const _ as *mut c_void,
+                ]);
                 unsafe { st_op_res(6, &mut pr)? };
                 unsafe { *vis.as_mut_ptr().add(48 + 97) = u8::from(tv.has_col_delta) };
                 let mut seen = false;
                 if !tv.has_col_delta {
-                    let mut vr2 = SiftF2StorReq::default();
-                    vr2.i32s[0] = 5;
-                    vr2.i32s[1] = 2;
-                    vr2.p[0] = heap;
-                    vr2.p[1] = vis.as_mut_ptr().cast();
-                    vr2.p[2] = d as *const _ as *mut c_void;
-                    vr2.u64s[0] = d.tid_min;
-                    vr2.u64s[1] = d.tid_max;
+                    let mut vr2 = SiftF2StorReq::default()
+                        .with_i32s([5, 2])
+                        .with_ptrs([heap, vis.as_mut_ptr().cast(), d as *const _ as *mut c_void])
+                        .with_u64s([d.tid_min, d.tid_max]);
                     unsafe { st_op_res(7, &mut vr2)? };
                     seen = vr2.i32s[2] != 0;
                 }
@@ -666,11 +625,10 @@ unsafe fn kll_parts_sketch(
                     } else if d.min_xid == d.max_xid {
                         let xid = d.max_xid as u32;
                         if !unsafe { sift_r3_uniq_xid_is_current(xid) } {
-                            let mut ir = SiftF2StorReq::default();
-                            ir.i32s[0] = 5;
-                            ir.i32s[1] = 8;
-                            ir.u32s[0] = xid;
-                            ir.p[0] = snap;
+                            let mut ir = SiftF2StorReq::default()
+                                .with_i32s([5, 8])
+                                .with_u32s([xid])
+                                .with_ptrs([snap]);
                             unsafe { st_op_res(7, &mut ir)? };
                             seen = ir.i32s[2] != 0;
                         }
@@ -688,15 +646,16 @@ unsafe fn kll_parts_sketch(
                             eb,
                         )
                     })?;
-                    let mut mr = SiftF2StorReq::default();
-                    mr.i32s[0] = 5;
-                    mr.i32s[1] = 3;
-                    mr.p[0] = idx;
-                    mr.p[1] = e as *const _ as *mut c_void;
-                    mr.p[2] = tv as *const _ as *mut c_void;
-                    mr.p[3] = part_p;
-                    mr.p[4] = (&raw mut xc).cast();
-                    mr.u64s[0] = ver;
+                    let mut mr = SiftF2StorReq::default()
+                        .with_i32s([5, 3])
+                        .with_ptrs([
+                            idx,
+                            e as *const _ as *mut c_void,
+                            tv as *const _ as *mut c_void,
+                            part_p,
+                            (&raw mut xc).cast(),
+                        ])
+                        .with_u64s([ver]);
                     unsafe { st_op_res(7, &mut mr)? };
                     let map = mr.p[5].cast::<u8>();
                     let mut patched = false;
@@ -749,16 +708,14 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
     unsafe { *ok_out = false };
     let res = (|| -> Result<bool, SiftError> {
         let t = unsafe { &*t_ptr };
-        let mut hr = SiftF2StorReq::default();
-        hr.i32s[0] = 2;
-        hr.i32s[1] = 3;
-        hr.u32s[0] = t.heap;
+        let mut hr = SiftF2StorReq::default()
+            .with_i32s([2, 3])
+            .with_u32s([t.heap]);
         unsafe { st_op_res(7, &mut hr)? };
         let heap = hr.p[1];
-        let mut ir = SiftF2StorReq::default();
-        ir.i32s[0] = 2;
-        ir.i32s[1] = 1;
-        ir.u32s[0] = t.index;
+        let mut ir = SiftF2StorReq::default()
+            .with_i32s([2, 1])
+            .with_u32s([t.index]);
         let idx_res = unsafe { st_op_res(7, &mut ir) };
         let idx = if idx_res.is_ok() {
             ir.p[1]
@@ -771,18 +728,12 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
             if !idx.is_null() {
                 let ri = unsafe { stor_rel_info(idx, ptr::null_mut()) };
                 let ours = ri.i32s[2] == RELKIND_INDEX && ri.u32s[4] == t.heap;
-                let mut wi = SiftF2StorReq::default();
-                wi.i32s[0] = 9;
-                wi.p[0] = idx;
+                let mut wi = SiftF2StorReq::default().with_i32s([9]).with_ptrs([idx]);
                 unsafe { st_fast(1, &mut wi) };
                 if ours && wi.i32s[3] == SIFT_AM_PREAGG {
-                    let mut cr = SiftF2StorReq::default();
-                    cr.i32s[0] = 2;
-                    cr.i32s[1] = 2;
-                    cr.p[0] = idx;
+                    let mut cr = SiftF2StorReq::default().with_i32s([2, 2]).with_ptrs([idx]);
                     unsafe { st_op_res(7, &mut cr)? };
-                    let mut pr = SiftF2StorReq::default();
-                    pr.i32s[0] = 4;
+                    let mut pr = SiftF2StorReq::default().with_i32s([4]);
                     pr.i32s[2] = i32::from(t.heap_att);
                     pr.u32s[0] = t.index;
                     pr.p[0] = heap;
@@ -791,10 +742,7 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
                     ok = pr.i32s[1] != 0;
                     return Ok(());
                 }
-                let mut ci = SiftF2StorReq::default();
-                ci.i32s[0] = 5;
-                ci.i32s[1] = 5;
-                ci.p[0] = idx;
+                let mut ci = SiftF2StorReq::default().with_i32s([5, 5]).with_ptrs([idx]);
                 unsafe { st_fast(1, &mut ci) };
                 if ours && ci.i32s[1] != 0 && wi.i32s[2] == SIFT_FORMAT2_MAJOR && wi.i32s[1] != 0 {
                     let leaf = unsafe { kll_index_column(idx, t.heap_att)? };
@@ -823,10 +771,9 @@ pub unsafe fn sift_r3_kll_sql_quote_ident(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null() };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 9;
-    r.p[0] = ident.cast_mut().cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, 9])
+        .with_ptrs([ident.cast_mut().cast()]);
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.p[1].cast() };
@@ -840,10 +787,9 @@ pub unsafe fn sift_r3_kll_sql_heap_qualname(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null_mut() };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 2;
-    r.i32s[1] = 10;
-    r.u32s[0] = heap;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, 10])
+        .with_u32s([heap]);
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.p[1].cast() };
@@ -860,11 +806,10 @@ pub unsafe fn sift_r3_kll_sql_exec_exact(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *found_out = false };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 3;
-    r.i32s[1] = i32::from(scalar);
-    r.p[0] = sql.cast_mut().cast();
-    r.u64s[0] = ps_datum as u64;
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([3, i32::from(scalar)])
+        .with_ptrs([sql.cast_mut().cast()])
+        .with_u64s([ps_datum as u64]);
     let st = unsafe { st_op(7, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe {

@@ -7,12 +7,9 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
-
-use crate::ffi_guard;
 
 use super::{
     INVALID_BLOCK_NUMBER, page_init_part, page_layout_ok, page_opaque_type, page_seal,
@@ -94,42 +91,39 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
     rec: *mut CSiftXlPartTailSet,
     data: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if data.is_null()
-            || (len != size_of::<CSiftXlPartTailSet>() && len != SIFT_XL_PART_TAIL_LEGACY_SIZE)
-        {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!(
-                    "sift part tail record of {len} bytes (expected {} or {SIFT_XL_PART_TAIL_LEGACY_SIZE})",
-                    size_of::<CSiftXlPartTailSet>()
-                ),
-                detail: String::new(),
-            });
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::write_bytes(rec, 0, 1);
-            ptr::copy_nonoverlapping(data, rec.cast::<u8>(), len);
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let r = unsafe { &*rec };
-        if r.tail_seq == 0
-            || (r.is_new != 0 && r.pgen == 0)
-            || !anchor_sane(&r.col_delta)
-            || (r.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0
-        {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!(
-                    "sift part tail record has invalid payload (part {} seq {})",
-                    r.part_id, r.tail_seq
-                ),
-                detail: String::new(),
-            });
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if data.is_null()
+        || (len != size_of::<CSiftXlPartTailSet>() && len != SIFT_XL_PART_TAIL_LEGACY_SIZE)
+    {
+        return Err(SiftError::CorruptOtherData {
+            msg: format!(
+                "sift part tail record of {len} bytes (expected {} or {SIFT_XL_PART_TAIL_LEGACY_SIZE})",
+                size_of::<CSiftXlPartTailSet>()
+            ),
+            detail: String::new(),
+        });
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::write_bytes(rec, 0, 1);
+        ptr::copy_nonoverlapping(data, rec.cast::<u8>(), len);
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let r = unsafe { &*rec };
+    if r.tail_seq == 0
+        || (r.is_new != 0 && r.pgen == 0)
+        || !anchor_sane(&r.col_delta)
+        || (r.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0
+    {
+        return Err(SiftError::CorruptOtherData {
+            msg: format!(
+                "sift part tail record has invalid payload (part {} seq {})",
+                r.part_id, r.tail_seq
+            ),
+            detail: String::new(),
+        });
+    }
+    Ok(())
 }
 
 /// Validates an existing redo target page before applying an in-place `SiftXlPartTailSet`.
@@ -139,32 +133,29 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
 pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(
     page: *const u8,
     part_id: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
-        let op_pid = u32::from_ne_bytes([buf[8180], buf[8181], buf[8182], buf[8183]]);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pt = unsafe {
-            &*buf
-                .as_ptr()
-                .add(SIFT_PAGE_DATA_OFFSET)
-                .cast::<CSiftPartTailPageData>()
-        };
-        if !page_layout_ok(buf)
-            || page_opaque_type(buf) != SiftPageType::PartTail as u16
-            || op_pid != part_id
-            || pt.magic != SIFT_PART_TAIL_MAGIC
-            || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)
-        {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!("sift part tail redo target page is invalid (part {part_id})"),
-                detail: String::new(),
-            });
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+    let op_pid = u32::from_ne_bytes([buf[8180], buf[8181], buf[8182], buf[8183]]);
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let pt = unsafe {
+        &*buf
+            .as_ptr()
+            .add(SIFT_PAGE_DATA_OFFSET)
+            .cast::<CSiftPartTailPageData>()
+    };
+    if !page_layout_ok(buf)
+        || page_opaque_type(buf) != SiftPageType::PartTail as u16
+        || op_pid != part_id
+        || pt.magic != SIFT_PART_TAIL_MAGIC
+        || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)
+    {
+        return Err(SiftError::CorruptOtherData {
+            msg: format!("sift part tail redo target page is invalid (part {part_id})"),
+            detail: String::new(),
+        });
+    }
+    Ok(())
 }
 
 /// Formats `sift_part_tail_xlog_desc` text into `dst[..cap]` (NUL-terminated).

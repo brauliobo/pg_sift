@@ -20,8 +20,7 @@ use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
+use crate::f2::storage::abi::granule::CStrCell;
 
 pub const SIFT_GBUF_SLICE_BATCH_BYTES: u64 = 4 << 20;
 pub use crate::f2::storage::abi::consts::{SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE};
@@ -158,27 +157,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     }
 }
 
-/// Opens a granule view bound to `part` directly in Rust.
-///
-/// # Safety
-/// Caller upholds `sift_rs_granule_open_part` C-ABI preconditions.
-#[inline]
-pub unsafe fn sift_r3_gb_granule_open_part_try(
-    rel: *mut c_void,
-    part: *const c_void,
-    rec: *const c_char,
-    len: u32,
-    gd: *const CGranuleDesc,
-    out: *mut CGranuleView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust call to `sift_rs_granule_open_part`.
-    unsafe {
-        crate::f2::storage::granule::core::sift_rs_granule_open_part(
-            rel, part, rec, len, gd, out, err,
-        )
-    }
-}
+pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;
 
 pub use crate::f2::storage::root::stor_pg::{
     sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_gb_lru_hold,

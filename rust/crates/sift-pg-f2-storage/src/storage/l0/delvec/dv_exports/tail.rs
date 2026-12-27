@@ -203,12 +203,8 @@ pub unsafe fn sift_r3_dv_read_masks(
                 unsafe { *rows.add(i) = nr };
             }
             let mut hc = CXidHorizonCacheBuf([0; 528]);
-            let mut eb2 = SiftErrBuf::zeroed();
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let st = unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0, &mut eb2) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb2));
-            }
+            unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let mut walk = unsafe { core::mem::zeroed::<CDvWalk>() };
             dv_walk_begin_impl(&mut walk, rel, desc, rows)?;
@@ -276,12 +272,8 @@ pub unsafe fn sift_r3_dv_image_read(
         let mut w = unsafe { core::mem::zeroed::<CDvWalk>() };
         dv_walk_begin_impl(&mut w, rel, desc, granule_rows)?;
         let mut hc = CXidHorizonCacheBuf([0; 528]);
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_r3_dv_horizon_init_try(&mut hc, 0) }?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let h = unsafe { &*w.bytes.cast::<CDvHeaderData>() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

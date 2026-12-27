@@ -4,15 +4,13 @@
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::batch_ops::ManifestBatchState;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_host::{BlockNo, SiftError};
 
-use crate::ffi_guard;
-use crate::guard::{host_try, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::CSiftExtent;
 use super::fsm_rt_release::alloc_meta_page_top_inner;
@@ -30,9 +28,7 @@ impl ManifestBatchHandle {
     fn alloc_blk(&mut self) -> Result<u32, SiftError> {
         let mut blk = BlockNo::INVALID.as_u32();
         let mut ok = false;
-        host_try(|eb| unsafe {
-            sift_mf_pg_take_preferred_page_try(self.rel, &mut blk, &mut ok, eb)
-        })?;
+        unsafe { sift_mf_pg_take_preferred_page_try(self.rel, &mut blk, &mut ok) }?;
         if !ok {
             blk = alloc_meta_page_top_inner(self.rel)?;
         }
@@ -111,57 +107,51 @@ pub unsafe extern "C" fn sift_rs_mf_batch_free(ptr: *mut c_void) {
 ///
 /// # Safety
 /// `ptr`, `part`, `err` valid.
-pub unsafe extern "C" fn sift_rs_mf_batch_put(
+pub unsafe fn sift_rs_mf_batch_put(
     ptr: *mut c_void,
     part: *const SiftPartDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let (Some(h), Some(p)) = (
-            unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() },
-            unsafe { part.as_ref() },
-        ) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_batch_put: null pointer".to_owned(),
-            });
-        };
-        if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
-            h.flush_page(false)?;
-        }
-        h.state.push_part(*p)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let (Some(h), Some(p)) = (
+        unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() },
+        unsafe { part.as_ref() },
+    ) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_batch_put: null pointer".to_owned(),
+        });
+    };
+    if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
+        h.flush_page(false)?;
+    }
+    h.state.push_part(*p)
 }
 
 /// Flushes any buffered final page for `sift_manifest_batch_publish`, returning whether a flush occurred.
 ///
 /// # Safety
 /// `ptr`, `committed`, `out_flushed`, `err` valid.
-pub unsafe extern "C" fn sift_rs_mf_batch_flush_final(
+pub unsafe fn sift_rs_mf_batch_flush_final(
     ptr: *mut c_void,
     committed: *mut bool,
     out_flushed: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid `ptr` and `out_flushed`.
-        let (Some(h), Some(fd)) = (
-            unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() },
-            unsafe { out_flushed.as_mut() },
-        ) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_batch_flush_final: null pointer".to_owned(),
-            });
-        };
-        h.committed = committed;
-        if !h.state.page_buf.is_empty() {
-            h.flush_page(true)?;
-            *fd = true;
-        } else {
-            *fd = false;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid `ptr` and `out_flushed`.
+    let (Some(h), Some(fd)) = (
+        unsafe { ptr.cast::<ManifestBatchHandle>().as_mut() },
+        unsafe { out_flushed.as_mut() },
+    ) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_mf_batch_flush_final: null pointer".to_owned(),
+        });
+    };
+    h.committed = committed;
+    if !h.state.page_buf.is_empty() {
+        h.flush_page(true)?;
+        *fd = true;
+    } else {
+        *fd = false;
+    }
+    Ok(())
 }
 
 /// Returns `(data_ptr, len)` of `batch.created` blocks plus handle metadata for `publish`/`end`.

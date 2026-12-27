@@ -91,10 +91,9 @@ unsafe fn dyn_decode_jsonb(
         return Ok(jbuf.as_mut_ptr().cast());
     }
     unsafe { sift_r3_mcxt_switch(row_cx) };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 12;
-    r.i32s[1] = 0;
-    r.p[0] = jbuf.as_mut_ptr().cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([12, 0])
+        .with_ptrs([jbuf.as_mut_ptr().cast()]);
     let res = unsafe { st_op_res(4, &mut r) };
     unsafe { sift_r3_mcxt_switch(scratch) };
     res?;
@@ -113,14 +112,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
     let res = (|| -> Result<(), SiftError> {
         let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
         let is_index = ri.i32s[2] == RELKIND_INDEX;
-        let mut chk = SiftF2StorReq::default();
-        chk.i32s[0] = 9;
-        chk.p[0] = rel;
+        let mut chk = SiftF2StorReq::default().with_i32s([9]).with_ptrs([rel]);
         unsafe { st_fast(1, &mut chk) };
-        let mut idx_chk = SiftF2StorReq::default();
-        idx_chk.i32s[0] = 5;
-        idx_chk.i32s[1] = 5;
-        idx_chk.p[0] = rel;
+        let mut idx_chk = SiftF2StorReq::default().with_i32s([5, 5]).with_ptrs([rel]);
         unsafe { st_fast(1, &mut idx_chk) };
         if is_index {
             if idx_chk.i32s[1] == 0 {
@@ -308,10 +302,9 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
         granule_ends: gran_ends,
         ngranule_ends: ng,
     };
-    let mut r = SiftF2StorReq::default();
-    r.i32s[0] = 12;
-    r.i32s[1] = 2;
-    r.p[0] = (&raw const cfg).cast_mut().cast();
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([12, 2])
+        .with_ptrs([(&raw const cfg).cast_mut().cast()]);
     let st = unsafe { st_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         unsafe { *out = r.p[1] };
@@ -602,12 +595,10 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             unsafe { *incomplete = true };
                             break;
                         }
-                        let mut pr = SiftF2StorReq::default();
-                        pr.i32s[0] = 13;
-                        pr.p[0] = b;
-                        pr.p[1] = jb;
-                        pr.p[2] = ks.cast_mut().cast();
-                        pr.u32s[0] = kl;
+                        let mut pr = SiftF2StorReq::default()
+                            .with_i32s([13])
+                            .with_ptrs([b, jb, ks.cast_mut().cast()])
+                            .with_u32s([kl]);
                         unsafe { st_op_res(4, &mut pr)? };
                     }
                 }

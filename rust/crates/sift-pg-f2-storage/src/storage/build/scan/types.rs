@@ -397,17 +397,9 @@ pub(crate) unsafe fn sift_scan_pg_stat(field: c_int, add: u64) {
     unsafe { super::op_dispatch::scan_pg_stat(field, add) };
 }
 
-#[inline]
-pub(crate) unsafe fn sift_scan_pg_pdel_has(px: *const c_void, tid: u64) -> bool {
-    // SAFETY: forwards to pure-Rust `pdel_has`.
-    unsafe { super::op_dispatch::scan_pdel_has(px, tid) }
-}
+pub(crate) use super::op_dispatch::scan_pdel_has as sift_scan_pg_pdel_has;
 
-#[inline]
-pub(crate) unsafe fn sift_scan_pg_misc_cb(op: c_int, a: *mut CScanOp) {
-    // SAFETY: forwards to Rust/C misc dispatcher.
-    unsafe { super::op_dispatch::dispatch_scan_misc(op, a) }
-}
+pub(crate) use super::op_dispatch::dispatch_scan_misc as sift_scan_pg_misc_cb;
 
 pub(crate) fn pg_op_c(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
@@ -419,9 +411,7 @@ pub(crate) fn pg_op_c(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(crate) fn pg_op(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
-    super::op_dispatch::dispatch_scan_pg_op(op, a)
-}
+pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
 
 pub(crate) struct ExactCxGuard(pub(crate) *mut c_void);
 impl ExactCxGuard {

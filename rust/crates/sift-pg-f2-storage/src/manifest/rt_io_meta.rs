@@ -221,7 +221,7 @@ fn ios_next_inner(
     let mut buf = INVALID_BUFFER;
     let mut m = CSiftIoBufMeta::default();
     if !ios.stream.is_null() {
-        host_try(|eb| unsafe {
+        unsafe {
             sift_f2r_pg_ios_next_buf_try(
                 ios.stream,
                 ios.rel,
@@ -229,9 +229,8 @@ fn ios_next_inner(
                 INVALID_BLOCK_NUMBER,
                 &mut buf,
                 &mut m,
-                eb,
             )
-        })?;
+        }?;
         if buf == INVALID_BUFFER {
             return Ok(INVALID_BUFFER);
         }
@@ -242,17 +241,9 @@ fn ios_next_inner(
         if blk == INVALID_BLOCK_NUMBER {
             return Ok(INVALID_BUFFER);
         }
-        host_try(|eb| unsafe {
-            sift_f2r_pg_ios_next_buf_try(
-                ptr::null_mut(),
-                ios.rel,
-                ios.bas,
-                blk,
-                &mut buf,
-                &mut m,
-                eb,
-            )
-        })?;
+        unsafe {
+            sift_f2r_pg_ios_next_buf_try(ptr::null_mut(), ios.rel, ios.bas, blk, &mut buf, &mut m)
+        }?;
     }
     unsafe {
         sift_f2r_pg_ios_pace_and_progress(2, 1);
@@ -375,7 +366,7 @@ pub unsafe extern "C" fn sift_blk_pin(rel: *mut c_void, blk: u32) -> i32 {
             });
         }
         let mut buf = INVALID_BUFFER;
-        host_try(|eb| unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf, eb) })?;
+        unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf) }?;
         Ok(buf)
     })
 }
@@ -392,7 +383,7 @@ pub(crate) fn blk_read_inner(
         });
     }
     let mut buf = INVALID_BUFFER;
-    host_try(|eb| unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf, eb) })?;
+    unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf) }?;
     unsafe { sift_f2r_pg_blk_lock(buf, lockmode) };
     Ok(buf)
 }
@@ -432,7 +423,7 @@ pub unsafe extern "C" fn sift_blk_cover(rel: *mut c_void, blks: *const u32, n: c
     pg_call_res(rel, || {
         let last = unsafe { sift_rs_f2_max_block_no(blks, n) };
         if last >= rel_nblocks(rel)? {
-            host_try(|eb| unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, last + 1, eb) })?;
+            unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, last + 1) }?;
         }
         Ok(())
     });
@@ -444,7 +435,7 @@ pub unsafe extern "C" fn sift_blk_extend_logged(rel: *mut c_void, nblocks: u32) 
         if rel_nblocks(rel)? >= nblocks {
             return Ok(());
         }
-        host_try(|eb| unsafe { sift_f2r_pg_blk_extend_logged_try(rel, nblocks, eb) })
+        unsafe { sift_f2r_pg_blk_extend_logged_try(rel, nblocks) }
     });
 }
 
@@ -577,11 +568,9 @@ pub(crate) fn store_open_meta_inner(
     let mut ident = c"".as_ptr();
     unsafe { sift_f2r_pg_rel_meta_ident(rel, need_ident, &mut is_tbl, &mut ident) };
     let rname = unsafe { super::pg_io::sift_f2_pg_rel_name(rel) };
-    host_try(|eb| unsafe {
-        sift_rs_f2_validate_store_meta(
-            page, am as u16, min_size, for_write, rname, is_tbl, ident, eb,
-        )
-    })?;
+    unsafe {
+        sift_rs_f2_validate_store_meta(page, am as u16, min_size, for_write, rname, is_tbl, ident)
+    }?;
     Ok(hdr.cast::<c_void>())
 }
 

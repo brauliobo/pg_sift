@@ -566,22 +566,10 @@ pub unsafe fn sift_rs_cdi_walk_group(
                 return Ok(());
             };
             if is_elem && count == 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_cdi_group_cb_try(
-                            fn_ptr,
-                            leaf_idx,
-                            kind_b,
-                            true,
-                            0,
-                            0,
-                            ptr::null(),
-                            ctx,
-                            eb,
-                        )
-                    }
-                })?;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, true, 0, 0, ptr::null(), ctx)
+                }?;
                 continue;
             }
             for j in 0..count {
@@ -590,14 +578,12 @@ pub unsafe fn sift_rs_cdi_walk_group(
                 if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind_b, &mut cell) } {
                     return Ok(());
                 }
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_cdi_group_cb_try(
-                            fn_ptr, leaf_idx, kind_b, is_elem, j, count, &cell, ctx, eb,
-                        )
-                    }
-                })?;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe {
+                    sift_r3_cdi_group_cb_try(
+                        fn_ptr, leaf_idx, kind_b, is_elem, j, count, &cell, ctx,
+                    )
+                }?;
             }
         }
         Ok(())
