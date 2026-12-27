@@ -192,7 +192,12 @@ pub trait PlanTailHost {
     fn inspect_tag(&self, node: u64, mode: u64) -> Result<(u64, u64), Self::Error>;
     fn read_query(&self, q: u64, part: i32) -> Result<[u64; 4], Self::Error>;
     fn read_rte(&self, rte: u64, part: i32) -> Result<[u64; 4], Self::Error>;
-    fn walk_list(&self, node: u64, flags: u64, mode: i32) -> Result<u64, Self::Error>;
+    fn walk_children(
+        &self,
+        node: u64,
+        mode: i32,
+        flags: u64,
+    ) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error>;
     fn build_bool(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
     fn build_booltest(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
     fn build_case_when(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
@@ -277,7 +282,6 @@ pub trait PlanTailHost {
     fn pg_list_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
     fn pg_list_copy(&self, a: u64) -> Result<u64, Self::Error>;
     fn pg_list_copy_tail(&self, a: u64, b: u64) -> Result<u64, Self::Error>;
-    fn pg_list_free(&self, a: u64) -> Result<(), Self::Error>;
     #[inline]
     fn list_collect(&self, l: u64) -> Result<Vec<u64>, Self::Error> {
         let n = self.pg_list_len(l)? as usize;
@@ -521,14 +525,6 @@ pub trait PlanTailExt: PlanTailHost {
     }
 
     #[inline]
-    fn list_free(&self, l: u64) -> Result<(), Self::Error> {
-        if l != 0 {
-            let _ = self.pg_list_free(l)?;
-        }
-        Ok(())
-    }
-
-    #[inline]
     fn list_make1(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(self.pg_list_make1(a)?)
     }
@@ -685,16 +681,6 @@ pub trait PlanTailExt: PlanTailHost {
     fn check_interrupts(&self) -> Result<(), Self::Error> {
         let _ = self.expr_check_int()?;
         Ok(())
-    }
-
-    /// Collects direct children of `node` via `expression_tree_walker` (`mode=0`),
-    /// `expression_tree_mutator` (`mode=1`), or `query_tree_walker` (`mode=2`, `flags` in `b`).
-    #[inline]
-    fn walk_children(&self, node: u64, mode: i32, flags: u64) -> Result<Vec<u64>, Self::Error> {
-        let list = self.walk_list(node, flags, mode)?;
-        let v = self.list_collect(list)?;
-        self.list_free(list)?;
-        Ok(v)
     }
 
     #[inline]

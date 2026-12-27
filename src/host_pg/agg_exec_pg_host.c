@@ -35,6 +35,34 @@ collect_child_cb(Node *n, ChildBuf *b)
 {
 	return n != NULL ? ((b->n < b->cap ? (b->out[b->n] = U(n)) : 0), b->n++, false) : false;
 }
+static bool
+collect_expr_fields(Node *n, ChildBuf *b)
+{
+	List *args;
+
+	switch (nodeTag(n))
+	{
+		case T_List: args = (List *) n; break;
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr: args = ((OpExpr *) n)->args; break;
+		case T_FuncExpr: args = ((FuncExpr *) n)->args; break;
+		case T_BoolExpr: args = ((BoolExpr *) n)->args; break;
+		case T_ScalarArrayOpExpr: args = ((ScalarArrayOpExpr *) n)->args; break;
+		case T_TargetEntry: collect_child_cb((Node *) ((TargetEntry *) n)->expr, b); return true;
+		case T_RelabelType: collect_child_cb((Node *) ((RelabelType *) n)->arg, b); return true;
+		case T_NullTest: collect_child_cb((Node *) ((NullTest *) n)->arg, b); return true;
+		case T_BooleanTest: collect_child_cb((Node *) ((BooleanTest *) n)->arg, b); return true;
+		case T_RangeTblRef:
+		case T_SortGroupClause:
+		case T_CaseTestExpr: return true;
+		default: return false;
+	}
+	foreach_ptr(Node, child, args)
+		collect_child_cb(child, b);
+	return true;
+}
+
 SiftStatus
 sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uint64 *out, int cap, int *n_out,
 					 SiftErrBuf *err)
@@ -46,6 +74,11 @@ sift_agg_pg_children(uint64 node, int kind, int flags, bool skip_const_list, uin
 	if (n == NULL || (kind == 0 && (IsA(n, Var) || IsA(n, Const) || IsA(n, Param))) ||
 		(skip_const_list && sift_const_list(n)))
 		return SIFT_STATUS_OK;
+	if (kind == 0 && !InterruptPending && !stack_is_too_deep() && collect_expr_fields(n, &b))
+	{
+		*n_out = b.n;
+		return SIFT_STATUS_OK;
+	}
 	SIFT_HOST_TRY(err, st)
 	{
 		CHECK_FOR_INTERRUPTS();

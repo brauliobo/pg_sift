@@ -52,19 +52,27 @@ where
     fn read_rte(&self, rte: u64, part: i32) -> Result<[u64; 4], Self::Error> {
         Ok(get_query_rte(2, u2p(rte), part as u64))
     }
-    fn walk_list(&self, a: u64, b: u64, d: i32) -> Result<u64, Self::Error> {
+    fn walk_children(
+        &self,
+        a: u64,
+        d: i32,
+        b: u64,
+    ) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
         let skip =
             d != 2 && b != 0 && a != 0 && crate::plan::host::rewrite::throwing::is_const_list(a);
-        if skip {
-            return Ok(0);
-        }
+
         let flags = if b & 1 != 0 { 0x10 } else { 0 }
             | if b & 2 != 0 {
                 QTW_IGNORE_JOINALIASES
             } else {
                 0
             };
-        Ok(pg_try(49, &[a, d as u64, flags as u64])?[0])
+        crate::plan::cte::tree::tree_children(
+            if skip { 0 } else { a },
+            d == 2,
+            d == 1,
+            flags as u64,
+        )
     }
     fn build_bool(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(pg_try(28, &[a, b, 0, 0, 1])?[0])
@@ -555,11 +563,6 @@ where
     }
     fn pg_list_copy_tail(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(pg_leaf::copy_tail(u2p(a), b as i64)? as u64)
-    }
-    fn pg_list_free(&self, a: u64) -> Result<(), Self::Error> {
-        Ok({
-            pg_leaf::free_list(u2p(a))?;
-        })
     }
     fn pg_list_len(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(crate::plan::host::client::list_length(u2p(a)))

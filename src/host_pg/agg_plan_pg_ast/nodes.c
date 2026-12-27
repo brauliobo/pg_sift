@@ -427,15 +427,6 @@ ap_collect_mut_cb(Node *n, List **out)
 	return n;
 }
 
-static bool
-ap_walk_buf_cb(Node *n, ApTreeBuf *m)
-{
-	if (m->n < m->cap)
-		m->buf[m->n] = SIFT_U64_PTR(n);
-	m->n++;
-	return false;
-}
-
 static Node *
 ap_mut_buf_cb(Node *n, ApTreeBuf *m)
 {
@@ -707,9 +698,6 @@ static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
 	return expression_tree_walker(n, ap_deep_walk_cb, w);
 }
 
-AP_PG_CALL(sift_ap_walk_expr_buffer, (Node *node, uint64 *buffer, size_t capacity, uint64 *out, SiftErrBuf *err),
-	ApTreeBuf tb = {buffer, 0, capacity, false};
-	expression_tree_walker(node, ap_walk_buf_cb, &tb); *out = tb.n)
 AP_PG_CALL(sift_ap_mutate_expr_buffer,
 		   (Node * node, uint64 *buffer, size_t capacity, bool apply, uint64 *out, SiftErrBuf *err),
 		   ApTreeBuf tb = {buffer, 0, capacity, apply};
@@ -732,9 +720,6 @@ AP_PG_CALL(sift_ap_deep_expr, (Node *node, void *callback, void *context, bool s
 	*out = ap_deep_walk_cb(node, &w))
 AP_PG_CALL(sift_ap_raw_walk_expr, (Node *node, void *callback, void *context, uint64 *out, SiftErrBuf *err),
 	*out = expression_tree_walker(node, (bool (*) (Node *, void *)) callback, context))
-AP_PG_CALL(sift_ap_walk_query_buffer, (Query *node, uint64 *buffer, size_t capacity, int flags, uint64 *out, SiftErrBuf *err),
-	ApTreeBuf tb = {buffer, 0, capacity, false};
-	query_tree_walker(node, ap_walk_buf_cb, &tb, flags); *out = tb.n)
 AP_PG_CALL(sift_ap_mutate_query_buffer, (Query *node, uint64 *buffer, size_t capacity, bool apply, int flags, uint64 *out, SiftErrBuf *err),
 	ApTreeBuf tb = {buffer, 0, capacity, apply};
 	Node *result = (Node *) query_tree_mutator(node, ap_mut_buf_cb, &tb, flags);

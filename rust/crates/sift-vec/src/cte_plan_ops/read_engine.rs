@@ -369,7 +369,7 @@ impl ReadEngine {
             } else {
                 [0; 4]
             };
-            let mcte_inlined = mcte != 0 && (mcte_info[0] & 4) != 0;
+            let mcte_inlined = mcte != 0 && h.cte_inlined(mcte)?;
             if rkind == RK_SUBQUERY || mcte_inlined {
                 let setop = rkind == RK_SUBQUERY && qi2[0] != 0;
                 let mut child = if setop {
@@ -467,10 +467,9 @@ impl ReadEngine {
             let cte = h.list_nth(qi2[1], ci)?;
             let cinfo = h.pg(PG_CTE, cte, 0, 0)?;
             let refcnt = cinfo[2] as i32;
-            let inlined = (cinfo[0] & 4) != 0;
             let is_self =
                 q == self.owner && h.ext(REXT_CTE_IS_TARGET, cte, 0, 0, &[], &[], &mut [])?[0] != 0;
-            if refcnt > 0 && !inlined && !is_self {
+            if refcnt > 0 && !is_self && !h.cte_inlined(cte)? {
                 let cte_u = (cinfo[0] & 1) != 0 && self.sess.uncond_ctes.contains(&cte);
                 let all_out = ReaderOutputs {
                     guaranteed: ReaderCols {
@@ -730,8 +729,8 @@ impl ReadEngine {
                         [0; 4]
                     };
                     if mcte != 0
-                        && (mci[0] & 4) == 0
                         && (mci[0] & 1) != 0
+                        && !h.cte_inlined(mcte)?
                         && h.ext(REXT_POSTAGG_MAT_OK, f, 0, 0, &self.stack, &[], &mut [])?[0] != 0
                     {
                         let _ = h.ext(REXT_RW_MUT, 0, 0, 4, &[mcte], &[], &mut [])?;

@@ -35,43 +35,53 @@ use crate::plan::cte::leaf::{
 };
 use crate::plan::host::client::read;
 
-fn collect_tree_children(
+pub(crate) fn tree_children(
     node: u64,
-    collect: impl Fn(*mut c_void, usize) -> Result<u64, SiftError>,
-) -> Result<Vec<u64>, SiftError> {
-    if node == 0 {
-        return Ok(Vec::new());
-    }
-    let mut stack = [0u64; 32];
-    let cnt = collect(stack.as_mut_ptr().cast(), stack.len())? as usize;
-    if cnt <= stack.len() {
-        return Ok(stack[..cnt].to_vec());
-    }
-    let mut buf = vec![0u64; cnt];
-    let n = collect(buf.as_mut_ptr().cast(), cnt)?;
-    buf.truncate(n as usize);
-    Ok(buf)
-}
-/// Collects direct children of `node` via PG's `expression_tree_walker` or `query_tree_walker`.
-pub fn walk_children(node: u64, is_query: bool, qtw_flags: u64) -> Result<Vec<u64>, SiftError> {
-    collect_tree_children(node, |buf, cap| {
-        if is_query {
-            pg_leaf::walk_query_buffer(node as *mut _, buf, cap, qtw_flags as i32)
-        } else {
-            pg_leaf::walk_expr_buffer(node as *mut _, buf, cap)
+    query: bool,
+    mutate: bool,
+    flags: u64,
+) -> Result<impl ExactSizeIterator<Item = u64>, SiftError> {
+    let collect = |buf: &mut [u64]| {
+        if !mutate {
+            return sift_pg_core::sys::crt::host_cb::pg_children_into(
+                node,
+                i32::from(query),
+                flags as i32,
+                false,
+                buf,
+            );
         }
-    })
+        let n = node as *mut _;
+        let ptr = buf.as_mut_ptr().cast();
+        let cap = buf.len();
+        if query {
+            pg_leaf::mutate_query_buffer(n, ptr, cap, false, flags as i32)
+        } else {
+            pg_leaf::mutate_expr_buffer(n, ptr, cap, false)
+        }
+        .map(|n| n as usize)
+    };
+    let mut local = [0; 8];
+    let count =
+        if node == 0 || (!query && matches!(node_tags(node).1, NK_VAR | NK_CONST | NK_PARAM)) {
+            0
+        } else {
+            collect(&mut local)?
+        };
+    let mut wide = Vec::new();
+    if count > local.len() {
+        wide.resize(count, 0);
+        collect(&mut wide)?;
+    }
+    Ok((0..count).map(move |i| if wide.is_empty() { local[i] } else { wide[i] }))
 }
 
-/// Collects direct child slots of `node` in exact `expression_tree_mutator`/`query_tree_mutator` order.
-pub fn mut_children(node: u64, is_query: bool, qtw_flags: u64) -> Result<Vec<u64>, SiftError> {
-    collect_tree_children(node, |buf, cap| {
-        if is_query {
-            pg_leaf::mutate_query_buffer(node as *mut _, buf, cap, false, qtw_flags as i32)
-        } else {
-            pg_leaf::mutate_expr_buffer(node as *mut _, buf, cap, false)
-        }
-    })
+pub fn walk_children(
+    node: u64,
+    query: bool,
+    flags: u64,
+) -> Result<impl ExactSizeIterator<Item = u64>, SiftError> {
+    tree_children(node, query, false, flags)
 }
 
 /// Walks a node tree tracking Query sublevel depth, passing `(node, depth)` to `f`.
@@ -223,7 +233,7 @@ where
     if let Some(repl) = f(node)? {
         return Ok(repl);
     }
-    let kids = mut_children(node, false, 0)?;
+    let kids = tree_children(node, false, true, 0)?;
     let mut repls = Vec::with_capacity(kids.len());
     for c in kids {
         repls.push(mutate_expr(c, f)?);
@@ -239,7 +249,7 @@ where
         return Ok(0);
     }
     pg_leaf::ast_check_stack()?;
-    let kids = mut_children(q, true, qtw_flags)?;
+    let kids = tree_children(q, true, true, qtw_flags)?;
     let mut repls = Vec::with_capacity(kids.len());
     for c in kids {
         repls.push(mutate_expr(c, f)?);

@@ -364,30 +364,26 @@ pub fn with_pg_children<T>(
         return visit(&[]);
     }
     let mut stack = [0u64; 32];
-    let mut n: c_int = 0;
-    host_try_uninit(|eb| {
-        // SAFETY: `stack` has capacity 32 and `sift_agg_pg_children` is `SIFT_HOST_TRY`-guarded.
-        unsafe {
-            sift_agg_pg_children(
-                node,
-                kind,
-                flags,
-                skip_const_list,
-                stack.as_mut_ptr(),
-                stack.len() as c_int,
-                &mut n,
-                eb,
-            )
-        }
-    })?;
-    let total = n.max(0) as usize;
+    let collect = |buf: &mut [u64]| pg_children_into(node, kind, flags, skip_const_list, buf);
+    let total = collect(&mut stack)?;
     if total <= stack.len() {
         return visit(&stack[..total]);
     }
     let mut buf = vec![0u64; total];
-    let mut n2: c_int = 0;
+    collect(&mut buf)?;
+    visit(&buf)
+}
+
+pub fn pg_children_into(
+    node: u64,
+    kind: i32,
+    flags: i32,
+    skip_const_list: bool,
+    buf: &mut [u64],
+) -> Result<usize, SiftError> {
+    let mut n = 0;
     host_try_uninit(|eb| {
-        // SAFETY: `buf` has capacity `total` and `sift_agg_pg_children` is `SIFT_HOST_TRY`-guarded.
+        // SAFETY: the collector writes at most buf.len() children and reports the full count.
         unsafe {
             sift_agg_pg_children(
                 node,
@@ -396,11 +392,10 @@ pub fn with_pg_children<T>(
                 skip_const_list,
                 buf.as_mut_ptr(),
                 buf.len() as c_int,
-                &mut n2,
+                &mut n,
                 eb,
             )
         }
     })?;
-    buf.truncate((n2.max(0) as usize).min(buf.len()));
-    visit(&buf)
+    Ok(n as usize)
 }

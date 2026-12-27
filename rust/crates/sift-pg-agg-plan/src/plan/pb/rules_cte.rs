@@ -27,6 +27,8 @@ use super::{
     pg_expr_mut, pg_lappend, pg_list_make1, walk_query_tree,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
+use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
+use crate::plan::host::client::read;
 
 use crate::plan::consts::{
     AGG_REFUSE_KEY, JOIN_LEFT, QFEAT_EX_DIST_AGG, QFEAT_EX_HAS_AGGS, QFEAT_EX_HAVING_AGGS,
@@ -41,6 +43,11 @@ use crate::plan::consts::{
 struct QueryFeatState {
     base: u8,
     extra: u8,
+    grouped_sublink: bool,
+    all: bool,
+    any: bool,
+    exists: bool,
+    scalar: bool,
 }
 
 fn query_features(
@@ -48,7 +55,7 @@ fn query_features(
     tag: u64,
     st: &mut QueryFeatState,
 ) -> Result<WalkCtrl, SiftError> {
-    if tag == super::PB_TAG_LIST && list_len(node) > 0 && node_tag(list_nth(node, 0)) == TAG_CONST {
+    if crate::plan::host::rewrite::throwing::is_const_list(node as u64) {
         return Ok(WalkCtrl::Skip);
     }
     if tag == TAG_QUERY {
@@ -61,6 +68,8 @@ fn query_features(
             st.base |= 1 << 4; // hasWindowFuncs
         }
         let ql = query::query_lists(node);
+        st.grouped_sublink |=
+            (flags & (1 << 4)) != 0 && !ql.groups.is_null() && ql.grouping_sets.is_null();
         if !ql.set_operations.is_null() {
             st.base |= 1 << 3; // setOperations
         }
@@ -109,6 +118,13 @@ fn query_features(
     }
     if tag == TAG_SUBLINK {
         st.base |= 1 << 0;
+        match read::sublink_type(node as u64) {
+            PG_SL_ALL => st.all = true,
+            PG_SL_ANY => st.any = true,
+            PG_SL_EXISTS => st.exists = true,
+            PG_SL_EXPR => st.scalar = true,
+            _ => {}
+        }
     }
     if tag == TAG_JOINEXPR {
         if query::node_fields::join_type(node) == JOIN_LEFT {
@@ -120,12 +136,17 @@ fn query_features(
 
 fn pass_extra_eligible(pass_id: u8, st: QueryFeatState) -> bool {
     match pass_id {
+        0 => st.all,
+        1 => st.grouped_sublink,
         2 => (st.extra & QFEAT_EX_HAVING_AGGS) != 0,
         3 => (st.extra & QFEAT_EX_DIST_AGG) != 0,
+        4 => st.exists || st.any,
         8 => {
             (st.base & ((1 << 0) | (1 << 1) | (1 << 2))) != 0
                 || (st.extra & QFEAT_EX_MULTI_REL) != 0
         }
+        9 => st.exists || st.any || st.scalar,
+        10 => st.exists,
         13 => (st.extra & QFEAT_EX_HAS_AGGS) != 0,
         19 => (st.base & (1 << 1)) != 0,
         20 => {

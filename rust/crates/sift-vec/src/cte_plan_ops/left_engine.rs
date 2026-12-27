@@ -180,7 +180,7 @@ pub fn run_rte_subquery<H: PgAstHost>(
                 if (cf & 8) != 0
                     && (cf & 1) != 0
                     && (cf & 2) != 0
-                    && (!inline_only || (cf & 4) != 0)
+                    && (!inline_only || h.cte_inlined(cte)?)
                 {
                     let sub = ci[1];
                     let mut next = Vec::with_capacity(stack.len() - lvl + 1);

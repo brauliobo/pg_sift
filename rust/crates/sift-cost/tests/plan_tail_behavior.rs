@@ -63,8 +63,13 @@ impl PlanTailHost for MockHost {
     fn inspect_tag(&self, n: u64, _: u64) -> Result<(u64, u64), Self::Error> {
         Ok((self.tags.get(&n).copied().unwrap_or(PT_TAG_NULL), n))
     }
-    fn walk_list(&self, _: u64, _: u64, _: i32) -> Result<u64, Self::Error> {
-        Ok(self.add_list(Vec::new()))
+    fn walk_children(
+        &self,
+        _: u64,
+        _: i32,
+        _: u64,
+    ) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
+        Ok(std::iter::empty())
     }
     fn read_query(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
         Ok([0; 4])
@@ -219,7 +224,6 @@ impl PlanTailHost for MockHost {
     pg_list_concat(_a,_b)->u64;
     pg_list_copy(_a)->u64;
     pg_list_copy_tail(_a,_b)->u64;
-    pg_list_free(_a)->();
     pg_list_make1(_a)->u64;
     pg_list_make2(_a,_b)->u64;
     pg_list_make3(_a,_b,_c)->u64;

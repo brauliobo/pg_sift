@@ -307,14 +307,11 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
         }
         5 => out = rewrite_rte(a)?,
         6 => {
-            let mut host = PgCteHost;
-            let inl = run_cte_inlined(&mut host, PgPtr(a))?;
             let cq = fd_get(a, FD_CTE_QUERY);
             let cname = fd_get(a, FD_CTE_NAME);
             let name_eq = b != 0 && cstr_u64(cname) == cstr_u64(fd_get(b, FD_RTE_CTENAME));
             let flags = u64::from(fd_get(a, FD_CTE_REC) == 0)
                 | (u64::from(node_tags(cq).1 == NK_QUERY) << 1)
-                | (u64::from(inl) << 2)
                 | (u64::from(name_eq) << 3);
             out = [flags, cq, fd_get(a, FD_CTE_REFCOUNT), cname];
         }
@@ -396,6 +393,7 @@ pub fn pg_cb_rs(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> 
             19 => out[0] = pred(111, a, 0, 0)?,
             20 => out[0] = pred(112, a, 0, 0)?,
             21 => out[0] = pred(113, a, b, 0)?,
+            22 => out[0] = u64::from(run_cte_inlined(&mut PgCteHost, PgPtr(a))?),
             _ => {}
         },
         _ => {}

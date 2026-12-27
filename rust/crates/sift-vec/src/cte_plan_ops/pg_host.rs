@@ -74,6 +74,7 @@ pub const EX_FOLD_DEPTH: i32 = 18;
 pub const EX_HAS_SUBLINK: i32 = 19;
 pub const EX_NONSTRICT: i32 = 20;
 pub const EX_VARS_LVL: i32 = 21;
+pub const EX_CTE_INLINED: i32 = 22;
 
 /// Safe Rust host trait backed by `sift_cte_pg_cb` + an optional module-local callback.
 pub trait PgAstHost {
@@ -187,6 +188,10 @@ pub trait PgAstExt: PgAstHost {
 
     fn expr_u64(&self, sub: i32, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(self.pg(PG_EXPR, a, b, sub)?[0])
+    }
+
+    fn cte_inlined(&self, cte: u64) -> Result<bool, Self::Error> {
+        self.expr_bool(EX_CTE_INLINED, cte, 0)
     }
 
     fn fold_spine(&self, n: u64) -> Result<Option<u64>, Self::Error> {
