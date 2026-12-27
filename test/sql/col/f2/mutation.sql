@@ -1,6 +1,7 @@
 -- The three primitives of mutation on format major 2: rows staged in memory by the transaction (nothing is written for a rollback), L0 slabs and micro-parts, and copy on write
 -- deletion vectors with a buffer of pending deletes; the visibility of the result; the subtraction of dead rows from a pre-aggregate; the compaction that drops them.
 CREATE EXTENSION pg_sift_test CASCADE;
+CREATE EXTENSION pg_walinspect;
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
@@ -9,7 +10,7 @@ CREATE TABLE t (v int);
 CREATE INDEX t_idx ON t USING sift_store_test (v);
 SELECT sift._test_f2_init('t_idx');
 
--- Staged rows: a rolled-back transaction and a rolled-back savepoint write no WAL and leave no part
+-- Staged rows: a rolled-back transaction and a rolled-back savepoint write no WAL and leave no part. The background writer logs the running transactions on its own schedule
 SELECT pg_current_wal_insert_lsn() AS lsn0 \gset
 BEGIN;
 SELECT sift._test_f2_stage('t_idx', 500, 0, 1);
@@ -21,7 +22,8 @@ SELECT sift._test_f2_stage_rows('t_idx');
 ROLLBACK;
 SELECT sift._test_f2_stage_rows('t_idx');
 SELECT pg_current_wal_insert_lsn() AS lsn1 \gset
-SELECT :'lsn1'::pg_lsn = :'lsn0' AS no_wal;
+SELECT sift._test_flush_wal() AS flushed \gset
+SELECT :'lsn1'::pg_lsn = :'lsn0' OR NOT EXISTS (SELECT FROM pg_get_wal_records_info(:'lsn0', :'lsn1') WHERE resource_manager <> 'Standby') AS no_wal;
 SELECT part_id, nparts, total_rows, has_slab FROM sift._test_f2_partitions('t_idx');
 
 -- A commit writes the rows that survived: the released savepoint's rows are kept, the rolled back ones are not
@@ -97,5 +99,6 @@ DROP TABLE t;
 DROP TABLE s;
 DROP TABLE d;
 DROP TABLE a;
+DROP EXTENSION pg_walinspect;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
