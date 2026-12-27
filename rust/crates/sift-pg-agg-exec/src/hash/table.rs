@@ -425,7 +425,7 @@ unsafe fn eq_bytes_le32(a: *const u8, b: *const u8, len: usize) -> bool {
             }
             return len == 0 || *a == *b;
         }
-        eq_pair::<u64>(a, b, len) && eq_pair::<u64>(a.add(8), b.add(8), len - 16)
+        eq_pair::<u128>(a, b, len)
     }
 }
 
@@ -494,7 +494,7 @@ unsafe fn ht_upsert_inline_slow(
 ) -> SiftStatus {
     // SAFETY: caller forwards validated C-ABI pointers.
     unsafe {
-        ht_upsert_slow(
+        ht_probe_insert(
             &mut *ht,
             hash,
             InsertKey::Inline(*key),
@@ -504,24 +504,6 @@ unsafe fn ht_upsert_inline_slow(
             err,
         )
     }
-}
-
-#[cold]
-#[inline(never)]
-unsafe fn ht_upsert_wide_slow(
-    ht: *mut CSiftSaltedHT,
-    hash: u64,
-    key: *const c_void,
-    len: u32,
-    nulls: u64,
-    lazy: bool,
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let k = InsertKey::Wide(key.cast::<u8>(), len, ptr::null(), 0, nulls);
-    // SAFETY: caller forwards validated C-ABI pointers.
-    unsafe { ht_upsert_slow(&mut *ht, hash, k, lazy, found, out, err) }
 }
 
 #[cold]
@@ -538,7 +520,7 @@ unsafe fn ht_upsert_lenpfx_slow(
     let len_bytes = len.to_ne_bytes();
     let k = InsertKey::Wide(len_bytes.as_ptr(), 4, p.cast::<u8>(), len, 0);
     // SAFETY: caller forwards validated C-ABI pointers.
-    unsafe { ht_upsert_slow(&mut *ht, hash, k, true, found, out, err) }
+    unsafe { ht_probe_insert(&mut *ht, hash, k, true, found, out, err) }
 }
 
 /// First-group SSE2 match mask on `x86_64` using 64-bit broadcast multiply.
@@ -556,9 +538,8 @@ unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
     }
 }
 
-#[cold]
-#[inline(never)]
-unsafe fn ht_upsert_slow(
+#[inline(always)]
+unsafe fn ht_probe_insert(
     ht: &mut CSiftSaltedHT,
     hash: u64,
     k: InsertKey,
@@ -593,9 +574,12 @@ unsafe fn ht_upsert_slow(
                             let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                             (*s).key[1] == nulls
                                 && (*wk).len == len + tail_len
-                                && (len == 0
-                                    || slice::from_raw_parts(at, len as usize)
-                                        == slice::from_raw_parts(bytes, len as usize))
+                                && if len <= 32 {
+                                    eq_bytes_le32(at, bytes, len as usize)
+                                } else {
+                                    slice::from_raw_parts(at, len as usize)
+                                        == slice::from_raw_parts(bytes, len as usize)
+                                }
                                 && (tail_len == 0
                                     || slice::from_raw_parts(
                                         at.add(len as usize),
@@ -810,26 +794,9 @@ pub unsafe extern "C" fn sift_rs_ht_upsert_wide(
     out: *mut *mut CSiftAggSlot64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: `ht`, `key`, `found`, `out`, and `err` are valid caller pointers.
-    unsafe {
-        #[cfg(target_arch = "x86_64")]
-        if len <= 32
-            && (lazy || (*ht).count < (*ht).grow_at)
-            && sift_ht_use_simd.load(Ordering::Relaxed)
-        {
-            let kp = key.cast::<u8>();
-            sse2_first_group_hit!(&*ht, hash, found, out, |s| {
-                if (*s).key[1] != nulls {
-                    false
-                } else {
-                    let wk = (*s).key[0] as usize as *const WideKeyHdr;
-                    (*wk).len == len
-                        && eq_bytes_le32(wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF), kp, len as usize)
-                }
-            });
-        }
-        ht_upsert_wide_slow(ht, hash, key, len, nulls, lazy, found, out, err)
-    }
+    let k = InsertKey::Wide(key.cast::<u8>(), len, ptr::null(), 0, nulls);
+    // SAFETY: caller forwards valid table, key and output pointers.
+    unsafe { ht_probe_insert(&mut *ht, hash, k, lazy, found, out, err) }
 }
 
 /// Upserts a length-prefixed string key lazily.

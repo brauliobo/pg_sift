@@ -127,33 +127,6 @@ pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u6
     agg_hash_lenpfx(bytes)
 }
 
-/// Batched wide-key byte hash (`sift_aggk_hash_wide_batch`).
-///
-/// # Safety
-/// `h`, `off`, `len`, and `nulls` must cover `n` elements; each `(buf + off[k])[..len[k]]`
-/// must be readable.
-pub unsafe extern "C" fn sift_aggk_hash_wide_batch(
-    h: *mut u64,
-    buf: *const u8,
-    off: *const u32,
-    len: *const u32,
-    nulls: *const u64,
-    n: u16,
-) {
-    for k in 0..usize::from(n) {
-        // SAFETY: caller guarantees `off[k]`, `len[k]`, `nulls[k]`, `h[k]` and slice bounds.
-        unsafe {
-            let l = *len.add(k) as usize;
-            let bytes = if l == 0 || buf.is_null() {
-                &[]
-            } else {
-                slice::from_raw_parts(buf.add(*off.add(k) as usize), l)
-            };
-            *h.add(k) = hash1(agg_hash_bytes(bytes) ^ *nulls.add(k));
-        }
-    }
-}
-
 /// Batched `SiftStrView` hash (`sift_aggk_hash_str_batch`).
 ///
 /// # Safety

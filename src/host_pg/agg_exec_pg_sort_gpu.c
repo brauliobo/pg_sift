@@ -59,16 +59,7 @@ typedef struct TgvIo {
 	double		f[2];
 	bool		b[6];
 } TgvIo;
-typedef struct BsTupleCtx {
-	MemoryContext cmp_cx;
-	TupleDesc	desc;
-	int			nkeys;
-	AttrNumber *attnos;
-	SortSupportData *ssup;
-	bool		k0_byval, k0_abbrev, k0_fast_nothrow, all_byval_rest;
-	TupleTableSlot *cmp_a, *cmp_b;
-	uint32		cmp_ops;
-} BsTupleCtx;
+#include "agg_exec_pg_bsort.h"
 typedef struct CRankKeyInit {
 	int16		att;
 	uint32		sortop, collation;
@@ -128,7 +119,6 @@ SiftStatus sift_tgv_explain_op(uint32 op, void *es_p, const char *l, const char 
 	return st;
 }
 /* ---- 1. Order (BlockSort & Sift Sort) ---- */
-static inline bool bsort_fast_t(Oid t) { return t == BOOLOID || t == INT2OID || t == INT4OID || t == INT8OID || t == OIDOID || t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID || t == FLOAT4OID || t == FLOAT8OID; }
 SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err) {
 	BsTupleCtx *tc = (BsTupleCtx *) tuple_ctx;
 	SiftStatus	st = SIFT_STATUS_OK;
@@ -142,6 +132,8 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 	SIFT_HOST_TRY(err, st) {
 		int			start = tc->k0_fast_nothrow ? ((anull || !tc->k0_abbrev) ? 1 : 0) : 0, c = 0;
 		MemoryContext old = NULL;
+		const Datum *ka, *kb;
+		const bool *na_vec, *nb_vec;
 		if (!tc->k0_fast_nothrow && tc->k0_byval) {
 			c = ApplySortComparator((Datum) ak0, anull, (Datum) bk0, bnull, &tc->ssup[0]);
 			if (c != 0 || tc->nkeys == 1) {
@@ -155,11 +147,18 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 				MemoryContextReset(tc->cmp_cx);
 			old = MemoryContextSwitchTo(tc->cmp_cx);
 		}
-		ExecStoreMinimalTuple((MinimalTuple) unconstify(uint8 *, a), tc->cmp_a, false);
-		ExecStoreMinimalTuple((MinimalTuple) unconstify(uint8 *, b), tc->cmp_b, false);
+		ka = (const Datum *) (a + MAXALIGN(((MinimalTuple) a)->t_len));
+		kb = (const Datum *) (b + MAXALIGN(((MinimalTuple) b)->t_len));
+		na_vec = (const bool *) (ka + (tc->nkeys - tc->first));
+		nb_vec = (const bool *) (kb + (tc->nkeys - tc->first));
 		for (int k = start; k < tc->nkeys; k++) {
-			bool		na, nb;
-			Datum		da = slot_getattr(tc->cmp_a, tc->attnos[k], &na), db = slot_getattr(tc->cmp_b, tc->attnos[k], &nb);
+			int			i = k - tc->first;
+			bool		na = na_vec[i], nb = nb_vec[i];
+			Datum		da = ka[i], db = kb[i];
+			if (!tc->byval[k]) {
+				da = PointerGetDatum(a + da);
+				db = PointerGetDatum(b + db);
+			}
 			c = (k == 0 && tc->k0_abbrev) ? ApplySortAbbrevFullComparator(da, na, db, nb, &tc->ssup[0]) : ApplySortComparator(da, na, db, nb, &tc->ssup[k]);
 			if (c != 0)
 				break;
@@ -192,8 +191,10 @@ SiftStatus sift_tgv_bsort_put_slot_extract(void *tuple_ctx, void *cx, void *slot
 			} else
 				k0 = (uint64) d;
 		}
-		old = MemoryContextSwitchTo((MemoryContext) cx), mt = ExecCopySlotMinimalTuple(slot), MemoryContextSwitchTo(old);
-		*k0_out = k0, *flags_out = flags, *mt_out = (uint8 *) mt, *len_out = mt->t_len;
+		old = MemoryContextSwitchTo((MemoryContext) cx);
+		mt = bsort_copy_row(tc, slot, len_out);
+		MemoryContextSwitchTo(old);
+		*k0_out = k0, *flags_out = flags, *mt_out = (uint8 *) mt;
 	} SIFT_HOST_CATCH();
 	return st;
 }
@@ -242,11 +243,17 @@ SiftStatus sift_tgv_order_op(uint32 op, TgvIo *io, SiftErrBuf *err) {
 				}
 				tc->k0_byval = TupleDescAttr(tc->desc, atts[0] - 1)->attbyval, tc->k0_abbrev = tc->ssup[0].abbrev_converter && tc->ssup[0].abbrev_full_comparator;
 				tc->k0_fast_nothrow = tc->k0_abbrev || (tc->k0_byval && bsort_fast_t(TupleDescAttr(tc->desc, atts[0] - 1)->atttypid) && tc->ssup[0].comparator);
+				tc->first = tc->k0_byval && !tc->k0_abbrev ? 1 : 0;
+				tc->byval = palloc(nk * sizeof(bool));
 				tc->all_byval_rest = !tc->k0_abbrev;
-				for (int k = tc->k0_byval ? 1 : 0; k < nk; k++)
-					tc->all_byval_rest &= TupleDescAttr(tc->desc, atts[k] - 1)->attbyval;
+				for (int k = tc->first; k < nk; k++) {
+					tc->maxatt = Max(tc->maxatt, atts[k]);
+					tc->byval[k] = TupleDescAttr(tc->desc, atts[k] - 1)->attbyval;
+					tc->all_byval_rest &= tc->byval[k];
+				}
+				if (tc->maxatt)
+					tc->deform = MakeSingleTupleTableSlot(tc->desc, &TTSOpsMinimalTuple);
 			}
-			tc->cmp_a = MakeSingleTupleTableSlot(tc->desc, &TTSOpsMinimalTuple), tc->cmp_b = MakeSingleTupleTableSlot(tc->desc, &TTSOpsMinimalTuple);
 			MemoryContextSwitchTo(old), io->p[0] = tc;
 		} else if (op == 16) {
 			TupleTableSlot *in = ExecProcNode((PlanState *) io->p[0]);
@@ -312,7 +319,7 @@ SiftStatus sift_tgv_order_op(uint32 op, TgvIo *io, SiftErrBuf *err) {
 			op == 5 ? (void) (io->p[1] = BufFileCreateTemp(false)) : (void) (io->u[1] = (uint64) PointerGetDatum(pg_detoast_datum_packed((struct varlena *) DatumGetPointer((Datum) io->u[0]))));
 			MemoryContextSwitchTo(old);
 		} else if (op == 8 || op == 22 || op == 23)
-			(void) (op == 8 ? ((((BsTupleCtx *) io->p[0])->cmp_a ? ExecDropSingleTupleTableSlot(((BsTupleCtx *) io->p[0])->cmp_a) : (void) 0), (((BsTupleCtx *) io->p[0])->cmp_b ? ExecDropSingleTupleTableSlot(((BsTupleCtx *) io->p[0])->cmp_b) : (void) 0), (((BsTupleCtx *) io->p[0])->desc ? FreeTupleDesc(((BsTupleCtx *) io->p[0])->desc) : (void) 0), 0) : op == 22 ? (ExecEndNode(outerPlanState(&((RankPgState *) io->p[0])->css)), (((RankPgState *) io->p[0])->owned ? sift_rs_owned_drop(((RankPgState *) io->p[0])->owned) : (void) 0), ((RankPgState *) io->p[0])->owned = NULL, ((RankPgState *) io->p[0])->rs = NULL, MemoryContextDelete(((RankPgState *) io->p[0])->cxt), MemoryContextDelete(((RankPgState *) io->p[0])->tupcxt), MemoryContextDelete(((RankPgState *) io->p[0])->rowcxt), 0) : io->i[0] == 0 ? (io->b[0] = outerPlanState(&((RankPgState *) io->p[0])->css)->chgParam == NULL && !bms_overlap(((RankPgState *) io->p[0])->css.ss.ps.chgParam, outerPlanState(&((RankPgState *) io->p[0])->css)->plan->allParam), io->p[1] = ((RankPgState *) io->p[0])->rs, ExecScanReScan(&((RankPgState *) io->p[0])->css.ss), 0) : (sift_agg_rescan_child(&((RankPgState *) io->p[0])->css.ss.ps, outerPlanState(&((RankPgState *) io->p[0])->css)), 0));
+			(void) (op == 8 ? ((((BsTupleCtx *) io->p[0])->deform ? ExecDropSingleTupleTableSlot(((BsTupleCtx *) io->p[0])->deform) : (void) 0), (((BsTupleCtx *) io->p[0])->desc ? FreeTupleDesc(((BsTupleCtx *) io->p[0])->desc) : (void) 0), 0) : op == 22 ? (ExecEndNode(outerPlanState(&((RankPgState *) io->p[0])->css)), (((RankPgState *) io->p[0])->owned ? sift_rs_owned_drop(((RankPgState *) io->p[0])->owned) : (void) 0), ((RankPgState *) io->p[0])->owned = NULL, ((RankPgState *) io->p[0])->rs = NULL, MemoryContextDelete(((RankPgState *) io->p[0])->cxt), MemoryContextDelete(((RankPgState *) io->p[0])->tupcxt), MemoryContextDelete(((RankPgState *) io->p[0])->rowcxt), 0) : io->i[0] == 0 ? (io->b[0] = outerPlanState(&((RankPgState *) io->p[0])->css)->chgParam == NULL && !bms_overlap(((RankPgState *) io->p[0])->css.ss.ps.chgParam, outerPlanState(&((RankPgState *) io->p[0])->css)->plan->allParam), io->p[1] = ((RankPgState *) io->p[0])->rs, ExecScanReScan(&((RankPgState *) io->p[0])->css.ss), 0) : (sift_agg_rescan_child(&((RankPgState *) io->p[0])->css.ss.ps, outerPlanState(&((RankPgState *) io->p[0])->css)), 0));
 		else
 			(void) (op == 1 ? (io->p[1] = sift_mem_allocset_exact_create((MemoryContext) io->p[0], "sift block sort"), io->u[0] = sift_limit(bsort_run_rows, PG_UINT32_MAX)) : op == 9 ? (io->p[1] = sift_mem_allocset_create((MemoryContext) (io->p[0] ? io->p[0] : CurrentMemoryContext), (const char *) io->p[1]), 0) : op == 10 ? (io->i[0] = ApplySortComparator((Datum) io->u[0], false, (Datum) io->u[1], false, (SortSupport) io->p[0]), 0) : op == 12 ? (io->u[1] = (uint64) toast_raw_datum_size((Datum) io->u[0])) : op == 13 ? (io->p[1] = MakeSingleTupleTableSlot((TupleDesc) io->p[0], io->b[0] ? &TTSOpsVirtual : &TTSOpsMinimalTuple), 0) : op == 14 ? (io->p[0] ? (ExecDropSingleTupleTableSlot((TupleTableSlot *) io->p[0]), 0) : 0) : op == 15 ? (ExecStoreMinimalTuple((MinimalTuple) io->p[1], (TupleTableSlot *) io->p[0], false), io->u[0] = (uint64) slot_getattr((TupleTableSlot *) io->p[0], (AttrNumber) io->i[0], &io->b[0])) : op == 20 ? (((RankPgState *) io->p[0])->rs = io->p[2], ((RankPgState *) io->p[0])->owned = sift_rs_own((MemoryContext) io->p[1], io->p[2], (void (*) (void *)) io->p[3]), 0) : op == 25 ? (MemoryContextReset((MemoryContext) io->p[0]), 0) : (MemoryContextDelete((MemoryContext) io->p[0]), 0));
 	} SIFT_HOST_CATCH();

@@ -423,7 +423,7 @@ unsafe fn table_put_fast(
                 f.count += 1;
                 return true;
             }
-            if (*slot).val == val && sg == gid1 {
+            if sg == gid1 && (*slot).val == val {
                 (*slot).mask |= mask;
                 return true;
             }
@@ -602,8 +602,12 @@ pub unsafe extern "C" fn sift_fused_add_batch(
     let mut base = 0usize;
     while base < n_us {
         let m = FUSED_TILE.min(n_us - base);
-        for i in 0..m {
-            hashes[i] = du64_pair_hash(vs[base + i], gs[base + i]);
+        let hashes = &mut hashes[..m];
+        let gs = &gs[base..base + m];
+        let vs = &vs[base..base + m];
+        let ms = &ms[base..base + m];
+        for ((h, &v), &g) in hashes.iter_mut().zip(vs).zip(gs) {
+            *h = du64_pair_hash(v, g);
         }
         let mut accepted = 0u64;
         let mut i = 0usize;
@@ -634,10 +638,10 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                         );
                     }
                 }
-                let mk = ms[base + i];
+                let mk = ms[i];
                 if mk != 0 {
                     // SAFETY: `fd.tab` is initialized.
-                    if !unsafe { table_put_fast(fd, gs[base + i], vs[base + i], mk, hashes[i]) } {
+                    if !unsafe { table_put_fast(fd, gs[i], vs[i], mk, hashes[i]) } {
                         // SAFETY: `fd.stats` is null or valid writable.
                         if let Some(st) = unsafe { fd.stats.as_mut() } {
                             st.accepted += accepted;
@@ -656,12 +660,10 @@ pub unsafe extern "C" fn sift_fused_add_batch(
         if i < m {
             let mut thresh = (fd.radix_cap.saturating_mul(2)).max(fd.kept);
             while i < m {
-                let mk = ms[base + i];
+                let mk = ms[i];
                 if mk != 0 {
                     // SAFETY: `fd.bk` is initialized.
-                    if !unsafe {
-                        bucket_put_fast(fd, gs[base + i], vs[base + i], mk, hashes[i], thresh)
-                    } {
+                    if !unsafe { bucket_put_fast(fd, gs[i], vs[i], mk, hashes[i], thresh) } {
                         // SAFETY: `fd.stats` is null or valid writable.
                         if let Some(st) = unsafe { fd.stats.as_mut() } {
                             st.accepted += accepted;

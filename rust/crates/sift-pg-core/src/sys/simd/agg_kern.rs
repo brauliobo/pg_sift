@@ -327,6 +327,7 @@ fn word_at(bytes: &[u8]) -> u64 {
 }
 
 /// Exact 3-lane CRC32C byte hash matching `sift_aggk_hash_bytes` in `src/agg/kern/hash.c`.
+#[inline(always)]
 pub fn agg_hash_bytes(bytes: &[u8]) -> u64 {
     let total = bytes.len() as u32;
     let w0 = word_at(bytes);

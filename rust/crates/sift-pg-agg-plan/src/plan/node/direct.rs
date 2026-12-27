@@ -7,6 +7,7 @@ use core::ptr;
 use sift_host::SiftError;
 
 use super::CoreAArgs;
+use crate::guard::host_try;
 use crate::hooks::fast;
 use crate::hooks::sift_agg_key_expr_reset;
 use crate::hooks::sift_agg_par_node_summary;
@@ -15,8 +16,7 @@ use crate::hooks::{
     group_agg_datum, group_bulk_next, group_bulk_settle, group_compact_batch, group_compact_next,
     group_dist_init, group_gid_fold_slice, group_key_datums, group_sets_settle, group_tlht_next,
     sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_rows_finish,
-    sift_agg_rows_next, sift_agg_rows_skip, sift_str_batch_upsert, sift_wide_batch_build,
-    sift_wide_batch_init, sift_wide_batch_upsert, sift_wide_dict_upsert,
+    sift_agg_rows_next, sift_agg_rows_skip, sift_str_batch_upsert, sift_wide_batch_init,
 };
 use crate::hooks::{
     sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_upsert_batch,
@@ -43,6 +43,9 @@ use sift_pg_agg_abi::externs::{
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
 use sift_pg_agg_abi::pwt_pg_leaves::{c_try, p_u64, u64_p};
 use sift_pg_agg_abi::stream_state::agg_state_tail;
+use sift_pg_agg_exec::group::fast::{
+    sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
+};
 
 unsafe extern "C" {
     fn ExplainOpenGroup(
@@ -527,8 +530,8 @@ pub fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), SiftError>
                         );
                     })?,
                     6 => {
-                        a.b[0] = c_try(|| {
-                            sift_wide_dict_upsert(
+                        host_try(|err| {
+                            sift_rs_wide_dict_upsert(
                                 (&raw mut (*g).wb).cast(),
                                 (*g).cx.cast(),
                                 (&raw mut (*set).ht).cast(),
@@ -539,24 +542,31 @@ pub fn try_ca_direct(op: u32, a: &mut CoreAArgs) -> Option<Result<(), SiftError>
                                 a.w[1] as u16,
                                 (*g).hash.as_mut_ptr(),
                                 (*g).slots.as_mut_ptr().cast(),
+                                &mut a.b[0],
+                                err,
                             )
                         })?;
                     }
-                    _ => c_try(|| {
-                        sift_wide_batch_build(
+                    _ => host_try(|err| {
+                        let st = sift_rs_wide_batch_build(
                             (&raw mut (*g).wb).cast(),
                             (*set).kidx.as_ptr(),
                             (*set).nk,
                             a.p[2].cast(),
                             (*g).sel.as_ptr(),
                             a.w[1] as u16,
+                            err,
                         );
-                        sift_wide_batch_upsert(
+                        if !st.is_ok() {
+                            return st;
+                        }
+                        sift_rs_wide_batch_upsert(
                             (&raw mut (*set).ht).cast(),
                             (&raw mut (*g).wb).cast(),
                             a.w[1] as u16,
                             (*g).slots.as_mut_ptr().cast(),
-                        );
+                            err,
+                        )
                     })?,
                 },
             }

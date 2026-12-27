@@ -4,11 +4,12 @@
 //! (`sift_wide_batch_*`), composite dictionary-code caching (`sift_wide_dict_upsert`),
 //! and zero-copy string key batch upsert (`sift_str_batch_upsert`).
 
-use crate::vexpr::agg_kern::{sift_aggk_hash_str_batch, sift_aggk_hash_wide_batch};
+use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use core::slice;
+use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
@@ -596,64 +597,43 @@ pub unsafe fn sift_rs_wide_batch_build(
     }
     let (off_ptr, len_ptr, nulls_ptr) = (b.off, b.len, b.nulls);
     let (mut buf, mut cap) = (b.buf, b.cap);
-    if all_fixed {
-        for k in 0..n_usize {
-            // SAFETY: `sel` covers `n`.
-            let r = usize::from(unsafe { *sel.add(k) });
-            let start = at;
-            let mut nulls = 0u64;
-            for (i, m) in metas.iter().enumerate().take(nk_usize) {
-                // SAFETY: `m` covers row `r` and `buf` was pre-reserved for `n * nk * 8`.
-                if !unsafe { m.is_valid(r) } {
-                    nulls |= 1u64 << i;
-                } else {
-                    // SAFETY: `m.data` covers `r` and `at + 8 <= cap`.
-                    unsafe { ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r)) };
-                    at += 8;
+    for k in 0..n_usize {
+        // SAFETY: sel covers n rows and each key vector covers the selected row.
+        let r = usize::from(unsafe { *sel.add(k) });
+        let start = at;
+        let mut nulls = 0u64;
+        for i in 0..nk_usize {
+            let extra;
+            let m = if i < meta_n {
+                &metas[i]
+            } else {
+                // SAFETY: kidx[i] indexes keyvec.
+                extra = WideKeyMeta::from_vec(unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) });
+                &extra
+            };
+            // SAFETY: m covers r.
+            if !unsafe { m.is_valid(r) } {
+                nulls |= 1u64 << i;
+            } else if all_fixed {
+                // SAFETY: n * nk * 8 bytes were reserved for fixed-width keys.
+                unsafe { ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r)) };
+                at += 8;
+            } else {
+                // SAFETY: append refreshes buf and cap on growth.
+                let st = unsafe { append_meta_key(b, &mut buf, &mut cap, &mut at, m, r, err) };
+                if !st.is_ok() {
+                    return st;
                 }
             }
-            // SAFETY: `off_ptr`, `len_ptr`, `nulls_ptr` cover `k`.
-            unsafe {
-                *off_ptr.add(k) = start as u32;
-                *len_ptr.add(k) = (at - start) as u32;
-                *nulls_ptr.add(k) = nulls;
-            }
         }
-    } else {
-        for k in 0..n_usize {
-            // SAFETY: `sel` covers `n`.
-            let r = usize::from(unsafe { *sel.add(k) });
-            let start = at;
-            let mut nulls = 0u64;
-            for i in 0..nk_usize {
-                let m = if let Some(&m) = metas.get(i).filter(|_| i < meta_n) {
-                    m
-                } else {
-                    // SAFETY: `kidx[i]` indexes into `keyvec`.
-                    WideKeyMeta::from_vec(unsafe { &*(*keyvec.add(*kidx.add(i) as usize)) })
-                };
-                // SAFETY: `m` covers row `r`.
-                if !unsafe { m.is_valid(r) } {
-                    nulls |= 1u64 << i;
-                } else {
-                    // SAFETY: appends encoded key `i` for row `r`.
-                    let st = unsafe { append_meta_key(b, &mut buf, &mut cap, &mut at, &m, r, err) };
-                    if !st.is_ok() {
-                        return st;
-                    }
-                }
-            }
-            // SAFETY: `off_ptr`, `len_ptr`, `nulls_ptr` cover `k`.
-            unsafe {
-                *off_ptr.add(k) = start as u32;
-                *len_ptr.add(k) = (at - start) as u32;
-                *nulls_ptr.add(k) = nulls;
-            }
+        // SAFETY: arrays cover n rows and the encoded row occupies start..at.
+        unsafe {
+            *off_ptr.add(k) = start as u32;
+            *len_ptr.add(k) = (at - start) as u32;
+            *nulls_ptr.add(k) = nulls;
+            let bytes = slice::from_raw_parts(buf.add(start), at - start);
+            *b.hash.add(k) = hash1(agg_hash_bytes(bytes) ^ nulls);
         }
-    }
-    // SAFETY: pure hashing kernel, never allocates or longjmps.
-    unsafe {
-        sift_aggk_hash_wide_batch(b.hash, b.buf, b.off, b.len, b.nulls, n);
     }
     SiftStatus::Ok
 }
