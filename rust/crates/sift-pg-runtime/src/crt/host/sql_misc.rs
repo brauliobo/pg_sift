@@ -17,9 +17,8 @@ use super::{
     OP_INSPECT_TRY_OPEN_LIST, OP_JSONB_BUILD_OBJ, OP_JSONB_CALLS, OP_JSONB_SWAP,
     OP_MCXT_ALLOC_ZERO, OP_SPAN_FAIL_DAMAGE, OP_TOKENIZE_EXEC, Q_FC_ARG, Q_FC_ARGTYPE, Q_FC_COLL,
     Q_FC_ISNULL, Q_HEAP_OF_REL, Q_MAY_READ_STATS, Q_PAGE_INIT, Q_REL_INDEX_READY,
-    Q_REL_KIND_AND_NAME, Q_USER_IDS, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool,
-    crt_ret_i32, crt_ret_ptr, crt_ret_u32, crt_ret_u64, crt_void, set_pg_err, sift_par_host_pfree,
-    sift_r3_host_rel_name,
+    Q_REL_KIND_AND_NAME, Q_USER_IDS, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void,
+    set_pg_err, sift_par_host_pfree, sift_r3_host_rel_name,
 };
 use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
 use crate::crt::{cstr_or_empty, pg_rs_call};
@@ -40,7 +39,7 @@ pub(crate) unsafe fn may_inspect_as_inner(
 ) -> Result<bool, SiftStatus> {
     let mut ok = false;
     let st = unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_INSPECT_MAY_AS,
             &[],
             &[u64::from(user), u64::from(heap)],
@@ -185,7 +184,7 @@ pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(
+            crt_ret(
                 OP_INSPECT_OPEN_TARGET,
                 &[],
                 &[u64::from(relid), u64::from(any_of)],
@@ -205,7 +204,7 @@ pub unsafe extern "C" fn sift_try_open_listed(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(
+            crt_ret(
                 OP_INSPECT_TRY_OPEN_LIST,
                 &[busy.cast()],
                 &[u64::from(relid)],
@@ -225,7 +224,7 @@ pub unsafe extern "C" fn sift_try_index_open_nowait(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(
+            crt_ret(
                 OP_INSPECT_TRY_IDX_OPEN,
                 &[busy.cast()],
                 &[u64::from(relid)],
@@ -416,7 +415,7 @@ pub(crate) unsafe extern "C" fn sift_crt_require_owner(
     if oid == 0 {
         let mut is_su = false;
         st_try!(unsafe {
-            crt_ret_bool(
+            crt_ret(
                 OP_INSPECT_OWNER_CHECK,
                 &[],
                 &[u64::from(user), 0],
@@ -450,7 +449,7 @@ unsafe fn require_rel_acl(
 ) -> SiftStatus {
     let mut verified = 0u32;
     st_try!(unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_INSPECT_REL_MUST,
             &[],
             &[u64::from(oid)],
@@ -461,7 +460,7 @@ unsafe fn require_rel_acl(
     });
     let mut ok = false;
     st_try!(unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_INSPECT_OWNER_CHECK,
             &[],
             &[u64::from(user), u64::from(verified)],
@@ -530,7 +529,7 @@ pub(crate) unsafe extern "C" fn sift_crt_json_build_object(
 pub unsafe extern "C" fn sift_json_build_object_calls(q: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(OP_JSONB_CALLS, &[q], &[], &[], out, eb)
+            crt_ret(OP_JSONB_CALLS, &[q], &[], &[], out, eb)
         })
     }
 }
@@ -563,7 +562,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_trans(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cx: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_ARGEXT_AGG_CTX, &[fcinfo], &[], &[], &mut cx, err) });
+    st_try!(unsafe { crt_ret(OP_ARGEXT_AGG_CTX, &[fcinfo], &[], &[], &mut cx, err) });
     let s_null = unsafe { crt_q_bool(Q_FC_ISNULL, fcinfo, ptr::null(), 0) };
     let mut s: *mut CSiftArgState = if s_null {
         ptr::null_mut()
@@ -584,7 +583,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_trans(
         let coll = unsafe { crt_q(Q_FC_COLL, fcinfo, ptr::null(), 0) as u32 };
         let mut meta: *mut c_void = ptr::null_mut();
         st_try!(unsafe {
-            crt_ret_ptr(
+            crt_ret(
                 OP_ARGEXT_META_OF,
                 &[fcinfo],
                 &[u64::from(cmp_type), u64::from(val_type), u64::from(coll)],
@@ -640,7 +639,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_combine(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cx: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_ARGEXT_AGG_CTX, &[fcinfo], &[], &[], &mut cx, err) });
+    st_try!(unsafe { crt_ret(OP_ARGEXT_AGG_CTX, &[fcinfo], &[], &[], &mut cx, err) });
     let mut a: *mut CSiftArgState = if unsafe { crt_q_bool(Q_FC_ISNULL, fcinfo, ptr::null(), 0) } {
         ptr::null_mut()
     } else {
@@ -697,7 +696,7 @@ unsafe fn argext_alloc_state(
 ) -> Result<*mut CSiftArgState, SiftStatus> {
     let mut raw: *mut c_void = ptr::null_mut();
     let st = unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_ALLOC_ZERO,
             &[cx],
             &[core::mem::size_of::<CSiftArgState>() as u64],
@@ -722,7 +721,7 @@ unsafe fn argext_is_better(
 ) -> Result<bool, SiftStatus> {
     let mut cmp_res: i32 = 0;
     let st = unsafe {
-        crt_ret_i32(
+        crt_ret(
             OP_ARGEXT_STATE_BETTER,
             &[s.cast()],
             &[cmp_arg],
@@ -745,7 +744,7 @@ unsafe fn argext_wire_call(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0u64;
-    st_try!(unsafe { crt_ret_u64(op, &[fcinfo, codec], &[], &[], &mut d, err) });
+    st_try!(unsafe { crt_ret(op, &[fcinfo, codec], &[], &[], &mut d, err) });
     unsafe { *out_datum = d as usize };
     SiftStatus::Ok
 }
@@ -798,7 +797,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_final(
         return SiftStatus::Ok;
     }
     let mut d = 0u64;
-    st_try!(unsafe { crt_ret_u64(OP_ARGEXT_DATUM_COPY, &[s.cast()], &[], &[], &mut d, err) });
+    st_try!(unsafe { crt_ret(OP_ARGEXT_DATUM_COPY, &[s.cast()], &[], &[], &mut d, err) });
     unsafe {
         *out_isnull = false;
         *out_datum = d as usize;
@@ -806,7 +805,6 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_final(
     SiftStatus::Ok
 }
 
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_argext_aggref_dir(a: *const c_void) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
@@ -888,7 +886,7 @@ pub unsafe extern "C" fn sift_facet_recheck_verify(
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(
+            crt_ret(
                 OP_FACET_VERIFY,
                 &[arg, tid, doc.cast()],
                 &[u64::from(want_doc)],

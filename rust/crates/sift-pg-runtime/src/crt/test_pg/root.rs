@@ -177,17 +177,14 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         77 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 0;
+            let mut a = SiftCoreTestArgs::default().counts(&[0]);
             ct_op(6, &mut a, err)?;
             Ok(Some(u64::from(a.n[1])))
         }
         78 => {
             let n = fc_i32(fc, 0, err)?;
             for _ in 0..n {
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 1;
-                a.n[1] = 4;
+                let mut a = SiftCoreTestArgs::default().counts(&[1, 4]);
                 ct_op(6, &mut a, err)?;
             }
             Ok(Some(n as u64))
@@ -198,13 +195,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let mut qa = SiftCoreTestArgs::default();
-            qa.n[0] = 0;
+            let mut qa = SiftCoreTestArgs::default().counts(&[0]);
             ct_op(6, &mut qa, err)?;
             let limit = qa.u[3];
-            let mut ca = SiftCoreTestArgs::default();
-            ca.n[0] = 1;
-            ca.n[1] = 0;
+            let mut ca = SiftCoreTestArgs::default().counts(&[1, 0]);
             ct_op(6, &mut ca, err)?;
             if !ca.b[0] {
                 return Ok(Some(0));
@@ -238,8 +232,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(c2 && exact && qa.u[2] == used)))
         }
         81 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 0;
+            let mut a = SiftCoreTestArgs::default().counts(&[0]);
             ct_op(6, &mut a, err)?;
             make_i64_array(&[a.u[0] as i64, a.u[1] as i64, a.u[2] as i64], err).map(Some)
         }
@@ -248,13 +241,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let (lossy, nlossy) = fc_array_raw(fc, 1, err)?;
             let maxbytes = fc_i64(fc, 2, err)?;
             let (probes, nprobe) = fc_array_raw(fc, 3, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 2;
-            a.p[0] = tids.cast_mut().cast();
-            a.p[1] = lossy.cast_mut().cast();
-            a.i[0] = ntid as i64;
-            a.i[1] = nlossy as i64;
-            a.i[2] = maxbytes;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[2])
+                .pointers(&[tids.cast_mut().cast(), lossy.cast_mut().cast()])
+                .signed(&[ntid as i64, nlossy as i64, maxbytes]);
             ct_op(6, &mut a, err)?;
             let f = a.p[2];
             let mut has = Vec::with_capacity(nprobe);
@@ -283,15 +273,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         83 => {
-            let mut oa = SiftCoreTestArgs::default();
-            oa.n[0] = 0;
-            oa.n[1] = fc_oid(fc, 0, err)?;
-            oa.i[0] = PG_ACCESS_SHARE_LOCK;
+            let mut oa = SiftCoreTestArgs::default()
+                .counts(&[0, fc_oid(fc, 0, err)?])
+                .signed(&[PG_ACCESS_SHARE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
-            let mut ma = SiftCoreTestArgs::default();
-            ma.n[0] = 3;
-            ma.p[0] = rel;
+            let mut ma = SiftCoreTestArgs::default().counts(&[3]).pointers(&[rel]);
             ct_op(6, &mut ma, err)?;
             close_rel(rel, PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(ma.i[0] as u64))
@@ -311,11 +298,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             ))
         }
         85..=89 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 4;
-            a.n[1] = id - 85;
-            a.n[2] = fc_oid(fc, 0, err)?;
-            a.i[0] = i64::from(fc_i32(fc, 1, err)?);
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[4, id - 85, fc_oid(fc, 0, err)?])
+                .signed(&[i64::from(fc_i32(fc, 1, err)?)]);
             if id == 86 {
                 a.b[0] = fc_bool(fc, 2, err)?;
             }
@@ -333,10 +318,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         90 => {
             let jb = fc_jsonb(fc, 0, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 5;
-            a.p[0] = fc;
-            a.p[1] = jb;
+            let mut a = SiftCoreTestArgs::default().counts(&[5]).pointers(&[fc, jb]);
             ct_op(6, &mut a, err)?;
             Ok(None)
         }
@@ -370,12 +352,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     ));
                 }
             };
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
-            a.n[1] = k;
-            a.b[0] = fc_bool(fc, 1, err)?;
-            a.n[2] = fc_oid(fc, 2, err)?;
-            a.n[3] = fc_oid(fc, 3, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .flags(&[fc_bool(fc, 1, err)?])
+                .counts(&[6, k, fc_oid(fc, 2, err)?, fc_oid(fc, 3, err)?]);
             ct_op(6, &mut a, err)?;
             Ok(Some(0))
         }
@@ -424,17 +403,15 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
         }
         95 => {
-            let mut oa = SiftCoreTestArgs::default();
-            oa.n[0] = 0;
-            oa.n[1] = fc_oid(fc, 0, err)?;
-            oa.i[0] = PG_ACCESS_SHARE_LOCK;
+            let mut oa = SiftCoreTestArgs::default()
+                .counts(&[0, fc_oid(fc, 0, err)?])
+                .signed(&[PG_ACCESS_SHARE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
-            let mut wa = SiftCoreTestArgs::default();
-            wa.n[0] = 7;
-            wa.n[1] = 0;
-            wa.p[0] = rel;
-            wa.u[0] = fc_fxid(fc, 1, err)?;
+            let mut wa = SiftCoreTestArgs::default()
+                .counts(&[7, 0])
+                .pointers(&[rel])
+                .unsigned(&[fc_fxid(fc, 1, err)?]);
             ct_op(6, &mut wa, err)?;
             close_rel(rel, PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(u64::from(wa.b[0])))

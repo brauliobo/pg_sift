@@ -37,8 +37,8 @@ use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
 use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
 use super::{
     RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_SLOTS, SIFT_SKIP_NONE,
-    SIFT_SKIP_STANDBY_STREAM, SiftPmLeafArgs, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, now_ts,
-    pg_call, recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
+    SIFT_SKIP_STANDBY_STREAM, fetch_shmem_ptrs, leaf_op, leaf_q, my_db_id, now_ts, pg_call,
+    recovery_in_progress, server_host_ptr, sift_cache_discard_all, sift_cache_total_bytes,
     sift_may_read_stats, sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
@@ -137,13 +137,7 @@ pub fn host_rss_trim(full_trim: bool) -> u64 {
 
 pub fn host_rss_log(before: u64, after: u64, released: u64, budget: u64) {
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 9;
-        a.i[1] = 6;
-        a.u[0] = before;
-        a.u[1] = after;
-        a.u[2] = released;
-        a.u[3] = budget;
+        let mut a = super::maint_args(&[], &[before, after, released, budget], &[9, 6]);
         leaf_op(3, &mut a)
     });
 }
@@ -190,10 +184,7 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
 pub fn host_rel_am_id(rel: u32) -> u8 {
     let mut am_id = 0u8;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 3;
-        a.u[1] = 0;
-        a.u[2] = u64::from(rel);
+        let mut a = super::maint_args(&[], &[0, 0, u64::from(rel)], &[3]);
         leaf_op(5, &mut a)?;
         if a.u[0] != 0 {
             am_id = (a.i[1] + 1) as u8;
@@ -210,19 +201,21 @@ pub fn host_now() -> i64 {
 /* ---- Helpers for PG text/row/SRF building ---- */
 
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 5;
-    a.p[0] = p.cast_mut().cast();
+    let mut a = super::maint_args(&[p.cast_mut().cast()], &[], &[5]);
     leaf_op(5, &mut a)?;
     Ok(a.u[0] as usize)
 }
 
-fn result_row(fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 4;
-    a.p[0] = fc;
-    a.p[1] = v.as_ptr().cast_mut().cast();
-    a.p[2] = nulls.as_ptr().cast_mut().cast();
+fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
+    let mut a = super::maint_args(
+        &[
+            fc,
+            v.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ],
+        &[],
+        &[op],
+    );
     leaf_op(5, &mut a)?;
     Ok(a.u[0] as usize)
 }
@@ -234,14 +227,15 @@ fn check_stats_row(
     read_stats: bool,
     relid: u32,
 ) -> Result<bool, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 2;
-    a.i[1] = types.len() as i64;
-    a.p[0] = fc;
-    a.p[1] = types.as_ptr().cast_mut().cast();
-    a.p[2] = fn_name.as_ptr().cast_mut().cast();
-    a.u[1] = u64::from(read_stats);
-    a.u[2] = u64::from(relid);
+    let mut a = super::maint_args(
+        &[
+            fc,
+            types.as_ptr().cast_mut().cast(),
+            fn_name.as_ptr().cast_mut().cast(),
+        ],
+        &[0, u64::from(read_stats), u64::from(relid)],
+        &[2, types.len() as i64],
+    );
     leaf_op(5, &mut a)?;
     Ok(a.u[0] != 0)
 }
@@ -278,9 +272,7 @@ pub unsafe extern "C" fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *
     }
     let mut out = ptr::null();
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 7;
-        a.p[0] = buf.as_mut_ptr().cast();
+        let mut a = super::maint_args(&[buf.as_mut_ptr().cast()], &[], &[7]);
         leaf_op(5, &mut a)?;
         out = a.u[0] as usize as *const c_char;
         Ok(())
@@ -362,12 +354,11 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         TEXTOID,
         INT8OID,
     ];
-    let mut ia = SiftPmLeafArgs::default();
-    ia.i[0] = 0;
-    ia.i[1] = 11;
-    ia.i[2] = 28;
-    ia.p[0] = fc;
-    ia.p[1] = MAINT_STATUS_TYPES.as_ptr().cast_mut().cast();
+    let mut ia = super::maint_args(
+        &[fc, MAINT_STATUS_TYPES.as_ptr().cast_mut().cast()],
+        &[],
+        &[0, 11, 28],
+    );
     leaf_op(5, &mut ia)?;
     // SAFETY: `CMaintRow` is POD.
     let mut rows: Vec<CMaintRow> = vec![unsafe { core::mem::zeroed() }; SIFT_MAINT_SLOTS];
@@ -378,10 +369,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         if q.db != my_db {
             continue;
         }
-        let mut ma = SiftPmLeafArgs::default();
-        ma.i[0] = 6;
-        ma.u[1] = u64::from(q.rel);
-        ma.u[2] = 0;
+        let mut ma = super::maint_args(&[], &[0, u64::from(q.rel), 0], &[6]);
         leaf_op(5, &mut ma)?;
         if ma.u[0] == 0 {
             continue;
@@ -396,9 +384,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 &mut ended,
             )
         };
-        let mut sa = SiftPmLeafArgs::default();
-        sa.i[0] = 8;
-        sa.i[1] = i64::from(q.last_sqlstate as i32);
+        let mut sa = super::maint_args(&[], &[], &[8, i64::from(q.last_sqlstate as i32)]);
         leaf_op(5, &mut sa)?;
         let sqlst = sa.u[0] as usize as *const c_char;
         let v: [usize; 28] = [
@@ -440,12 +426,7 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
         nulls[19] = q.blocked_until == 0;
         nulls[20] = q.first_due == 0;
         nulls[26] = ended == 0;
-        let mut pa = SiftPmLeafArgs::default();
-        pa.i[0] = 1;
-        pa.p[0] = fc;
-        pa.p[1] = v.as_ptr().cast_mut().cast();
-        pa.p[2] = nulls.as_ptr().cast_mut().cast();
-        leaf_op(5, &mut pa)?;
+        emit_row(1, fc, &v, &nulls)?;
     }
     Ok(0)
 }
@@ -455,12 +436,11 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
     let mut args = [0u64; 4];
     let _ = leaf_q(3, fc, args.as_mut_ptr().cast(), 12);
     let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
-    let mut ia = SiftPmLeafArgs::default();
-    ia.i[0] = 0;
-    ia.i[1] = 19;
-    ia.i[2] = 19;
-    ia.p[0] = fc;
-    ia.p[1] = HISTORY_TYPES.as_ptr().cast_mut().cast();
+    let mut ia = super::maint_args(
+        &[fc, HISTORY_TYPES.as_ptr().cast_mut().cast()],
+        &[],
+        &[0, 19, 19],
+    );
     leaf_op(5, &mut ia)?;
     let m = sift_maint_table();
     if m.is_null() {
@@ -470,10 +450,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
     // SAFETY: `m` and `rows` are valid.
     let n = unsafe { sift_rs_maint_history_collect(m, my_db_id(), filter_rel, rows.as_mut_ptr()) };
     for e in rows.iter().take(n.max(0) as usize) {
-        let mut ma = SiftPmLeafArgs::default();
-        ma.i[0] = 6;
-        ma.u[1] = u64::from(e.rel);
-        ma.u[2] = 1;
+        let mut ma = super::maint_args(&[], &[0, u64::from(e.rel), 1], &[6]);
         leaf_op(5, &mut ma)?;
         if ma.u[0] == 0 {
             continue;
@@ -481,10 +458,7 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         let am_name = if e.am > 0 {
             sift_api_am_name(u32::from(e.am - 1))
         } else {
-            let mut aa = SiftPmLeafArgs::default();
-            aa.i[0] = 3;
-            aa.u[1] = 1;
-            aa.u[2] = u64::from(e.rel);
+            let mut aa = super::maint_args(&[], &[0, 1, u64::from(e.rel)], &[3]);
             leaf_op(5, &mut aa)?;
             if aa.u[0] != 0 {
                 sift_api_am_name(aa.i[1] as u32)
@@ -545,18 +519,11 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
         }
         nulls[18] = e.sqlstate == 0;
         if e.sqlstate != 0 {
-            let mut sa = SiftPmLeafArgs::default();
-            sa.i[0] = 8;
-            sa.i[1] = i64::from(e.sqlstate as i32);
+            let mut sa = super::maint_args(&[], &[], &[8, i64::from(e.sqlstate as i32)]);
             leaf_op(5, &mut sa)?;
             v[18] = cstr_datum(sa.u[0] as usize as *const c_char)?;
         }
-        let mut pa = SiftPmLeafArgs::default();
-        pa.i[0] = 1;
-        pa.p[0] = fc;
-        pa.p[1] = v.as_ptr().cast_mut().cast();
-        pa.p[2] = nulls.as_ptr().cast_mut().cast();
-        leaf_op(5, &mut pa)?;
+        emit_row(1, fc, &v, &nulls)?;
     }
     Ok(0)
 }
@@ -579,7 +546,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 let mut nulls = [false; 5];
                 if !check_stats_row(fc, &PACER_TYPES, c"sift_internal.maint_pacer", true, 0)? {
                     nulls.fill(true);
-                    return result_row(fc, &v, &nulls).map(|d| {
+                    return emit_row(4, fc, &v, &nulls).map(|d| {
                         out = d;
                     });
                 }
@@ -598,7 +565,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 v[2] = cstr_datum(sift_rs_maint_pacer_mode_name(pace.mode))?;
                 v[3] = pace.delay_ms as isize as usize;
                 v[4] = pace.active_oltp as usize;
-                result_row(fc, &v, &nulls)?
+                emit_row(4, fc, &v, &nulls)?
             }
             2 => {
                 // SAFETY: pure permission check.
@@ -641,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     relid,
                 )? {
                     nulls.fill(true);
-                    return result_row(fc, &v, &nulls).map(|d| {
+                    return emit_row(4, fc, &v, &nulls).map(|d| {
                         out = d;
                     });
                 }
@@ -672,7 +639,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 v[8] = obs.preagg_scans as usize;
                 v[9] = obs.delta_rows_overlaid as usize;
                 v[10] = obs.base_fallbacks as usize;
-                result_row(fc, &v, &nulls)?
+                emit_row(4, fc, &v, &nulls)?
             }
             5 => {
                 const CAP_TYPES: [u32; 6] = [BOOLOID; 6];
@@ -695,7 +662,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                     usize::from(pre),
                     usize::from(recovery_in_progress()),
                 ];
-                result_row(fc, &v, &[false; 6])?
+                emit_row(4, fc, &v, &[false; 6])?
             }
             6 => {
                 const RSS_TYPES: [u32; 7] = [INT8OID; 7];
@@ -703,7 +670,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                 let mut nulls = [false; 7];
                 if !check_stats_row(fc, &RSS_TYPES, c"sift_internal.maint_rss", true, 0)? {
                     nulls.fill(true);
-                    return result_row(fc, &v, &nulls).map(|d| {
+                    return emit_row(4, fc, &v, &nulls).map(|d| {
                         out = d;
                     });
                 }
@@ -716,7 +683,7 @@ pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize
                             as usize;
                     }
                 }
-                result_row(fc, &v, &nulls)?
+                emit_row(4, fc, &v, &nulls)?
             }
             _ => sql_maint_history(fc)?,
         };

@@ -197,9 +197,7 @@ pub(crate) unsafe fn two_preagg_batch_sel_scratch(
                 err,
             )
             .cast::<u32>();
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if !batch.pass_buf.is_null() {
                 sift_f2pg_two_pfree(batch.pass_buf.cast::<c_void>());
                 sift_f2pg_two_pfree(batch.sel_buf.cast::<c_void>());
@@ -273,9 +271,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
             let raw = (batch as *mut TwoPreaggBatchBox).cast::<c_void>();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
             sift_f2pg_two_par_pool_wait(err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let ctx = &mut *batch.ctx;
             for w in batch.workers.iter().take(nwu) {
                 let ng = w.ngroups as u32;
@@ -296,9 +292,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                         w.raw_accs.as_ptr().cast::<CAggAcc>()
                     };
                     two_preagg_emit_reduced(ctx, wkeys, wvalid, wacc, ng, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     sift_f2pg_two_rstat_inc(7, w.reduced_cells);
                     sift_f2pg_two_rstat_inc(8, u64::from(ng));
                 }
@@ -308,9 +302,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                 batch.gran[i] = ptr::null_mut();
                 if !(*f).reduced {
                     merge_gran(ctx, f, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                 } else {
                     if (*f).bind.has_dist {
                         let fr = &*f;
@@ -346,18 +338,14 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
             while batch.ready[i].load(Ordering::Acquire) == 0 {
                 if !prep_next(batch, -1) {
                     sift_f2pg_two_par_pool_wait(err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     break;
                 }
             }
             let f = batch.gran[i];
             batch.gran[i] = ptr::null_mut();
             merge_gran(ctx, f, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         if (crate::host().sift_par_pool_busy)() {
             sift_f2pg_two_par_pool_wait(err);
@@ -518,9 +506,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
                     err,
                 )
                 .cast::<u32>();
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if nmatch > 0 {
                     ptr::copy_nonoverlapping(ctx.match_rows, f.matches, nmatch as usize);
                 }
@@ -543,24 +529,18 @@ pub(crate) unsafe fn two_preagg_batch_add(
                     budget,
                     err,
                 );
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
         }
         let mut nvalues = 0u64;
         let span = two_preagg_read_dist(&mut f, &*cd, budget, &mut nvalues, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if f.use_month_cells {
             f.month_stride = (*(*(*ctx.u).pipe).dim[ctx.range_dim as usize]).nrng;
         }
         let nmonth = u64::from(gran.ncells) * u64::from(f.month_stride);
         two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel, read_gen, read_slot, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let nkeys = u64::from(gran.ncells) * (f.nkeys as u64);
         let nacc = u64::from(gran.ncells) * ((*ctx.outer_spec).naggs as u64);
         let nsets = if !f.dist_bytes.is_null() {
@@ -589,9 +569,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         );
         if ((*batch_ptr).n as usize) == TWO_FOLD_GRANULES || bytes + (*batch_ptr).bytes > budget {
             two_preagg_batch_flush_rs(ctx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if sync_only || bytes > budget {
             fold_gran(ctx, &f, err);
@@ -608,9 +586,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
                 err,
             )
             .cast::<u32>();
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             ptr::copy_nonoverlapping(pass, f.pass, gran.ncells as usize);
             if nsel > 0 {
                 ptr::copy_nonoverlapping(sel, f.sel, nsel as usize);
@@ -624,9 +600,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         } else if f.gran.borrowed && f.gran.ncells > 0 {
             let cell_bytes = (f.gran.ncells as usize) * pag_cell_size(&*cd);
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             ptr::copy_nonoverlapping(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
             f.gran.cells = copy;
             f.gran.borrowed = false;
@@ -642,9 +616,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
                     .cast::<CPreaggGran>();
             let cell_bytes = ((*f.comp.gran).ncells as usize) * pag_cell_size(&*f.comp.cd);
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             *cgran = *f.comp.gran;
             ptr::copy_nonoverlapping(
                 (*f.comp.gran).cells.cast::<u8>(),

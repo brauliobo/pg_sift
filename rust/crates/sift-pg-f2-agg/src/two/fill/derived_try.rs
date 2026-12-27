@@ -93,14 +93,10 @@ unsafe fn bind_payload(
         } else {
             two_preagg_batch_flush_rs(ctx, err);
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         detach_derived_cubes(ctx, false, err);
         let _ = sift_host_pg_mcxt_reset(ctx.payload_cx, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let offer = &*o;
         let rel = if !stored.is_null() {
             (*stored).index
@@ -183,9 +179,7 @@ unsafe fn bind_payload(
             }
         }
         sift_f2pg_two_mcxt_switch(old);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut dict = *offer;
         if dict_gen != 0 {
             dict.rel = rel;
@@ -215,9 +209,7 @@ unsafe fn bind_payload(
             }
         } else {
             let _ = sift_host_pg_mcxt_reset(ctx.pcx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             ctx.match_rows = ptr::null_mut();
             ctx.match_cap = 0;
             ctx.derived_cubes = ptr::null_mut();
@@ -294,9 +286,7 @@ unsafe fn bind_payload(
                 ctx.layout_outputs = dlh_out_attnum(&(*derived).hdr);
             }
             sift_f2pg_two_mcxt_switch(old2);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if !ctx.derived_cubes.is_null() {
             ctx.pb = *ctx.derived_cubes;
@@ -585,15 +575,11 @@ unsafe fn try_stored_elem(
     unsafe {
         if fast_tried {
             let rec = sift_f2pg_two_stored_elem_record(cached_stored, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !rec.is_null() && bind_payload_cb(ctx, try_fn, o, cached_stored, rec, None, err) {
                 return true;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let list = pg_list_ptrs(ctx.stored);
         for (idx, &sp) in list.iter().enumerate() {
@@ -603,9 +589,7 @@ unsafe fn try_stored_elem(
                 continue;
             }
             let rec = sift_f2pg_two_stored_elem_record(stored, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if rec.is_null() {
                 continue;
             }
@@ -613,9 +597,7 @@ unsafe fn try_stored_elem(
             if bind_payload_cb(ctx, try_fn, o, stored, rec, Some(&mut incompat), err) {
                 return true;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if incompat && idx < 64 {
                 ctx.stored_rejected_mask |= 1u64 << idx;
             }
@@ -639,22 +621,16 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
         ctx.gran_no_months = false;
         if !ctx.bound || ctx.part_gen != desc.part_gen {
             two_preagg_bind_part(ctx, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if offer.phys.is_null() && two_try_combine_month_day(ctx, o, try_fn, err) {
             return true;
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if offer.phys.is_null() && try_stored_elem(ctx, o, try_fn, err) {
             return true;
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if whole_part {
             ctx.pb.usable = false;
             return false;
@@ -671,9 +647,7 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
             Some(&mut emb_incompat),
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !offer.gd.is_null()
             && offer.phys.is_null()
             && !ctx.pb.usable

@@ -49,9 +49,7 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
             return SiftStatus::Ok;
         }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
-        let mut pa = SiftCrtLeafArgs::default();
-        pa.p[0] = rel;
-        pa.p[1] = (&raw mut peek).cast();
+        let mut pa = SiftCrtLeafArgs::new(&[rel, (&raw mut peek).cast()], &[], &[]);
         let st = match dispatch_op_part1(OP_META_PEEK_BLK0, &mut pa, err) {
             SiftStatus::Ok => {
                 if peek.major == crate::crt::meta_peek::SIFT_FORMAT2_MAJOR {
@@ -70,12 +68,6 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
     }
 }
 
-#[inline]
-unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: invokes C `sift_crt_leaf_op`.
-    unsafe { sift_crt_leaf_op(op, a, err) }
-}
-
 unsafe fn verify_read_checked_page(
     rel: *mut c_void,
     blk: u32,
@@ -84,14 +76,13 @@ unsafe fn verify_read_checked_page(
     buf: &mut [u8; SIFT_PAGE_PAYLOAD],
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    let mut ra = SiftCrtLeafArgs::default();
-    ra.p[0] = rel;
-    ra.p[1] = buf.as_mut_ptr().cast();
-    ra.u[0] = u64::from(blk);
-    ra.u[1] = gen_id;
-    ra.i[0] = ptype;
+    let mut ra = SiftCrtLeafArgs::new(
+        &[rel, buf.as_mut_ptr().cast()],
+        &[u64::from(blk), gen_id],
+        &[ptype],
+    );
     // SAFETY: reads and validates page via compacted `case 51`.
-    let st = unsafe { leaf(51, &mut ra, err) };
+    let st = unsafe { sift_crt_leaf_op(51, &mut ra, err) };
     if st == SiftStatus::Ok {
         Ok(ra.u[2] as usize)
     } else {
@@ -109,19 +100,15 @@ pub(crate) unsafe fn scan_pg_class(
             Ok(r) => r,
             Err(st) => return st,
         };
-        let mut ba = SiftCrtLeafArgs::default();
-        ba.p[0] = pg_class;
+        let mut ba = SiftCrtLeafArgs::new(&[pg_class], &[], &[]);
         st_try!(leaf_sub(264, 1, &mut ba, err));
         let scan = ba.ret as usize as *mut c_void;
         let mut row_buf = [0u8; 144];
         loop {
-            let mut na = SiftCrtLeafArgs::default();
-            na.p[0] = scan;
-            na.p[1] = row_buf.as_mut_ptr().cast();
+            let mut na = SiftCrtLeafArgs::new(&[scan, row_buf.as_mut_ptr().cast()], &[], &[]);
             let st = leaf_sub(264, 2, &mut na, err);
             if st != SiftStatus::Ok {
-                let mut ea = SiftCrtLeafArgs::default();
-                ea.p[0] = scan;
+                let mut ea = SiftCrtLeafArgs::new(&[scan], &[], &[]);
                 let _ = leaf_sub(264, 3, &mut ea, err);
                 table_close(pg_class, ACCESS_SHARE_LOCK);
                 return st;
@@ -130,15 +117,13 @@ pub(crate) unsafe fn scan_pg_class(
                 break;
             }
             if let Err(st2) = on_row(&row_buf) {
-                let mut ea = SiftCrtLeafArgs::default();
-                ea.p[0] = scan;
+                let mut ea = SiftCrtLeafArgs::new(&[scan], &[], &[]);
                 let _ = leaf_sub(264, 3, &mut ea, err);
                 table_close(pg_class, ACCESS_SHARE_LOCK);
                 return st2;
             }
         }
-        let mut ea = SiftCrtLeafArgs::default();
-        ea.p[0] = scan;
+        let mut ea = SiftCrtLeafArgs::new(&[scan], &[], &[]);
         st_try!(leaf_sub(264, 3, &mut ea, err));
         table_close(pg_class, ACCESS_SHARE_LOCK);
         SiftStatus::Ok
@@ -150,9 +135,7 @@ pub(crate) unsafe fn open_index_lock(
     lock: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut oa = SiftCrtLeafArgs::default();
-    oa.u[0] = u64::from(indexoid);
-    oa.i[1] = i64::from(lock);
+    let mut oa = SiftCrtLeafArgs::new(&[], &[u64::from(indexoid)], &[0, i64::from(lock)]);
     // SAFETY: calls `index_open` via `case 39, i[0] = 3`.
     let st = unsafe { leaf_sub(39, 3, &mut oa, err) };
     if st == SiftStatus::Ok {
@@ -178,12 +161,12 @@ pub(crate) unsafe fn dispatch_op_part1(
             OP_PALLOC => {
                 a.p[0] = ptr::null_mut();
                 a.i[0] = 0;
-                leaf(4, a, err)
+                sift_crt_leaf_op(4, a, err)
             }
             OP_PALLOC0 => {
                 a.p[0] = ptr::null_mut();
                 a.i[0] = 1;
-                leaf(4, a, err)
+                sift_crt_leaf_op(4, a, err)
             }
             OP_REPALLOC => leaf_sub(4, 4, a, err),
             OP_MCXT_ALLOC => leaf_sub(4, 0, a, err),
@@ -196,15 +179,15 @@ pub(crate) unsafe fn dispatch_op_part1(
             OP_MCXT_CREATE_GEN => leaf_sub(10, 1, a, err),
             OP_MCXT_CREATE_CACHE_ROOT => leaf_sub(10, 2, a, err),
             OP_MCXT_CREATE_CACHE_IN => leaf_sub(10, 3, a, err),
-            OP_MCXT_CREATE_SLAB => leaf(14, a, err),
+            OP_MCXT_CREATE_SLAB => sift_crt_leaf_op(14, a, err),
 
             // ---- BMS / Cache / ResOwner / BufFile / SRF / Datum / Explain / Progress ----
             OP_BMS_ADD => leaf_sub(15, 0, a, err),
             OP_CACHE_OLDEST => leaf_sub(15, 1, a, err),
             OP_CACHE_EVICT_ONE => leaf_sub(15, 2, a, err),
             OP_CACHE_EVICT_ALL => leaf_sub(15, 3, a, err),
-            OP_RESOWNER_ENTER => leaf(19, a, err),
-            OP_BUFFILE_CREATE => leaf(20, a, err),
+            OP_RESOWNER_ENTER => sift_crt_leaf_op(19, a, err),
+            OP_BUFFILE_CREATE => sift_crt_leaf_op(20, a, err),
             OP_BUFFILE_SEEK => leaf_sub_shift(21, 0, a, err),
             OP_QUOTE_IDENT => leaf_sub(21, 1, a, err),
             OP_SRF_INIT => leaf_sub(21, 2, a, err),
@@ -224,10 +207,8 @@ pub(crate) unsafe fn dispatch_op_part1(
             OP_DATUM_HEAP_FORM => leaf_sub(235, 1, a, err),
             OP_LIM_DEFAULTS_ARR => leaf_sub(240, 0, a, err),
             OP_PROG_PHASE_INPUTS => {
-                let mut ia = SiftCrtLeafArgs::default();
-                ia.i[0] = 1;
-                ia.p[0] = a.p[0];
-                st_try!(leaf(240, &mut ia, err));
+                let mut ia = SiftCrtLeafArgs::new(&[a.p[0]], &[], &[1]);
+                st_try!(sift_crt_leaf_op(240, &mut ia, err));
                 if !a.p[1].is_null() {
                     ptr::copy_nonoverlapping(a.p[0].cast::<u8>(), a.p[1].cast::<u8>(), 656);
                 }
@@ -237,7 +218,7 @@ pub(crate) unsafe fn dispatch_op_part1(
                 let res_id = a.i[0];
                 a.i[0] = 2;
                 a.i[1] = res_id;
-                leaf(240, a, err)
+                sift_crt_leaf_op(240, a, err)
             }
             OP_EXPLAIN_OPEN_GRP => leaf_sub(33, 0, a, err),
             OP_EXPLAIN_CLOSE_GRP => leaf_sub(33, 1, a, err),
@@ -255,19 +236,17 @@ pub(crate) unsafe fn dispatch_op_part1(
                     super::leaf_queries::dispatch_q_part2(super::Q_SQL_REL_AM, idx, ptr::null(), 0)
                         as u32;
                 let cat = &*sift_catalog();
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = idx;
-                sa.p[1] = st_ptr;
+                let mut sa = SiftCrtLeafArgs::new(&[idx, st_ptr], &[], &[]);
                 let st = if am == cat.am {
                     sa.i[0] = 0;
-                    leaf(39, &mut sa, err)
+                    sift_crt_leaf_op(39, &mut sa, err)
                 } else if am == cat.col_am {
                     sa.i[0] = if super::io_meta::sift_meta_is_f2(idx) {
                         1
                     } else {
                         2
                     };
-                    leaf(39, &mut sa, err)
+                    sift_crt_leaf_op(39, &mut sa, err)
                 } else {
                     a.ret = 0;
                     index_close(idx, ACCESS_SHARE_LOCK);
@@ -279,25 +258,25 @@ pub(crate) unsafe fn dispatch_op_part1(
                 }
                 st
             }
-            OP_PROG_PHASE_TOTAL => leaf(40, a, err),
+            OP_PROG_PHASE_TOTAL => sift_crt_leaf_op(40, a, err),
             OP_PROG_GATE_MAINT => {
                 a.i[1] = a.u[0] as i64;
                 a.i[0] = 0;
-                leaf(42, a, err)
+                sift_crt_leaf_op(42, a, err)
             }
             OP_PROG_GATE_BUILD => leaf_sub_shift(42, 0, a, err),
             OP_VERIFY_GATE19 => leaf_sub(42, 1, a, err),
             OP_SRUN_TEST_PHASE => leaf_sub_shift(42, 2, a, err),
             OP_TEST_DISK_FULL => leaf_sub(42, 3, a, err),
-            OP_PROG_NOTICE => leaf(44, a, err),
-            OP_PROG_ROW_VIS_SYS => leaf(45, a, err),
+            OP_PROG_NOTICE => sift_crt_leaf_op(44, a, err),
+            OP_PROG_ROW_VIS_SYS => sift_crt_leaf_op(45, a, err),
 
             // ---- Verify / MetaPeek / Rescan ----
             OP_VERIFY_HWM => {
                 a.p[1] = ptr::null_mut();
-                leaf(50, a, err)
+                sift_crt_leaf_op(50, a, err)
             }
-            OP_VERIFY_FREELIST => leaf(50, a, err),
+            OP_VERIFY_FREELIST => sift_crt_leaf_op(50, a, err),
             OP_VERIFY_SEG_EXT | OP_VERIFY_WBUF_LANES => {
                 let seg = &*a.p[1].cast::<crate::crt::verify::CSegEntry>();
                 let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
@@ -366,13 +345,13 @@ pub(crate) unsafe fn dispatch_op_part1(
             }
             OP_VERIFY_WBUF_NEXT => {
                 let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-                let mut ra = SiftCrtLeafArgs::default();
-                ra.p[0] = a.p[0];
-                ra.p[1] = page_buf.as_mut_ptr().cast();
-                ra.u[0] = a.u[0];
-                ra.u[1] = a.u[1];
+                let mut ra = SiftCrtLeafArgs::new(
+                    &[a.p[0], page_buf.as_mut_ptr().cast()],
+                    &[a.u[0], a.u[1]],
+                    &[],
+                );
                 ra.i[0] = 7; // SIFT_PT_WBUFDATA
-                st_try!(leaf(51, &mut ra, err));
+                st_try!(sift_crt_leaf_op(51, &mut ra, err));
                 a.ret = u64::from(*page_buf.as_ptr().cast::<u32>());
                 SiftStatus::Ok
             }
@@ -384,10 +363,8 @@ pub(crate) unsafe fn dispatch_op_part1(
             OP_META_PEEK_BLK0 => {
                 let rel = a.p[0];
                 let out_peek = a.p[1].cast::<crate::crt::meta_peek::CMetaPeek>();
-                let mut nblks_a = SiftCrtLeafArgs::default();
-                nblks_a.p[0] = rel;
-                nblks_a.i[0] = 1;
-                st_try!(leaf(55, &mut nblks_a, err));
+                let mut nblks_a = SiftCrtLeafArgs::new(&[rel], &[], &[1]);
+                st_try!(sift_crt_leaf_op(55, &mut nblks_a, err));
                 if nblks_a.ret == 0 {
                     *out_peek = crate::crt::meta_peek::CMetaPeek {
                         status: crate::crt::meta_peek::SIFT_FMT_EMPTY,
@@ -400,13 +377,13 @@ pub(crate) unsafe fn dispatch_op_part1(
                         rel,
                     );
                 let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-                let mut ra = SiftCrtLeafArgs::default();
-                ra.p[0] = rel;
-                ra.p[1] = page_buf.as_mut_ptr().cast();
-                ra.u[0] = 0;
-                ra.i[0] = i64::from(held);
+                let mut ra = SiftCrtLeafArgs::new(
+                    &[rel, page_buf.as_mut_ptr().cast()],
+                    &[0],
+                    &[i64::from(held)],
+                );
                 ra.i[1] = 1; // block0 peek mode
-                st_try!(leaf(51, &mut ra, err));
+                st_try!(sift_crt_leaf_op(51, &mut ra, err));
                 let peek = super::io_meta::sift_crt_meta_peek_page(
                     ra.u[0] != 0,
                     ra.u[1] != 0,
@@ -472,20 +449,16 @@ pub(crate) unsafe fn dispatch_op_part1(
                 SiftStatus::Ok
             }
             OP_RESCAN_SUBXACT_ONE => {
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = a.u[0] as usize as *mut c_void;
-                sa.u[0] = 30;
-                st_try!(leaf(72, &mut sa, err));
+                let mut sa = SiftCrtLeafArgs::new(&[a.u[0] as usize as *mut c_void], &[30], &[]);
+                st_try!(sift_crt_leaf_op(72, &mut sa, err));
                 if !sa.p[3].is_null() {
                     FreeErrorData(sa.p[3]);
                 }
                 SiftStatus::Ok
             }
             OP_DER_RESTART_SUBXACT => {
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = a.p[0];
-                sa.u[0] = 31;
-                st_try!(leaf(72, &mut sa, err));
+                let mut sa = SiftCrtLeafArgs::new(&[a.p[0]], &[31], &[]);
+                st_try!(sift_crt_leaf_op(72, &mut sa, err));
                 if !sa.p[3].is_null() {
                     FreeErrorData(sa.p[3]);
                     a.ret = 0;

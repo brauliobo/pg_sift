@@ -142,9 +142,7 @@ unsafe fn heap_prime(os: *mut c_void, err: *mut SiftErrBuf) {
         for i in 0..ncur {
             let c = cursor_ptr(os, i);
             let h = ord_cur_head_impl(os, c, fwd, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             wr(c, OFF_C_HEAD, h);
             if h >= 0 {
                 *heap_ptr.add(nheap) = i;
@@ -168,9 +166,7 @@ unsafe fn ord_fill(os: *mut c_void, err: *mut SiftErrBuf) -> bool {
                 return true;
             }
             sift_f2as_pg_ord_check_interrupts(err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let fwd: bool = rd(os, OFF_OS_FWD);
             let part: c_int = rd::<c_int>(os, OFF_OS_PART) + if fwd { 1 } else { -1 };
             wr(os, OFF_OS_PART, part);
@@ -182,13 +178,9 @@ unsafe fn ord_fill(os: *mut c_void, err: *mut SiftErrBuf) -> bool {
             }
             let nparts = ord_plan_nparts(os, part);
             ord_part_cursors_impl(os, part, 0, nparts, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             heap_prime(os, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
     }
 }
@@ -208,9 +200,7 @@ unsafe fn ord_next(scan: *mut c_void, os: *mut c_void, err: *mut SiftErrBuf) -> 
         let tid: u64 = rd(row, OFF_ROW_TID);
         let maybe: bool = rd(row, OFF_ROW_MAYBE);
         ord_emit_row_impl(scan, os, c, row, tid, maybe, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         wr(os, OFF_OS_LAST, top);
         let fwd: bool = rd(os, OFF_OS_FWD);
         let slab_sort: *mut c_void = rd(c, OFF_C_SLAB_SORT);
@@ -227,9 +217,7 @@ unsafe fn ord_next(scan: *mut c_void, os: *mut c_void, err: *mut SiftErrBuf) -> 
             wr(c, OFF_C_POS, cur_pos + if fwd { 1 } else { -1 });
         }
         let next_head = ord_cur_head_impl(os, c, fwd, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         wr(c, OFF_C_HEAD, next_head);
         let mut nheap: c_int = rd(os, OFF_OS_NHEAP);
         if next_head < 0 {
@@ -256,15 +244,11 @@ unsafe fn ord_flip(os: *mut c_void, fwd: bool, err: *mut SiftErrBuf) {
                 let old_fwd: bool = rd(os, OFF_OS_FWD);
                 let c = cursor_ptr(os, last);
                 ord_cur_unstep_impl(os, c, old_fwd, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             wr(os, OFF_OS_FWD, fwd);
             heap_prime(os, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         wr(os, OFF_OS_ENDED, false);
         wr(os, OFF_OS_FWD, fwd);
@@ -296,9 +280,7 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
             wr(s, OFF_S_NSINK_LEAVES, nall);
         }
         sift_f2as_pg_ord_sort_begin(s, os, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let plo: c_int = rd(os, OFF_OS_PLO);
         let phi: c_int = rd(os, OFF_OS_PHI);
         for i in plo..=phi {
@@ -306,27 +288,19 @@ unsafe fn order_inputs(os: *mut c_void, err: *mut SiftErrBuf) {
             let np = n.max(1);
             for p in 0..np {
                 sift_f2as_pg_ord_check_interrupts(err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 ord_part_cursors_impl(os, i, p, (p + 1).min(n), err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 let ncur: c_int = rd(os, OFF_OS_NCUR);
                 for k in 0..ncur {
                     let c = cursor_ptr(os, k);
                     ord_cur_sort_impl(os, c, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                 }
             }
         }
         ord_end_slabs_impl(os, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         wr(os, OFF_OS_MAT_VALID, false);
         let sort_ptr: *mut c_void = rd(s, OFF_S_SORT);
         sift_f2as_pg_tuplesort_op(sort_ptr, 0, err);

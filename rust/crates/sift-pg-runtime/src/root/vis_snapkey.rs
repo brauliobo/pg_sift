@@ -49,7 +49,6 @@ unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
 ///
 /// # Safety
 /// `snap` must be a valid PostgreSQL `Snapshot` pointer.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const c_void) -> usize {
     if snap.is_null() {
         return 0;
@@ -65,7 +64,6 @@ pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const c_void) -> usize {
 /// # Safety
 /// `snap` must be a valid `Snapshot`; when `sift_snap_vis_bytes(snap) > 0`, `xids` must
 /// have at least that many writable bytes.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_snap_vis_copy(snap: *const c_void, xids: *mut u32) -> SiftSnapVisKey {
     let mut f = PgSnapFields::default();
     if !snap.is_null() {
@@ -97,7 +95,6 @@ pub unsafe extern "C" fn sift_snap_vis_copy(snap: *const c_void, xids: *mut u32)
 ///
 /// # Safety
 /// `k` must be a valid `SiftSnapVisKey`; `snap` may be null or a valid `Snapshot`.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_snap_vis_equal(
     k: *const SiftSnapVisKey,
     snap: *const c_void,

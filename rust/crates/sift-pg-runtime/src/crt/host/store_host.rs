@@ -7,8 +7,8 @@ use super::{
     Q_QUAL_COL_INFO, Q_QUAL_CONST_INFO, Q_QUAL_ELEM_TYPE, Q_QUAL_F4_NAN, Q_QUAL_F8_NAN,
     Q_QUAL_NT_INSPECT, Q_QUAL_OP_STRAT, Q_QUAL_OPEXPR_OPNO, Q_QUAL_OPEXPR_STRIP_LHS,
     Q_QUAL_SAOP_INSPECT, Q_QUAL_STRIP_VAR, Q_STORE_CAT_AM, Q_STORE_MEMO_ENV, Q_STORE_NOTE_FOREIGN,
-    Q_STORE_RELID_RELAM, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr,
-    crt_ret_u32, set_invariant, set_pg_err,
+    Q_STORE_RELID_RELAM, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret, set_invariant,
+    set_pg_err,
 };
 use crate::abi::pg_types::CStripVarOut;
 use crate::crt::{cstr_or_empty, pg_rs_call};
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_store_host_mcxt_alloc(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_MCXT_ALLOC, &[cx], &[bytes as u64], &[], out, err) }
+    unsafe { crt_ret(OP_MCXT_ALLOC, &[cx], &[bytes as u64], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_store_host_raise_invariant(
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_STORE_CALL_OWNS,
             &[f as *mut c_void],
             &[u64::from(relid), u64::from(is_table)],
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_qual_host_node_expr_type(
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_u32(OP_QUAL_EXPR_TYPE, &[node.cast_mut()], &[], &[], out, err) }
+    unsafe { crt_ret(OP_QUAL_EXPR_TYPE, &[node.cast_mut()], &[], &[], out, err) }
 }
 
 #[repr(C)]
@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_QUAL_NUMERIC_EXACT,
             &[],
             &[datum as u64, u64::from(eq)],
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_qual_host_bool_qual(
     out_op: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_QUAL_BOOL_QUAL, &[clause], &[], &[], out_op, err) }
+    unsafe { crt_ret(OP_QUAL_BOOL_QUAL, &[clause], &[], &[], out_op, err) }
 }
 
 pub(crate) unsafe fn sift_qual_host_copy_opexpr(
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_QUAL_COMMUTE_OPEXPR,
             &[q, lp.cast(), rp.cast()],
             &[],
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_QUAL_COPY_SAOP_STRIP, &[sa, l], &[], &[], out, err) }
+    unsafe { crt_ret(OP_QUAL_COPY_SAOP_STRIP, &[sa, l], &[], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_QUAL_COPY_NT_STRIP, &[nt], &[], &[], out, err) }
+    unsafe { crt_ret(OP_QUAL_COPY_NT_STRIP, &[nt], &[], &[], out, err) }
 }
 
 // ---- StoreOps 8-entry memo cache (moved from `store_host.c` to Rust!) ----

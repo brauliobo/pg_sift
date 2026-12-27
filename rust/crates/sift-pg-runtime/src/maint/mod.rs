@@ -145,6 +145,12 @@ pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
     }
 }
 
+fn maint_args(p: &[*mut c_void], u: &[u64], i: &[i64]) -> SiftPmLeafArgs {
+    let mut args = SiftPmLeafArgs::default().with_u(u).with_i(i);
+    args.p[..p.len()].copy_from_slice(p);
+    args
+}
+
 #[inline]
 pub(crate) fn leaf_op(op: u32, a: &mut SiftPmLeafArgs) -> Result<(), SiftError> {
     host_try(|eb| {
@@ -220,9 +226,7 @@ pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
 
 pub(crate) fn init_bgw_signals_and_table(sig_die: i64) -> *mut c_void {
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 2;
-        a.i[1] = sig_die;
+        let mut a = maint_args(&[], &[], &[2, sig_die]);
         leaf_op(4, &mut a)
     });
     step_drain_ops::sift_maint_check_worker_build();
@@ -239,12 +243,7 @@ pub(crate) fn leaf_op4_sub2(
     p1: *mut c_void,
     i1: i64,
 ) -> Result<u64, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 2;
-    a.i[1] = i1;
-    a.p[0] = p0;
-    a.p[1] = p1;
-    a.u[0] = sub;
+    let mut a = maint_args(&[p0, p1], &[sub], &[2, i1]);
     leaf_op(4, &mut a)?;
     Ok(a.u[1])
 }

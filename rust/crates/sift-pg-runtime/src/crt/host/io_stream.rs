@@ -14,7 +14,7 @@ use super::{
     Q_PAGE_DATA_PTR, Q_PAGE_INIT_DATA, Q_PAGE_SET_USED, Q_TEST_MAX_EXTENTS, Q_WT_BM25_F21,
     Q_WT_BULK_TAKE, Q_WT_CHARGE, Q_WT_EXPECT, Q_WT_INDEX, Q_WT_IS_BULK, Q_WT_META_STATE,
     Q_WT_PACE_WORKER, Q_WT_SET_BULK_PAGES, Q_WT_SET_EXPECT, Q_WT_SPARE_TAKE, crt_call, crt_q,
-    crt_q_bool, crt_q_ptr, crt_ret_ptr, crt_void,
+    crt_q_bool, crt_q_ptr, crt_ret, crt_void,
 };
 use crate::crt::verify::CExtent;
 use crate::crt::writer::{
@@ -190,12 +190,12 @@ pub(crate) unsafe fn sift_r3_host_wt_get_page(
 ) -> SiftStatus {
     // SAFETY: obtains bulk write buffer or returns `local_slot`.
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_WT_GET_PAGE,
             &[wt, local_slot.cast()],
             &[],
             &[],
-            out_page.cast(),
+            out_page,
             err,
         )
     }
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_r3_host_wt_alloc_in_owner(
 ) -> SiftStatus {
     // SAFETY: allocates in `GetMemoryChunkContext(wt)` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_ALLOC_OWNER,
             &[wt],
             &[bytes as u64],
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut c_void) {
 pub unsafe extern "C" fn sift_wt_begin(index: *mut c_void, mode: c_int) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(OP_WT_BEGIN, &[index], &[], &[i64::from(mode)], out, eb)
+            crt_ret(OP_WT_BEGIN, &[index], &[], &[i64::from(mode)], out, eb)
         })
     }
 }
@@ -627,7 +627,7 @@ unsafe fn sw_alloc_zero(eb: *mut SiftErrBuf) -> Result<*mut CStreamWriter, SiftS
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: allocates zeroed `CStreamWriter` via `OP_PALLOC0`.
     let st = unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_PALLOC0,
             &[],
             &[core::mem::size_of::<CStreamWriter>() as u64],
@@ -657,7 +657,7 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut c_void, gen_id: u64) -> *mut CSt
             sw.gen_id = gen_id;
             sw.grow = 16;
             let mut ext_raw: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret_ptr(
+            st_try!(crt_ret(
                 super::OP_PALLOC,
                 &[],
                 &[(16 * core::mem::size_of::<CExtent>()) as u64],
@@ -671,14 +671,7 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut c_void, gen_id: u64) -> *mut CSt
             sw.ext.max = crt_q(Q_TEST_MAX_EXTENTS, ptr::null(), ptr::null(), 0) as c_int;
             if !sift_r3_host_wt_is_bulk(wt) {
                 let mut local: *mut c_void = ptr::null_mut();
-                st_try!(crt_ret_ptr(
-                    OP_SW_ALLOC_LOCAL,
-                    &[],
-                    &[],
-                    &[],
-                    &mut local,
-                    eb
-                ));
+                st_try!(crt_ret(OP_SW_ALLOC_LOCAL, &[], &[], &[], &mut local, eb));
                 sw.local = local.cast();
             }
             *out = sw_ptr;

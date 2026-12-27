@@ -1,6 +1,6 @@
 //! Shared C-ABI helpers, allocators, constants, and extern declarations for `f2::agg`.
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -207,31 +207,15 @@ pub unsafe fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf)
     unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_reset(cx, err) }
 }
 
-#[allow(non_snake_case)]
-#[inline]
-pub(crate) unsafe fn TransactionIdDidCommit(xid: u32) -> bool {
-    unsafe { sift_pg_base::pg::externs::TransactionIdDidCommit(xid) }
-}
+pub(crate) use sift_pg_base::pg::externs::TransactionIdDidCommit;
 
-#[inline]
-pub(crate) unsafe fn bms_next_member(b: *const c_void, prev: c_int) -> c_int {
-    unsafe { sift_pg_base::pg::externs::bms_next_member(b, prev) }
-}
+pub(crate) use sift_pg_base::pg::externs::bms_next_member;
 
-#[inline]
-pub(crate) unsafe fn get_rel_relkind(relid: u32) -> c_char {
-    unsafe { sift_pg_base::pg::externs::get_rel_relkind(relid) }
-}
+pub(crate) use sift_pg_base::pg::externs::get_rel_relkind;
 
-#[inline]
-pub(crate) unsafe fn pfree(ptr: *mut c_void) {
-    unsafe { sift_pg_base::pg::externs::pfree(ptr) };
-}
+pub(crate) use sift_pg_base::pg::externs::pfree;
 
-#[inline]
-pub(crate) unsafe fn sift_col_index_stale(relid: u32) -> bool {
-    unsafe { sift_pg_col::am::tramps_b::sift_col_index_stale(relid) }
-}
+pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
 
 /// Reads the captured [`SiftStatus`] from `err` (`SiftStatus::Ok` when null).
 #[inline]

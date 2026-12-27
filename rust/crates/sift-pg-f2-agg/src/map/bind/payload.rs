@@ -100,9 +100,7 @@ unsafe fn bind_cubes_rs(
                 u.ps.npred,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             imp
         } else {
             ptr::null_mut()
@@ -177,9 +175,7 @@ unsafe fn bind_cubes_rs(
             if !bind_dims_rs(m, o, cd, &mut try_pb, &mut nf_covered, &mut fb, err)
                 || err_failed(err)
             {
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 continue;
             }
             if !(*mr.spec).scope_weights.is_null() {
@@ -227,9 +223,7 @@ unsafe fn bind_cubes_rs(
                 0.0
             } else {
                 let sk = sift_pg_map_cube_skipped_grans((*o).rel, cubes.cast(), k as c_int, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 f64::from(sk) * gran_rows
             };
             let base_cost = map_physical_cost(
@@ -245,9 +239,7 @@ unsafe fn bind_cubes_rs(
                 && bind_aggs_rs(m, o, cd, &mut try_pb, dict)
                 && bind_bins_rs(m, o, cd, &mut try_pb, err)
             {
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 schema_ok = true;
                 let dicts_ok =
                     sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast());
@@ -266,9 +258,7 @@ unsafe fn bind_cubes_rs(
                         mr.keep.as_mut_ptr(),
                         err,
                     );
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     ok
                 };
                 if inj_ok {
@@ -283,9 +273,7 @@ unsafe fn bind_cubes_rs(
                     mr.pb = try_pb;
                 }
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         schema_ok
     }
@@ -325,9 +313,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         };
         let ce = if !stored.is_null() && !record_in.is_null() && dgen != 0 {
             let c = map_part_cache_at_rs(m, stored, stored_idx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             c
         } else {
             ptr::null_mut()
@@ -456,9 +442,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 mr.match_cap = 0;
             }
             map_ensure_part_exc(m, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let bind_old = sift_r3_pg_mcxt_switch(bind_cx.cast());
             mr.pb = core::mem::zeroed();
             mr.pb.stored = stored;

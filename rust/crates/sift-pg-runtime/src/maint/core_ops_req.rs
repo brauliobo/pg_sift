@@ -46,20 +46,15 @@ use sift_abi::engine::SIFT_STEP_FAILED;
 use sift_f1_store::wire::SIFT_DIR_WIDE_MAX;
 
 fn step_yields() -> Result<bool, SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 14;
-    a.u[0] = 5;
+    let mut a = super::maint_args(&[], &[5], &[14]);
     leaf_op(1, &mut a)?;
     Ok(crate::crt::worker::sift_worker_should_yield(0))
 }
 
 fn begin_forced_steps() -> Result<(), SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 5;
+    let mut a = super::maint_args(&[], &[], &[5]);
     leaf_op(2, &mut a)?;
-    let mut b = SiftPmLeafArgs::default();
-    b.i[0] = 2;
-    b.u[1] = 2;
+    let mut b = super::maint_args(&[], &[0, 2], &[2]);
     leaf_op(2, &mut b)
 }
 
@@ -128,12 +123,11 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
             ));
         }
         if !sw.neu.is_null() {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 13;
-            a.i[1] = i64::from(at);
-            a.i[2] = i64::from(k);
-            a.p[0] = arg;
-            a.p[1] = (d as *mut CDirectoryHead).cast();
+            let mut a = super::maint_args(
+                &[arg, (d as *mut CDirectoryHead).cast()],
+                &[],
+                &[13, i64::from(at), i64::from(k)],
+            );
             leaf_op(1, &mut a)?;
         }
         d.nsegs = n as u16;
@@ -384,9 +378,7 @@ pub unsafe extern "C" fn in_backoff(meta: *const CMetaPageHead) -> bool {
 pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut c_void) -> bool {
     let mut has = false;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 7;
-        a.p[0] = index;
+        let mut a = super::maint_args(&[index], &[], &[7]);
         leaf_op(1, &mut a)?;
         // SAFETY: `a.p[2]` holds `a.i[1]` segments.
         has = unsafe { sift_rs_maint_count_sealed(a.p[2].cast(), a.i[1] as c_int) } > 0;
@@ -412,12 +404,11 @@ fn open_index_table_first(
     missing_ok: bool,
 ) -> Result<*mut c_void, SiftError> {
     loop {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 0;
-        a.i[1] = i64::from(table_lock);
-        a.i[2] = i64::from(index_lock);
-        a.u[0] = u64::from(indexoid);
-        a.u[1] = u64::from(missing_ok);
+        let mut a = super::maint_args(
+            &[],
+            &[u64::from(indexoid), u64::from(missing_ok)],
+            &[0, i64::from(table_lock), i64::from(index_lock)],
+        );
         leaf_op(2, &mut a)?;
         if a.u[2] == 0 {
             return Ok(a.p[0]);
@@ -456,20 +447,14 @@ fn mops_open_impl(
     maint: bool,
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
-    let mut is_a = SiftPmLeafArgs::default();
-    is_a.i[0] = 0;
-    is_a.p[0] = ops.cast_mut();
-    is_a.p[1] = idx;
+    let mut is_a = super::maint_args(&[ops.cast_mut(), idx], &[], &[0]);
     leaf_op(1, &mut is_a)?;
     if is_a.u[0] == 0 {
         // SAFETY: `ops->name` is a valid C string.
         let on = unsafe { CStr::from_ptr((*ops.cast::<CMaintOpsHead>()).name) }.to_string_lossy();
         return Err(err_wrong_index(idx, &format!("is not a {on} index")));
     }
-    let mut ca = SiftPmLeafArgs::default();
-    ca.i[0] = 1;
-    ca.p[0] = idx;
-    ca.u[0] = u64::from(maint);
+    let mut ca = super::maint_args(&[idx], &[u64::from(maint)], &[1]);
     leaf_op(2, &mut ca)?;
     Ok(idx)
 }
@@ -506,11 +491,11 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
 ) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 5;
-        a.i[1] = i64::from(kind);
-        a.p[0] = subject.cast_mut().cast();
-        a.u[0] = u64::from(indexoid);
+        let mut a = super::maint_args(
+            &[subject.cast_mut().cast()],
+            &[u64::from(indexoid)],
+            &[5, i64::from(kind)],
+        );
         leaf_op(1, &mut a)?;
         ok = a.u[0] != 0;
         Ok(())
@@ -522,11 +507,11 @@ pub unsafe extern "C" fn sift_maint_register_worker_oid(
 pub unsafe extern "C" fn sift_maint_register_worker(index: *mut c_void, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 5;
-        a.i[1] = i64::from(kind);
-        a.p[1] = index;
-        a.u[0] = u64::from(rel_id(index));
+        let mut a = super::maint_args(
+            &[core::ptr::null_mut(), index],
+            &[u64::from(rel_id(index))],
+            &[5, i64::from(kind)],
+        );
         leaf_op(1, &mut a)?;
         ok = a.u[0] != 0;
         Ok(())
@@ -538,11 +523,7 @@ pub unsafe extern "C" fn sift_maint_register_worker(index: *mut c_void, kind: u3
 pub unsafe extern "C" fn sift_maint_stay_begin(indexoid: u32, kind: u32) -> bool {
     let mut ok = false;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 2;
-        a.i[1] = i64::from(kind);
-        a.u[0] = u64::from(indexoid);
-        a.u[1] = 1;
+        let mut a = super::maint_args(&[], &[u64::from(indexoid), 1], &[2, i64::from(kind)]);
         leaf_op(2, &mut a)?;
         ok = a.u[2] != 0;
         Ok(())
@@ -603,25 +584,16 @@ pub(super) fn request_worker_impl(index: *mut c_void, kind: u32) -> Result<bool,
         return Ok(false);
     }
     if stays {
-        let mut sa = SiftPmLeafArgs::default();
-        sa.i[0] = 2;
-        sa.i[1] = i64::from(kind);
-        sa.u[0] = u64::from(rel_id(index));
-        sa.u[1] = 0;
+        let mut sa = super::maint_args(&[], &[u64::from(rel_id(index)), 0], &[2, i64::from(kind)]);
         leaf_op(2, &mut sa)?;
         if sa.u[2] != 0 {
             return Ok(false);
         }
     }
-    let mut da = SiftPmLeafArgs::default();
-    da.i[0] = 7;
-    da.p[0] = index;
+    let mut da = super::maint_args(&[index], &[], &[7]);
     leaf_op(1, &mut da)?;
     let (snap, flags, req_at) = (da.p[1], da.u[0] as u32, da.u[1] as i64);
-    let mut oa = SiftPmLeafArgs::default();
-    oa.i[0] = 6;
-    oa.p[0] = index;
-    oa.u[2] = u64::from(flags);
+    let mut oa = super::maint_args(&[index], &[0, 0, u64::from(flags)], &[6]);
     let io_res = leaf_op(1, &mut oa);
     // SAFETY: `snap` is valid.
     unsafe { sift_dir_free(snap) };
@@ -660,11 +632,11 @@ pub(super) fn request_worker_impl(index: *mut c_void, kind: u32) -> Result<bool,
         ptr::null_mut(),
         ptr::null_mut(),
     )?;
-    let mut ra = SiftPmLeafArgs::default();
-    ra.i[0] = 5;
-    ra.i[1] = i64::from(kind);
-    ra.p[1] = index;
-    ra.u[0] = u64::from(rel_id(index));
+    let mut ra = super::maint_args(
+        &[core::ptr::null_mut(), index],
+        &[u64::from(rel_id(index))],
+        &[5, i64::from(kind)],
+    );
     leaf_op(1, &mut ra)?;
     Ok(ra.u[0] != 0)
 }
@@ -700,13 +672,11 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         let mut yielded = false;
         let mut r = 0u32;
         let call_step = |final_pass: bool| -> Result<u32, SiftError> {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 14;
-            a.i[1] = start;
-            a.p[0] = step.cast_mut();
-            a.u[0] = 8;
-            a.u[2] = u64::from(indexoid);
-            a.u[3] = u64::from(final_pass);
+            let mut a = super::maint_args(
+                &[step.cast_mut()],
+                &[8, 0, u64::from(indexoid), u64::from(final_pass)],
+                &[14, start],
+            );
             leaf_op(1, &mut a)?;
             Ok(a.u[1] as u32)
         };
@@ -737,10 +707,7 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             } {
                 break;
             }
-            let mut na = SiftPmLeafArgs::default();
-            na.i[0] = 14;
-            na.i[1] = nap_ms;
-            na.u[0] = 7;
+            let mut na = super::maint_args(&[], &[7], &[14, nap_ms]);
             leaf_op(1, &mut na)?;
         }
         begin_forced_steps()?;

@@ -9,8 +9,7 @@ use super::{
     OP_SR_COPY_STREAM, OP_SR_INIT_ENV, OP_SR_LOCK_CHECK, OP_SR_MULTI_WAVE, OP_SR_READ_BUF,
     OP_SR_READ_RANGE, OP_SR_READ_RANGES, OP_SR_STREAM_BEGIN, OP_SR_STREAM_NEXT, Q_SR_EFF_IO_CONC,
     Q_SR_IO_COMBINE, Q_SR_PREFETCH_LIM, Q_SR_RELEASE_BUF, Q_SR_SH_BLKS_READ, Q_SR_STREAM_END,
-    Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF, crt_call, crt_q, crt_q_bool, crt_ret_ptr, crt_ret_u64,
-    crt_void,
+    Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF, crt_call, crt_q, crt_q_bool, crt_ret, crt_void,
 };
 use crate::crt::pg_rs_call;
 use crate::crt::reader::{
@@ -201,12 +200,12 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_SR_LOCK_CHECK,
             &[sr.cast()],
             &[in_off as u64, len as u64],
             &[],
-            out_ptr.cast(),
+            out_ptr,
             err,
         )
     }
@@ -220,7 +219,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_u64(
+        crt_ret(
             OP_SR_READ_RANGES,
             &[sr.cast_mut().cast(), r.cast_mut().cast()],
             &[],

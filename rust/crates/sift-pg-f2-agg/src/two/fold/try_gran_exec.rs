@@ -289,9 +289,7 @@ unsafe fn two_preagg_try_cube(
         } else {
             sift_f2agg_mcxt_create(ctx.gcx, c"sift agg two preagg granule".as_ptr(), err)
         };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let old = sift_f2pg_two_mcxt_switch(gran_cx);
         let mut gran: CPreaggGran = core::mem::zeroed();
         let mut done = false;
@@ -529,9 +527,7 @@ unsafe fn two_preagg_try_bound(
             ctx.pb = *cand;
             let ok = two_preagg_try_cube(ctx, o, err);
             *cand = ctx.pb;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if ok {
                 return true;
             }

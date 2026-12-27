@@ -72,6 +72,26 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
+unsafe fn eval_mask(
+    x: &mut CSiftAggPgExpr,
+    inputs: *const *const CSiftVec,
+    result: *mut c_void,
+    mask: &[u64],
+    first: u16,
+) -> Result<(), SiftError> {
+    host_try(|eb| unsafe {
+        sift_pgexpr_eval_mask(
+            x,
+            inputs,
+            result,
+            mask.as_ptr(),
+            first.into(),
+            mask.len() as c_int,
+            eb,
+        )
+    })
+}
+
 pub unsafe fn eval_one_row_pub(
     x: &mut CSiftAggPgExpr,
     inputs: *const *const CSiftVec,
@@ -79,10 +99,7 @@ pub unsafe fn eval_one_row_pub(
     rcx: u64,
     _to_cache: bool,
 ) -> Result<(u64, bool), SiftError> {
-    host_try(|eb| {
-        // SAFETY: the single set bit selects only the caller's row and result context.
-        unsafe { sift_pgexpr_eval_mask(x, inputs, rcx as *mut c_void, &1, r.into(), 1, eb) }
-    })?;
+    unsafe { eval_mask(x, inputs, rcx as *mut c_void, &[1], r)? };
     Ok((x.vals[usize::from(r)] as u64, x.isnull[usize::from(r)]))
 }
 
@@ -156,21 +173,8 @@ impl ExprEvalHost for CExprHost<'_> {
         Ok((res, isnull, sz))
     }
     fn eval_rows_mask(&mut self, mask: &[u64], nw: usize) -> Result<(), SiftError> {
-        let mask = &mask[..nw];
-        host_try(|eb| {
-            // SAFETY: the mask selects rows in this batch and the inputs cover x.nin columns.
-            unsafe {
-                sift_pgexpr_eval_mask(
-                    self.x,
-                    self.inputs.as_ptr(),
-                    self.x.result_cx.cast(),
-                    mask.as_ptr(),
-                    0,
-                    mask.len() as c_int,
-                    eb,
-                )
-            }
-        })
+        let result = self.x.result_cx.cast();
+        unsafe { eval_mask(self.x, self.inputs.as_ptr(), result, &mask[..nw], 0) }
     }
     fn set_eval_row(&mut self, r: u16, val: u64, isnull: bool) {
         let i = usize::from(r);

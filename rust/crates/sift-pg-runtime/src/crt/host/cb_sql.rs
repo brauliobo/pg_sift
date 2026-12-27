@@ -15,7 +15,7 @@ use super::pg_syms::{
     standard_ExecutorStart,
 };
 use super::{
-    OP_DATUM_CSTR_TEXT, SiftCrtLeafArgs, cache_prog, crt_ret_u64, io_stream, memory_transactions,
+    OP_DATUM_CSTR_TEXT, SiftCrtLeafArgs, cache_prog, crt_ret, io_stream, memory_transactions,
     misc_host, par_host, prog_sql, prog_sql_emit, runtime, shm_budget_host, shm_host,
     sift_crt_leaf_op, sift_crt_leaf_query, sql_host, sql_misc, worker_par,
 };
@@ -158,10 +158,7 @@ pub unsafe extern "C" fn sift_crt_cb(
         32 => {
             // Check step inside subxact: `p0` = step fn ptr, `p1` = arg (runs through `case 21, i0=10`).
             let mut eb = SiftErrBuf::default();
-            let mut a = SiftCrtLeafArgs::default();
-            a.i[0] = 10;
-            a.p[0] = p0;
-            a.p[1] = p1;
+            let mut a = SiftCrtLeafArgs::new(&[p0, p1], &[], &[10]);
             // SAFETY: invokes the C check step callback via leaf op 21.
             let st = unsafe { sift_crt_leaf_op(21, &mut a, &mut eb) };
             if st != SiftStatus::Ok {
@@ -284,7 +281,7 @@ pub unsafe extern "C" fn sift_crt_sql_fn(
                     w.plan_passes
                 );
                 let mut dv = 0u64;
-                let st = crt_ret_u64(
+                let st = crt_ret(
                     OP_DATUM_CSTR_TEXT,
                     &[s.as_ptr().cast_mut().cast()],
                     &[],

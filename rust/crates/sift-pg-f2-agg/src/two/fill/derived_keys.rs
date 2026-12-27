@@ -31,9 +31,7 @@ unsafe fn entity_scan_pk_eq(
         let mut step = CTwoPsStep::default();
         // SAFETY: `sift_f2pg_two_ps_inspect` is `F2AGG_TRY`-guarded.
         unsafe { sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err) };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         match step.kind {
             2 => {
                 ps = step.child;
@@ -51,9 +49,7 @@ unsafe fn entity_scan_pk_eq(
     let mut step = CTwoPsStep::default();
     // SAFETY: final leaf check at depth 16 matching C loop exit.
     unsafe { sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     if step.kind == 4 {
         if let Some(v) = val_out {
             *v = step.pk_val;
@@ -73,9 +69,7 @@ unsafe fn base_pair_matches(
     let mut step = CTwoPsStep::default();
     // SAFETY: `sift_f2pg_two_ps_inspect` is `F2AGG_TRY`-guarded.
     unsafe { sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     match step.kind {
         1 => {
             if step.nplans <= 0 || step.plans.is_null() {
@@ -98,9 +92,7 @@ unsafe fn base_pair_matches(
                 } {
                     return true;
                 }
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             false
         }
@@ -196,9 +188,7 @@ unsafe fn entity_key_matches(
             {
                 return true;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         false
     }

@@ -317,9 +317,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             }
             if !reads_ldim {
                 let minv = sift_pg_map_month_invariant_derive(mr.spec, k as c_int, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 for c in 0..(it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
                     if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
                         let pgslot = *(*u.em.pgslot.add(k)).add(c);
@@ -364,9 +362,7 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                 pin.as_ptr(),
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             (*mj).pg = pg;
             (*mj).owned = !(!exec.is_null() && !(*(*exec).item.add(aux)).is_null());
             let m_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());

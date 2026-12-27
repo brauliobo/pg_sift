@@ -24,20 +24,8 @@ use super::{
 };
 use crate::crt::reader::CSrRange;
 
+use super::CastPtrExt;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-#[inline]
-unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_crt_leaf_op(op, a, err) }
-}
-trait CastPtrExt {
-    fn cast_ptr<T>(self) -> *mut T;
-}
-impl CastPtrExt for u64 {
-    #[inline]
-    fn cast_ptr<T>(self) -> *mut T {
-        self as usize as *mut T
-    }
-}
 
 unsafe fn wt_push_extent(
     owner: *mut c_void,
@@ -51,8 +39,7 @@ unsafe fn wt_push_extent(
     unsafe {
         if *n >= *cap {
             let ncap = (*cap * 2).max(16);
-            let mut ra = SiftCrtLeafArgs::default();
-            ra.u[0] = (ncap as u64) * 8;
+            let mut ra = SiftCrtLeafArgs::new(&[], &[(ncap as u64) * 8], &[]);
             if arr.is_null() {
                 ra.p[0] = owner;
                 st_try!(leaf_sub(4, 6, &mut ra, err));
@@ -75,10 +62,7 @@ unsafe fn wt_bulk_write_buf(
     page: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut ba = SiftCrtLeafArgs::default();
-    ba.p[0] = bulk;
-    ba.p[1] = page;
-    ba.u[0] = blk;
+    let mut ba = SiftCrtLeafArgs::new(&[bulk, page], &[blk], &[]);
     // SAFETY: calls `smgr_bulk_write` via `case 245, i[0] = 1`.
     unsafe { leaf_sub(245, 1, &mut ba, err) }
 }
@@ -134,22 +118,24 @@ unsafe fn sr_walk_range(
         end,
         cur: sr.cur,
     };
-    let mut ba = SiftCrtLeafArgs::default();
-    ba.i[0] = 7;
-    ba.p[0] = sr.index;
-    ba.p[1] = sr.bas;
-    ba.p[2] = r3_sr_range_cb as *mut c_void;
-    ba.p[3] = (&raw mut st_r).cast();
+    let mut ba = SiftCrtLeafArgs::new(
+        &[
+            sr.index,
+            sr.bas,
+            r3_sr_range_cb as *mut c_void,
+            (&raw mut st_r).cast(),
+        ],
+        &[],
+        &[7],
+    );
     ba.u[0] = 1; // READ_STREAM_FULL
     ba.u[1] = 0;
     unsafe {
-        st_try!(leaf(21, &mut ba, err));
+        st_try!(sift_crt_leaf_op(21, &mut ba, err));
         let s = ba.ret as usize as *mut c_void;
         loop {
-            let mut na = SiftCrtLeafArgs::default();
-            na.p[0] = s;
-            na.u[0] = 0;
-            let st = leaf(94, &mut na, err);
+            let mut na = SiftCrtLeafArgs::new(&[s], &[0], &[]);
+            let st = sift_crt_leaf_op(94, &mut na, err);
             if st != SiftStatus::Ok {
                 read_stream_end(s);
                 return st;
@@ -185,7 +171,7 @@ pub(crate) unsafe fn dispatch_op_io(
                 let mut pa = SiftCrtLeafArgs::default();
                 pa.i[0] = 1; // palloc0
                 pa.u[0] = core::mem::size_of::<CSiftWriteTarget>() as u64;
-                st_try!(leaf(4, &mut pa, err));
+                st_try!(sift_crt_leaf_op(4, &mut pa, err));
                 let wt = &mut *pa.ret.cast_ptr::<CSiftWriteTarget>();
                 wt.index = index;
                 wt.mode = mode;
@@ -193,9 +179,7 @@ pub(crate) unsafe fn dispatch_op_io(
                     // BULK (0), INIT (2), or LAYOUT (3)
                     let fork = if mode == 2 { 3 } else { 0 }; // INIT_FORKNUM=3, MAIN_FORKNUM=0
                     if mode != 3 {
-                        let mut ba = SiftCrtLeafArgs::default();
-                        ba.p[0] = index;
-                        ba.i[1] = fork;
+                        let mut ba = SiftCrtLeafArgs::new(&[index], &[], &[0, fork]);
                         st_try!(leaf_sub(245, 0, &mut ba, err));
                         wt.bulk = ba.ret as usize as *mut c_void;
                     }
@@ -307,16 +291,16 @@ pub(crate) unsafe fn dispatch_op_io(
                     na.i[0] = 9; // new_locked
                     na.p[0] = wt.index;
                     na.u[0] = u64::from(blknos[i]);
-                    st_try!(leaf(245, &mut na, err));
+                    st_try!(sift_crt_leaf_op(245, &mut na, err));
                     bufs[i] = na.ret as i32;
                     srcs[i] = pages_base.add(i * 8192).cast();
                 }
-                let mut la = SiftCrtLeafArgs::default();
-                la.p[0] = wt.index;
-                la.p[1] = bufs.as_mut_ptr().cast();
-                la.p[2] = srcs.as_mut_ptr().cast();
-                la.i[0] = n as i64;
-                let st = leaf(114, &mut la, err);
+                let mut la = SiftCrtLeafArgs::new(
+                    &[wt.index, bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast()],
+                    &[],
+                    &[n as i64],
+                );
+                let st = sift_crt_leaf_op(114, &mut la, err);
                 for &b in &bufs[..n] {
                     UnlockReleaseBuffer(b);
                 }
@@ -329,8 +313,7 @@ pub(crate) unsafe fn dispatch_op_io(
             OP_WT_GET_PAGE => {
                 let wt = &*a.p[0].cast::<CSiftWriteTarget>();
                 if !wt.bulk.is_null() {
-                    let mut ba = SiftCrtLeafArgs::default();
-                    ba.p[0] = wt.bulk;
+                    let mut ba = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                     st_try!(leaf_sub(245, 3, &mut ba, err));
                     a.ret = ba.ret;
                 } else {
@@ -341,19 +324,18 @@ pub(crate) unsafe fn dispatch_op_io(
             OP_WT_PUT_PAGE => {
                 let wt = &*a.p[0].cast::<CSiftWriteTarget>();
                 if !wt.bulk.is_null() {
-                    let mut ba = SiftCrtLeafArgs::default();
-                    ba.p[0] = wt.bulk;
+                    let mut ba = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                     st_try!(leaf_sub(245, 3, &mut ba, err));
                     let dst = ba.ret as usize as *mut u8;
                     ptr::copy_nonoverlapping(a.p[1].cast::<u8>(), dst, 8192);
                     wt_bulk_write_buf(wt.bulk, a.u[0], dst.cast(), err)
                 } else {
                     let blk = a.u[0] as u32;
-                    let mut la = SiftCrtLeafArgs::default();
-                    la.p[0] = a.p[0];
-                    la.p[1] = (&raw const blk).cast_mut().cast();
-                    la.p[2] = a.p[1];
-                    la.i[0] = 1;
+                    let mut la = SiftCrtLeafArgs::new(
+                        &[a.p[0], (&raw const blk).cast_mut().cast(), a.p[1]],
+                        &[],
+                        &[1],
+                    );
                     dispatch_op_io(OP_WT_LOG_BATCH, &mut la, err)
                 }
             }
@@ -363,10 +345,15 @@ pub(crate) unsafe fn dispatch_op_io(
                 let mut meta_pg = crate::common::AlignedPage::zeroed();
                 let mut dir_pg = crate::common::AlignedPage::zeroed();
                 wt_fill_layout_pages(wt, meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
-                let mut la = SiftCrtLeafArgs::default();
-                la.p[0] = wt.index;
-                la.p[1] = meta_pg.0.as_mut_ptr().cast();
-                la.p[2] = dir_pg.0.as_mut_ptr().cast();
+                let mut la = SiftCrtLeafArgs::new(
+                    &[
+                        wt.index,
+                        meta_pg.0.as_mut_ptr().cast(),
+                        dir_pg.0.as_mut_ptr().cast(),
+                    ],
+                    &[],
+                    &[],
+                );
                 leaf_sub(245, 5, &mut la, err)
             }
             OP_WT_FINISH_BULK => {
@@ -379,8 +366,7 @@ pub(crate) unsafe fn dispatch_op_io(
                         let first_fl = wt.next;
                         wt.next = wt.next.wrapping_add(k as u32);
                         for i in 0..k {
-                            let mut fb = SiftCrtLeafArgs::default();
-                            fb.p[0] = wt.bulk;
+                            let mut fb = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                             st_try!(leaf_sub(245, 3, &mut fb, err));
                             let fp = fb.ret as usize as *mut u8;
                             sift_page_init_data(fp.cast(), 8, 0); // SIFT_PT_FREELIST=8
@@ -412,19 +398,16 @@ pub(crate) unsafe fn dispatch_op_io(
                         wt.nspare = 0;
                     }
                     *wt.meta.as_mut_ptr().add(52).cast::<u32>() = wt.next;
-                    let mut mb = SiftCrtLeafArgs::default();
-                    mb.p[0] = wt.bulk;
+                    let mut mb = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                     st_try!(leaf_sub(245, 3, &mut mb, err));
                     let mp = mb.ret as usize as *mut u8;
-                    let mut db = SiftCrtLeafArgs::default();
-                    db.p[0] = wt.bulk;
+                    let mut db = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                     st_try!(leaf_sub(245, 3, &mut db, err));
                     let dp = db.ret as usize as *mut u8;
                     wt_fill_layout_pages(wt, mp, dp);
                     st_try!(wt_bulk_write_buf(wt.bulk, 0, mp.cast(), err));
                     st_try!(wt_bulk_write_buf(wt.bulk, 1, dp.cast(), err));
-                    let mut fa = SiftCrtLeafArgs::default();
-                    fa.p[0] = wt.bulk;
+                    let mut fa = SiftCrtLeafArgs::new(&[wt.bulk], &[], &[]);
                     st_try!(leaf_sub(245, 2, &mut fa, err));
                     wt.bulk = ptr::null_mut();
                 }
@@ -438,10 +421,8 @@ pub(crate) unsafe fn dispatch_op_io(
                     (wt.taken.cast(), wt.ntaken)
                 };
                 if n_e > 0 && !ptr_e.is_null() {
-                    let mut sa = SiftCrtLeafArgs::default();
-                    sa.p[0] = wt.index;
-                    sa.p[1] = ptr_e;
-                    sa.i[1] = i64::from(n_e);
+                    let mut sa =
+                        SiftCrtLeafArgs::new(&[wt.index, ptr_e], &[], &[0, i64::from(n_e)]);
                     st_try!(leaf_sub(245, 7, &mut sa, err));
                 }
                 if a.p[1].is_null() {
@@ -459,11 +440,8 @@ pub(crate) unsafe fn dispatch_op_io(
             OP_SR_INIT_ENV => {
                 let nextents = a.i[0] as usize;
                 let mcxt = super::pg_syms::CurrentMemoryContext;
-                let mut pa = SiftCrtLeafArgs::default();
-                pa.i[0] = 0;
-                pa.p[0] = mcxt;
-                pa.u[0] = ((nextents + 1) * 4) as u64;
-                st_try!(leaf(4, &mut pa, err));
+                let mut pa = SiftCrtLeafArgs::new(&[mcxt], &[((nextents + 1) * 4) as u64], &[0]);
+                st_try!(sift_crt_leaf_op(4, &mut pa, err));
                 a.p[0] = mcxt;
                 a.p[1] = sift_maint_ring;
                 a.p[2] = pa.ret as usize as *mut c_void;
@@ -480,15 +458,19 @@ pub(crate) unsafe fn dispatch_op_io(
                 let full = a.u[2] != 0;
                 let old_cx =
                     sift_crt_leaf_query(1, sr.mcxt, ptr::null(), 4) as usize as *mut c_void;
-                let mut ba = SiftCrtLeafArgs::default();
-                ba.i[0] = 7;
-                ba.p[0] = sr.index;
-                ba.p[1] = sr.bas;
-                ba.p[2] = r3_sr_stream_cb as *mut c_void;
-                ba.p[3] = (sr as *mut CSiftStreamReader).cast();
+                let mut ba = SiftCrtLeafArgs::new(
+                    &[
+                        sr.index,
+                        sr.bas,
+                        r3_sr_stream_cb as *mut c_void,
+                        (sr as *mut CSiftStreamReader).cast(),
+                    ],
+                    &[],
+                    &[7],
+                );
                 ba.u[0] = if full { 1 } else { 0 }; // READ_STREAM_FULL vs DEFAULT
                 ba.u[1] = 4; // sizeof(uint32) per_buffer_data
-                let st = leaf(21, &mut ba, err);
+                let st = sift_crt_leaf_op(21, &mut ba, err);
                 let _ = sift_crt_leaf_query(1, old_cx, ptr::null(), 4);
                 st_try!(st);
                 sr.stream = ba.ret as usize as *mut c_void;
@@ -496,10 +478,8 @@ pub(crate) unsafe fn dispatch_op_io(
             }
             OP_SR_STREAM_NEXT => {
                 let sr = &mut *a.p[0].cast::<CSiftStreamReader>();
-                let mut na = SiftCrtLeafArgs::default();
-                na.p[0] = sr.stream;
-                na.u[0] = 1;
-                st_try!(leaf(94, &mut na, err));
+                let mut na = SiftCrtLeafArgs::new(&[sr.stream], &[1], &[]);
+                st_try!(sift_crt_leaf_op(94, &mut na, err));
                 a.i[0] = na.i[0];
                 a.u[0] = na.u[1];
                 SiftStatus::Ok
@@ -520,14 +500,12 @@ pub(crate) unsafe fn dispatch_op_io(
                 let (index, gen_id) = (sr.index, sr.seg_gen);
                 sr_walk_range(sr, a.u[0] as u32, a.u[1] as u32, err, |buf, eb| {
                     let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
-                    let mut la = SiftCrtLeafArgs::default();
-                    la.p[0] = index;
-                    la.i[0] = i64::from(buf);
+                    let mut la = SiftCrtLeafArgs::new(&[index], &[], &[i64::from(buf)]);
                     la.i[1] = 4; // SIFT_PT_DATA
                     la.u[0] = gen_id;
                     la.u[2] = 1;
                     la.u[3] = 1;
-                    let st = leaf(98, &mut la, eb);
+                    let st = sift_crt_leaf_op(98, &mut la, eb);
                     if st != SiftStatus::Ok {
                         UnlockReleaseBuffer(buf);
                         return st;
@@ -553,7 +531,7 @@ pub(crate) unsafe fn dispatch_op_io(
                 })
             }
             OP_SR_READ_BUF => {
-                st_try!(leaf(97, a, err));
+                st_try!(sift_crt_leaf_op(97, a, err));
                 a.u[0] = a.u[2];
                 SiftStatus::Ok
             }
@@ -561,14 +539,12 @@ pub(crate) unsafe fn dispatch_op_io(
                 let sr = &mut *a.p[0].cast::<CSiftStreamReader>();
                 let in_off = a.u[0] as usize;
                 let len = a.u[1] as usize;
-                let mut la = SiftCrtLeafArgs::default();
-                la.p[0] = sr.index;
-                la.i[0] = i64::from(sr.buf);
+                let mut la = SiftCrtLeafArgs::new(&[sr.index], &[], &[i64::from(sr.buf)]);
                 la.i[1] = 4; // SIFT_PT_SEGDATA
                 la.u[0] = sr.seg_gen;
                 la.u[2] = u64::from(!sr.locked);
                 la.u[3] = 1;
-                st_try!(leaf(98, &mut la, err));
+                st_try!(sift_crt_leaf_op(98, &mut la, err));
                 sr.locked = true;
                 let used = la.u[1] as usize;
                 if in_off.saturating_add(len) > used {
@@ -604,11 +580,8 @@ pub(crate) unsafe fn dispatch_op_io(
                             p,
                             &mut cur,
                         );
-                        let mut ra = SiftCrtLeafArgs::default();
-                        ra.p[0] = sr.index;
-                        ra.u[0] = u64::from(blk);
-                        ra.u[1] = 0;
-                        st_try!(leaf(97, &mut ra, err));
+                        let mut ra = SiftCrtLeafArgs::new(&[sr.index], &[u64::from(blk), 0], &[]);
+                        st_try!(sift_crt_leaf_op(97, &mut ra, err));
                         if ra.i[0] as c_int != INVALID_BUFFER {
                             ReleaseBuffer(ra.i[0] as c_int);
                             reads += 1;
@@ -623,11 +596,8 @@ pub(crate) unsafe fn dispatch_op_io(
                 let sr = &*a.p[0].cast::<CSiftStreamReader>();
                 let blks = core::slice::from_raw_parts(a.p[1].cast::<u32>(), a.i[0] as usize);
                 for &blk in blks {
-                    let mut ra = SiftCrtLeafArgs::default();
-                    ra.p[0] = sr.index;
-                    ra.u[0] = u64::from(blk);
-                    ra.u[1] = 0;
-                    st_try!(leaf(97, &mut ra, err));
+                    let mut ra = SiftCrtLeafArgs::new(&[sr.index], &[u64::from(blk), 0], &[]);
+                    st_try!(sift_crt_leaf_op(97, &mut ra, err));
                     if ra.i[0] as c_int != INVALID_BUFFER {
                         ReleaseBuffer(ra.i[0] as c_int);
                     }

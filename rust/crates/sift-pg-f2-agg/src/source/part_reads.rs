@@ -98,9 +98,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_slab(
         let lf = unsafe { *leaves.add(i) };
         let lfu = lf as usize;
         let v = unsafe { sift_f2as_pg_rowbuf_view(rb, lf, err) };
-        if err_failed(err) {
-            return err_status(err);
-        }
+        sift_pg_base::try_status!(err_status(err));
         unsafe { *views.add(lfu) = v };
         if !f.key_leaf.is_null() && unsafe { *f.key_leaf.add(lfu) } {
             let kp = unsafe { host_alloc_in(ptr::null_mut(), rn.max(1), 1, false) }.cast::<bool>();

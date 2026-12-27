@@ -294,9 +294,7 @@ pub(super) unsafe fn bind_cubes(
         } else {
             ctx.inner_spec
         };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut implied: *mut c_void = ptr::null_mut();
         if !stored.is_null() {
             let _ = sift_r3_rs_preagg_stored_implied_preds(
@@ -308,9 +306,7 @@ pub(super) unsafe fn bind_cubes(
                 &mut implied,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let mut eb = core::mem::zeroed();
         if !sift_agg_preagg_elem_bind_init(
@@ -392,9 +388,7 @@ pub(super) unsafe fn bind_cubes(
                 || err_failed(err)
                 || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)
             {
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 continue;
             }
             cand.cov_miss = (n_nf_preds - nf_covered) + c_int::from(cand.elem_only) + fb;
@@ -402,9 +396,7 @@ pub(super) unsafe fn bind_cubes(
                 0.0
             } else {
                 let sk = sift_f2pg_two_cube_skipped_grans(offer.rel, pp, k as c_int, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 (f64::from(sk) / ng) * gran_rows
             };
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);
@@ -441,9 +433,7 @@ pub(super) unsafe fn bind_cubes(
             cand.pbind.pred_zones_done = ctx.pb.pbind.pred_zones_done;
             if !derived.is_null() {
                 add_derived_cube(ctx, &cand, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             } else {
                 ctx.pb = cand;
             }

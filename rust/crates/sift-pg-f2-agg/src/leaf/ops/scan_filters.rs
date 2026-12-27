@@ -4,17 +4,16 @@ use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::scan::fill::pg_scan_host::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY,
-    A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP,
-    F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth, pg_mcxt_alloc,
-    pg_mcxt_mem_allocated, pg_mcxt_switch,
+    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_NODE_UNPACK, A_REL_META,
+    A_STAT_PHASE, A_STORE_META, A_STR_NODE, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len,
+    pg_list_nth, pg_mcxt_alloc, pg_mcxt_switch,
 };
 
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
@@ -56,72 +55,6 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
         };
     }
     true
-}
-
-pub(crate) unsafe fn sift_pg_scan_mcxt_op(
-    op: c_int,
-    a0: *mut c_void,
-    b0: *const c_void,
-    c0: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    match op {
-        1 => {
-            a.w[0] = 1;
-            a.p[0] = a0;
-            unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-            a.p[0]
-        }
-        2 => {
-            unsafe { *c0.cast::<usize>() = pg_mcxt_mem_allocated(a0.cast()) };
-            ptr::null_mut()
-        }
-        4 => (unsafe { pg_list_len(a0) }) as usize as *mut c_void,
-        5 => unsafe { pg_list_nth(a0, b0 as usize as c_int) },
-        0 => {
-            a = F2AggLeafArgs::ws(1, 0).ps([a0, b0.cast_mut()]);
-            if unsafe { call_a(A_MCXT_CREATE, &mut a, err) } != SiftStatus::Ok {
-                return ptr::null_mut();
-            }
-            a.p[0]
-        }
-        3 => {
-            a.w[0] = 3;
-            a.w[1] = a0 as usize as u32;
-            if unsafe { call_a(A_TYPE_OP, &mut a, err) } == SiftStatus::Ok {
-                unsafe {
-                    *b0.cast_mut().cast::<i16>() = a.s[0] as i16;
-                    *c0.cast::<bool>() = a.b[0];
-                }
-            }
-            ptr::null_mut()
-        }
-        6..=8 => {
-            a.w[0] = match op {
-                6 => 2,
-                7 => 0,
-                _ => 1,
-            };
-            a.w[1] = a0 as usize as u32;
-            a.s[0] = 1; // AccessShareLock
-            if unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, err) } != SiftStatus::Ok {
-                return ptr::null_mut();
-            }
-            a.p[0]
-        }
-        _ => {
-            a.w[0] = match op {
-                10 => 6,
-                11 => 7,
-                _ => 8,
-            };
-            a.s[0] = if op == 9 { 1 } else { 0 };
-            a.p[0] = a0;
-            unsafe { call_a(A_REL_OPEN_CLOSE, &mut a, err) };
-            ptr::null_mut()
-        }
-    }
 }
 
 pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
@@ -214,7 +147,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     pay: *const c_char,
     plen: u32,
     fval: f64,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     i_out: *mut i64,
     f_out: *mut f64,
     s_out: *mut CSiftStrView,
@@ -223,7 +156,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     let mut a = F2AggLeafArgs::default();
     match op {
         0 => {
-            let old = unsafe { pg_mcxt_switch(cx.cast()) };
+            let old = unsafe { pg_mcxt_switch(cx) };
             a.s[0] = 7;
             a.p[0] = pay.cast_mut().cast();
             a.w[1] = plen;
@@ -248,7 +181,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
             };
             a.f[0] = fval;
             a.p[0] = pay.cast_mut().cast();
-            a.p[1] = cx;
+            a.p[1] = cx.cast();
             if unsafe { call_c(203, &mut a, err) } != SiftStatus::Ok {
                 return 0;
             }
@@ -268,7 +201,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
         3 => {
             a = F2AggLeafArgs::ws(0, 30)
                 .ws_arr([0, plen])
-                .ps([pay.cast_mut().cast(), cx]);
+                .ps([pay.cast_mut().cast(), cx.cast()]);
             if unsafe { call_c(203, &mut a, err) } == SiftStatus::Ok && a.b[0] {
                 unsafe { *i_out = a.i[0] };
                 1
@@ -281,14 +214,14 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
                 .ws_arr([3, typid, plen])
                 .bs_arr([jcast])
                 .ss_arr([1])
-                .ps([pay.cast_mut().cast(), cx]);
+                .ps([pay.cast_mut().cast(), cx.cast()]);
             unsafe { call_c(203, &mut a, err) };
             0
         }
         5 => {
             a = F2AggLeafArgs::ws(0, 31)
                 .ws_arr([0, plen])
-                .ps([pay.cast_mut().cast(), cx]);
+                .ps([pay.cast_mut().cast(), cx.cast()]);
             unsafe { call_c(203, &mut a, err) };
             0
         }
@@ -352,7 +285,7 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
 
 pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     vet: *mut c_void,
-    batch_cx: *mut c_void,
+    batch_cx: *mut HostMemCtx,
     att: i16,
     tid: u64,
     need_fetch: bool,
@@ -388,7 +321,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     if ga.b[0] {
         return ptr::null_mut();
     }
-    let old = unsafe { pg_mcxt_switch(batch_cx.cast()) };
+    let old = unsafe { pg_mcxt_switch(batch_cx) };
     let mut jb = F2AggLeafArgs::ws(7, 0).us_arr([ga.u[0]]);
     let st = unsafe { call_a(A_DATUM_OP, &mut jb, err) };
     unsafe { pg_mcxt_switch(old) };
@@ -405,7 +338,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
     c: *const CAggCol,
     pay: *const c_char,
     plen: u32,
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     i_out: *mut i64,
     pay_out: *mut *const c_char,
     plen_out: *mut u32,
@@ -465,7 +398,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             a.w[1] = plen;
             a.p[0] = pay.cast_mut().cast();
             a.p[1] = path;
-            a.p[2] = cx;
+            a.p[2] = cx.cast();
             if unsafe { call_c(203, &mut a, err) } != SiftStatus::Ok || !a.b[0] {
                 return false;
             }
@@ -476,7 +409,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             true
         }
         3 => {
-            let old = unsafe { pg_mcxt_switch(cx.cast()) };
+            let old = unsafe { pg_mcxt_switch(cx) };
             a.w[0] = 7;
             a.s[0] = 1;
             a.b[0] = unsafe { *i_out } != 0;
@@ -492,7 +425,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             true
         }
         4 => {
-            let cp = unsafe { pg_mcxt_alloc(cx.cast(), plen as usize, 0, false, err) };
+            let cp = unsafe { pg_mcxt_alloc(cx, plen as usize, 0, false, err) };
             if cp.is_null() {
                 return false;
             }
@@ -525,7 +458,7 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             true
         }
         _ => {
-            let old = unsafe { pg_mcxt_switch(cx.cast()) };
+            let old = unsafe { pg_mcxt_switch(cx) };
             a.s[0] = 8;
             a.w[1] = plen;
             a.p[0] = pay.cast_mut().cast();

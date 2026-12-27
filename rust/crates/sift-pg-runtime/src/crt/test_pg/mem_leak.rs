@@ -44,9 +44,7 @@ struct CRssReport {
 }
 
 fn tracker_args(op: u32) -> SiftCoreTestArgs {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 6;
-    a.n[1] = op;
+    let a = SiftCoreTestArgs::default().counts(&[6, op]);
     a
 }
 
@@ -55,10 +53,10 @@ fn mcxt_info(
     recursive: bool,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*mut c_void, *mut c_void, String, bool, u64, *mut c_void)> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 1;
-    a.p[0] = cx;
-    a.b[1] = recursive;
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[1])
+        .pointers(&[cx])
+        .flags(&[false, recursive]);
     ct_op(5, &mut a, err)?;
     let name = if a.p[3].is_null() {
         String::new()
@@ -131,9 +129,7 @@ pub(crate) fn log_marks_exit_cb() {
 
 fn ensure_exit_hook(err: *mut SiftErrBuf) {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
-        let mut a = SiftCoreTestArgs::default();
-        a.n[0] = 0;
-        a.n[1] = 1;
+        let mut a = SiftCoreTestArgs::default().counts(&[0, 1]);
         let _ = ct_op(5, &mut a, err);
     }
 }
@@ -158,8 +154,7 @@ fn phase_gate_val() -> i32 {
 }
 
 fn my_pid(err: *mut SiftErrBuf) -> i32 {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 6;
+    let mut a = SiftCoreTestArgs::default().counts(&[6]);
     let _ = ct_op(3, &mut a, err);
     a.n[2] as i32
 }
@@ -209,9 +204,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> Ct
         t.cls
     );
     let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, err);
-    let mut wa = SiftCoreTestArgs::default();
-    wa.n[0] = 7;
-    wa.n[1] = 1;
+    let mut wa = SiftCoreTestArgs::default().counts(&[7, 1]);
     wa.i[0] = if handoff {
         SIFT_TEST_PHASE_AGG_HANDOFF
     } else {
@@ -256,9 +249,7 @@ fn note_tree_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_leak_test_init() {
     let mut eb = SiftErrBuf::zeroed();
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 0;
-    a.n[1] = 0;
+    let mut a = SiftCoreTestArgs::default().counts(&[0, 0]);
     let _ = ct_op(5, &mut a, &mut eb);
 }
 
@@ -413,28 +404,24 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if cls <= 0 {
                 return Err(ct_err(&format!("unknown leak kind \"{kind}\""), err));
             }
-            let mut oa = SiftCoreTestArgs::default();
-            oa.n[0] = 0;
-            oa.n[1] = relid;
-            oa.i[0] = 1;
-            oa.b[0] = false;
+            let mut oa = SiftCoreTestArgs::default()
+                .counts(&[0, relid])
+                .signed(&[1])
+                .flags(&[false]);
             ct_op(2, &mut oa, err)?;
-            let mut ca = SiftCoreTestArgs::default();
-            ca.n[0] = 1;
-            ca.p[0] = oa.p[0];
-            ca.i[0] = 1;
+            let mut ca = SiftCoreTestArgs::default()
+                .counts(&[1])
+                .pointers(&[oa.p[0]])
+                .signed(&[1]);
             ct_op(2, &mut ca, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 2;
-            a.n[1] = cls as u32;
-            a.n[2] = relid;
+            let mut a = SiftCoreTestArgs::default().counts(&[2, cls as u32, relid]);
             ct_op(5, &mut a, err)?;
             Ok(Some(0))
         }
         50 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 3;
-            a.b[0] = fc_bool(fc, 0, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[3])
+                .flags(&[fc_bool(fc, 0, err)?]);
             ct_op(5, &mut a, err)?;
             if !a.b[1] {
                 return Ok(None);
@@ -449,15 +436,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         51 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 4;
+            let mut a = SiftCoreTestArgs::default().counts(&[4]);
             ct_op(5, &mut a, err)?;
             Ok(Some(0))
         }
         52 | 53 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 5;
-            a.b[0] = id == 53;
+            let mut a = SiftCoreTestArgs::default().counts(&[5]).flags(&[id == 53]);
             ct_op(5, &mut a, err)?;
             Ok(Some(a.i[0] as u64))
         }
@@ -466,11 +450,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let n = fc_i32(fc, 1, err)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 7;
-                a.n[1] = 1;
-                a.n[2] = relid;
-                a.p[0] = ctx.as_mut_ptr().cast();
+                let mut a = SiftCoreTestArgs::default()
+                    .counts(&[7, 1, relid])
+                    .pointers(&[ctx.as_mut_ptr().cast()]);
                 ct_op(6, &mut a, err)?;
                 a.n[1] = 3;
                 ct_op(6, &mut a, err)?;
@@ -620,10 +602,9 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, err);
         }
     }
-    let mut wa = SiftCoreTestArgs::default();
-    wa.n[0] = 7;
-    wa.n[1] = 1;
-    wa.i[0] = SIFT_TEST_PHASE_MEM_SLOTS;
+    let mut wa = SiftCoreTestArgs::default()
+        .counts(&[7, 1])
+        .signed(&[SIFT_TEST_PHASE_MEM_SLOTS]);
     ct_op(3, &mut wa, err)?;
     for c in 0..3 {
         for i in 0..2 {

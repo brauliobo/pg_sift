@@ -9,8 +9,7 @@ use super::{
     Q_GUC_SIFT_MWM, Q_GUC_WORK_MEM, Q_HASH_MEM_LIM, Q_HAVE_MALLINFO2, Q_HEAP_FREE_BYTES,
     Q_MAINT_AUTOVAC, Q_MAINT_RING, Q_MALLOC_TRIM, Q_MCXT_ALLOC_NOOOM, Q_MCXT_RESET,
     Q_SUBXACT_MUST_RETHROW, Q_TEST_DISK_CHECK, Q_UNLOCK_REL_EXT, crt_call, crt_q, crt_q_bool,
-    crt_q_ptr, crt_ret_i32, crt_ret_ptr, crt_ret_u32, crt_void, sift_r3_host_alloc_exact_cx,
-    sift_r3_host_check_interrupts,
+    crt_q_ptr, crt_ret, crt_void, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
 };
 use crate::crt::errctx_extlock::{
     CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
@@ -249,7 +248,7 @@ pub(crate) unsafe fn sift_r3_host_errctx_report(
 
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
     let mut out: *mut c_void = ptr::null_mut();
-    let st = unsafe { crt_ret_ptr(OP_PSTRDUP, &[s.cast_mut().cast()], &[], &[], &mut out, err) };
+    let st = unsafe { crt_ret(OP_PSTRDUP, &[s.cast_mut().cast()], &[], &[], &mut out, err) };
     if st == SiftStatus::Ok {
         out.cast()
     } else {
@@ -271,7 +270,7 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut c_void) -> *const c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null(), |out, eb| {
             let mut p: *mut c_void = ptr::null_mut();
-            let st = crt_ret_ptr(OP_QUOTE_IDENT, &[index], &[], &[], &mut p, eb);
+            let st = crt_ret(OP_QUOTE_IDENT, &[index], &[], &[], &mut p, eb);
             *out = p.cast();
             st
         })
@@ -342,7 +341,7 @@ pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_i32(
+        crt_ret(
             OP_EXTEND_ZEROED_BAS,
             &[rel, bas],
             &[u64::from(nblocks)],
@@ -360,7 +359,7 @@ pub(crate) unsafe fn sift_r3_host_extend_by_batch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_EXTEND_BY_BATCH,
             &[rel],
             &[u64::from(want)],

@@ -16,8 +16,8 @@ use super::plan::{
 use crate::preagg::core::abi::CPgNodeView;
 use crate::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_list_append_ptr, pg_list_len, pg_list_nth,
-    pg_list_nth_int, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_expr_leaf,
-    sift_pg_pp_list_bms, sift_pg_pp_node_view,
+    pg_list_nth_int, pg_string_value, sift_host_current_mcxt, sift_pg_pp_call_c,
+    sift_pg_pp_expr_leaf, sift_pg_pp_node_view,
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
 use crate::proj::sort_ios::{SORT_IOS_MAX, sift_agg_sort_ios_type};
@@ -126,8 +126,7 @@ pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -
             sr.iosc.leaf[i] = next_i() as i16;
         }
         sr.derivedoid = next_i() as u32;
-        let pstr = sift_pg_pp_list_bms(8, pg_list_nth(l, 2), 0, 0, ptr::null_mut()) as usize
-            as *const c_char;
+        let pstr = pg_string_value(pg_list_nth(l, 2));
         if !pstr.is_null() {
             let bytes = CStr::from_ptr(pstr).to_bytes();
             let n = bytes.len().min(SIFT_PROJ_NAME_LEN - 1);
@@ -211,9 +210,7 @@ unsafe fn qual_key_of(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return -1;
-            }
+            return_on_error!(err, -1);
             *att_out = att;
             return 1;
         }
@@ -244,9 +241,7 @@ unsafe fn qual_key_of(
                     ptr::null_mut(),
                     err,
                 );
-                if has_err(err) {
-                    return -1;
-                }
+                return_on_error!(err, -1);
             }
             (op, cv.collid, l0, r0, 0, false)
         } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args) == 2 {
@@ -295,9 +290,7 @@ unsafe fn qual_key_of(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return -1;
-            }
+            return_on_error!(err, -1);
             if !pok {
                 return 0;
             }
@@ -318,9 +311,7 @@ unsafe fn qual_key_of(
             ptr::null_mut(),
             err,
         );
-        if has_err(err) {
-            return -1;
-        }
+        return_on_error!(err, -1);
         let st = opinfo[1];
         let func = opinfo[2];
         if !st_ok || st == 0 || (fl != 0 && st != BT_EQUAL_STRATEGY) {
@@ -338,9 +329,7 @@ unsafe fn qual_key_of(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return -1;
-            }
+            return_on_error!(err, -1);
         }
         let mut ints = [att, st, sub as c_int, collid as c_int, fl, func];
         sift_pg_ps_plan_op(
@@ -353,9 +342,7 @@ unsafe fn qual_key_of(
             ptr::null_mut(),
             err,
         );
-        if has_err(err) {
-            return -1;
-        }
+        return_on_error!(err, -1);
         *att_out = att;
         let _ = &mut opno;
         1
@@ -368,9 +355,7 @@ impl SortPlanCtx {
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
             let owner_td = rel_descr(self.owner, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut residual: *mut c_void = ptr::null_mut();
             let nri = pg_list_len(self.sh.baserestrictinfo);
             for i in 0..nri {
@@ -393,9 +378,7 @@ impl SortPlanCtx {
                             ptr::null_mut(),
                             err,
                         );
-                        if has_err(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                         let mut pred: CSiftProjPred = core::mem::zeroed();
                         let mut ok_p = false;
                         sift_r3_rs_proj_pred_of_key(
@@ -407,14 +390,10 @@ impl SortPlanCtx {
                             &mut ok_p,
                             err,
                         );
-                        if has_err(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                         if ok_p {
                             self.keys = pg_list_append_ptr(self.keys, k, err);
-                            if has_err(err) {
-                                return false;
-                            }
+                            return_on_error!(err, false);
                             accepted = true;
                         }
                     }
@@ -430,14 +409,10 @@ impl SortPlanCtx {
                         ptr::null_mut(),
                         err,
                     );
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if !implied {
                         residual = pg_list_append_ptr(residual, ri, err);
-                        if has_err(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                     }
                 }
             }
@@ -457,9 +432,7 @@ impl SortPlanCtx {
                     ptr::null_mut(),
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             let (rr, ok_rr) = sort_plan_residual_read_rows(
                 self.spec.limit,
@@ -495,9 +468,7 @@ impl SortPlanCtx {
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema)
                 .cols

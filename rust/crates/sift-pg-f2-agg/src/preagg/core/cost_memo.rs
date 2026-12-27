@@ -236,9 +236,7 @@ unsafe fn plan_scan_quals(
             } else {
                 bound = pg_list_append_ptr(bound, q, err);
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         *bound_out = bound;
         true
@@ -332,9 +330,7 @@ pub(super) unsafe fn bindable_quals(
             opt_spec.vqual_prune_n = opt_prune;
             spec = &opt_spec;
         }
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut match_spec = spec;
         let mut quals: CSiftStoreQuals = core::mem::zeroed();
         quals.possible = true;
@@ -375,9 +371,7 @@ pub(super) unsafe fn bindable_quals(
                     quals = scan_preds_inner(base, keys, nkeys, err);
                 }
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if !quals.possible || quals.recheck {
             return false;
@@ -386,16 +380,12 @@ pub(super) unsafe fn bindable_quals(
         let mut npreds = quals.npreds;
         let schema = (*store.cast::<CSiftF2StoreView>()).schema;
         if !(*spec).derived_quals_implied && pg_rel_info(index, false, err).has_pred {
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut tmp: CSiftPreaggStored = core::mem::zeroed();
             tmp.index = index;
             if !(*spec).vqual.is_null() {
                 match_spec = stored_residual_inner(&tmp, spec, err);
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             if npreds > 0 {
                 let mut implied: *mut c_void = ptr::null_mut();
@@ -408,9 +398,7 @@ pub(super) unsafe fn bindable_quals(
                     &mut implied,
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if !implied.is_null() {
                     let np = npreds as usize;
                     let kept =
@@ -470,9 +458,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             let facts = &mut *ctx.facts;
             let mut guarded = false;
             (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
             let mut meta: CSiftColMetaPageData = core::mem::zeroed();
@@ -508,9 +494,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 err,
             );
             (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut binding = CSiftDerivedBase::default();
             sift_pg_pp_derived_op(
                 1,
@@ -529,9 +513,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             if !has_err(err) {
                 derived_hdr_op(3, ctx.index, &mut binding, &mut identity, err);
             }
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             facts.ready = !binding.rel.is_null()
                 && header.derived_state == SIFT_DERIVED_READY
                 && header.total_linked_rows != 0
@@ -560,9 +542,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 } else {
                     ptr::null()
                 };
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
                 let mut bg = 0u32;
                 if !bp.is_null() {
                     let bpr = &*bp;
@@ -606,9 +586,7 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                         ptr::null_mut(),
                         err,
                     );
-                    if has_err(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     sp.cast::<CSiftPreaggIndexSpec>()
                 };
                 facts.definition = def_p as usize;
@@ -699,9 +677,7 @@ pub(super) unsafe fn catalog_definition(
         let (cx, plan) = plan_memo_ctx();
         let ix_oid = pg_rel_info(index, false, err).oid;
         let base_oid = pg_rel_info(base, false, err).oid;
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
         if entry.definition != 0 {
             *covered_out = true;
@@ -764,9 +740,7 @@ pub(super) unsafe fn catalog_definition(
             err,
         );
         pg_mcxt_switch(old);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         entry.definition = def_p as usize;
         memo_store(cx, plan, &entry, local);
         *covered_out = true;
@@ -787,9 +761,7 @@ pub(crate) unsafe fn cost_facts(
         let (cx, plan) = plan_memo_ctx();
         let ix_oid = pg_rel_info(index, false, err).oid;
         let base_oid = pg_rel_info(base, false, err).oid;
-        if has_err(err) {
-            return PreaggCostMemo::default();
-        }
+        return_on_error!(err, PreaggCostMemo::default());
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx, plan, local);
         if !entry.facts_loaded {
             let target_cx = if !cx.is_null() {
@@ -836,9 +808,7 @@ pub(crate) unsafe fn catalog_def_inner(
         let mut local = PreaggCostMemo::default();
         let mut covered = false;
         let store = store_open_inner(base, err);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         catalog_definition(heap, index, base, store, &mut local, &mut covered, err)
     }
 }
@@ -868,9 +838,7 @@ pub(crate) unsafe fn lookup_ready_inner(
     unsafe {
         let mut local = PreaggCostMemo::default();
         let facts = cost_facts(heap, index, base, &mut local, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !def_out.is_null() {
             *def_out = facts.definition as *const CSiftPreaggIndexSpec;
         }

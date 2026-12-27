@@ -417,16 +417,7 @@ pub(crate) unsafe fn sift_f2pg_two_part_dict_load(
     }
     a.p[0].cast()
 }
-pub(crate) unsafe fn sift_f2pg_two_preagg_record_open(
-    s: *const CSiftPreaggStored,
-    r: *mut c_void,
-    p: *const c_void,
-    rec: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
-) -> *const CPreaggPart {
-    unsafe { super::map_expressions::sift_pg_map_record_open(s, r, p, rec, o, err) }
-}
+pub(crate) use super::map_expressions::sift_pg_map_record_open as sift_f2pg_two_preagg_record_open;
 pub(crate) unsafe fn sift_f2pg_two_gran_dist_read(
     _r: *mut c_void,
     g: *const CPreaggGran,

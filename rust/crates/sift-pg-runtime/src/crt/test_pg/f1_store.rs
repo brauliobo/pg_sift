@@ -93,11 +93,10 @@ fn open_checked(
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
     let cw = want.map(|s| CString::new(s).unwrap_or_default());
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 0;
-    a.n[1] = relid;
-    a.i[0] = mode;
-    a.b[0] = true;
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[0, relid])
+        .signed(&[mode])
+        .flags(&[true]);
     a.p[1] = cw
         .as_ref()
         .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
@@ -130,10 +129,10 @@ pub(crate) fn open_store(relid: u32, mode: i64, err: *mut SiftErrBuf) -> CtResul
 }
 
 pub(crate) fn close_rel(rel: *mut c_void, mode: i64, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 1;
-    a.p[0] = rel;
-    a.i[0] = mode;
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[1])
+        .pointers(&[rel])
+        .signed(&[mode]);
     ct_op(2, &mut a, err)
 }
 
@@ -192,9 +191,9 @@ pub unsafe extern "C" fn sift_test_open_store(relid: u32, mode: c_int) -> *mut c
 pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     while ms > 0 {
         pg_f1_check_int(err)?;
-        let mut a = SiftCoreTestArgs::default();
-        a.n[0] = 25;
-        a.i[0] = i64::from(ms.min(10)) * 1000;
+        let mut a = SiftCoreTestArgs::default()
+            .counts(&[25])
+            .signed(&[i64::from(ms.min(10)) * 1000]);
         ct_op(2, &mut a, err)?;
         ms -= 10;
     }
@@ -253,10 +252,10 @@ pub(crate) fn write_test_segment_rs(
     entry: &mut CSiftSegEntry,
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 4;
-    a.p[0] = wt;
-    a.u[0] = generation;
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[4])
+        .pointers(&[wt])
+        .unsigned(&[generation]);
     ct_op(2, &mut a, err)?;
     let sw = a.p[1];
     let mut buf = vec![0u8; (piece as usize).max(MAX_RANDOM_PIECE)];
@@ -265,15 +264,12 @@ pub(crate) fn write_test_segment_rs(
     while k < payload {
         let len = next_piece(&mut rng, piece, payload - k);
         if align != 0 {
-            let mut ta = SiftCoreTestArgs::default();
-            ta.n[0] = 5;
-            ta.p[0] = sw;
+            let mut ta = SiftCoreTestArgs::default().counts(&[5]).pointers(&[sw]);
             ct_op(2, &mut ta, err)?;
             let want = aligned_pos(ta.u[0], align);
-            let mut aa = SiftCoreTestArgs::default();
-            aa.n[0] = 6;
-            aa.p[0] = sw;
-            aa.n[1] = align;
+            let mut aa = SiftCoreTestArgs::default()
+                .counts(&[6, align])
+                .pointers(&[sw]);
             ct_op(2, &mut aa, err)?;
             ct_op(2, &mut ta, err)?;
             if ta.u[0] != want {
@@ -289,23 +285,18 @@ pub(crate) fn write_test_segment_rs(
         if seed != 0 {
             fill_pattern(seed, k, &mut buf[..len as usize]);
         }
-        let mut wa = SiftCoreTestArgs::default();
-        wa.n[0] = 7;
-        wa.p[0] = sw;
-        wa.p[1] = buf.as_mut_ptr().cast();
-        wa.u[0] = u64::from(len);
+        let mut wa = SiftCoreTestArgs::default()
+            .counts(&[7])
+            .pointers(&[sw, buf.as_mut_ptr().cast()])
+            .unsigned(&[u64::from(len)]);
         ct_op(2, &mut wa, err)?;
         k += u64::from(len);
     }
-    let mut fa = SiftCoreTestArgs::default();
-    fa.n[0] = 8;
-    fa.p[0] = sw;
+    let mut fa = SiftCoreTestArgs::default().counts(&[8]).pointers(&[sw]);
     ct_op(2, &mut fa, err)?;
     let ext = fa.p[1].cast::<CSiftExtent>();
     let n = fa.i[0].max(0) as usize;
-    let mut ta = SiftCoreTestArgs::default();
-    ta.n[0] = 5;
-    ta.p[0] = sw;
+    let mut ta = SiftCoreTestArgs::default().counts(&[5]).pointers(&[sw]);
     ct_op(2, &mut ta, err)?;
     let total_bytes = ta.u[0];
     let mut page = vec![0u8; SIFT_BLCKSZ];
@@ -328,10 +319,9 @@ pub(crate) fn write_test_segment_rs(
         page.as_mut_ptr(),
         (132 + n * size_of::<CSiftExtent>()) as u32,
     );
-    let mut pa = SiftCoreTestArgs::default();
-    pa.n[0] = 9;
-    pa.p[0] = wt;
-    pa.p[1] = page.as_mut_ptr().cast();
+    let mut pa = SiftCoreTestArgs::default()
+        .counts(&[9])
+        .pointers(&[wt, page.as_mut_ptr().cast()]);
     ct_op(2, &mut pa, err)?;
     *entry = CSiftSegEntry {
         generation,
@@ -424,32 +414,27 @@ pub(crate) fn read_segment_rs(
 ) -> CtResult<u64> {
     let mut sr_buf = [0u8; 256];
     let sr = sr_buf.as_mut_ptr().cast::<c_void>();
-    let mut ia = SiftCoreTestArgs::default();
-    ia.n[0] = 12;
-    ia.p[0] = sr;
-    ia.p[1] = index;
-    ia.p[2] = seg.extents.as_ptr().cast_mut().cast();
-    ia.i[0] = seg.extents.len() as i64;
-    ia.u[0] = seg.generation;
+    let mut ia = SiftCoreTestArgs::default()
+        .counts(&[12])
+        .pointers(&[sr, index, seg.extents.as_ptr().cast_mut().cast()])
+        .signed(&[seg.extents.len() as i64])
+        .unsigned(&[seg.generation]);
     ct_op(2, &mut ia, err)?;
 
     let sr_get =
         |off: u64, len: usize, scratch: *mut u8, eb: *mut SiftErrBuf| -> CtResult<*const u8> {
-            let mut ga = SiftCoreTestArgs::default();
-            ga.n[0] = 14;
-            ga.p[0] = sr;
-            ga.p[1] = scratch.cast();
-            ga.u[0] = off;
-            ga.u[1] = len as u64;
+            let mut ga = SiftCoreTestArgs::default()
+                .counts(&[14])
+                .pointers(&[sr, scratch.cast()])
+                .unsigned(&[off, len as u64]);
             ct_op(2, &mut ga, eb)?;
             Ok(ga.p[2].cast())
         };
     let sr_prefetch = |eb: *mut SiftErrBuf| -> CtResult<()> {
-        let mut pa = SiftCoreTestArgs::default();
-        pa.n[0] = 13;
-        pa.p[0] = sr;
-        pa.u[0] = 0;
-        pa.u[1] = seg.size;
+        let mut pa = SiftCoreTestArgs::default()
+            .counts(&[13])
+            .pointers(&[sr])
+            .unsigned(&[0, seg.size]);
         ct_op(2, &mut pa, eb)
     };
 
@@ -458,8 +443,7 @@ pub(crate) fn read_segment_rs(
             if seg.size < 32 {
                 return Err(ct_err("segment too small", err));
             }
-            let mut ba = SiftCoreTestArgs::default();
-            ba.n[0] = 26;
+            let mut ba = SiftCoreTestArgs::default().counts(&[26]);
             ct_op(2, &mut ba, err)?;
             let start = ba.u[0];
             let mut scr = [0u8; 16];
@@ -573,15 +557,12 @@ pub(crate) fn read_segment_rs(
             for i in 0..AHEAD_PIECES {
                 ap.len[i] = next_piece(&mut rng, 0, seg.size - ap.off[i]);
             }
-            let mut aa = SiftCoreTestArgs::default();
-            aa.n[0] = 15;
-            aa.p[0] = sr;
-            aa.p[1] = ptr::from_mut(&mut ap).cast();
-            aa.u[0] = seg.size;
+            let mut aa = SiftCoreTestArgs::default()
+                .counts(&[15])
+                .pointers(&[sr, ptr::from_mut(&mut ap).cast()])
+                .unsigned(&[seg.size]);
             ct_op(2, &mut aa, err)?;
-            let mut ca = SiftCoreTestArgs::default();
-            ca.n[0] = 28;
-            ca.p[0] = sr;
+            let mut ca = SiftCoreTestArgs::default().counts(&[28]).pointers(&[sr]);
             ct_op(2, &mut ca, err)?;
             let mut total = 0u64;
             for i in 0..AHEAD_PIECES {
@@ -623,9 +604,7 @@ pub(crate) fn read_segment_rs(
             Ok(if sum == 0x1_2345_6789 { 0 } else { seg.size })
         }
     })();
-    let mut ra = SiftCoreTestArgs::default();
-    ra.n[0] = 16;
-    ra.p[0] = sr;
+    let mut ra = SiftCoreTestArgs::default().counts(&[16]).pointers(&[sr]);
     let _ = ct_op(2, &mut ra, err);
     res
 }

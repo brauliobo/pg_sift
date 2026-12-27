@@ -10,7 +10,7 @@ use sift_f2_agg::map_preagg::kmap::{
 };
 use sift_vec::VEC_LEN;
 
-use crate::common::{err_failed, finish_out};
+use crate::common::finish_out;
 use crate::map::abi::{CMapPreagg, SIFT_AGG_MAX_KEYS};
 use crate::map::dim::sift_agg_map_dim_ldim_first;
 use crate::preagg::elem::range::sift_agg_preagg_cell_range_matches;
@@ -709,9 +709,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     mr.dim_ctx.kdim_row = sift_agg_map_dim_kdim_first(m, grp);
                     cell_idx[n as usize] = c;
                     crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     n += 1;
                     if (n as usize) < VEC_LEN {
                         continue;
@@ -720,9 +718,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                 if n > 0 {
                     let bs = (*mr.u).em.obs;
                     crate::map::fold::prep_batch_rs(m, n, true, err);
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     for &ki in &kidx[..nk] {
                         if (*(*mr.keyvec.add(ki))).r#type == SVEC_DATUM {
                             ok = false;

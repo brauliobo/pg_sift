@@ -176,7 +176,7 @@ pub struct CAggSliceFill {
     pub part_gen: u64,
     pub off: c_int,
     pub n: c_int,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
 }
 
 /// C-ABI mirror of `SiftAggScan` (`src/col/f2/agg/scan_int.h`, 6208 bytes).
@@ -220,8 +220,8 @@ pub struct CAggScan {
     pub _pad3: [u8; 32],
     pub bs: CSiftBatchSel,
     pub read_again: [u64; VEC_WORDS],
-    pub cx: *mut c_void,
-    pub batch_cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
+    pub batch_cx: *mut HostMemCtx,
     pub shortcuts: u32,
     pub count_only: bool,
     pub minmax_only: bool,
@@ -259,7 +259,7 @@ pub struct CAggScan {
     pub map_lay_views: *const CColView,
     pub map_lay_n: c_int,
     pub map_lay: [CAggMapLayout; SIFT_AGG_MAX_MAP_LAYOUTS],
-    pub map_lay_cx: *mut c_void,
+    pub map_lay_cx: *mut HostMemCtx,
     pub par: *mut c_void,
     pub pin: *mut c_void,
     pub grans: [u8; 200],
@@ -342,7 +342,7 @@ pub(crate) unsafe fn ensure_col_buf(
                 size_of::<i64>()
             };
             let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
-            let p = host_alloc_in((*s).cx.cast::<HostMemCtx>(), bytes, SIFT_VEC_ALIGN, false);
+            let p = host_alloc_in((*s).cx, bytes, SIFT_VEC_ALIGN, false);
             if p.is_null() {
                 (*err).status = SiftStatus::ErrOom as u32;
                 return ptr::null_mut();
@@ -359,13 +359,8 @@ pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: 
     // SAFETY: `s.batch_cx` is valid.
     unsafe {
         if raises.is_null() {
-            *raises = host_alloc_in(
-                (*s).batch_cx.cast::<HostMemCtx>(),
-                VEC_WORDS * size_of::<u64>(),
-                8,
-                true,
-            )
-            .cast::<u64>();
+            *raises =
+                host_alloc_in((*s).batch_cx, VEC_WORDS * size_of::<u64>(), 8, true).cast::<u64>();
         }
         if !raises.is_null() {
             *(*raises).add(i >> 6) |= 1u64 << (i & 63);

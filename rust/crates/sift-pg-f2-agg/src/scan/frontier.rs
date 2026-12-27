@@ -242,9 +242,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
         }
         let pin_p = pin.cast::<CSiftF2PartPin>();
         let dm = unsafe { sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let query_tw = |col: c_int| -> (bool, i64, i64) {
             let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
             let ok = unsafe {
@@ -264,9 +262,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_scan_stride_begin(
         }
         let part = unsafe { (*pin_p).part };
         let km = unsafe { sift_f2as_pg_part_key_marks(rel, part, f, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         if !km.is_null() && unsafe { rd_off::<bool>(km, OFF_KM_HAS_SUB) } {
             unsafe { wr_off(pp, OFF_PP_SUB_KM, km) };
             let kp_ptr = unsafe { s.cast::<u8>().add(OFF_S_KEYPLAN) };

@@ -15,8 +15,8 @@ use super::{
     Q_PROG_PHASE_COUNT, Q_PROG_PHASE_OP, Q_PROG_READ_IO, Q_PROG_REG_HOOKS, Q_PROG_REL_NAME_AM,
     Q_PROG_REL_START, Q_PROG_RES_COUNT, Q_PROG_RES_PHASE, Q_PROG_SLOTS_LIMIT, Q_PROG_TABLE_FIND,
     Q_PROG_TABLE_TRY, Q_PROG_TEST_GATE, Q_PROG_TEST_OFF, crt_call, crt_q, crt_q_bool, crt_q_ptr,
-    crt_ret_bool, crt_ret_ptr, crt_ret_u64, crt_void, sift_fc_host_my_pid, sift_par_host_pfree,
-    sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
+    crt_ret, crt_void, sift_fc_host_my_pid, sift_par_host_pfree, sift_shm_host_spin_lock,
+    sift_shm_host_spin_unlock,
 };
 use crate::crt::cachebudget::{CCacheKind, CMemContextCallback};
 use crate::crt::cachebudget_evict::{
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_host_cache_slab_alloc(
 ) -> SiftStatus {
     // SAFETY: allocates zeroed slab entry under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_ALLOC_ZERO,
             &[track_cx],
             &[slot_size as u64],
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_root(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates backend cache root context under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_MCXT_CREATE_CACHE_ROOT, &[], &[], &[], out_cx, err) }
+    unsafe { crt_ret(OP_MCXT_CREATE_CACHE_ROOT, &[], &[], &[], out_cx, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_cache_create_retired(
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_r3_host_cache_call_oldest(
 ) -> SiftStatus {
     // SAFETY: invokes `kind->oldest` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_u64(
+        crt_ret(
             OP_CACHE_OLDEST,
             &[kind.cast_mut().cast()],
             &[],
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_r3_host_cache_call_evict_one(
 ) -> SiftStatus {
     // SAFETY: invokes `kind->evict_one` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_CACHE_EVICT_ONE,
             &[kind.cast_mut().cast()],
             &[],
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
     // SAFETY: allocates `CProgressRow` in `cx` and copies `*row`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crt_ret_ptr(OP_MCXT_ALLOC, &[cx], &[sz], &[], &mut dst, eb)
+            crt_ret(OP_MCXT_ALLOC, &[cx], &[sz], &[], &mut dst, eb)
         });
         ptr::copy_nonoverlapping(row, dst.cast::<CProgressRow>(), 1);
     }

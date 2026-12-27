@@ -152,9 +152,7 @@ pub(crate) unsafe fn bin_keys_impl(
                         rc as c_int,
                         err,
                     );
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                 }
             }
             b.vec = *b.src;
@@ -219,9 +217,7 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
                     n,
                     eb,
                 ) as usize as u16;
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
                 if tk == 0 {
                     kept = 0;
                     return SiftStatus::Ok;
@@ -284,9 +280,7 @@ unsafe extern "C" fn part_offer_cb(
             let s = arg.cast::<CAggScan>();
             *tids_unneeded = false;
             pg_exec_simple(7, ptr::null_mut(), eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             (*s).visible_part = if part_visible(s, d.cast()) {
                 d.cast()
             } else {
@@ -300,9 +294,7 @@ unsafe extern "C" fn part_offer_cb(
             if countable {
                 let mut meta = CF2ScanRelMeta::default();
                 let _ = sift_pg_scan_rel_meta((*s).host, false, &mut meta, eb);
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
                 let ok = !sift_pg_scan_setup_op(
                     13,
                     (*s).preagg,
@@ -314,9 +306,7 @@ unsafe extern "C" fn part_offer_cb(
                     eb,
                 )
                 .is_null();
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
                 if ok {
                     handled = true;
                     return SiftStatus::Ok;
@@ -359,9 +349,7 @@ unsafe extern "C" fn zone_offer_cb(
             for i in 0..((*s).ncols.max(0) as usize) {
                 let col = (*s).cols.add(i);
                 let buf = ensure_col_buf(s, col, eb);
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
                 let v = &mut (*col).vec;
                 v.data = buf;
                 let z = &*zone.add(i);
@@ -391,9 +379,7 @@ unsafe extern "C" fn zone_offer_cb(
                 0,
                 eb,
             );
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             (*(*s).stats).rows += (*d).nrows;
             handled = true;
             SiftStatus::Ok
@@ -423,17 +409,11 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                 return err_status(eb);
             }
             refuse_nans_impl(s, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             derive_columns_impl(s, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             bin_keys_impl(s, ptr::addr_of!((*s).bs), eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             let nact = u64::from((*s).bs.n_active);
             (*(*s).stats).rows += nact;
             let spec = &*(*s).spec;
@@ -476,7 +456,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     eb,
                 );
             } else {
-                let cur_cx = mcxt_cur(eb);
+                let cur_cx = mcxt_cur();
                 let mut slice = CAggSliceFill {
                     s,
                     views,
@@ -495,9 +475,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                         tid.add(off as usize),
                         eb,
                     );
-                    if err_failed(eb) {
-                        return err_status(eb);
-                    }
+                    sift_pg_base::try_status!(err_status(eb));
                 }
                 let has_elide = (*s).batch_filter_all_true != 0 && !(*s).group.is_null();
                 if has_elide {
@@ -593,9 +571,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                     &src[i],
                     eb,
                 );
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
             }
             (*(*s).stats).rows += (*d).nrows;
             handled = true;

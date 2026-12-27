@@ -25,9 +25,8 @@ use super::{
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, mcxt_cur, mcxt_switch, pg_rel_close, pg_rel_open,
-    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
-    sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
+    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_host_pg_mcxt_create_small,
+    sift_host_pg_mcxt_delete, sift_pg_card_op, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
 use crate::stats::card_shm::{
     CCardShmKey, CSiftPlanCardPart, CSiftSampleGranule, card_shm_load_impl, card_shm_make_key_impl,
@@ -179,7 +178,7 @@ unsafe fn card_view_alloc(
     ncols: u32,
     nparts: u32,
     nsample: u32,
-    card_cx: *mut c_void,
+    card_cx: *mut HostMemCtx,
     relid: u32,
 ) -> *mut CF2CardView {
     // SAFETY: allocates zeroed `F2CardView` + trailing arrays in `card_cx`.
@@ -219,12 +218,10 @@ pub(super) unsafe fn card_open_part(
     // SAFETY: `rel` and `d` are valid.
     unsafe {
         let mut plan = 0u64;
-        let mut cx: *mut c_void = ptr::null_mut();
+        let mut cx: *mut HostMemCtx = ptr::null_mut();
         if ((*d).ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             let _ = sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx).cast(), err);
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
         }
         if cx.is_null() {
             let mut part = ptr::null_mut();
@@ -249,10 +246,10 @@ pub(super) unsafe fn card_open_part(
         if let Some(addr) = cached {
             return addr as *mut c_void;
         }
-        let old = mcxt_switch(cx, err);
+        let old = mcxt_switch(cx);
         let mut part = ptr::null_mut();
         let _ = sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, err);
-        let _ = mcxt_switch(old, err);
+        mcxt_switch(old);
         if err_failed(err) || part.is_null() {
             return ptr::null_mut();
         }
@@ -262,7 +259,7 @@ pub(super) unsafe fn card_open_part(
             part,
             ptr::null_mut(),
             0,
-            cx,
+            cx.cast(),
             ptr::null_mut(),
             0,
             err,
@@ -330,16 +327,12 @@ pub(super) unsafe fn choose_parts(
         *read_rows = 0;
         for p in out.iter_mut().take(n) {
             p.part = card_open_part(index, locator, p.d, p.part_id as u32, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             let (ncols, ng) = part_hdr_dims(p.part);
             p.ng = ng;
             let mut dir = ptr::null_mut();
             let _ = sift_r3_part_granule_dir(index, p.part, &mut dir, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             p.dir = dir.cast();
             if !store.is_null() {
                 p.phys = sift_pg_card_op(
@@ -354,9 +347,7 @@ pub(super) unsafe fn choose_parts(
                     err,
                 )
                 .cast();
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
             }
             *read_rows += (*p.d).nrows;
             if read_stats {
@@ -372,9 +363,7 @@ pub(super) unsafe fn choose_parts(
                     &mut blob,
                     err,
                 );
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 let _ = sift_r3_part_read_section(
                     index,
                     p.part,
@@ -383,9 +372,7 @@ pub(super) unsafe fn choose_parts(
                     &mut mblob,
                     err,
                 );
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 p.has_cs = !blob.is_null()
                     && sift_col_stats_open(blob, len, ncols as u16, p.ng, ptr::addr_of_mut!(p.cs))
                         .is_null();
@@ -402,9 +389,7 @@ pub(super) unsafe fn choose_parts(
                     &mut exc,
                     err,
                 );
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 p.exc = exc.cast();
                 p.nexc = if exc.is_null() {
                     0
@@ -443,7 +428,7 @@ unsafe fn build_view(
     meta: &CF2ScanRelMeta,
     plan: &CSiftPlanSnapshot,
     has_l0: bool,
-    card_cx: *mut c_void,
+    card_cx: *mut HostMemCtx,
     sampled: *mut CSiftPlanCardPart,
     nsampled: *mut c_int,
     err: *mut SiftErrBuf,
@@ -451,12 +436,10 @@ unsafe fn build_view(
     // SAFETY: `index`, `plan`, `card_cx`, `sampled`, `nsampled` are valid.
     unsafe {
         let mut work = ptr::null_mut();
-        let cur_cx = mcxt_cur(err);
+        let cur_cx = mcxt_cur();
         let _ = sift_host_pg_mcxt_create_small(cur_cx, c"sift card view".as_ptr(), &mut work, err);
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
-        let old = mcxt_switch(work, err);
+        return_on_error!(err, ptr::null_mut());
+        let old = mcxt_switch(work);
         let live = plan.total_rows.saturating_sub(plan.total_dead);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let (total_parts, nchosen, read_rows) = count_and_choose_parts(
@@ -469,7 +452,7 @@ unsafe fn build_view(
             err,
         );
         if err_failed(err) {
-            let _ = mcxt_switch(old, err);
+            mcxt_switch(old);
             let _ = sift_host_pg_mcxt_delete(work, err);
             return ptr::null_mut();
         }
@@ -522,7 +505,7 @@ unsafe fn build_view(
         let mut unheld = vec![0.0f64; ncols.max(1)];
         sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld, err);
         if err_failed(err) {
-            let _ = mcxt_switch(old, err);
+            mcxt_switch(old);
             let _ = sift_host_pg_mcxt_delete(work, err);
             return ptr::null_mut();
         }
@@ -627,7 +610,7 @@ unsafe fn build_view(
             cs.unheld_rows =
                 ((unheld[c] * f64::from(stride) * (live as f64) / rep_f) as u64).min(live);
         }
-        let _ = mcxt_switch(old, err);
+        mcxt_switch(old);
         let _ = sift_host_pg_mcxt_delete(work, err);
         v
     }
@@ -642,7 +625,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
     rel: *mut c_void,
     is_table: bool,
     plan: *const CSiftPlanSnapshot,
-    card_cx: *mut c_void,
+    card_cx: *mut HostMemCtx,
     schema_hash_out: *mut u32,
 ) -> *mut CF2CardView {
     let mut out = ptr::null_mut();
@@ -700,11 +683,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let mut memo_plan = 0u64;
-            let mut cx: *mut c_void = ptr::null_mut();
+            let mut cx: *mut HostMemCtx = ptr::null_mut();
             let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx).cast(), eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             let mut inval = 0u64;
             let mut cid = 0u32;
             let mut leaf_plan = 0u64;
@@ -738,16 +719,14 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     return err_status(eb);
                 }
             }
-            let rel = pg_rel_open(6, relid, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            let rel = ScanRelation::Relation.open(relid, eb);
+            sift_pg_base::try_status!(err_status(eb));
             let mut meta = CF2ScanRelMeta::default();
             if !sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb) || err_failed(eb) {
-                pg_rel_close(9, rel, eb);
+                ScanRelation::Relation.close(rel, true, eb);
                 return err_status(eb);
             }
-            let cur_cx = mcxt_cur(eb);
+            let cur_cx = mcxt_cur();
             let target_cx = if cx.is_null() { cur_cx } else { cx };
             let syn_view = synopsis_load_meta_view_impl(
                 rel,
@@ -755,7 +734,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 meta.ncols as u32,
                 meta.timed,
                 is_table,
-                target_cx,
+                target_cx.cast(),
             )
             .cast::<SiftCardStatsView>();
             if !syn_view.is_null() {
@@ -766,7 +745,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             .insert((relid, is_table), (inval, cid, syn_view as usize));
                     });
                 }
-                pg_rel_close(9, rel, eb);
+                ScanRelation::Relation.close(rel, true, eb);
                 result = syn_view;
                 return err_status(eb);
             }
@@ -783,14 +762,14 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             )
             .cast::<CSiftPlanSnapshot>();
             if err_failed(eb) {
-                pg_rel_close(9, rel, eb);
+                ScanRelation::Relation.close(rel, true, eb);
                 return err_status(eb);
             }
             let has_l0 = !sift_pg_card_op(
                 3,
                 rel,
                 ptr::addr_of_mut!(plan).cast(),
-                target_cx,
+                target_cx.cast(),
                 0,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -799,7 +778,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             )
             .is_null();
             if err_failed(eb) {
-                pg_rel_close(9, rel, eb);
+                ScanRelation::Relation.close(rel, true, eb);
                 return err_status(eb);
             }
             let mut cached = sift_pg_card_op(
@@ -831,7 +810,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             )
             .is_null();
             if !built || (!cached.is_null() && (*cached).has_l0 != has_l0) {
-                let mut card_cx: *mut c_void = ptr::null_mut();
+                let mut card_cx: *mut HostMemCtx = ptr::null_mut();
                 let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
                 let mut nsampled: c_int = 0;
                 let mut view: *mut SiftCardStatsView = ptr::null_mut();
@@ -861,16 +840,17 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         ptr::null_mut(),
                         0,
                         eb,
-                    );
+                    )
+                    .cast();
                     if err_failed(eb) {
-                        pg_rel_close(9, rel, eb);
+                        ScanRelation::Relation.close(rel, true, eb);
                         return err_status(eb);
                     }
                     if can_shm {
                         view = card_shm_load_impl(
                             rel,
                             &shm_key,
-                            card_cx,
+                            card_cx.cast(),
                             sampled.as_mut_ptr(),
                             &mut nsampled,
                         )
@@ -887,7 +867,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             meta.timed,
                             has_l0,
                             is_table,
-                            card_cx,
+                            card_cx.cast(),
                         )
                         .cast();
                         if view.is_null() {
@@ -902,7 +882,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                                 eb,
                             );
                             if err_failed(eb) {
-                                pg_rel_close(9, rel, eb);
+                                ScanRelation::Relation.close(rel, true, eb);
                                 return err_status(eb);
                             }
                             (*view.cast::<CF2CardView>()).is_table = is_table;
@@ -928,13 +908,13 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                     plan.cast(),
                     view.cast(),
                     meta.schema_hash,
-                    card_cx,
+                    card_cx.cast(),
                     sampled.as_mut_ptr().cast(),
                     nsampled,
                     eb,
                 );
                 if err_failed(eb) {
-                    pg_rel_close(9, rel, eb);
+                    ScanRelation::Relation.close(rel, true, eb);
                     return err_status(eb);
                 }
             }
@@ -950,7 +930,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                 eb,
             )
             .cast::<SiftCardStatsView>();
-            pg_rel_close(9, rel, eb);
+            ScanRelation::Relation.close(rel, true, eb);
             if !cx.is_null() {
                 CARD_VIEW_MEMO.with(|m| {
                     m.borrow_mut()

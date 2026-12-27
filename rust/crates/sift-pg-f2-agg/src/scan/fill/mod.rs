@@ -21,6 +21,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT, SIFT_CELL_INT, SVEC_DICT32,
     SVEC_F64, SVEC_I64, SVEC_STRVIEW,
@@ -29,7 +30,6 @@ use sift_abi::col::{
     SIFT_COLTAG_ARRAY, SIFT_COLTAG_NONE, SIFT_COLTAG_STRING, SIFT_COLTAG_WIDE_BLOB,
 };
 use sift_abi::pg::NUMERICOID;
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::fill_engine::{
     SAGG_STAGE_ARG, SAGG_STAGE_GROUP_FILTER, agg_class_vec_type, col_only_gated,
     collect_col_deferred_leaves, dict_batch_stat_flags, find_first_raising_col,
@@ -80,9 +80,7 @@ unsafe fn fill_typed_vec<T: Copy>(
             return true;
         }
         let buf = ensure_col_buf(s, c, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         (*c).vec.data = buf;
         ptr::copy_nonoverlapping(src, buf.cast::<T>(), n);
         true
@@ -200,9 +198,7 @@ unsafe fn fill_exceptions_impl(
                     ptr::null_mut(),
                     err,
                 ) != 0;
-                if err_failed(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
                 if ok {
                     *cr.vec.data.cast::<i64>().add(i) = iv;
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
@@ -234,9 +230,7 @@ unsafe fn fill_exceptions_impl(
                 &mut sv,
                 err,
             );
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             if res == SAGG_JX_RAISES as i32 {
                 mark_raise_bit(s, &mut raises, i);
             }
@@ -347,9 +341,7 @@ unsafe fn fill_col_impl(
                 } else {
                     cr.vec.r#type = SVEC_STRVIEW;
                     let buf = ensure_col_buf(s, c, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     cr.vec.data = buf;
                     let out = opt_slice_mut(buf.cast::<CSiftStrView>(), n);
                     if cv.kind == SIFT_CELL_INT {
@@ -728,9 +720,7 @@ pub(crate) unsafe fn fill_one_col_impl(
         let offu = off as usize;
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
             let buf = ensure_col_buf(s, c, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             cr.vec.data = buf;
             widen_scores_f32_to_f64(
                 opt_slice(score.add(offu), nu),
@@ -745,32 +735,18 @@ pub(crate) unsafe fn fill_one_col_impl(
             cr.vec.sel = ptr::null_mut();
         } else if cr.jtype {
             let buf = ensure_col_buf(s, c, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             cr.vec.data = buf;
             fill_type_impl(cr, &*views.add(cr.leaf as usize), offu, nu);
         } else if cr.cls == SAGG_C_DATUM && cr.jmember == 0 {
             let buf = ensure_col_buf(s, c, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             cr.vec.data = buf;
-            let _ = sift_r3_rs_f2_agg_fill_datum(
-                c.cast(),
-                views,
-                off,
-                n,
-                sr.batch_cx.cast::<HostMemCtx>(),
-                mask,
-                err,
-            );
+            let _ = sift_r3_rs_f2_agg_fill_datum(c.cast(), views, off, n, sr.batch_cx, mask, err);
         } else {
             let rows = if cr.jmember > 0 {
                 let buf = ensure_col_buf(s, c, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 cr.vec.data = buf;
                 fill_member_impl(s, c, views, tid, off, n, mask, err)
             } else {
@@ -797,7 +773,7 @@ pub(crate) unsafe fn fill_one_col_impl(
             if !err_failed(err) && !rows.is_null() && !raises.is_null() {
                 if (*raises).is_null() {
                     *raises = host_alloc_in(
-                        sr.batch_cx.cast::<HostMemCtx>(),
+                        sr.batch_cx,
                         (sr.ncols.max(1) as usize) * size_of::<*mut u64>(),
                         8,
                         true,

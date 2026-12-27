@@ -7,8 +7,7 @@ use super::{
     Q_PAR_COLZ_INIT, Q_PAR_INT_PEND, Q_PAR_LEASE_CLEAR, Q_PAR_LEASE_GET, Q_PAR_LOG_SPAWNED,
     Q_PAR_MAX_PER_GATHER, Q_PAR_MAX_WORKERS, Q_PAR_POOL_REG_EXIT, Q_PAR_SCAN_ON,
     Q_PAR_SHOULD_CANCEL, Q_PAR_SIGMASK_POP, Q_PAR_SIGMASK_PUSH, Q_PAR_USABLE, Q_SHM_MY_PROCNO,
-    crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr, crt_void, set_pg_err,
-    sift_r3_host_check_interrupts,
+    crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void, set_pg_err, sift_r3_host_check_interrupts,
 };
 use crate::crt::pg_rs_call;
 use crate::csys::par_morsel::{
@@ -153,12 +152,12 @@ pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
 ) -> SiftStatus {
     // SIFT_PAR_SHM_ALIGN == 128
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_ALLOC_ALIGNED,
             &[ptr::null_mut()],
             &[bytes as u64, 128, 0],
             &[],
-            out.cast(),
+            out,
             err,
         )
     }
@@ -172,7 +171,7 @@ pub(crate) unsafe fn sift_par_host_call_feed(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PAR_CALL_FEED,
             &[f as *mut c_void, ctx],
             &[u64::from(item)],
@@ -207,7 +206,7 @@ pub(crate) unsafe fn sift_par_host_call_may_feed(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PAR_CALL_MAY_FEED,
             &[f as *mut c_void, ctx],
             &[],
@@ -244,7 +243,7 @@ pub(crate) unsafe fn sift_par_host_call_seal(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PAR_CALL_SEAL,
             &[f as *mut c_void, ctx, nparts.cast(), serr.cast()],
             &[],
@@ -359,7 +358,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let mut ar_raw: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret_ptr(
+            st_try!(crt_ret(
                 OP_MCXT_ALLOC_ALIGNED,
                 &[cx],
                 &[core::mem::size_of::<CParArenas>() as u64, 128, 4],
@@ -371,7 +370,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
             ar.n = nthreads;
             for t in 0..(nthreads as usize) {
                 let mut slab: *mut c_void = ptr::null_mut();
-                st_try!(crt_ret_ptr(
+                st_try!(crt_ret(
                     OP_MCXT_ALLOC_ALIGNED,
                     &[cx],
                     &[total_slab as u64, 64, 1],

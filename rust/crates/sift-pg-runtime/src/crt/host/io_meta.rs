@@ -18,8 +18,7 @@ use super::{
     Q_META_MEMO_SLOT, Q_META_MOD_VER, Q_META_NEW_FMT_J, Q_META_OPS_PTRS, Q_META_REL_INFO,
     Q_META_TEST_F1, Q_PLAN_CACHE_PEEK, Q_RESOWNER_LEAVE, Q_RESOWNER_RELEASE, Q_STRUCT_READ_ACTIVE,
     Q_TBL_IS_TABLE, Q_VERIFY_DIR_FREE, Q_VERIFY_REL_VIEW, Q_VERIFY_SNAP_INFO, crt_call, crt_q,
-    crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_i32, crt_ret_ptr, crt_ret_u32, crt_void,
-    sift_par_host_pfree, sift_r3_host_check_interrupts,
+    crt_q_bool, crt_q_ptr, crt_ret, crt_void, sift_par_host_pfree, sift_r3_host_check_interrupts,
 };
 use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::meta_peek::{
@@ -51,7 +50,7 @@ pub(crate) unsafe fn sift_r3_host_verify_hwm(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: reads metapage high_water under SHARE lock.
-    unsafe { crt_ret_u32(OP_VERIFY_HWM, &[index], &[], &[], out_hwm, err) }
+    unsafe { crt_ret(OP_VERIFY_HWM, &[index], &[], &[], out_hwm, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_verify_read_seg_extents(
@@ -114,7 +113,7 @@ pub(crate) unsafe fn sift_r3_host_verify_wbuf_next(
 ) -> SiftStatus {
     // SAFETY: reads next wbuf block under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_VERIFY_WBUF_NEXT,
             &[index],
             &[u64::from(blk), gen_id],
@@ -134,7 +133,7 @@ pub(crate) unsafe fn sift_r3_host_verify_freelist_walk(
 ) -> SiftStatus {
     // SAFETY: walks freelist pages under meta SHARE lock.
     unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_VERIFY_FREELIST,
             &[index, cb as *mut c_void, arg],
             &[],
@@ -152,7 +151,7 @@ pub(crate) unsafe fn sift_r3_host_store_removable(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: invokes `sift_store_removable` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_bool(OP_VERIFY_STORE_REM, &[index], &[fxid], &[], out_rem, err) }
+    unsafe { crt_ret(OP_VERIFY_STORE_REM, &[index], &[fxid], &[], out_rem, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_verify_read_view(
@@ -161,7 +160,7 @@ pub(crate) unsafe fn sift_r3_host_verify_read_view(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: locks maint page SHARE and calls `sift_dir_read`.
-    unsafe { crt_ret_ptr(OP_VERIFY_READ_VIEW, &[index], &[], &[], out_snap, err) }
+    unsafe { crt_ret(OP_VERIFY_READ_VIEW, &[index], &[], &[], out_snap, err) }
 }
 
 #[inline]
@@ -178,7 +177,7 @@ pub(crate) unsafe fn sift_r3_host_verify_dir_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: calls `sift_dir_read` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_VERIFY_DIR_READ, &[index], &[], &[], out_snap, err) }
+    unsafe { crt_ret(OP_VERIFY_DIR_READ, &[index], &[], &[], out_snap, err) }
 }
 
 #[inline]
@@ -283,7 +282,7 @@ pub(crate) unsafe fn sift_r3_host_verify_rel_nblocks(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `RelationGetNumberOfBlocks` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_u32(OP_REL_NBLOCKS, &[index], &[], &[], out_nblks, err) }
+    unsafe { crt_ret(OP_REL_NBLOCKS, &[index], &[], &[], out_nblks, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_verify_gate19(err: *mut SiftErrBuf) -> SiftStatus {
@@ -324,7 +323,7 @@ pub(crate) unsafe fn sift_r3_host_bms_add(
 ) -> SiftStatus {
     let cur = unsafe { *bms };
     // SAFETY: `bms_add_member` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_BMS_ADD, &[cur], &[u64::from(b)], &[], bms, err) }
+    unsafe { crt_ret(OP_BMS_ADD, &[cur], &[u64::from(b)], &[], bms, err) }
 }
 
 #[inline]
@@ -339,7 +338,7 @@ pub(crate) unsafe fn sift_r3_host_palloc(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `palloc` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_PALLOC, &[], &[bytes as u64], &[], out_ptr, err) }
+    unsafe { crt_ret(OP_PALLOC, &[], &[bytes as u64], &[], out_ptr, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_repalloc(
@@ -349,7 +348,7 @@ pub(crate) unsafe fn sift_r3_host_repalloc(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `repalloc` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_REPALLOC, &[ptr], &[bytes as u64], &[], out_ptr, err) }
+    unsafe { crt_ret(OP_REPALLOC, &[ptr], &[bytes as u64], &[], out_ptr, err) }
 }
 
 // ---- Verify direct C-ABI exports ----
@@ -437,7 +436,7 @@ pub(crate) unsafe fn sift_r3_host_srun_alloc_in(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `MemoryContextAlloc` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_MCXT_ALLOC, &[cxt], &[bytes as u64], &[], out_ptr, err) }
+    unsafe { crt_ret(OP_MCXT_ALLOC, &[cxt], &[bytes as u64], &[], out_ptr, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_repalloc_huge(
@@ -449,7 +448,7 @@ pub(crate) unsafe fn sift_r3_host_srun_repalloc_huge(
 ) -> SiftStatus {
     // SAFETY: `repalloc_huge` or `MemoryContextAllocHuge` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_REPALLOC_HUGE,
             &[cxt, ptr],
             &[bytes as u64],
@@ -466,7 +465,7 @@ pub(crate) unsafe fn sift_r3_host_srun_resowner_enter(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates/enters `sift_sortruns` ResourceOwner under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_RESOWNER_ENTER, &[slot.cast()], &[], &[], out_old, err) }
+    unsafe { crt_ret(OP_RESOWNER_ENTER, &[slot.cast()], &[], &[], out_old, err) }
 }
 
 #[inline]
@@ -491,7 +490,7 @@ pub(crate) unsafe fn sift_r3_host_srun_buffile_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: creates temp BufFile in `cxt` under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_ptr(OP_BUFFILE_CREATE, &[cxt], &[], &[], out_file, err) }
+    unsafe { crt_ret(OP_BUFFILE_CREATE, &[cxt], &[], &[], out_file, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_srun_buffile_write(
@@ -759,7 +758,7 @@ pub(crate) unsafe fn sift_r3_host_col_f1_track_step(
     out_step: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_i32(OP_COL_F1_TRACK_STEP, &[rel], &[], &[], out_step, err) }
+    unsafe { crt_ret(OP_COL_F1_TRACK_STEP, &[rel], &[], &[], out_step, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_f2_maint_step(
@@ -769,7 +768,7 @@ pub(crate) unsafe fn sift_r3_host_f2_maint_step(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_i32(
+        crt_ret(
             OP_F2_MAINT_STEP,
             &[rel, claim.cast_mut()],
             &[],
@@ -789,7 +788,7 @@ pub(crate) unsafe fn sift_r3_host_f2_quarantine_info(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_F2_QUAR_INFO,
             &[index, sqlerrcode.cast(), reason.cast()],
             &[reason_len as u64],
@@ -920,7 +919,7 @@ pub unsafe extern "C" fn sift_meta_restart_maintenance(index: *mut c_void, col: 
             let is_der = crt_q_bool(Q_API_AM_IS_DER, index, ptr::null(), -2);
             if is_der {
                 let mut wants = false;
-                st_try!(crt_ret_bool(
+                st_try!(crt_ret(
                     OP_DER_RESTART_SUBXACT,
                     &[index],
                     &[],

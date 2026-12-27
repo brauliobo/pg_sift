@@ -141,9 +141,7 @@ unsafe fn map_plan_match_cubes_rs(
     let mut costs = vec![f64::MAX; nc];
 
     for (k, cd) in cs.iter().enumerate() {
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if (cd.flags & SIFT_PCUBE_KIND) != want_kind || (is_map && cd.ndims < 1) {
             refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
             continue;
@@ -151,9 +149,7 @@ unsafe fn map_plan_match_cubes_rs(
         let mut dd = true;
         // SAFETY: `actx` and `cd` are live.
         if !unsafe { plan_cube_ast_ok_rs(actx, cd, is_map, &mut dd, err) } {
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             refuses[k] = AGG_REFUSE_DERIVED_SHAPE;
             continue;
         }
@@ -233,9 +229,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         };
         let mut rspec: CSiftPreaggReadSpec = core::mem::zeroed();
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut dir_rej = false;
         let _ = map_budget_dir_rejects_rs(
             ce,
@@ -259,9 +253,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         rspec.budget_work = &mut work;
         rspec.budget_all_blocks = &mut all_blocks;
         sift_pg_map_read_projected(rel, pb.pp.cast(), pb.cube, slot, &rspec, gran, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if budget_exceeded {
             sift_agg_map_budget_note_reject(
                 ce,
@@ -299,9 +291,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         let pp = &*pb.pp.cast::<CMapPreaggPart>();
         let mut rspec: CSiftPreaggReadSpec = core::mem::zeroed();
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let whole = pp.wire_layout != SIFT_PAG_WIRE_SOA || rspec.bound_mask == 0;
         if !whole_out.is_null() {
             *whole_out = whole;
@@ -315,9 +305,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
             let old = sift_r3_pg_mcxt_switch((*ce).cx.cast());
             let cnts = sift_pg_map_cell_counts_read(st.index, pp.part, err);
             sift_r3_pg_mcxt_switch(old);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             (*ce).counts = cnts;
         }
         let mut gc = CPreaggGranCount {
@@ -334,9 +322,7 @@ pub(crate) unsafe fn map_dense_rejects_rs(
             return false;
         }
         let row_elems = map_row_elems_rs(m, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let rows = (*o).nrows();
         let cdr = &*cd;
         let total_elems = ((rows as f64) * row_elems) as u64;
@@ -373,9 +359,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
             pb.cd_inputs,
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut rspec: CSiftPreaggReadSpec = core::mem::zeroed();
         let _ = map_build_read_spec_rs(m, o, cd, &mut rspec, err);
         if err_failed(err) || rspec.max_stored_work <= 0.0 {
@@ -398,9 +382,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
             &mut dir_rej,
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if dir_rej {
             return true;
         }

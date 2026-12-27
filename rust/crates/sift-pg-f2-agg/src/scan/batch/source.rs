@@ -20,9 +20,9 @@ use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_estate_info, pg_exec_simple, pg_rel_close,
-    pg_rel_open, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_exec_op,
-    sift_pg_scan_rel_meta, sift_pg_src_store_op,
+    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, mcxt_switch, pg_estate_info, pg_exec_simple,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_exec_op, sift_pg_scan_rel_meta,
+    sift_pg_src_store_op,
 };
 use crate::scan::fill::scan_setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -72,14 +72,14 @@ pub(super) struct SrcCols {
     pub has_nan: [bool; SIFT_AGG_MAX_COLS],
     pub mbits: [*mut u64; SIFT_AGG_MAX_MASKS],
     pub mvalid: [*mut u64; SIFT_AGG_MAX_MASKS],
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
 }
 
 #[repr(C)]
 pub(super) struct JoinSrc {
     pub base: CSiftAggSource,
-    pub cx: *mut c_void,
-    pub run_cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
+    pub run_cx: *mut HostMemCtx,
     pub rel: *mut c_void,
     pub heap: *mut c_void,
     pub store: *mut CSiftF2Store,
@@ -266,9 +266,9 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
                 pg_exec_simple(2, ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb);
             }
             if (*s).heap != (*s).rel {
-                pg_rel_close(10, (*s).heap, eb);
+                ScanRelation::Table.close((*s).heap, false, eb);
             }
-            pg_rel_close(12, (*s).rel, eb);
+            ScanRelation::Relation.close((*s).rel, false, eb);
             let _ = sift_host_pg_mcxt_delete((*s).cx, eb);
             err_status(eb)
         });
@@ -305,21 +305,23 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
         pg_rs_call(ptr::null_mut(), |eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
-            let hcx = cx.cast::<HostMemCtx>();
-            let s = host_alloc_in(hcx, size_of::<JoinSrc>(), 8, true).cast::<JoinSrc>();
-            let old = mcxt_switch(cx, eb);
+            sift_pg_base::try_status!(err_status(eb));
+            let s = host_alloc_in(cx, size_of::<JoinSrc>(), 8, true).cast::<JoinSrc>();
+            let old = mcxt_switch(cx);
             (*s).cx = cx;
             (*s).run_cx = sift_f2agg_mcxt_create(cx, c"sift agg source run".as_ptr(), eb);
             (*s).out.cx = sift_f2agg_mcxt_create(cx, c"sift agg source strings".as_ptr(), eb);
             (*s).in_r = *in_p;
             (*s).sorted = sorted;
             (*s).snap = snap;
-            (*s).rel = pg_rel_open(if (*in_p).is_table { 7 } else { 8 }, (*in_p).indexoid, eb);
+            (*s).rel = (if (*in_p).is_table {
+                ScanRelation::Table
+            } else {
+                ScanRelation::Index
+            })
+            .open((*in_p).indexoid, eb);
             if err_failed(eb) {
-                let _ = mcxt_switch(old, eb);
+                mcxt_switch(old);
                 return err_status(eb);
             }
             let mut meta = CF2ScanRelMeta::default();
@@ -330,30 +332,30 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 meta.indrelid = imeta.indrelid;
             }
             if err_failed(eb) {
-                let _ = mcxt_switch(old, eb);
+                mcxt_switch(old);
                 return err_status(eb);
             }
             (*s).heap = if (*in_p).is_table {
                 (*s).rel
             } else {
-                pg_rel_open(7, meta.indrelid, eb)
+                ScanRelation::Table.open(meta.indrelid, eb)
             };
             (*s).store = meta.store.cast();
             if err_failed(eb) {
-                let _ = mcxt_switch(old, eb);
+                mcxt_switch(old);
                 return err_status(eb);
             }
             let st = &*(*s).store;
             let nc = (*in_p).ncols.max(0) as usize;
             let nm = (*in_p).nmasks.max(0) as usize;
-            (*s).leaf = host_alloc_in(hcx, nc.max(1) * size_of::<c_int>(), 4, false).cast();
-            (*s).mask_leaf = host_alloc_in(hcx, nm.max(1) * size_of::<c_int>(), 4, false).cast();
+            (*s).leaf = host_alloc_in(cx, nc.max(1) * size_of::<c_int>(), 4, false).cast();
+            (*s).mask_leaf = host_alloc_in(cx, nm.max(1) * size_of::<c_int>(), 4, false).cast();
             (*s).opts = core::mem::zeroed();
             (*s).opts.rel = (*s).rel;
             (*s).opts.store = (*s).store;
             (*s).opts.snap = (*s).snap;
             let nk = if sorted { st.nkey.max(0) as usize } else { 0 };
-            let leaves = host_alloc_in(hcx, (nc + nm + nk).max(1) * size_of::<c_int>(), 4, false)
+            let leaves = host_alloc_in(cx, (nc + nm + nk).max(1) * size_of::<c_int>(), 4, false)
                 .cast::<c_int>();
             let mut nl = 0usize;
             let mut push_leaf = |dst: *mut c_int, idx: usize, attno: i16| {
@@ -379,7 +381,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 get_typlenbyval_pg(typid, &mut (*s).typlen[i], &mut (*s).typbyval[i], eb);
                 (*s).bare[i] = st.headerless && f2_type_bare_bytes(typid);
             }
-            let nan_leaves = host_alloc_in(hcx, st.ncols.max(1) as usize, 1, true).cast::<bool>();
+            let nan_leaves = host_alloc_in(cx, st.ncols.max(1) as usize, 1, true).cast::<bool>();
             for i in 0..nc {
                 *nan_leaves.add(*(*s).leaf.add(i) as usize) = (*in_p).col[i].typid == NUMERICOID;
             }
@@ -393,7 +395,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 (*s).opts.nzones = 1;
             }
             if !(*in_p).is_table {
-                let v = host_alloc_in(hcx, size_of::<HeapVet>(), 8, true).cast::<HeapVet>();
+                let v = host_alloc_in(cx, size_of::<HeapVet>(), 8, true).cast::<HeapVet>();
                 sift_pg_scan_exec_op(
                     1,
                     ptr::addr_of_mut!((*v).vet).cast(),
@@ -427,20 +429,20 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             }
             if !err_failed(eb) {
                 let mut vctx = ptr::null_mut();
-                let _ = sift_rs_vexpr_ctx_new(hcx, &mut vctx, eb);
+                let _ = sift_rs_vexpr_ctx_new(cx, &mut vctx, eb);
                 (*s).vctx = vctx.cast();
             }
             let bm_bytes = VEC_WORDS * size_of::<u64>();
             for i in 0..nc {
                 let w = src_col_width((*in_p).col[i].r#type);
                 (*s).out.data[i] =
-                    host_alloc_in(hcx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true);
-                (*s).out.valid[i] = host_alloc_in(hcx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
-                (*s).out.nan[i] = host_alloc_in(hcx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
+                    host_alloc_in(cx, (VEC_LEN + SIFT_VEC_PAD) * w, SIFT_VEC_ALIGN, true);
+                (*s).out.valid[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
+                (*s).out.nan[i] = host_alloc_in(cx, bm_bytes, SIFT_VEC_ALIGN, true).cast();
             }
             for m in 0..nm {
-                (*s).out.mbits[m] = host_alloc_in(hcx, bm_bytes, 8, true).cast();
-                (*s).out.mvalid[m] = host_alloc_in(hcx, bm_bytes, 8, true).cast();
+                (*s).out.mbits[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
+                (*s).out.mvalid[m] = host_alloc_in(cx, bm_bytes, 8, true).cast();
                 (*s).masks[m] = CSiftVexprMaskIn {
                     bits: (*s).out.mbits[m],
                     valid: (*s).out.mvalid[m],
@@ -475,7 +477,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     eb,
                 );
             }
-            let _ = mcxt_switch(old, eb);
+            mcxt_switch(old);
             if !err_failed(eb) {
                 (*s).base = CSiftAggSource {
                     next: Some(src_next_cb),
@@ -507,10 +509,8 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
         // SAFETY: `estate`, `in_p`, `out` are valid.
         unsafe {
             if (*in_p).is_table {
-                let rel = pg_rel_open(7, (*in_p).indexoid, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                let rel = ScanRelation::Table.open((*in_p).indexoid, err);
+                return_on_error!(err, Ok(()));
                 let mut meta = CF2ScanRelMeta::default();
                 let _ = sift_pg_scan_rel_meta(rel, true, &mut meta, err);
                 let (_qcx, snap) = pg_estate_info(estate, err);
@@ -543,21 +543,19 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                         err,
                     );
                 }
-                pg_rel_close(10, rel, err);
+                ScanRelation::Table.close(rel, false, err);
             } else {
-                let irel = pg_rel_open(8, (*in_p).indexoid, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                let irel = ScanRelation::Index.open((*in_p).indexoid, err);
+                return_on_error!(err, Ok(()));
                 let mut meta = CF2ScanRelMeta::default();
                 let _ = sift_pg_scan_rel_meta(irel, false, &mut meta, err);
-                let heap = pg_rel_open(7, meta.indrelid, err);
+                let heap = ScanRelation::Table.open(meta.indrelid, err);
                 if !err_failed(err) {
                     let _ =
                         sift_pg_src_store_op(9, irel, false, heap, 0, 0, out.cast(), estate, err);
                 }
-                pg_rel_close(10, heap, err);
-                pg_rel_close(11, irel, err);
+                ScanRelation::Table.close(heap, false, err);
+                ScanRelation::Index.close(irel, false, err);
             }
         }
         Ok(())

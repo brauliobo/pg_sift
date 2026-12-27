@@ -29,8 +29,8 @@ use super::runtime::{sift_maint_step_active, sift_maint_table, sift_maint_waitin
 use super::sched::{sift_maint_begin, sift_maint_end};
 use super::step_drain::{sift_maint_step_cap_yield, sift_maint_step_lock_waiter};
 use super::{
-    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, SiftPmLeafArgs, fetch_shmem_ptrs,
-    leaf_op, leaf_q, my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
+    B_BG_WORKER, SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_SLOTS, fetch_shmem_ptrs, leaf_op, leaf_q,
+    my_proc_pid, now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
 
 /// Mirror of `SiftParPace` (`src/core/maint/pace.h`).
@@ -211,14 +211,10 @@ pub unsafe extern "C" fn sift_standby_safe_horizon(index: *mut c_void, urgent_fr
     let mut raw = 0u64;
     let mut urgent_wrap = false;
     pg_call(|| {
-        let mut ha = SiftPmLeafArgs::default();
-        ha.i[0] = 3;
-        ha.p[0] = index;
+        let mut ha = super::maint_args(&[index], &[], &[3]);
         leaf_op(3, &mut ha)?;
         raw = ha.u[0];
-        let mut wa = SiftPmLeafArgs::default();
-        wa.i[0] = 6;
-        wa.p[0] = index;
+        let mut wa = super::maint_args(&[index], &[], &[6]);
         leaf_op(3, &mut wa)?;
         if wa.u[0] != 0 {
             urgent_wrap =
@@ -266,8 +262,7 @@ pub extern "C" fn sift_standby_horizon_heartbeat() {
     }
     let mut fxid = 0u64;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 4;
+        let mut a = super::maint_args(&[], &[], &[4]);
         leaf_op(3, &mut a)?;
         fxid = a.u[0];
         Ok(())
@@ -368,10 +363,7 @@ pub unsafe extern "C" fn sift_f2_pace_attach_parallel(p: *const CParPace) {
     let need_hook = PACE.with(|st| !st.borrow().exit_hooked);
     if need_hook {
         pg_call(|| {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 8;
-            a.i[1] = 0;
-            a.u[0] = 2;
+            let mut a = super::maint_args(&[], &[2], &[8, 0]);
             leaf_op(3, &mut a)
         });
         PACE.with(|st| st.borrow_mut().exit_hooked = true);
@@ -540,10 +532,7 @@ fn reload_pending() -> Result<(), sift_host::SiftError> {
     let btype = leaf_q(1, ptr::null(), ptr::null(), 4) as i64;
     let is_av = leaf_q(1, ptr::null(), ptr::null(), 9) != 0;
     if reload && !in_par && (btype == B_BG_WORKER || is_av) {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 8;
-        a.u[0] = 0;
-        a.u[1] = 1;
+        let mut a = super::maint_args(&[], &[0, 1], &[8]);
         leaf_op(3, &mut a)?;
     }
     Ok(())
@@ -592,9 +581,7 @@ pub extern "C" fn sift_f2_pace_pay() {
             delay_ms = sift_pacer_pause_ms(tier, 0);
             if delay_ms > 0 {
                 for _ in 0..units {
-                    let mut ta = SiftPmLeafArgs::default();
-                    ta.i[0] = 5;
-                    ta.u[0] = 2;
+                    let mut ta = super::maint_args(&[], &[2], &[5]);
                     leaf_op(2, &mut ta)?;
                 }
             }
@@ -608,10 +595,7 @@ pub extern "C" fn sift_f2_pace_pay() {
         let res = (|| -> Result<(), sift_host::SiftError> {
             loop {
                 let slice = if sift_maint_step_active() { 100 } else { 1000 };
-                let mut wa = SiftPmLeafArgs::default();
-                wa.i[0] = 8;
-                wa.i[1] = ((wait + 999) / 1000).min(slice);
-                wa.u[0] = 1;
+                let mut wa = super::maint_args(&[], &[1], &[8, ((wait + 999) / 1000).min(slice)]);
                 leaf_op(3, &mut wa)?;
                 reload_pending()?;
                 if pace_should_yield() {
@@ -645,10 +629,11 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
 /* ---- 3. Crash Tracker Host Bridge ---- */
 
 fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 9;
-    a.i[1] = i64::from(rc != 2 && rc != -2);
-    a.p[0] = err.as_ptr().cast_mut().cast();
+    let mut a = super::maint_args(
+        &[err.as_ptr().cast_mut().cast()],
+        &[],
+        &[9, i64::from(rc != 2 && rc != -2)],
+    );
     leaf_op(3, &mut a)
 }
 
@@ -704,8 +689,7 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     });
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *const CMaintHost) {
+pub(super) unsafe fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *const CMaintHost) {
     if leaf_q(1, ptr::null(), ptr::null(), 6) == 0 {
         return;
     }
@@ -752,14 +736,6 @@ pub unsafe extern "C" fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *
                 };
                 // SAFETY: `m` and `host` are valid.
                 let _ = unsafe { sift_maint_enqueue(m, host, &qreq) };
-                let mut la = SiftPmLeafArgs::default();
-                la.i[0] = 9;
-                la.i[1] = 2;
-                la.u[1] = u64::from(ev.db);
-                la.u[2] = u64::from(ev.rel);
-                la.u[3] = u64::from(ev.kind);
-                la.u[4] = u64::from(ev.crashes);
-                leaf_op(3, &mut la)?;
             } else {
                 let req = CMaintReq {
                     db: ev.db,
@@ -789,16 +765,20 @@ pub unsafe extern "C" fn sift_maint_crash_reap_leftovers(m: *mut c_void, host: *
                     }
                     sift_maint_end(m);
                 }
-                let mut la = SiftPmLeafArgs::default();
-                la.i[0] = 9;
-                la.i[1] = 3;
-                la.i[2] = ev.backoff_us / 1000;
-                la.u[1] = u64::from(ev.db);
-                la.u[2] = u64::from(ev.rel);
-                la.u[3] = u64::from(ev.kind);
-                la.u[4] = u64::from(ev.crashes);
-                leaf_op(3, &mut la)?;
             }
+            let detail = if ev.escalate {
+                [9, 2, 0]
+            } else {
+                [9, 3, ev.backoff_us / 1000]
+            };
+            let fields = [
+                0,
+                u64::from(ev.db),
+                u64::from(ev.rel),
+                u64::from(ev.kind),
+                u64::from(ev.crashes),
+            ];
+            leaf_op(3, &mut super::maint_args(&[], &fields, &detail))?;
         }
         Ok(())
     });

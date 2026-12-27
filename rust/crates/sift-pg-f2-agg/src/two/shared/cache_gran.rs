@@ -379,9 +379,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         let mut bytes: *mut u8 = ptr::null_mut();
         if used > 0 {
             bytes = sift_f2pg_two_dist_span_read(gran.rel, gran.pp, lo, span, err);
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
         }
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
         let mut values = vec![0i64; nvalues.max(1) as usize];

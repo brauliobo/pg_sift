@@ -14,7 +14,7 @@ use super::{
     OP_DATUM_NUMERIC_SUB, OP_MCXT_CREATE_ALLOCSET, OP_PROG_ROW_VIS_SYS, OP_SRF_INIT,
     OP_TUPLESTORE_PUT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_EXPLAIN_IS_TEXT, Q_MAY_READ_STATS,
     Q_MCXT_RESET, Q_MCXT_SWITCH, Q_USER_IDS, Q_WAIT_EVENT_NAME, crt_q, crt_q_bool, crt_q_ptr,
-    crt_ret_bool, crt_ret_ptr, crt_ret_u64, crt_void,
+    crt_ret, crt_void,
 };
 use crate::crt::progress::{
     CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_PAGES, IO_TEMP_BLKS_WRITTEN,
@@ -313,7 +313,7 @@ unsafe fn emit_reading(
                 };
                 let mut diff_d = 0u64;
                 st_try!(unsafe {
-                    crt_ret_u64(
+                    crt_ret(
                         OP_DATUM_NUMERIC_SUB,
                         &[],
                         &[f.v[29] as u64, rhs as u64],
@@ -603,7 +603,7 @@ unsafe fn row_visible(
     let mut ok = false;
     // SAFETY: checks `RELOID` syscache `relfilenode == r.file`.
     let st = unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PROG_ROW_VIS_SYS,
             &[],
             &[u64::from(r.rel), u64::from(r.file)],
@@ -668,10 +668,10 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
     // SAFETY: phase visit + SRF init + scratch context.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlResourceUsage as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
     let mut scratch: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_CREATE_ALLOCSET,
             &[
                 ptr::null_mut(),

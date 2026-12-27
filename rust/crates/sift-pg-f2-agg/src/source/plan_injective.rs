@@ -270,9 +270,7 @@ unsafe fn mark_slot0_derives(
                     .cast::<c_void>()
             };
             unsafe { mark_slot0_derives(spec, cond, need, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         let src = unsafe { drv.cast::<u8>().add(OFF_DRV_SRC).cast::<c_void>() };
         unsafe { mark_slot0_derives(spec, src, need, err) };
@@ -280,15 +278,11 @@ unsafe fn mark_slot0_derives(
         let mut buf = [0u8; 32 * ACOL_SIZE];
         let mut nin = 0;
         unsafe { sift_f2as_pg_inj_pgexpr_inputs(spec, drv, buf.as_mut_ptr(), &mut nin, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         for i in 0..nin {
             let cptr = unsafe { buf.as_ptr().add((i as usize) * ACOL_SIZE).cast::<c_void>() };
             unsafe { mark_slot0_derives(spec, cptr, need, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
     }
 }

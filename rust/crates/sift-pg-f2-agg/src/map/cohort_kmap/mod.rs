@@ -252,9 +252,7 @@ unsafe fn arm_best_stored_candidate(
             &mut compat_flags,
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut header: SiftDerivedLinkHeader = core::mem::zeroed();
         let mut cubes: CPreaggCubeStatsCache = core::mem::zeroed();
         let mut hit = false;
@@ -383,9 +381,7 @@ unsafe fn cohort_eval_arm(
         let mut arm_best = -1.0f64;
         for &derived in oids {
             let drel = sift_f2pg_two_rel_open(derived, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !drel.is_null() {
                 if sift_f2pg_two_stored_can_open(heap, base, drel, sp.fact_quals, group_leaf, err)
                     && !err_failed(err)
@@ -403,9 +399,7 @@ unsafe fn cohort_eval_arm(
                     );
                 }
                 sift_f2pg_two_rel_close(drel, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
         }
         arm_best >= 0.0

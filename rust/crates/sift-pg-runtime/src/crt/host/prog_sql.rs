@@ -9,7 +9,7 @@ use super::{
     OP_EXPLAIN_OPEN_GRP, OP_EXPLAIN_PROP_INT, OP_EXPLAIN_PROP_TEXT, OP_EXPLAIN_PROP_UINT,
     OP_LIM_DEFAULTS_ARR, OP_PROG_PHASE_INPUTS, OP_PROG_RES_BOUND, OP_SRF_INIT, Q_BOUNDS_DIGEST,
     Q_BOUNDS_VER, Q_DSM_CODE_ID, Q_PHASES_PTR, Q_RES_LABELS_PTR, Q_RESOURCES_PTR, crt_q, crt_q_ptr,
-    crt_ret_ptr, crt_ret_u64, crt_void,
+    crt_ret, crt_void,
 };
 use crate::crt::progress::{CBoundValue, IO_COUNT, IO_TEMP_BLKS_WRITTEN};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -125,7 +125,7 @@ pub(super) unsafe fn datum_cstr(
     let mut d = 0u64;
     // SAFETY: converts C string to PG `text` datum under `SIFT_HOST_TRY`.
     let st = unsafe {
-        crt_ret_u64(
+        crt_ret(
             OP_DATUM_CSTR_TEXT,
             &[s.cast_mut().cast()],
             &[],
@@ -144,7 +144,7 @@ pub(super) unsafe fn datum_cstr(
 pub(super) unsafe fn datum_num(v: u64, err: *mut SiftErrBuf) -> Result<usize, SiftStatus> {
     let mut d = 0u64;
     // SAFETY: converts u64 to PG `numeric` datum under `SIFT_HOST_TRY`.
-    let st = unsafe { crt_ret_u64(OP_DATUM_NUM_U64, &[], &[v], &[], &mut d, err) };
+    let st = unsafe { crt_ret(OP_DATUM_NUM_U64, &[], &[v], &[], &mut d, err) };
     if st == SiftStatus::Ok {
         Ok(d as usize)
     } else {
@@ -159,7 +159,7 @@ pub(super) unsafe fn datum_lim_ids(
     let mut d = 0u64;
     // SAFETY: splits CSV limits string into PG text array under `SIFT_HOST_TRY`.
     let st = unsafe {
-        crt_ret_u64(
+        crt_ret(
             OP_DATUM_TEXT_ARR_CSV,
             &[r.limits.cast_mut().cast()],
             &[],
@@ -323,7 +323,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_bounds(
     // SAFETY: phase visit + SRF init.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlResourceBounds as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
 
     // Opaque stack storage for `SiftPhaseInputs` (evaluated in C via generated `bounds_eval.h`).
     let mut inputs = [0u64; 128];
@@ -394,7 +394,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_bounds(
         put_s!(17, labels[i].role);
         let mut arr_d = 0u64;
         st_try!(unsafe {
-            crt_ret_u64(
+            crt_ret(
                 OP_LIM_DEFAULTS_ARR,
                 &[
                     (r as *const CSiftResource).cast_mut().cast(),

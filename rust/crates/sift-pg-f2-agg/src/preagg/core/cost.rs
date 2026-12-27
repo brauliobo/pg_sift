@@ -179,9 +179,7 @@ unsafe fn price_matched_cube(
         cost.linked_ratio = pb.linked_ratio;
         cost.coverage = pb.coverage;
         let ri = pg_rel_info(index, false, err);
-        if has_err(err) {
-            return;
-        }
+        return_on_error!(err);
         if env.serializable && def.granularity != SIFT_PREAGG_GRANULE {
             refuse_cand(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false, err);
             return;
@@ -346,17 +344,11 @@ unsafe fn prepare_and_match(
     // SAFETY: guarded PG calls.
     unsafe {
         let store = store_open_inner(base, err);
-        if has_err(err) {
-            return None;
-        }
+        return_on_error!(err, None);
         let def = catalog_definition(heap, index, base, store, &mut w.local, &mut w.covered, err);
-        if has_err(err) {
-            return None;
-        }
+        return_on_error!(err, None);
         let ri = pg_rel_info(index, false, err);
-        if has_err(err) {
-            return None;
-        }
+        return_on_error!(err, None);
         let refuse_why = |mc: *mut CSiftMapCubeCoverage| -> u32 {
             if is_map && !mc.is_null() && (*mc).refuse != AGG_REFUSE_NONE {
                 (*mc).refuse
@@ -396,9 +388,7 @@ unsafe fn prepare_and_match(
                         err,
                     )
             };
-            if has_err(err) {
-                return None;
-            }
+            return_on_error!(err, None);
             if !ok {
                 refuse_cand(&w.cand, refuse_why(map_cov), ri.relname, true, err);
                 return None;
@@ -457,9 +447,7 @@ unsafe fn prepare_and_match(
                 err,
             )
         };
-        if has_err(err) {
-            return None;
-        }
+        return_on_error!(err, None);
         if ok {
             return Some(facts);
         }
@@ -484,9 +472,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
     // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
-        if has_err(err) {
-            return w.cost;
-        }
+        return_on_error!(err, w.cost);
         let Some(facts) = load_ready_scaled(heap, index, base, &mut w, selectivity, false, err)
         else {
             return w.cost;
@@ -499,9 +485,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         let is_mo = sift_preagg_plan_is_month_only(ptr::from_ref(def).cast());
         if is_mo {
             let (ok_d, days) = spec_range_days_inner(root, rel, heap, base, spec.cast(), err);
-            if has_err(err) {
-                return w.cost;
-            }
+            return_on_error!(err, w.cost);
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
                     return w.cost;
@@ -544,9 +528,7 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
     // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
-        if has_err(err) {
-            return w.cost;
-        }
+        return_on_error!(err, w.cost);
         let mut hybrid_used = false;
         let mut matched_cube = 0;
         let mut residual_frac = 0.0;
@@ -730,9 +712,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
     // SAFETY: guarded PG calls.
     unsafe {
         let mut w = init_work(index, rows, err);
-        if has_err(err) {
-            return w.cost;
-        }
+        return_on_error!(err, w.cost);
         let mut map_cov = CSiftMapCubeCoverage {
             dim_direct: true,
             cal_aligned: true,
@@ -778,9 +758,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         );
         let bi = pg_rel_info(base, false, err);
         let ri = pg_rel_info(index, false, err);
-        if has_err(err) {
-            return w.cost;
-        }
+        return_on_error!(err, w.cost);
         let natt = bi.natts;
         let base_lead = if base_nkey > 0 {
             c_int::from(*base_keys)

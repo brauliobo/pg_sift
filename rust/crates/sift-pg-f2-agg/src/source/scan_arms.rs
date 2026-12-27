@@ -160,9 +160,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
         let batch_cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_AS_BATCH_CX) };
         if !batch_cx.is_null() {
             unsafe { sift_host_pg_mcxt_reset(batch_cx, err) };
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
         }
         let npred = unsafe { rd_off::<c_int>(gate, OFF_CLAUSE_NPRED) }.max(0) as usize;
         let preds_base = unsafe { gate.cast::<u8>().add(OFF_CLAUSE_PRED) };
@@ -207,9 +205,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                             err,
                         );
                     }
-                    if err_failed(err) {
-                        return 0;
-                    }
+                    return_on_error!(err, 0);
                     break;
                 }
             }
@@ -224,9 +220,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                 err,
             );
         }
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         let mut kept = 0u16;
         for w in 0..VEC_WORDS {
             let bits = unsafe { *live.add(w) } & allowed[w];
@@ -297,9 +291,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     err,
                 );
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if i == 0 {
                 lead_vis = vis;
             }
@@ -332,9 +324,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     err,
                 )
             };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe { ptr::copy_nonoverlapping(lead_bs_mask, a.live.as_mut_ptr(), VEC_WORDS) };
             unsafe {
                 sift_f2as_pg_agg_fuse_dispatch(
@@ -345,9 +335,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     err,
                 );
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             off += VEC_LEN as c_int;
         }
         for i in 0..narms {
@@ -355,9 +343,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             unsafe {
                 sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr.cast(), false, ptr::null_mut(), err);
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
     })();
     err_status(err)
@@ -470,9 +456,7 @@ unsafe fn arms_zones(
         let mut nz = 0i32;
         let az =
             unsafe { sift_f2as_pg_agg_zone_tests(spec_i, host, star_i, &mut nz, stats_i, err) };
-        if err_failed(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let mut pbuf: Vec<CColPred> = Vec::with_capacity(SIFT_CLAUSE_MAX_PREDS);
         let mut kbuf: Vec<CSiftColPrune> = Vec::with_capacity(SIFT_CLAUSE_MAX_PREDS);
         let mut seen = 0u32;
@@ -649,9 +633,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                     err,
                 );
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             total_cols += unsafe { rd_off::<c_int>(si, OFF_AS_NCOLS) }.max(0) as usize;
         }
         let mut leaves = Vec::with_capacity(total_cols.max(1));
@@ -698,9 +680,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                         err,
                     );
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             if sq.recheck {
                 unsafe {
@@ -719,9 +699,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             if sq.possible {
                 let mut nzones = 0i32;
                 let zones = unsafe { arms_zones(&a, arms, heap, schema, first, &mut nzones, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 let mut want_dict = false;
                 for i in 0..narms {
                     let si = unsafe { scans.add(i * AGG_SCAN_SIZE).cast::<c_void>() };
@@ -776,15 +754,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             let lead = scans.cast::<c_void>();
             let spec0 = unsafe { rd_off::<*const c_void>(arms, OFF_ARM_SPEC) };
             let router = unsafe { sift_f2as_pg_agg_scope_router(spec0, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe { wr_off(lead, OFF_AS_ROUTER, router) };
             let mut nzones = 0i32;
             let zones = unsafe { arms_zones(&a, arms, index, schema, first, &mut nzones, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe {
                 sift_f2as_pg_agg_arms_scan_run(
                     lead,
@@ -810,9 +784,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                 let arm_i = unsafe { arms.cast::<u8>().add(i * ARM_SIZE).cast::<c_void>() };
                 let star_i = unsafe { rd_off::<*mut c_void>(arm_i, OFF_ARM_STAR) };
                 unsafe { sift_f2as_pg_agg_scan_end(si, star_i, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
     })();

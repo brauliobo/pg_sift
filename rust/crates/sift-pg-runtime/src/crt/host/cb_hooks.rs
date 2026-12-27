@@ -44,9 +44,7 @@ unsafe fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bo
         if h.is_null() {
             return false;
         }
-        let mut la = SiftCrtLeafArgs::default();
-        la.i[0] = 4;
-        la.p[0] = h;
+        let mut la = SiftCrtLeafArgs::new(&[h], &[], &[4]);
         let n = if sift_crt_leaf_op(161, &mut la, &mut eb) == SiftStatus::Ok {
             la.ret as usize
         } else {
@@ -120,8 +118,7 @@ pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_voi
             return;
         }
         let mut eb = SiftErrBuf::default();
-        let mut ia = SiftCrtLeafArgs::default();
-        ia.i[0] = 1;
+        let mut ia = SiftCrtLeafArgs::new(&[], &[], &[1]);
         if sift_crt_leaf_op(161, &mut ia, &mut eb) != SiftStatus::Ok
             || ia.ret == 0
             || ia.p[0].is_null()
@@ -149,12 +146,8 @@ pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_voi
         }
         let mut buf = [0u64; 128];
         for h in heaps {
-            let mut sa = SiftCrtLeafArgs::default();
-            sa.i[0] = 2;
-            sa.i[1] = 64;
-            sa.p[0] = idxs;
-            sa.p[1] = buf.as_mut_ptr().cast();
-            sa.u[0] = u64::from(h);
+            let mut sa =
+                SiftCrtLeafArgs::new(&[idxs, buf.as_mut_ptr().cast()], &[u64::from(h)], &[2, 64]);
             let n = if sift_crt_leaf_op(161, &mut sa, &mut eb) == SiftStatus::Ok {
                 sa.ret as usize
             } else {
@@ -270,10 +263,16 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         }
         let cat = &*sift_catalog();
         let mut eb = SiftErrBuf::default();
-        let mut la = SiftCrtLeafArgs::default();
-        la.i[0] = 3;
-        la.u[0] = u64::from(object_id);
-        la.u[3] = u64::from(access == OAT_POST_ALTER);
+        let mut la = SiftCrtLeafArgs::new(
+            &[],
+            &[
+                u64::from(object_id),
+                0,
+                0,
+                u64::from(access == OAT_POST_ALTER),
+            ],
+            &[3],
+        );
         if sift_crt_leaf_op(161, &mut la, &mut eb) != SiftStatus::Ok || la.ret == 0 {
             return;
         }
@@ -323,10 +322,7 @@ pub(crate) unsafe extern "C" fn r3_object_access(
             return;
         }
         CommandCounterIncrement();
-        let mut la2 = SiftCrtLeafArgs::default();
-        la2.i[0] = 3;
-        la2.u[0] = u64::from(object_id);
-        la2.u[3] = 1;
+        let mut la2 = SiftCrtLeafArgs::new(&[], &[u64::from(object_id), 0, 0, 1], &[3]);
         if sift_crt_leaf_op(161, &mut la2, &mut eb) != SiftStatus::Ok || la2.ret == 0 {
             return;
         }
@@ -343,18 +339,12 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         if same {
             return;
         }
-        let mut oa = SiftCrtLeafArgs::default();
-        oa.i[0] = 0;
-        oa.u[0] = u64::from(object_id);
-        oa.i[1] = i64::from(NO_LOCK);
+        let mut oa = SiftCrtLeafArgs::new(&[], &[u64::from(object_id)], &[0, i64::from(NO_LOCK)]);
         if sift_crt_leaf_op(205, &mut oa, &mut eb) != SiftStatus::Ok || oa.ret == 0 {
             return;
         }
         let idx = oa.ret as usize as *mut c_void;
-        let mut ma = SiftCrtLeafArgs::default();
-        ma.i[0] = 5;
-        ma.p[0] = idx;
-        ma.p[2] = before;
+        let mut ma = SiftCrtLeafArgs::new(&[idx, core::ptr::null_mut(), before], &[], &[5]);
         let enabled = sift_crt_leaf_op(161, &mut ma, &mut eb) == SiftStatus::Ok && ma.ret != 0;
         let old = ma.p[1];
         let rd_opts = ma.p[2];
@@ -372,10 +362,7 @@ pub(crate) unsafe extern "C" fn r3_object_access(
             sift_list_lookup_reset(idx, before as u64);
         } else if idx_am == cat.am {
             let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            let mut ca = SiftCrtLeafArgs::default();
-            ca.i[0] = 0;
-            ca.p[0] = idx;
-            ca.p[1] = cfg.as_mut_ptr().cast();
+            let mut ca = SiftCrtLeafArgs::new(&[idx, cfg.as_mut_ptr().cast()], &[], &[0]);
             let _ = sift_crt_leaf_op(223, &mut ca, &mut eb);
             let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;

@@ -390,10 +390,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             res_row(fc, &vals, &[false; 3], err).map(Some)
         }
         21 => {
-            let mut oa = SiftCoreTestArgs::default();
-            oa.n[0] = 0;
-            oa.n[1] = fc_oid(fc, 0, err)?;
-            oa.i[0] = PG_ACCESS_SHARE_LOCK;
+            let mut oa = SiftCoreTestArgs::default()
+                .counts(&[0, fc_oid(fc, 0, err)?])
+                .signed(&[PG_ACCESS_SHARE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
             let dh = tomb_pjdir_head(rel, err)?;
@@ -459,10 +458,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         22 => {
-            let mut oa = SiftCoreTestArgs::default();
-            oa.n[0] = 0;
-            oa.n[1] = fc_oid(fc, 0, err)?;
-            oa.i[0] = PG_ACCESS_EXCLUSIVE_LOCK;
+            let mut oa = SiftCoreTestArgs::default()
+                .counts(&[0, fc_oid(fc, 0, err)?])
+                .signed(&[PG_ACCESS_EXCLUSIVE_LOCK]);
             ct_op(2, &mut oa, err)?;
             let rel = oa.p[0];
             let dh = tomb_pjdir_head(rel, err)?;

@@ -150,15 +150,11 @@ unsafe fn dv_gran_matches(
                 &mut bn,
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if !dead.is_null() {
             sift_r3_dv_mask64(dead.cast(), snap, dm.as_mut_ptr(), &mut dn, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
     }
     dv_masks_equal(u32::from(bn), &bm, u32::from(dn), &dm)
@@ -271,9 +267,7 @@ unsafe fn adjust_part(
             ptr::addr_of_mut!(gdir) as usize as u64,
             err,
         );
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         o.part = part;
         o.desc = p.desc.cast();
         o.px = p.pending;
@@ -494,9 +488,7 @@ pub(super) unsafe fn prepare_live(
                 {
                     let mut why = SIFT_PREAGG_FB_NONE;
                     let r = stored_granule_why_inner(&mut (*pa).stored, o, &mut why, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if !r.is_null() {
                         return true;
                     }
@@ -504,9 +496,7 @@ pub(super) unsafe fn prepare_live(
                     return false;
                 }
                 baseline = gran_baseline_inner(&mut (*pa).stored, record, o, err);
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             let mut prior_cd: *mut c_void = ptr::null_mut();
             let mut prior_gm: *const c_void = ptr::null();
@@ -528,9 +518,7 @@ pub(super) unsafe fn prepare_live(
                 } else {
                     stored_cd_inner(&mut (*pa).stored, record, err)
                 };
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 let applied = cd_slot_digest(cd, derived_payload_slot(rr, or.g));
                 if !cd_is_zero(applied) {
                     let cur = cd_granule_digest(
@@ -540,20 +528,14 @@ pub(super) unsafe fn prepare_live(
                         (*pa).stored.binding.store,
                         err,
                     );
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     has_applied = true;
                     cd_matches = cd_equal(cur, applied);
                     dv_diff = or.pend_hit || !dv_gran_matches(baseline, or.dead, or.snap, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if !cd_matches || dv_diff {
                         prior_cd = prior_cd_for_offer(pa, o, applied, err);
-                        if has_err(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                         if !prior_cd.is_null() {
                             prior_gm = sift_col_delta_gran_map(prior_cd.cast(), or.g).cast();
                         }
@@ -581,9 +563,7 @@ pub(super) unsafe fn prepare_live(
                 let mut fe = SiftErrBuf::zeroed();
                 sift_rs_col_delta_part_map_free(prior_cd.cast(), &mut fe);
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if direct {
                 return true;
             }
@@ -593,9 +573,7 @@ pub(super) unsafe fn prepare_live(
                 );
             }
         }
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !reason.is_null() {
             let bytes = core::ffi::CStr::from_ptr(reason).to_bytes();
             copy_cstr_to_buf(&mut (*(*pa).stats).coverage.reason, bytes);
@@ -623,9 +601,7 @@ pub(super) unsafe fn fold_derived(
         if (*par.spec).derived_quals_implied {
             bound.npreds = 0;
         } else if bound.npreds > 0 && pg_rel_info(par.stored.index, false, err).has_pred {
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut implied: *mut c_void = ptr::null_mut();
             sift_r3_rs_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),
@@ -636,9 +612,7 @@ pub(super) unsafe fn fold_derived(
                 &mut implied,
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !implied.is_null() {
                 let np = bound.npreds as usize;
                 let kept = pg_alloc_cur(np * size_of::<SiftColPred>(), false).cast::<SiftColPred>();
@@ -690,9 +664,7 @@ pub(super) unsafe fn fold_derived(
                 pg_bms_free(implied);
             }
         }
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let want_tag = sift_preagg_record_section(&par.stored, record, offer);
         let pb_part_gen = |pb: &CPartBind| -> (u64, u32) {
             if pb.part.is_null() {
@@ -741,9 +713,7 @@ pub(super) unsafe fn fold_derived(
                     c"sift agg preagg part".as_ptr(),
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             core::mem::swap(&mut par.pb, &mut par.pb_alt);
             core::mem::swap(&mut par.pcx, &mut par.pcx_alt);
@@ -772,9 +742,7 @@ pub(super) unsafe fn fold_derived(
             return false;
         }
         sift_host_pg_mcxt_reset(par.gcx.cast(), err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let need_live = if !parts.is_null() && count > 0 {
             let chk = fill_live_checks(parts, count as usize);

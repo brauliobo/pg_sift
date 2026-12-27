@@ -181,9 +181,9 @@ unsafe fn net_ways(
             return false;
         }
         if is_or {
-            let len = pg_list_len(args_or_vals, err);
+            let len = pg_list_len(args_or_vals);
             for idx in 0..len {
-                let arm = pg_list_nth(args_or_vals, idx, err);
+                let arm = pg_list_nth(args_or_vals, idx);
                 if !net_ways(index, cr, in_r, arm, ways, err) {
                     return false;
                 }
@@ -215,9 +215,7 @@ unsafe fn net_ways(
             ptr::null_mut(),
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let shop = sift_col_shape_op(def, strat as u16);
         if shop == 0 {
             return false;
@@ -321,9 +319,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             key.as_mut_ptr().cast(),
             err,
         );
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let sch = &*schema;
         let defs = sch.cols.cast::<SiftColDef>();
         for i in 0..(np.max(0) as usize) {
@@ -430,9 +426,7 @@ pub(crate) unsafe fn zone_tests_impl(
             ptr::addr_of_mut!(params).cast(),
             err,
         );
-        if err_failed(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let mut cr: *const CSiftColRelPrefix = ptr::null();
         let mut meta = CF2ScanRelMeta::default();
         if table {
@@ -467,7 +461,7 @@ pub(crate) unsafe fn zone_tests_impl(
             if (*n as usize) >= SIFT_AGG_MAX_SETS {
                 break;
             }
-            let clause = pg_list_nth((*spec).vqual, i, err);
+            let clause = pg_list_nth((*spec).vqual, i);
             let mut rt_ok = false;
             let _ = sift_r3_rs_agg_range_test(
                 in_b.as_ref() as *const CSiftAggInput as *const c_void,
@@ -478,9 +472,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 &mut rt_ok,
                 err,
             );
-            if err_failed(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
             if rt_ok
                 || (!table
                     && net_test(
@@ -492,15 +484,11 @@ pub(crate) unsafe fn zone_tests_impl(
                         err,
                     ))
             {
-                if err_failed(err) {
-                    return ptr::null();
-                }
+                return_on_error!(err, ptr::null());
                 *n += 1;
                 continue;
             }
-            if err_failed(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
             let mut z = zero_prune();
             let mut set = CSiftAggRangeSet {
                 nranges: 0,
@@ -522,9 +510,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 &mut has_or,
                 err,
             );
-            if err_failed(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
             let mut ok = false;
             if has_set && set.nranges > 0 {
                 let nr = set.nranges as usize;
@@ -562,9 +548,7 @@ pub(crate) unsafe fn zone_tests_impl(
             n,
             err,
         );
-        if err_failed(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         star_zone_tests_impl(star, schema, first, table, zones, n, err);
         zones
     }

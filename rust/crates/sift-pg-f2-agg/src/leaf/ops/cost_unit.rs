@@ -7,7 +7,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 
 use sift_abi::col::SIFT_COLS_INT;
-use sift_abi::ffi::{CRelFileLocator, CSiftGranuleDesc};
+use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -36,56 +36,19 @@ use sift_pg_f2_storage::storage::abi::consts::{
 
 // ---- preagg_cost_hdr (migrated loops from f2_agg_pg_f2e_tot.c) ----
 
-pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sizes(hdr_bytes: *mut usize, fm_bytes: *mut usize) {
-    let mut a = F2AggLeafArgs::default();
-    let mut dummy = [0u8; 256];
-    a.p[1] = dummy.as_mut_ptr().cast();
-    unsafe { call_b(103, &mut a, ptr::null_mut()) };
-    unsafe {
-        *hdr_bytes = a.u[0] as usize;
-        *fm_bytes = a.u[1] as usize;
-    }
-}
-
-pub(crate) unsafe fn sift_f2e_pg_cost_hdr_meta_key(
-    index: *mut c_void,
-    meta: *const c_void,
-    loc_out: *mut CRelFileLocator,
-    link_blk_out: *mut u32,
-    nlinks_out: *mut u32,
-    link_gen_out: *mut u64,
-) {
-    let ra = unsafe { F2AggLeafArgs::default().ps([index]).qa(21) };
-    let ma = unsafe {
-        sift_pg_f2_storage::storage::leaf_bridge::qb(103, 0, 0, &[ptr::null_mut(), meta.cast_mut()])
-    };
-    unsafe {
-        *loc_out = CRelFileLocator {
-            spc_oid: ra.w[3],
-            db_oid: ra.w[4],
-            rel_number: ra.w[5],
-        };
-        *link_blk_out = ma.w[0];
-        *nlinks_out = ma.w[1];
-        *link_gen_out = ma.u[2];
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     index: *mut c_void,
     meta: *const c_void,
     syn: *const c_void,
-    hdr_out: *mut u8,
-    stats_out: *mut CPreaggCubeStatsCache,
-    syn_flags_out: *mut u32,
-    fm_out: *mut u8,
+    hdr_out: &mut [u8],
+    stats_out: &mut CPreaggCubeStatsCache,
+    syn_flags_out: &mut u32,
+    fm_out: &mut [u8],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *stats_out = CPreaggCubeStatsCache::default();
-        *syn_flags_out = 0;
-    }
+    let hdr_out = hdr_out.as_mut_ptr();
+    let fm_out = fm_out.as_mut_ptr();
     if !syn.is_null() {
         let mut sa = F2AggLeafArgs::ws(1, 0).ps([syn.cast_mut(), hdr_out.cast()]);
         let st = unsafe { call_b(103, &mut sa, err) };
@@ -95,12 +58,12 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         let flags = sa.w[0];
         let ncubes = sa.w[1] as usize;
         let sample_bytes = sa.u[0];
-        unsafe { *syn_flags_out = flags };
+        *syn_flags_out = flags;
         if (flags & SIFT_PSYN_HAS_CUBE_STATS as u32) != 0
             && ncubes > 0
             && ncubes <= SIFT_PREAGG_MAX_CUBES
         {
-            let so = unsafe { &mut *stats_out };
+            let so = stats_out;
             so.ncubes = ncubes as c_int;
             for k in 0..ncubes {
                 let mut ca = F2AggLeafArgs::default()
@@ -233,7 +196,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 };
                 let ncubes = usize::from(ppr.hdr.ncubes);
                 if ncubes > 0 && ncubes <= SIFT_PREAGG_MAX_CUBES {
-                    let out = unsafe { &mut *stats_out };
+                    let out = stats_out;
                     out.ncubes = ncubes as c_int;
                     for k in 0..ncubes {
                         let mut cst = crate::two::core::abi::CSiftPreaggCubeStats::default();
@@ -319,17 +282,11 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     index: *mut c_void,
     meta: *const c_void,
     is_global: bool,
-    fm_out: *mut u8,
-    has_out: *mut bool,
+    fm_out: &mut [u8],
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut sz_hdr = 0usize;
-    let mut sz_fm = 0usize;
-    unsafe {
-        sift_f2e_pg_cost_hdr_sizes(&mut sz_hdr, &mut sz_fm);
-        ptr::write_bytes(fm_out, 0, sz_fm);
-        *has_out = false;
-    }
+    let fm_out = fm_out.as_mut_ptr();
     let mk = unsafe {
         sift_pg_f2_storage::storage::leaf_bridge::qb(103, 0, 0, &[ptr::null_mut(), meta.cast_mut()])
     };
@@ -467,7 +424,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             .qb(103)
     };
     if st == SiftStatus::Ok {
-        unsafe { *has_out = has };
+        *has_out = has;
     }
     st
 }

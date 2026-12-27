@@ -14,7 +14,7 @@ use super::{
     Q_PART_LOCK_MODE_HELD, Q_PART_LOCK_REL, Q_PRNG_RANGE, Q_PROC_NEEDS_RG, Q_REG_HOR_CBS,
     Q_REL_LOCK_ID, Q_SNAP_IS_MVCC, Q_STANDBY_FB, Q_STANDBY_FLOOR, Q_VAC_COND_EXCL, Q_VAC_LOCK_HELD,
     Q_VAC_UNLOCK_LR, Q_VAC_UNLOCK_SHARE, Q_XACT_TOUCH, Q_XID_FOREIGN_STAT, Q_XID_MVCC_STAT, crt_q,
-    crt_q_bool, crt_ret_bool, crt_ret_ptr, crt_ret_u64, crt_void, sift_shm_host_lwlock_rel,
+    crt_q_bool, crt_ret, crt_void, sift_shm_host_lwlock_rel,
 };
 use crate::crt::horizon::{
     sift_rs_r3_horizon, sift_rs_r3_horizon_read_guard, sift_rs_r3_horizon_removable,
@@ -167,14 +167,14 @@ pub(crate) unsafe fn sift_r3_host_part_stripes(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_PART_STRIPES, &[], &[], &[], out, err) }
+    unsafe { crt_ret(OP_PART_STRIPES, &[], &[], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_part_append_slots(
     out: *mut *mut CAppendSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_ptr(OP_PART_APPENDS, &[], &[], &[], out.cast(), err) }
+    unsafe { crt_ret(OP_PART_APPENDS, &[], &[], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_r3_host_part_lock_acquire(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PART_LOCK_ACQ,
             &[rel],
             &[u64::from(part_id), u64::from(nowait)],
@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_r3_host_call_met(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_READS_CALL_MET,
             &[fn_ptr as *mut c_void, index],
             &[],
@@ -468,7 +468,7 @@ pub unsafe fn sift_r3_host_horizon_removable(
     out_rem: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_bool(OP_HORIZON_REM, &[index], &[xid], &[], out_rem, err) }
+    unsafe { crt_ret(OP_HORIZON_REM, &[index], &[xid], &[], out_rem, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_horizon_compute(
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_r3_host_horizon_compute(
     out_fxid: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_u64(OP_HORIZON_COMPUTE, &[index], &[], &[], out_fxid, err) }
+    unsafe { crt_ret(OP_HORIZON_COMPUTE, &[index], &[], &[], out_fxid, err) }
 }
 
 #[inline]

@@ -207,7 +207,7 @@ pub(crate) unsafe fn member_end_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
 pub(crate) unsafe fn doc_cache_get_impl(
     vet: *mut c_void,
     stats: *mut CSiftAggScanStats,
-    batch_cx: *mut c_void,
+    batch_cx: *mut HostMemCtx,
     cache: *mut *mut CAggDocCacheEntry,
     cache_n: *mut c_int,
     cache_cap: *mut c_int,
@@ -232,9 +232,7 @@ pub(crate) unsafe fn doc_cache_get_impl(
         let need_fetch = !*has_tid || *last_tid != tid;
         let mut isnull = false;
         let jb = sift_pg_mem_fetch_jsonb(vet, batch_cx, att, tid, need_fetch, &mut isnull, err);
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         if need_fetch {
             *last_tid = tid;
             *has_tid = true;
@@ -250,7 +248,7 @@ pub(crate) unsafe fn doc_cache_get_impl(
             let ncap = if *cache_cap == 0 { 16 } else { *cache_cap * 2 };
             let bytes = (ncap as usize) * size_of::<CAggDocCacheEntry>();
             let new_ptr = if (*cache).is_null() {
-                host_alloc_in(batch_cx.cast::<HostMemCtx>(), bytes, 8, false)
+                host_alloc_in(batch_cx, bytes, 8, false)
             } else {
                 host_realloc_ptr((*cache).cast(), bytes)
             }
@@ -282,7 +280,7 @@ pub(crate) unsafe fn doc_cache_get_impl(
 pub unsafe extern "C" fn sift_f2_agg_doc_cache_get(
     vet: *mut c_void,
     stats: *mut CSiftAggScanStats,
-    batch_cx: *mut c_void,
+    batch_cx: *mut HostMemCtx,
     cache: *mut *mut CAggDocCacheEntry,
     cache_n: *mut c_int,
     cache_cap: *mut c_int,
@@ -335,7 +333,7 @@ unsafe fn row_doc(s: *mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
     // SAFETY: `s` and `c.member` are valid.
     unsafe {
         if (*s).reread.heap.is_null() {
-            let old = mcxt_switch((*s).cx, err);
+            let old = mcxt_switch((*s).cx);
             sift_pg_scan_exec_op(
                 1,
                 ptr::addr_of_mut!((*s).reread).cast(),
@@ -346,10 +344,8 @@ unsafe fn row_doc(s: *mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
                 0,
                 err,
             );
-            let _ = mcxt_switch(old, err);
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            mcxt_switch(old);
+            return_on_error!(err, ptr::null_mut());
         }
         doc_cache_get_impl(
             ptr::addr_of_mut!((*s).reread).cast(),
@@ -445,9 +441,7 @@ pub(super) unsafe fn row_cell(
             ) {
                 return Cell::int(iv);
             }
-            if err_failed(err) {
-                return Cell::NULL;
-            }
+            return_on_error!(err, Cell::NULL);
         }
         let mut body_len = 0u32;
         let _ = sift_f2e_pg_varlena_bytes(jb.cast::<c_char>(), &mut body_len);
@@ -669,9 +663,7 @@ pub(super) unsafe fn finish_member_cell(
                 ptr::null_mut(),
                 err,
             );
-            if err_failed(err) {
-                return Cell::NULL;
-            }
+            return_on_error!(err, Cell::NULL);
             let value = if m.kind == CellKind::Float && m.f == wanted as f64 && !f8_exact_int(m.f) {
                 row_cell(s, c, tid, err)
             } else {
@@ -746,9 +738,7 @@ pub(super) unsafe fn member_cell(
     // SAFETY: forwards validated scan/view pointers.
     unsafe {
         let cell = leaves_cell(s, c, views, r, first, n, tid, err);
-        if err_failed(err) {
-            return Cell::NULL;
-        }
+        return_on_error!(err, Cell::NULL);
         finish_member_cell(s, c, cell, tid, err)
     }
 }
@@ -849,9 +839,7 @@ pub(super) unsafe fn put_cell(
         } else {
             0
         };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if res != SAGG_JX_VALUE {
             return res != SAGG_JX_RAISES as i32;
         }

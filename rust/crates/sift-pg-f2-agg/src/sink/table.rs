@@ -161,9 +161,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
             if !isnull {
                 let cell = unsafe { view_cell(cv, row_at) };
                 unsafe { pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         v.valid = if nulls { p_valid } else { ptr::null_mut() };
@@ -210,9 +208,7 @@ unsafe fn table_granule(
 ) {
     // SAFETY: resets granule context and switches into `p->gcx`.
     unsafe { pull_reset_granule_impl(p, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     // SAFETY: reads `p->gcx` and switches into it.
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     // SAFETY: switches context.
@@ -574,9 +570,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         o.plan = spec.plan.cast();
         (*t).scan = sift_f2as_pg_store_scan_open(o, err);
     }
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     unsafe {
         *pull_field_mut::<*mut CPullTable>(p, OFF_TBL) = t;
         *pull_field_mut::<*const CSiftF2PullHost>(p, OFF_HOST) = &TABLE_HOST;

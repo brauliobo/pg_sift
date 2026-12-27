@@ -43,8 +43,8 @@ use crate::shm::maint_types::{
 use super::runtime::sift_maint_table;
 use super::{
     SIFT_MAINT_MAX_WORKERS, SIFT_MAINT_MODE_DYNAMIC, SIFT_MAINT_REAPED, SIFT_MAINT_REL_HOLDS,
-    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, SiftPmLeafArgs, fetch_shmem_ptrs,
-    leaf_op, leaf_q, my_db_id, pg_call,
+    SIFT_MAINT_SLOTS, SIFT_MAINT_YIELD_CHECK_US, SIFT_SKIP_ERROR, fetch_shmem_ptrs, leaf_op,
+    leaf_q, my_db_id, pg_call,
 };
 use crate::abi::consts::{PICK_STARVED, PICK_UNSERVED, SIFT_UNCONNECTED_DB_GONE};
 
@@ -269,21 +269,17 @@ pub unsafe extern "C" fn sift_maint_run(
             && !unsafe { *yielded }
             && unsafe { sift_rs_maint_claim_next(m, host, db, true, true, &mut c) }
         {
-            let mut sa = SiftPmLeafArgs::default();
-            sa.i[0] = 2;
-            sa.p[0] = step.cast_mut();
-            sa.p[1] = (&raw mut c).cast();
-            sa.p[2] = arg;
-            sa.u[0] = 20;
+            let mut sa =
+                super::maint_args(&[step.cast_mut(), (&raw mut c).cast(), arg], &[20], &[2]);
             leaf_op(4, &mut sa)?;
             // SAFETY: `m`, `host`, `c` are valid.
             let _ = unsafe { sift_maint_complete(m, host, &c, sa.u[1] as u32) };
             if let Some(pace_fn) = h.pace {
-                let mut pa = SiftPmLeafArgs::default();
-                pa.i[0] = 3;
-                pa.i[1] = i64::from(c.tier);
-                pa.p[0] = (pace_fn as usize) as *mut c_void;
-                pa.u[0] = 2;
+                let mut pa = super::maint_args(
+                    &[(pace_fn as usize) as *mut c_void],
+                    &[2],
+                    &[3, i64::from(c.tier)],
+                );
                 leaf_op(4, &mut pa)?;
             }
             // SAFETY: `host->now` and `host->should_yield` are valid callbacks.

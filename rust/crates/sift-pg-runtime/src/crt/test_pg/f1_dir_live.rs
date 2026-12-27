@@ -231,10 +231,9 @@ where
     }
     let wt = wa.p[1];
     f(wt, err)?;
-    let mut ma = SiftCoreTestArgs::default();
-    ma.n[0] = 11;
-    ma.p[0] = wt;
-    ma.p[1] = index;
+    let mut ma = SiftCoreTestArgs::default()
+        .counts(&[11])
+        .pointers(&[wt, index]);
     ct_op(2, &mut ma, err)?;
     let mut fa = SiftF1PgArgs::default();
     fa.n[0] = 9;
@@ -253,12 +252,12 @@ pub(crate) fn run_test_ambuild(
     let mut heap_tuples = 0.0f64;
     let mut entries = Vec::new();
     wt_begin_meta_finish(index, SIFT_WRITE_BULK as u32, err, |wt, eb| {
-        let mut ba = SiftCoreTestArgs::default();
-        ba.n[0] = 17;
-        ba.p[0] = heap;
-        ba.p[1] = index;
-        ba.p[2] = info;
-        ba.p[3] = ptr::from_mut(&mut bs).cast();
+        let mut ba = SiftCoreTestArgs::default().counts(&[17]).pointers(&[
+            heap,
+            index,
+            info,
+            ptr::from_mut(&mut bs).cast(),
+        ]);
         ct_op(2, &mut ba, eb)?;
         heap_tuples = ba.i[0] as f64;
         let n = bs.vals.len().min(SIFT_DIR_WIDE_MAX);

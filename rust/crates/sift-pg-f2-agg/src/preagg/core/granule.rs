@@ -266,9 +266,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             return false;
         }
         sift_host_pg_mcxt_reset(par.pcx.cast(), err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let old = pg_mcxt_switch(par.pcx);
         let pb = &mut par.pb;
         *pb = core::mem::zeroed();
@@ -550,9 +548,7 @@ unsafe fn correct_cells(
             ncols as c_int,
             err,
         );
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if pbr.map_dim >= 0 {
             let sr = &*(*pa).spec;
             let cols = (*or.schema).cols.cast::<SiftColDef>();
@@ -578,9 +574,7 @@ unsafe fn correct_cells(
             0,
             err,
         );
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let ok = sift_pg_pp_call_c(
             43,
             ptr::from_ref(cd).cast_mut().cast(),
@@ -650,9 +644,7 @@ unsafe fn read_and_fold_inner(
         let par = &mut *pa;
         let or = &*o;
         sift_host_pg_mcxt_reset(par.gcx.cast(), err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let pb_ptr: *const CPartBind = &par.pb;
         let mut gran: CSiftPreaggGran = core::mem::zeroed();
@@ -795,9 +787,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 || (!has_err(err)
                     && (sift_agg_preagg_count(par.spec.cast(), par.group, o)
                         || sift_agg_totals_try_granule(par.totals.cast(), o)));
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if fast {
                 (*par.stats).grans_preagg += 1;
                 return true;

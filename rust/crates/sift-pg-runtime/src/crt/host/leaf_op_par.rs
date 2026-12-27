@@ -37,19 +37,7 @@ use super::{
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::f1::ks::rel::sift_keystore_init;
 
-#[inline]
-unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_crt_leaf_op(op, a, err) }
-}
-trait CastPtrExt {
-    fn cast_ptr<T>(self) -> *mut T;
-}
-impl CastPtrExt for u64 {
-    #[inline]
-    fn cast_ptr<T>(self) -> *mut T {
-        self as usize as *mut T
-    }
-}
+use super::CastPtrExt;
 
 const SIFT_PAR_KEY_SHARED: u64 = 1;
 const SIFT_PAR_KEY_PARTS: u64 = 2;
@@ -87,28 +75,26 @@ pub(crate) unsafe fn dispatch_op_par(
                     slot: a.i[1] as c_int,
                     claim: a.u[1],
                 };
-                let mut wa = SiftCrtLeafArgs::default();
-                wa.p[0] = a.p[0];
-                wa.p[1] = a.p[1];
-                wa.p[2] = (&raw const ex).cast_mut().cast();
-                wa.u[0] = a.u[0];
-                wa.u[1] = core::mem::size_of::<CExtra>() as u64;
-                st_try!(leaf(144, &mut wa, err));
+                let mut wa = SiftCrtLeafArgs::new(
+                    &[a.p[0], a.p[1], (&raw const ex).cast_mut().cast()],
+                    &[a.u[0], core::mem::size_of::<CExtra>() as u64],
+                    &[],
+                );
+                st_try!(sift_crt_leaf_op(144, &mut wa, err));
                 a.ret = wa.ret;
                 SiftStatus::Ok
             }
             OP_WRK_STAMP_OK => SiftStatus::Ok,
             OP_WRK_SUBJECT => {
                 a.i[0] = 1; // quote_qualified_identifier
-                leaf(21, a, err)
+                sift_crt_leaf_op(21, a, err)
             }
             OP_WRK_SUBJECT_DB => {
                 let db = super::pg_syms::get_database_name(super::pg_syms::MyDatabaseId);
                 if db.is_null() {
-                    let mut pa = SiftCrtLeafArgs::default();
-                    pa.i[0] = 5;
-                    pa.p[0] = c"db".as_ptr().cast_mut().cast();
-                    st_try!(leaf(4, &mut pa, err));
+                    let mut pa =
+                        SiftCrtLeafArgs::new(&[c"db".as_ptr().cast_mut().cast()], &[], &[5]);
+                    st_try!(sift_crt_leaf_op(4, &mut pa, err));
                     a.ret = pa.ret;
                 } else {
                     a.ret = db as usize as u64;
@@ -120,23 +106,20 @@ pub(crate) unsafe fn dispatch_op_par(
                 let mut pa = SiftCrtLeafArgs::default();
                 pa.i[0] = 1; // palloc0
                 pa.u[0] = core::mem::size_of::<CR3ParLeader>() as u64;
-                st_try!(leaf(4, &mut pa, err));
+                st_try!(sift_crt_leaf_op(4, &mut pa, err));
                 let rl = &mut *pa.ret.cast_ptr::<CR3ParLeader>();
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.i[0] = 7;
+                let mut sa = SiftCrtLeafArgs::new(&[], &[], &[7]);
                 sa.i[1] = 2; // if (!ActiveSnapshotSet()) PushActiveSnapshot(...)
-                st_try!(leaf(248, &mut sa, err));
+                st_try!(sift_crt_leaf_op(248, &mut sa, err));
                 rl.pushed_active = sa.ret != 0;
-                let mut sn = SiftCrtLeafArgs::default();
-                sn.i[0] = 7;
+                let mut sn = SiftCrtLeafArgs::new(&[], &[], &[7]);
                 sn.i[1] = 8; // concurrent ? RegisterSnapshot(GetTransactionSnapshot()) : SnapshotAny
                 sn.u[0] = u64::from(concurrent);
-                st_try!(leaf(248, &mut sn, err));
+                st_try!(sift_crt_leaf_op(248, &mut sn, err));
                 rl.pub_ldr.snapshot = sn.ret as usize as *mut c_void;
-                let mut ea = SiftCrtLeafArgs::default();
-                ea.i[0] = 7;
+                let mut ea = SiftCrtLeafArgs::new(&[], &[], &[7]);
                 ea.i[1] = 0; // EnterParallelMode
-                st_try!(leaf(248, &mut ea, err));
+                st_try!(sift_crt_leaf_op(248, &mut ea, err));
                 a.ret = (&raw mut rl.pub_ldr) as usize as u64;
                 SiftStatus::Ok
             }
@@ -151,17 +134,16 @@ pub(crate) unsafe fn dispatch_op_par(
                 ca.i[0] = 0; // CreateParallelContext
                 ca.p[0] = worker;
                 ca.i[1] = i64::from(nworkers);
-                st_try!(leaf(248, &mut ca, err));
+                st_try!(sift_crt_leaf_op(248, &mut ca, err));
                 ldr.pcxt = ca.ret as usize as *mut c_void;
                 let wal_bytes = ca.u[0] as usize;
                 let buffer_bytes = ca.u[1] as usize;
                 let mut snap_sz = 0usize;
                 if !snapshot.is_null() {
-                    let mut es = SiftCrtLeafArgs::default();
-                    es.i[0] = 7;
+                    let mut es = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     es.i[1] = 6; // EstimateSnapshotSpace
                     es.p[0] = snapshot;
-                    st_try!(leaf(248, &mut es, err));
+                    st_try!(sift_crt_leaf_op(248, &mut es, err));
                     snap_sz = es.ret as usize;
                 }
                 let prog = crate::crt::progress_ops::sift_progress_plan(nworkers);
@@ -196,7 +178,7 @@ pub(crate) unsafe fn dispatch_op_par(
                 da.p[1] = szs.as_mut_ptr().cast();
                 da.i[1] = nchunks as i64;
                 da.u[0] = nkeys;
-                st_try!(leaf(248, &mut da, err));
+                st_try!(sift_crt_leaf_op(248, &mut da, err));
                 if da.ret == 0 {
                     crate::crt::progress_ops::sift_progress_launched(0);
                     let _ = dispatch_op_par(OP_PAR_END, a, err);
@@ -204,12 +186,8 @@ pub(crate) unsafe fn dispatch_op_par(
                     return SiftStatus::Ok;
                 }
                 let alloc_ins = |key: u64, bytes: usize| -> Result<*mut c_void, SiftStatus> {
-                    let mut ia = SiftCrtLeafArgs::default();
-                    ia.i[0] = 2;
-                    ia.p[0] = ldr.pcxt;
-                    ia.u[0] = key;
-                    ia.u[1] = bytes as u64;
-                    let st = leaf(248, &mut ia, err);
+                    let mut ia = SiftCrtLeafArgs::new(&[ldr.pcxt], &[key, bytes as u64], &[2]);
+                    let st = sift_crt_leaf_op(248, &mut ia, err);
                     if st != SiftStatus::Ok {
                         Err(st)
                     } else {
@@ -239,12 +217,11 @@ pub(crate) unsafe fn dispatch_op_par(
                         Ok(p) => p,
                         Err(st) => return st,
                     };
-                    let mut ss = SiftCrtLeafArgs::default();
-                    ss.i[0] = 7;
+                    let mut ss = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     ss.i[1] = 7; // SerializeSnapshot
                     ss.p[0] = snapshot;
                     ss.p[1] = sp;
-                    st_try!(leaf(248, &mut ss, err));
+                    st_try!(sift_crt_leaf_op(248, &mut ss, err));
                 }
                 ldr.walusage = match alloc_ins(SIFT_PAR_KEY_WALUSAGE, wal_bytes) {
                     Ok(p) => p,
@@ -264,7 +241,7 @@ pub(crate) unsafe fn dispatch_op_par(
                 let mut la = SiftCrtLeafArgs::default();
                 la.i[0] = 4; // LaunchParallelWorkers
                 la.p[0] = ldr.pcxt;
-                st_try!(leaf(248, &mut la, err));
+                st_try!(sift_crt_leaf_op(248, &mut la, err));
                 let n = la.ret as c_int;
                 crate::crt::progress_ops::sift_progress_launched(n);
                 #[cfg(feature = "testing")]
@@ -285,15 +262,14 @@ pub(crate) unsafe fn dispatch_op_par(
                 let mut la = SiftCrtLeafArgs::default();
                 la.i[0] = 5; // WaitForParallelWorkersToAttach
                 la.p[0] = ldr.pcxt;
-                st_try!(leaf(248, &mut la, err));
+                st_try!(sift_crt_leaf_op(248, &mut la, err));
                 a.ret = 1;
                 SiftStatus::Ok
             }
             OP_PAR_WAIT => {
                 let ldr = &mut *a.p[0].cast::<CSiftParLeader>();
                 if !ldr.pcxt.is_null() {
-                    let mut wa = SiftCrtLeafArgs::default();
-                    wa.p[0] = ldr.pcxt;
+                    let mut wa = SiftCrtLeafArgs::new(&[ldr.pcxt], &[], &[]);
                     st_try!(leaf_sub(125, 6, &mut wa, err));
                     sift_maint_aux_workers(-ldr.aux_workers);
                     ldr.aux_workers = 0;
@@ -334,25 +310,22 @@ pub(crate) unsafe fn dispatch_op_par(
                     let mut da = SiftCrtLeafArgs::default();
                     da.i[0] = 6; // DestroyParallelContext
                     da.p[0] = rl.pub_ldr.pcxt;
-                    let _ = leaf(248, &mut da, err);
+                    let _ = sift_crt_leaf_op(248, &mut da, err);
                     rl.pub_ldr.pcxt = ptr::null_mut();
                 }
-                let mut ea = SiftCrtLeafArgs::default();
-                ea.i[0] = 7;
+                let mut ea = SiftCrtLeafArgs::new(&[], &[], &[7]);
                 ea.i[1] = 1; // ExitParallelMode
-                let _ = leaf(248, &mut ea, err);
+                let _ = sift_crt_leaf_op(248, &mut ea, err);
                 if !s.is_null() {
-                    let mut us = SiftCrtLeafArgs::default();
-                    us.i[0] = 7;
+                    let mut us = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     us.i[1] = 9; // if (IsMVCCSnapshot(s)) UnregisterSnapshot(s)
                     us.p[0] = s;
-                    let _ = leaf(248, &mut us, err);
+                    let _ = sift_crt_leaf_op(248, &mut us, err);
                 }
                 if pushed {
-                    let mut ps = SiftCrtLeafArgs::default();
-                    ps.i[0] = 7;
+                    let mut ps = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     ps.i[1] = 3; // PopActiveSnapshot
-                    let _ = leaf(248, &mut ps, err);
+                    let _ = sift_crt_leaf_op(248, &mut ps, err);
                 }
                 SiftStatus::Ok
             }
@@ -362,12 +335,8 @@ pub(crate) unsafe fn dispatch_op_par(
                 ptr::write_bytes(w, 0, 1);
                 w.toc = toc;
                 let lk = |key: u64, noerr: bool| -> Result<*mut c_void, SiftStatus> {
-                    let mut la = SiftCrtLeafArgs::default();
-                    la.i[0] = 3;
-                    la.p[0] = toc;
-                    la.u[0] = key;
-                    la.u[1] = u64::from(noerr);
-                    let st = leaf(248, &mut la, err);
+                    let mut la = SiftCrtLeafArgs::new(&[toc], &[key, u64::from(noerr)], &[3]);
+                    let st = sift_crt_leaf_op(248, &mut la, err);
                     if st != SiftStatus::Ok {
                         Err(st)
                     } else {
@@ -440,30 +409,27 @@ pub(crate) unsafe fn dispatch_op_par(
                         bi.i[0] = 9; // BuildIndexInfo
                         bi.p[0] = w.index;
                         bi.u[0] = u64::from(c.isconcurrent);
-                        st_try!(leaf(248, &mut bi, err));
+                        st_try!(sift_crt_leaf_op(248, &mut bi, err));
                         w.info = bi.ret as usize as *mut c_void;
                     }
                 }
                 w.restored = !snap_raw.is_null();
                 if !snap_raw.is_null() {
-                    let mut rs = SiftCrtLeafArgs::default();
-                    rs.i[0] = 7;
+                    let mut rs = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     rs.i[1] = 4; // RegisterSnapshot(RestoreSnapshot)
                     rs.p[0] = snap_raw;
-                    st_try!(leaf(248, &mut rs, err));
+                    st_try!(sift_crt_leaf_op(248, &mut rs, err));
                     w.snapshot = rs.ret as usize as *mut c_void;
                 } else {
-                    let mut sn = SiftCrtLeafArgs::default();
-                    sn.i[0] = 7;
+                    let mut sn = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     sn.i[1] = 8; // SnapshotAny
                     sn.u[0] = 0;
-                    st_try!(leaf(248, &mut sn, err));
+                    st_try!(sift_crt_leaf_op(248, &mut sn, err));
                     w.snapshot = sn.ret as usize as *mut c_void;
                 }
-                let mut ia = SiftCrtLeafArgs::default();
-                ia.i[0] = 8;
+                let mut ia = SiftCrtLeafArgs::new(&[], &[], &[8]);
                 ia.i[1] = 0; // InstrStartParallelQuery
-                st_try!(leaf(248, &mut ia, err));
+                st_try!(sift_crt_leaf_op(248, &mut ia, err));
                 super::pg_syms::sift_f2_pace_attach_parallel(c.pace.as_ptr().cast());
                 if let Ok(kp) = lk(SIFT_PAR_KEY_PROGRESS, true)
                     && !kp.is_null()
@@ -482,10 +448,7 @@ pub(crate) unsafe fn dispatch_op_par(
                 crate::crt::progress_ops::sift_progress_detach();
                 if !w.toc.is_null() {
                     let toc_lk = |key: u64| -> *mut c_void {
-                        let mut la = SiftCrtLeafArgs::default();
-                        la.p[0] = w.toc;
-                        la.u[0] = key;
-                        la.u[1] = 1;
+                        let mut la = SiftCrtLeafArgs::new(&[w.toc], &[key, 1], &[]);
                         let _ = leaf_sub(248, 3, &mut la, err);
                         la.ret as usize as *mut c_void
                     };
@@ -502,11 +465,10 @@ pub(crate) unsafe fn dispatch_op_par(
                     }
                 }
                 if w.restored && !w.snapshot.is_null() {
-                    let mut us = SiftCrtLeafArgs::default();
-                    us.i[0] = 7;
+                    let mut us = SiftCrtLeafArgs::new(&[], &[], &[7]);
                     us.i[1] = 5; // UnregisterSnapshot
                     us.p[0] = w.snapshot;
-                    let _ = leaf(248, &mut us, err);
+                    let _ = sift_crt_leaf_op(248, &mut us, err);
                     w.snapshot = ptr::null_mut();
                 }
                 if !w.index.is_null() && w.index != w.heap {
@@ -521,7 +483,7 @@ pub(crate) unsafe fn dispatch_op_par(
             }
             OP_OPS_OBJ_ACCESS => {
                 a.i[0] = 0; // pg_class_aclcheck_ext(ACL_MAINTAIN)
-                leaf(161, a, err)
+                sift_crt_leaf_op(161, a, err)
             }
             OP_OPS_INDEX_RETIRE | OP_OPS_FORGET_DEL => SiftStatus::Ok,
 

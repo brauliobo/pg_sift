@@ -395,17 +395,13 @@ unsafe fn open_part_streams(
     // SAFETY: guarded `PartDead` construction.
     let dead =
         unsafe { sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0, &mut guard, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     let mut l = l0;
     // SAFETY: iterates projection links for `src_gen`.
     while let Some(proj_gen) = unsafe { next_proj_gen(&mut l, links_end, src_gen) } {
         // SAFETY: guarded projection part reader open.
         let read = unsafe { sift_r3_pg_sort_open_read(s.src_ptr, proj_gen, err) };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         s.nparts += 1;
         for &pr in streams {
             // SAFETY: phase stat hook.
@@ -434,9 +430,7 @@ unsafe fn open_part_streams(
                     err,
                 );
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             // SAFETY: registers stream in K-way merge.
             unsafe {
                 sift_proj_merge_add(
@@ -488,9 +482,7 @@ pub(crate) unsafe fn open_streams(
     let mut nskip = 0i32;
     // SAFETY: guarded served-generations list builder.
     let skip = unsafe { sift_r3_pg_sort_served_gens(s.ctx_storage, s.src_ptr, &mut nskip, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     // SAFETY: reads memory budget.
     let limit_bytes = unsafe { sift_r3_pg_mem_work_half() };
     // SAFETY: reads recursive allocated bytes.
@@ -680,9 +672,7 @@ pub(crate) unsafe fn open_streams(
         if unsafe { (*s.sv.serve.add(i)).serve } != SPS_BASE {
             // SAFETY: interrupt check.
             unsafe { sift_host_check_interrupts(err) };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             // SAFETY: opens projection part streams for base part `i`.
             if unsafe { !open_part_streams(s, i as i32, &preds_vec, first_kind, err) }
                 || err_failed(err)
@@ -700,9 +690,7 @@ pub(crate) unsafe fn open_streams(
         sift_host_pg_mcxt_delete(s.seek_cx, err);
         s.seek_cx = ptr::null_mut();
     }
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     // SAFETY: guarded base rest scan.
     if !unsafe { scan_rest_into_topk(s, skip, nskip, &leaves, nleaves, err) } {
         return false;

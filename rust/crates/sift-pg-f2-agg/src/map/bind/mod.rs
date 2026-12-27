@@ -306,9 +306,7 @@ pub(crate) unsafe fn bind_dims_rs(
             if d < 0 && spec.nfilters > 0 && map_enum_bind_dispatch_rs(0, m, o, cd, pb, -1, err) {
                 continue;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if d < 0
                 && !mr.eev.is_null()
                 && spec.nfilters == 0
@@ -316,9 +314,7 @@ pub(crate) unsafe fn bind_dims_rs(
             {
                 continue;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if d < 0
                 && mr.eev.is_null()
                 && spec.nfilters == 0
@@ -326,9 +322,7 @@ pub(crate) unsafe fn bind_dims_rs(
             {
                 continue;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if d < 0
                 && !mr.eev.is_null()
                 && cdr.bin_meas != 0
@@ -497,9 +491,7 @@ pub(crate) unsafe fn bind_bins_rs(
             .take(spec.nfilters.max(0) as usize)
         {
             sift_pg_map_bind_filter_clause(mr.spec.cast(), f as c_int, &mut cl, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut cmask = 0x3Fu8;
             let mut p = 0usize;
             let np = cl.npred.max(0) as usize;

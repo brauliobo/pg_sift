@@ -233,9 +233,7 @@ pub(crate) unsafe fn map_dim_eval_jexpr_rs(
                     ptr::addr_of_mut!(mj.out_vec).cast::<c_void>(),
                     err,
                 );
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 if !mj.is_jexpr {
                     let dst_idx = (em.ncols + em.nel + mj.idx) as usize;
                     *em.out.add(dst_idx) = ptr::addr_of_mut!(mj.out_vec);
@@ -342,9 +340,7 @@ pub(crate) unsafe fn map_time_frac_impl(
                 o.g,
                 &mut z,
             );
-            if err_failed(err) {
-                return (1.0, false);
-            }
+            return_on_error!(err, (1.0, false));
         }
         map_time_fraction(
             &slo[..nspans],
@@ -366,9 +362,7 @@ pub(crate) unsafe fn map_match_frac_impl(
     // SAFETY: `m` and `o` are live.
     unsafe {
         let (tf, _) = map_time_frac_impl(m, pb, o, true, err);
-        if err_failed(err) {
-            return 1.0;
-        }
+        return_on_error!(err, 1.0);
         let dc = &(*m).dim_ctx;
         let mut z = SiftZone::default();
         let has_mz = if dc.has_mem_filter && dc.mem_has_bounds && dc.mem_leaf >= 0 {
@@ -377,9 +371,7 @@ pub(crate) unsafe fn map_match_frac_impl(
         } else {
             false
         };
-        if err_failed(err) {
-            return 1.0;
-        }
+        return_on_error!(err, 1.0);
         map_match_fraction(
             tf,
             dc.has_mem_filter && dc.mem_has_bounds,
@@ -473,9 +465,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     sift_agg_preagg_apply_pred_bound(cd, mr.pb.dict.as_ptr(), d, p, spec);
                     if (*p).op == SIFT_COLOP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64 {
                         let z_opt = offer_zone(cdr.dim_leaf[d as usize]);
-                        if err_failed(err) {
-                            return Ok(());
-                        }
+                        return_on_error!(err, Ok(()));
                         if k as c_int == mr.dim_ctx.mem_in_pred
                             && !mr.dim_ctx.mem_in_vals.is_null()
                             && mr.dim_ctx.mem_in_nvals > 0
@@ -503,9 +493,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                                     spec, d, false, true, true, lo, true, hi,
                                 );
                             }
-                            if err_failed(err) {
-                                return Ok(());
-                            }
+                            return_on_error!(err, Ok(()));
                         }
                     }
                 }
@@ -575,9 +563,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     let exact = sift_agg_map_mem_exact_keys(m, &mut nexact);
                     if !exact.is_null() && nexact > 0 {
                         let z_opt = offer_zone(cdr.dim_leaf[ld as usize]);
-                        if err_failed(err) {
-                            return Ok(());
-                        }
+                        return_on_error!(err, Ok(()));
                         sift_agg_map_apply_exact_spans(
                             spec,
                             ld,
@@ -637,13 +623,9 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 } else {
                     0.0
                 };
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 let row_elems = crate::map::contract::map_row_elems_rs(m, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 sp.max_stored_work = elem_raw_budget(base_rows, mf, row_elems);
                 sp.cell_work =
                     elem_cube_per_cell(cdr.ndims as usize, &cdr.dim_kind, mr.pb.has_dist)

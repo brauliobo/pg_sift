@@ -70,9 +70,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
         unsafe {
             let sh = &mut *arg.cast::<TwoSharedScanState>();
             two_preagg_shared_reset_cache(sh, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
             let mut lead_ok = false;
             let mut same_cov = true;
@@ -95,9 +93,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 } else {
                     ci.gran_data_rejected = false;
                     let r = two_preagg_try_granule_rs(ci, o, err);
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                     r
                 };
                 if ok {
@@ -258,9 +254,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
                 }
                 let ctx = &mut *sh.ctxs.add(i);
                 probe_one(ctx, o, no_emb, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 if (*arms.add(i)).allow_bail && ctx.permanent_no_cube {
                     (*arms.add(i)).bailed = true;
                     sh.active[i] = false;
@@ -300,9 +294,7 @@ unsafe fn begin_and_pull_next(
             let mut pull_p: *mut c_void = ptr::null_mut();
             let _ = sift_r3_rs_pull_begin((*u).host, snap, ps.cast(), &mut pull_p, err);
             (*u).pull = pull_p;
-            if err_failed(err) {
-                return None;
-            }
+            return_on_error!(err, None);
         }
         let mut bp: *const CSiftF2ExtBatch = ptr::null();
         let _ = sift_r3_rs_pull_next((*u).pull, &mut bp, err);
@@ -342,9 +334,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             let n = narms as usize;
             let caller_cx = sift_f2pg_two_mcxt_current();
             let sh_cx = sift_f2agg_mcxt_create(caller_cx, c"sift agg two shared".as_ptr(), err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let runs = sift_f2pg_two_mcxt_alloc(
                 sh_cx,
                 n * size_of::<CTwoUnRun>(),

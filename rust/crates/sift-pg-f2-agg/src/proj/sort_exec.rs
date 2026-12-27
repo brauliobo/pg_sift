@@ -446,9 +446,7 @@ pub(crate) unsafe fn init_stream(
             err,
         )
     };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     if seeked {
         s.nseeked += 1;
     }

@@ -7,10 +7,11 @@ pub(crate) unsafe fn sift_derived_kind(amoid: u32) -> u32 {
     unsafe { (sift_pg_f2_scope::preagg::pdl_pg::derived_bind::sift_derived_kind(amoid)) as _ }
 }
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_call_c,
-    sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_expr_leaf, sift_pg_pp_list_bms,
-    sift_pg_pp_mcxt_op, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_plan_op,
-    sift_pg_pp_pred_ctx_op, sift_pg_pp_rel_info, sift_pg_pp_rel_op,
+    copy_predicate, copy_relname, pg_string_value, sift_f2e_pg_bms_is_member,
+    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels,
+    sift_pg_pp_env, sift_pg_pp_expr_leaf, sift_pg_pp_node_view, sift_pg_pp_note_stat,
+    sift_pg_pp_plan_op, sift_pg_pp_pred_ctx_op, sift_pg_pp_rel_info, sift_pg_pp_rel_op,
+    sift_preagg_stored_oid_allowed, veto_append,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -21,12 +22,17 @@ use super::abi::{
     CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView,
     CSiftPreaggCubeStats, CSiftPreaggPart,
 };
-use crate::common::{err_failed, host_alloc_in};
+pub(crate) use crate::common::err_failed as has_err;
+use crate::common::host_alloc_in;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use sift_pg_f2_scope::preagg::derived_abi::{
     SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_f2_storage::storage::leaf_bridge::{self, A_LIST_OP, A_MCXT_CREATE, F2AggLeafArgs};
+pub(crate) use sift_pg_f2_storage::storage::leaf_bridge::{
+    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_int, pg_list_nth_oid,
+};
 use sift_pg_table::col::api::SiftColSchema;
 
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
@@ -55,15 +61,9 @@ unsafe extern "C" {
 }
 pub(crate) use sift_pg_base::c_host::sift_host_check_interrupts;
 
-#[inline]
-pub(crate) unsafe fn bms_next_member(a: *const c_void, prevbit: c_int) -> c_int {
-    unsafe { sift_pg_base::pg::externs::bms_next_member(a, prevbit) }
-}
+pub(crate) use sift_pg_base::pg::externs::bms_next_member;
 
-#[inline]
-pub(crate) unsafe fn bms_free(a: *mut c_void) {
-    unsafe { crate::leaf::pg_context::bms_free(a) };
-}
+pub(crate) use crate::leaf::pg_context::bms_free;
 
 #[allow(non_snake_case)]
 #[inline]
@@ -71,26 +71,9 @@ pub unsafe fn MemoryContextGetParent(cx: *mut c_void) -> *mut c_void {
     (unsafe { crate::leaf::pg_context::MemoryContextGetParent(cx.cast()) }).cast()
 }
 
-#[allow(non_snake_case)]
-#[inline]
-pub(crate) unsafe fn MemoryContextMemAllocated(cx: *mut c_void, recurse: bool) -> usize {
-    unsafe { sift_pg_base::pg::externs::MemoryContextMemAllocated(cx, recurse) }
-}
+pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 
-#[inline]
-pub(crate) unsafe fn sift_stats_rollup_miss(
-    relid: u32,
-    slug: *const c_char,
-    fixable: bool,
-    queries: i64,
-    units: i64,
-) {
-    unsafe {
-        sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss(
-            relid, slug, fixable, queries, units,
-        )
-    };
-}
+pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
 
 #[inline]
 pub(crate) unsafe fn sift_agg_agg_linear(
@@ -267,9 +250,7 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
                 ints.as_mut_ptr().cast(),
                 err,
             );
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             *sc_out = ptrs[0].cast();
             if !first_out.is_null() {
                 *first_out = ptrs[1].cast();
@@ -544,21 +525,6 @@ fn pt_list_op(a: u64, b: u64, c: u64, d: c_int) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_list_len(l: *const c_void) -> c_int {
-    pt_list_op(l as usize as u64, 0, 0, 0) as c_int
-}
-
-#[inline]
-pub(crate) unsafe fn pg_list_nth(l: *const c_void, i: c_int) -> *mut c_void {
-    pt_list_op(l as usize as u64, i as u64, 0, 1) as usize as *mut c_void
-}
-
-#[inline]
-pub(crate) unsafe fn pg_list_nth_oid(l: *const c_void, i: c_int) -> u32 {
-    pt_list_op(l as usize as u64, i as u64, 0, 3) as u32
-}
-
-#[inline]
 pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
     let _ = pt_list_op(l as usize as u64, i as u64, p as usize as u64, 18);
 }
@@ -566,18 +532,6 @@ pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
 #[inline]
 pub(crate) unsafe fn pg_list_member_ptr(l: *const c_void, p: *const c_void) -> bool {
     pt_list_op(l as usize as u64, p as usize as u64, 0, 6) != 0
-}
-
-#[inline]
-pub(crate) unsafe fn pg_list_free(l: *mut c_void) {
-    if !l.is_null() {
-        let _ = pt_list_op(l as usize as u64, 0, 0, 17);
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn pg_list_nth_int(l: *const c_void, i: c_int) -> c_int {
-    pt_list_op(l as usize as u64, i as u64, 0, 2) as i64 as c_int
 }
 
 #[inline]
@@ -610,7 +564,9 @@ pub(crate) unsafe fn pg_list_append_oid(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: guarded lappend_oid.
-    unsafe { sift_pg_pp_list_bms(9, l, 0, u64::from(oid), err) as usize as *mut c_void }
+    let args = F2AggLeafArgs::default().ws_arr([6, oid]).ps([l]);
+    let (status, result) = unsafe { args.run_a(A_LIST_OP, err) };
+    if status.is_ok() { result.p[0] } else { l }
 }
 
 #[inline]
@@ -622,7 +578,7 @@ pub(crate) unsafe fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
 #[inline]
 pub(crate) unsafe fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
     // SAFETY: MemoryContextSwitchTo is non-throwing.
-    unsafe { sift_pg_pp_mcxt_op(0, cx, ptr::null(), 0, 0, ptr::null_mut()) }
+    unsafe { leaf_bridge::pg_mcxt_switch(cx.cast()).cast() }
 }
 
 #[inline]
@@ -644,7 +600,11 @@ pub(crate) unsafe fn pg_mcxt_create_exact(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: guarded exact AllocSet creation.
-    unsafe { sift_pg_pp_mcxt_op(3, parent, name, 0, 0, err) }
+    unsafe {
+        F2AggLeafArgs::ws(1, 0)
+            .ps([parent, name.cast_mut().cast()])
+            .ptr_a(A_MCXT_CREATE, err)
+    }
 }
 
 #[inline]
@@ -654,7 +614,7 @@ pub(crate) unsafe fn pg_alloc_aligned(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     // SAFETY: guarded aligned alloc.
-    unsafe { sift_pg_pp_mcxt_op(4, ptr::null_mut(), ptr::null(), sz, align, err) }
+    unsafe { leaf_bridge::pg_mcxt_alloc(ptr::null_mut(), sz, align, false, err) }
 }
 
 #[inline]
@@ -749,12 +709,6 @@ pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: *const c_void) -> bool {
     }
     // SAFETY: `SnapshotData.snapshot_type` is the first u32 field of PG `SnapshotData`.
     unsafe { *snap.cast::<u32>() == PG_SNAPSHOT_MVCC }
-}
-
-/// Checks `err_failed(err)` convenience re-export.
-#[inline]
-pub(crate) fn has_err(err: *const SiftErrBuf) -> bool {
-    err_failed(err)
 }
 
 /// Direct `sift_pag_cell_size` computation in Rust.
@@ -903,9 +857,7 @@ pub(crate) unsafe fn rel_base_ok(
     // SAFETY: guarded `pg_rel_info` and `sift_pg_pp_rel_schema`.
     unsafe {
         let bi = pg_rel_info(base, false, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut sc: *const SiftColSchema = ptr::null();
         let mut stale = false;
         sift_pg_pp_rel_schema(
@@ -920,13 +872,6 @@ pub(crate) unsafe fn rel_base_ok(
         );
         !has_err(err) && bi.indisvalid && bi.indisready && !stale
     }
-}
-
-/// Non-throwing wrapper around `sift_preagg_stored_oid_allowed` (`preagg_source.h`).
-#[inline]
-pub(crate) unsafe fn sift_preagg_stored_oid_allowed(oid: u32, veto: *const c_void) -> bool {
-    // SAFETY: `op = 13` reads `veto` list without allocating or throwing.
-    unsafe { sift_pg_pp_list_bms(13, veto.cast_mut(), oid as c_int, 0, ptr::null_mut()) != 0 }
 }
 
 /// Shared guarded `sift_plan_cache_get*` / `sift_f2_slab_view` call.

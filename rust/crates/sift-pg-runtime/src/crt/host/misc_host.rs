@@ -18,8 +18,7 @@ use super::{
     Q_EXPLAIN_APPEND, Q_EXPLAIN_INIT_BUF, Q_EXPLAIN_IS_TEXT, Q_EXPLAIN_IS_VERBOSE,
     Q_EXPLAIN_TAKE_REFUSALS, Q_EXPLAIN_WANTED, Q_IS_PAR_WORKER, Q_LIB_BUILD, Q_LIMIT_INFO,
     Q_OP_MEMO_BEGIN, Q_OP_MEMO_SLOT, Q_OP_MEMO_VALID, Q_OPCLASS_FAM, Q_SESSION_BUILD,
-    Q_WAIT_EVENT_NEW, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_ptr, crt_ret_u32,
-    crt_ret_u64, crt_void, sift_par_host_pfree,
+    Q_WAIT_EVENT_NEW, crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void, sift_par_host_pfree,
 };
 use crate::crt::explain_json::{
     CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
@@ -155,7 +154,7 @@ pub(crate) unsafe fn sift_r3_host_coll_ascii_lower_probe(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: probes ASCII lowercasing under `SIFT_HOST_TRY`.
-    unsafe { crt_ret_bool(OP_COLL_PROBE, &[], &[u64::from(collid)], &[], out_ok, err) }
+    unsafe { crt_ret(OP_COLL_PROBE, &[], &[u64::from(collid)], &[], out_ok, err) }
 }
 
 #[inline]
@@ -183,7 +182,7 @@ pub(crate) unsafe fn sift_r3_host_get_default_btree_opclass(
 ) -> SiftStatus {
     // SAFETY: `GetDefaultOpClass(type_oid, BTREE_AM_OID)` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_DEFAULT_BTREE_OC,
             &[],
             &[u64::from(type_oid)],
@@ -336,7 +335,7 @@ pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
             segments: 0,
         };
         let ok = pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(
+            crt_ret(
                 OP_EXPLAIN_INDEX_STATS,
                 &[(&raw mut st).cast()],
                 &[u64::from(indexoid)],
@@ -650,7 +649,7 @@ pub unsafe extern "C" fn sift_wal_snapshot_conflict(
     // SAFETY: logs `XLOG_BTREE_REUSE_PAGE` when standby info active and WAL needed.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
-            crt_ret_bool(
+            crt_ret(
                 OP_WAL_CONFLICT,
                 &[index],
                 &[u64::from(blk), horizon],
@@ -709,7 +708,7 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
     // SAFETY: advances `pg_depend` systable scan.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(OP_DEPEND_NEXT, &[s, e], &[], &[], out, eb)
+            crt_ret(OP_DEPEND_NEXT, &[s, e], &[], &[], out, eb)
         })
     }
 }
@@ -884,7 +883,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
     let mut info = CLimitTableInfo {
         rows: ptr::null(),
         defs: ptr::null(),
@@ -902,7 +901,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
         let mut d0 = 0u64;
         let mut d1 = 0u64;
         st_try!(unsafe {
-            crt_ret_u64(
+            crt_ret(
                 OP_DATUM_CSTR_TEXT,
                 &[rows[i].id.cast_mut().cast()],
                 &[],
@@ -912,7 +911,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
             )
         });
         st_try!(unsafe {
-            crt_ret_u64(
+            crt_ret(
                 OP_DATUM_CSTR_TEXT,
                 &[rows[i].macro_name.cast_mut().cast()],
                 &[],

@@ -147,9 +147,7 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             opno = comm;
             (v, a, j, a0)
         } else {
@@ -177,9 +175,7 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual, err: *mut Sift
             ptr::null_mut(),
             err,
         );
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         q.r#type = v.typid;
         q.attno = attno;
         q.is_jint = is_jint;
@@ -318,9 +314,7 @@ pub(crate) unsafe fn compile_qual_inner(
                 *nleaves += 1;
                 return true;
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             return sift_agg_preagg_time_bound_qual(clause, q, nleaves);
         }
         if nv.kind == 2 {

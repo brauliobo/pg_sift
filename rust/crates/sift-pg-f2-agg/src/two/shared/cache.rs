@@ -358,9 +358,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
             return 0;
         }
         let bytes = sift_f2pg_two_dist_span_read(f.gran.rel, f.gran.pp, lo, span, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         f.dist_off = lo;
         f.dist_bytes = bytes;
         span
@@ -379,13 +377,9 @@ pub(crate) unsafe fn two_preagg_bind_part(
         } else {
             two_preagg_batch_flush_rs(ctx, err);
         }
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let _ = sift_host_pg_mcxt_reset(ctx.part_cx, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let offer = &*o;
         let mut len = 0u64;
         ctx.exceptions = sift_f2e_pg_read_sec_in_cx(
@@ -396,9 +390,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
             &mut len,
             err,
         );
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         // `sizeof(SiftVariantExcSummary) == 12` (verified in f2d_storage_ffi).
         ctx.nexceptions = if ctx.exceptions.is_null() {
             0
@@ -492,9 +484,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             }
         }
         sift_f2pg_two_mcxt_switch(old);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         sh.caches.part_put(
             key,
             SharedPartVal {
@@ -618,9 +608,7 @@ pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: *mut c_void, err: *mu
         for i in 0..sh.narms {
             if sh.active[i] {
                 two_preagg_batch_flush_rs(&mut *sh.ctxs.add(i), err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
     }

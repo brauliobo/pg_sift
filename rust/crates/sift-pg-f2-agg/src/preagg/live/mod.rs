@@ -435,16 +435,12 @@ pub(crate) unsafe fn live_dv_masks(
         let mut dummy = 0u16;
         if !baseline.is_null() {
             sift_r3_dv_mask64(baseline.cast(), ptr::null_mut(), prior, &mut dummy, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let or = &*o;
         if !or.dead.is_null() {
             sift_r3_dv_mask64(or.dead.cast(), or.snap, dead, &mut dummy, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         sift_preagg_pending_mask(o.cast(), dead)
     }
@@ -527,9 +523,7 @@ pub(crate) unsafe fn live_open_view(
         let (ncols, _) = part_hdr_dims((*o).part);
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         sift_rs_preagg_v2_subtract_cols(cd.cast(), reads.cast(), want, ncols as c_int, err);
-        if has_err(err) {
-            return;
-        }
+        return_on_error!(err);
         if !partial_inputs.is_null() {
             let mut c = -1;
             loop {

@@ -36,11 +36,6 @@ use crate::abi::consts::{
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 
-#[inline]
-unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_crt_leaf_op(op, a, err) }
-}
-
 pub(crate) unsafe fn dispatch_op_sql(
     op: u32,
     a: &mut SiftCrtLeafArgs,
@@ -62,19 +57,19 @@ pub(crate) unsafe fn dispatch_op_sql(
                 a.p[1] = row;
                 a.p[2] = sp;
                 a.i[0] = 4;
-                leaf(250, a, err)
+                sift_crt_leaf_op(250, a, err)
             }
             OP_SQL_DER_MAINT => {
                 a.p[1] = a.p[0];
                 a.i[0] = 5;
-                leaf(250, a, err)
+                sift_crt_leaf_op(250, a, err)
             }
             OP_SQL_DER_BASE_OID => leaf_sub(250, 6, a, err),
             OP_SQL_DER_STATUS => leaf_sub(250, 7, a, err),
             OP_SQL_FG_PACE_ENTER => {
                 a.i[0] = 8;
                 a.i[1] = 0;
-                leaf(250, a, err)
+                sift_crt_leaf_op(250, a, err)
             }
             OP_SQL_FG_PACE_PAY => leaf_sub(250, 9, a, err),
             OP_SQL_TBL_OPTS_UNAPP => {
@@ -89,7 +84,7 @@ pub(crate) unsafe fn dispatch_op_sql(
                 }
                 a.i[0] = 10;
                 a.u[0] = u64::from(peek.major);
-                leaf(250, a, err)
+                sift_crt_leaf_op(250, a, err)
             }
             OP_SQL_L0_BACKLOG_DUE => {
                 let rel = a.p[0];
@@ -115,7 +110,7 @@ pub(crate) unsafe fn dispatch_op_sql(
                 let mut ma = SiftCrtLeafArgs::default();
                 ma.i[0] = 0; // sift_rel_must_exist
                 ma.u[0] = u64::from(relid);
-                st_try!(leaf(201, &mut ma, err));
+                st_try!(sift_crt_leaf_op(201, &mut ma, err));
                 let verified = ma.ret as u32;
                 st_try!(super::sql_misc::check_inspect_inner(verified, err));
                 let heap = IndexGetRelation(verified, true);
@@ -124,7 +119,7 @@ pub(crate) unsafe fn dispatch_op_sql(
                     la.i[0] = 4; // LockRelationOid
                     la.u[0] = u64::from(heap);
                     la.i[1] = i64::from(lock);
-                    st_try!(leaf(205, &mut la, err));
+                    st_try!(sift_crt_leaf_op(205, &mut la, err));
                 }
                 let rel = match super::leaf_open_rel(0, verified, lock, err) {
                     Ok(p) => p,
@@ -182,7 +177,7 @@ pub(crate) unsafe fn dispatch_op_sql(
                 oa.i[0] = 1; // try_relation_open
                 oa.u[0] = u64::from(relid);
                 oa.i[1] = i64::from(ACCESS_SHARE_LOCK);
-                st_try!(leaf(205, &mut oa, err));
+                st_try!(sift_crt_leaf_op(205, &mut oa, err));
                 let rel = oa.ret as usize as *mut c_void;
                 if rel.is_null() {
                     a.ret = 0;
@@ -247,16 +242,12 @@ pub(crate) unsafe fn dispatch_op_sql(
                 let cat = &*sift_catalog();
                 // Collect active CREATE INDEX OIDs from backend progress stats
                 let mut active = std::vec::Vec::<u32>::new();
-                let mut nb = SiftCrtLeafArgs::default();
-                nb.i[0] = 6;
-                nb.i[1] = -1;
-                st_try!(leaf(264, &mut nb, err));
+                let mut nb = SiftCrtLeafArgs::new(&[], &[], &[6, -1]);
+                st_try!(sift_crt_leaf_op(264, &mut nb, err));
                 let nbe = nb.ret as i64;
                 for idx in 1..=nbe {
-                    let mut ba = SiftCrtLeafArgs::default();
-                    ba.i[0] = 6;
-                    ba.i[1] = idx;
-                    st_try!(leaf(264, &mut ba, err));
+                    let mut ba = SiftCrtLeafArgs::new(&[], &[], &[6, idx]);
+                    st_try!(sift_crt_leaf_op(264, &mut ba, err));
                     if ba.u[0] == u64::from(MyDatabaseId)
                         && ba.u[1] == PROGRESS_COMMAND_CREATE_INDEX
                         && ba.i[2] != i64::from(MyProcPid)
@@ -303,8 +294,7 @@ pub(crate) unsafe fn dispatch_op_sql(
                     let mut heap = oid;
                     let mut valid = true;
                     if rk == b'i' {
-                        let mut ia = SiftCrtLeafArgs::default();
-                        ia.u[0] = u64::from(oid);
+                        let mut ia = SiftCrtLeafArgs::new(&[], &[u64::from(oid)], &[]);
                         let st = leaf_sub(264, 4, &mut ia, err);
                         if st != SiftStatus::Ok {
                             return Err(st);
@@ -364,12 +354,9 @@ pub(crate) unsafe fn dispatch_op_sql(
                 let cand = a.p[0];
                 let row = a.p[1];
                 let scratch = a.p[2];
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = cand;
-                sa.p[1] = row;
-                sa.p[2] = scratch;
+                let mut sa = SiftCrtLeafArgs::new(&[cand, row, scratch], &[], &[]);
                 sa.u[0] = 34; // sift_crt_status_one
-                st_try!(leaf(72, &mut sa, err));
+                st_try!(sift_crt_leaf_op(72, &mut sa, err));
                 if !sa.p[3].is_null() {
                     let ed = &*sa.p[3].cast::<CErrorDataHead>();
                     let msg = if ed.message.is_null() {
@@ -409,16 +396,16 @@ pub(crate) unsafe fn dispatch_op_sql(
                         let mut da = SiftCrtLeafArgs::default();
                         da.i[0] = 0; // CStringGetTextDatum
                         da.p[0] = row.derived_lag.cast_mut().cast();
-                        st_try!(leaf(25, &mut da, err));
+                        st_try!(sift_crt_leaf_op(25, &mut da, err));
                         v[N] = da.ret as usize;
                     }
                     ta.p[1] = v.as_mut_ptr().cast();
                     ta.p[2] = nulls.as_mut_ptr().cast();
-                    leaf(21, &mut ta, err)
+                    sift_crt_leaf_op(21, &mut ta, err)
                 } else {
                     ta.p[1] = row.v.as_mut_ptr().cast();
                     ta.p[2] = row.nulls.as_mut_ptr().cast();
-                    leaf(21, &mut ta, err)
+                    sift_crt_leaf_op(21, &mut ta, err)
                 }
             }
             OP_SQL_DESC_EXTRACT => {
@@ -433,7 +420,7 @@ pub(crate) unsafe fn dispatch_op_sql(
             OP_SQL_LOCK_BUSY => {
                 a.i[1] = a.i[0];
                 a.i[0] = 5; // GetLockConflicts
-                leaf(264, a, err)
+                sift_crt_leaf_op(264, a, err)
             }
             OP_SQL_MAINT_TBL_ACL => {
                 let rel = a.p[0];
@@ -443,19 +430,19 @@ pub(crate) unsafe fn dispatch_op_sql(
                 ca.u[0] = u64::from(super::pg_syms::GetUserId());
                 ca.u[1] = u64::from(relid);
                 ca.u[2] = 1 << 14; // ACL_MAINTAIN
-                st_try!(leaf(205, &mut ca, err));
+                st_try!(sift_crt_leaf_op(205, &mut ca, err));
                 if ca.ret == 0 {
                     let mut ea = SiftCrtLeafArgs::default();
                     ea.i[0] = 4; // aclcheck_error(NO_PRIV)
                     ea.u[0] = u64::from(relid);
-                    return leaf(201, &mut ea, err);
+                    return sift_crt_leaf_op(201, &mut ea, err);
                 }
                 SiftStatus::Ok
             }
             OP_SQL_REL_OPEN_SHARE => {
                 a.i[0] = 0; // relation_open
                 a.i[1] = i64::from(ACCESS_SHARE_LOCK);
-                leaf(205, a, err)
+                sift_crt_leaf_op(205, a, err)
             }
 
             // ---- Store & Qual Host ----
@@ -465,7 +452,7 @@ pub(crate) unsafe fn dispatch_op_sql(
             OP_QUAL_BOOL_QUAL => leaf_sub(290, 3, a, err),
             OP_QUAL_COPY_OPEXPR => {
                 a.i[0] = 4;
-                st_try!(leaf(290, a, err));
+                st_try!(sift_crt_leaf_op(290, a, err));
                 a.i[0] = a.i[1];
                 SiftStatus::Ok
             }
@@ -473,7 +460,7 @@ pub(crate) unsafe fn dispatch_op_sql(
             OP_QUAL_DECONSTRUCT_ARR => {
                 a.i[1] = a.i[0];
                 a.i[0] = 6;
-                st_try!(leaf(290, a, err));
+                st_try!(sift_crt_leaf_op(290, a, err));
                 a.i[0] = a.i[1];
                 SiftStatus::Ok
             }

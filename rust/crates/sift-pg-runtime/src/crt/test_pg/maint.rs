@@ -121,8 +121,7 @@ thread_local! {
 }
 
 fn my_db_id(err: *mut SiftErrBuf) -> CtResult<u32> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 6;
+    let mut a = SiftCoreTestArgs::default().counts(&[6]);
     ct_op(3, &mut a, err)?;
     Ok(a.n[1])
 }
@@ -170,8 +169,7 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
     }
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 7;
+            let mut a = SiftCoreTestArgs::default().counts(&[7]);
             if kind == SIFT_MK_SLAB_FLUSH as i32 {
                 a.n[1] = 0;
                 if let Err(st) = ct_op(3, &mut a, eb) {
@@ -201,28 +199,25 @@ pub unsafe extern "C" fn sift_test_maint_snapshot_gate(kind: i32) {
 }
 
 pub(crate) fn run_pg_worker_main(main_arg: u64, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 9;
-    a.n[1] = 3;
-    a.u[0] = main_arg;
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[9, 3])
+        .unsigned(&[main_arg]);
     ct_op(3, &mut a, err)
 }
 
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         23 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 0;
-            a.i[0] = i64::from(fc_i32(fc, 0, err)?);
-            a.i[1] = fc_i64(fc, 1, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[0])
+                .signed(&[i64::from(fc_i32(fc, 0, err)?), fc_i64(fc, 1, err)?]);
             ct_op(3, &mut a, err)?;
             Ok(Some(0))
         }
         24 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 1;
-            a.i[0] = i64::from(fc_i32(fc, 0, err)?);
-            a.i[1] = fc_i64(fc, 1, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[1])
+                .signed(&[i64::from(fc_i32(fc, 0, err)?), fc_i64(fc, 1, err)?]);
             ct_op(3, &mut a, err)?;
             Ok(Some(u64::from(a.b[0])))
         }
@@ -230,27 +225,23 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let usecs = fc_i64(fc, 0, err)?;
             let scans = fc_i64(fc, 1, err)?;
             for _ in 0..scans {
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 2;
-                a.i[0] = usecs;
+                let mut a = SiftCoreTestArgs::default().counts(&[2]).signed(&[usecs]);
                 ct_op(3, &mut a, err)?;
             }
-            let mut sa = SiftCoreTestArgs::default();
-            sa.n[0] = 3;
+            let mut sa = SiftCoreTestArgs::default().counts(&[3]);
             ct_op(3, &mut sa, err)?;
             text_datum(&format!("{} {}", sa.u[0], sa.u[1]), err).map(Some)
         }
         26 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 5;
+            let mut a = SiftCoreTestArgs::default().counts(&[5]);
             ct_op(3, &mut a, err)?;
             Ok(Some(0))
         }
         27 => {
             let mut s = CSiftPacerSnapshot::default();
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 4;
-            a.p[0] = ptr::from_mut(&mut s).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[4])
+                .pointers(&[ptr::from_mut(&mut s).cast()]);
             ct_op(3, &mut a, err)?;
             let mn = MODE_NAMES.get(s.mode as usize).copied().unwrap_or("FULL");
             text_datum(
@@ -260,14 +251,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         28 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
+            let mut a = SiftCoreTestArgs::default().counts(&[6]);
             ct_op(3, &mut a, err)?;
             Ok(Some(a.i[0] as u64))
         }
         29 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 6;
+            let mut a = SiftCoreTestArgs::default().counts(&[6]);
             ct_op(3, &mut a, err)?;
             Ok(Some(a.i[1] as u64))
         }
@@ -288,10 +277,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 kind == SIFT_MK_DERIVED_REFRESH as i32,
                 0,
             );
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 5;
-            a.p[1] = ptr::from_mut(&mut req).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 5])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut req).cast()]);
             ct_op(3, &mut a, err)?;
             let nm =
                 unsafe { CStr::from_ptr(sift_maint_enq_name(a.i[0] as u32)) }.to_string_lossy();
@@ -326,10 +314,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 fc_bool(fc, 5, err)?,
                 not_before,
             );
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 5;
-            a.p[1] = ptr::from_mut(&mut req).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 5])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut req).cast()]);
             ct_op(3, &mut a, err)?;
             let nm =
                 unsafe { CStr::from_ptr(sift_maint_enq_name(a.i[0] as u32)) }.to_string_lossy();
@@ -361,10 +348,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 false,
                 0,
             );
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 5;
-            a.p[1] = ptr::from_mut(&mut req).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 5])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut req).cast()]);
             ct_op(3, &mut a, err)?;
             let nm =
                 unsafe { CStr::from_ptr(sift_maint_enq_name(a.i[0] as u32)) }.to_string_lossy();
@@ -372,9 +358,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         33 => {
             let reset = fc_bool(fc, 0, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 0;
+            let mut a = SiftCoreTestArgs::default().counts(&[8, 0]);
             ct_op(3, &mut a, err)?;
             let mut v = [0u64; 3];
             if !a.p[0].is_null() {
@@ -399,10 +383,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         34 => {
             let mut st_buf = [0u8; 120];
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 6;
-            a.p[1] = st_buf.as_mut_ptr().cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 6])
+                .pointers(&[core::ptr::null_mut(), st_buf.as_mut_ptr().cast()]);
             ct_op(3, &mut a, err)?;
             let r_u64 =
                 |off: usize| u64::from_ne_bytes(st_buf[off..off + 8].try_into().unwrap_or([0; 8]));
@@ -423,10 +406,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let reset = fc_bool(fc, 1, err)?;
             let job = fc_text(fc, 2, err)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let mut ka = SiftCoreTestArgs::default();
-            ka.n[0] = 8;
-            ka.n[1] = 7;
-            ka.p[1] = cjob.as_ptr().cast_mut().cast();
+            let mut ka = SiftCoreTestArgs::default()
+                .counts(&[8, 7])
+                .pointers(&[core::ptr::null_mut(), cjob.as_ptr().cast_mut().cast()]);
             ct_op(3, &mut ka, err)?;
             if ka.p[0].is_null() {
                 return Err(ct_err("the maintenance queue is unavailable", err));
@@ -441,11 +423,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 kind,
                 ..Default::default()
             };
-            let mut wa = SiftCoreTestArgs::default();
-            wa.n[0] = 8;
-            wa.n[1] = 8;
-            wa.b[0] = reset;
-            wa.p[1] = ptr::from_mut(&mut w).cast();
+            let mut wa = SiftCoreTestArgs::default()
+                .counts(&[8, 8])
+                .flags(&[reset])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut w).cast()]);
             ct_op(3, &mut wa, err)?;
             if w.db != db || w.rel != rel || w.kind != kind {
                 return Err(ct_err(
@@ -460,10 +441,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let rel = fc_oid(fc, 0, err)?;
             let job = fc_text(fc, 1, err)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let mut ka = SiftCoreTestArgs::default();
-            ka.n[0] = 8;
-            ka.n[1] = 7;
-            ka.p[1] = cjob.as_ptr().cast_mut().cast();
+            let mut ka = SiftCoreTestArgs::default()
+                .counts(&[8, 7])
+                .pointers(&[core::ptr::null_mut(), cjob.as_ptr().cast_mut().cast()]);
             ct_op(3, &mut ka, err)?;
             if ka.p[0].is_null() {
                 return Err(ct_err("the maintenance queue is unavailable", err));
@@ -473,11 +453,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\""), err));
             }
             let mut w = CSiftMaintTestWatch::default();
-            let mut wa = SiftCoreTestArgs::default();
-            wa.n[0] = 8;
-            wa.n[1] = 8;
-            wa.b[0] = false;
-            wa.p[1] = ptr::from_mut(&mut w).cast();
+            let mut wa = SiftCoreTestArgs::default()
+                .counts(&[8, 8])
+                .flags(&[false])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut w).cast()]);
             ct_op(3, &mut wa, err)?;
             if w.db != db || w.rel != rel || w.kind != kind {
                 return Err(ct_err(
@@ -501,9 +480,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let bytes = (fc_i32(fc, 3, err)? as u64) << 20;
             let indiv = fc_bool(fc, 4, err)?;
             let twice = fc_bool(fc, 5, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 4;
+            let mut a = SiftCoreTestArgs::default().counts(&[9, 4]);
             ct_op(3, &mut a, err)?;
             let wal_orig = a.u[0];
             a.n[1] = 5;
@@ -539,9 +516,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             cl[16..20].copy_from_slice(&fc_i32(fc, 1, err)?.to_ne_bytes());
             cl[20..24].copy_from_slice(&SIFT_TIER_P1.to_ne_bytes());
             let seed = fc_i32(fc, 2, err)? as u64;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 4;
+            let mut a = SiftCoreTestArgs::default().counts(&[9, 4]);
             ct_op(3, &mut a, err)?;
             let wal_at = a.u[0];
             a.n[1] = 5;
@@ -551,9 +526,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             a.n[1] = 11;
             a.p[0] = cl.as_mut_ptr().cast();
             let res = ct_op(3, &mut a, err);
-            let mut ea = SiftCoreTestArgs::default();
-            ea.n[0] = 9;
-            ea.n[1] = 8;
+            let mut ea = SiftCoreTestArgs::default().counts(&[9, 8]);
             let _ = ct_op(3, &mut ea, err);
             ea.n[1] = 5;
             ea.b[0] = false;
@@ -574,9 +547,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let wr = (fc_i32(fc, 1, err)? as u64) << 10;
             let lim = fc_i32(fc, 2, err)?;
             let lock_rel = fc_oid(fc, 3, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 4;
+            let mut a = SiftCoreTestArgs::default().counts(&[9, 4]);
             ct_op(3, &mut a, err)?;
             let wal_at = a.u[0];
             let mut lock_wal = false;
@@ -603,11 +574,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         40 => {
             let mut w = CSiftMaintTestWatch::default();
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 8;
-            a.b[0] = false;
-            a.p[1] = ptr::from_mut(&mut w).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 8])
+                .flags(&[false])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut w).cast()]);
             ct_op(3, &mut a, err)?;
             let mut v = [0u64; 3];
             if !a.p[0].is_null() {
@@ -626,37 +596,32 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             res_row(fc, &v, &[false; 3], err).map(Some)
         }
         41 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 12;
-            a.i[0] = i64::from(fc_i32(fc, 0, err)?);
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[9, 12])
+                .signed(&[i64::from(fc_i32(fc, 0, err)?)]);
             ct_op(3, &mut a, err)?;
             Ok(Some(a.i[0] as u64))
         }
         42 => {
             let n = fc_i32(fc, 0, err)?.max(0) as usize;
-            let mut check = SiftCoreTestArgs::default();
-            check.n[0] = 8;
-            check.n[1] = 0;
+            let mut check = SiftCoreTestArgs::default().counts(&[8, 0]);
             ct_op(3, &mut check, err)?;
             if check.p[0].is_null() {
                 return Err(ct_err("the table of the queue is not there", err));
             }
             let prev: Vec<i32> = HELD_WORKERS.with(|h| h.borrow_mut().drain(..).collect());
             for w in prev.into_iter().rev() {
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 8;
-                a.n[1] = 12;
-                a.i[0] = i64::from(w);
+                let mut a = SiftCoreTestArgs::default()
+                    .counts(&[8, 12])
+                    .signed(&[i64::from(w)]);
                 ct_op(3, &mut a, err)?;
             }
             let mut cur = Vec::new();
             while cur.len() < n && cur.len() < SIFT_MAINT_MAX_WORKERS {
                 let mut tk = [0i32; 2];
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 8;
-                a.n[1] = 11;
-                a.p[1] = tk.as_mut_ptr().cast();
+                let mut a = SiftCoreTestArgs::default()
+                    .counts(&[8, 11])
+                    .pointers(&[core::ptr::null_mut(), tk.as_mut_ptr().cast()]);
                 ct_op(3, &mut a, err)?;
                 if tk[0] < 0 {
                     break;
@@ -668,17 +633,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(cnt))
         }
         43 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 12;
-            a.i[0] = 0;
+            let mut a = SiftCoreTestArgs::default().counts(&[9, 12]).signed(&[0]);
             ct_op(3, &mut a, err)?;
             res_row(fc, &[a.i[1] as u64, a.i[2] as u64], &[false; 2], err).map(Some)
         }
         44 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 10;
+            let mut a = SiftCoreTestArgs::default().counts(&[8, 10]);
             ct_op(3, &mut a, err)?;
             if a.p[0].is_null() {
                 return Err(ct_err("the table of the queue is not there", err));
@@ -699,10 +659,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 0,
             );
             let mut cl = [0u8; 192];
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 8;
-            a.n[1] = 1;
-            a.p[1] = ptr::from_mut(&mut req).cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[8, 1])
+                .pointers(&[core::ptr::null_mut(), ptr::from_mut(&mut req).cast()]);
             ct_op(3, &mut a, err)?;
             if a.p[0].is_null() || a.i[0] != 0 {
                 return Err(ct_err(
@@ -736,10 +695,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         46 => {
             let b = fc_text(fc, 0, err)?;
             let cb = std::ffi::CString::new(b).unwrap_or_default();
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 0;
-            a.p[0] = cb.as_ptr().cast_mut().cast();
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[9, 0])
+                .pointers(&[cb.as_ptr().cast_mut().cast()]);
             ct_op(3, &mut a, err)?;
             if !a.b[0] {
                 return Err(ct_err("the test build ID is too long", err));
@@ -751,10 +709,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut chunk = 1u64 << 20;
             while chunk != 0 {
                 loop {
-                    let mut a = SiftCoreTestArgs::default();
-                    a.n[0] = 9;
-                    a.n[1] = 1;
-                    a.u[0] = chunk;
+                    let mut a = SiftCoreTestArgs::default()
+                        .counts(&[9, 1])
+                        .unsigned(&[chunk]);
                     ct_op(3, &mut a, err)?;
                     if a.p[0].is_null() {
                         break;
@@ -766,10 +723,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(bytes))
         }
         48 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 9;
-            a.n[1] = 2;
-            a.b[0] = fc_bool(fc, 0, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[9, 2])
+                .flags(&[fc_bool(fc, 0, err)?]);
             ct_op(3, &mut a, err)?;
             if !a.b[1] {
                 return Err(ct_err(

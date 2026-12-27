@@ -196,9 +196,7 @@ pub(super) unsafe fn build_sort_keys(
                 &mut s.null_arg,
                 err,
             );
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             s.nkeys += 1;
         }
     }
@@ -261,9 +259,7 @@ unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -
         }
         let mut lim: c_int = 0;
         let ri = pg_plan_rel_info(root, ptr::null_mut(), err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         sift_r3_rs_sort_plan_limit(root, ri.parse, i64::from(SORT_LIMIT_GUESS), &mut lim, err);
         !has_err(err) && lim > 0
     }
@@ -286,9 +282,7 @@ unsafe fn shape_ok_inner(
             return true;
         }
         let lim_ok = limit_ok(root, sh, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let ordered = sh.has_pkeys && sh.pkeys_eq_sort && (lim_ok || !sh.has_limit);
         let ulim = !sh.has_pkeys && lim_ok;
         ordered || ulim
@@ -437,9 +431,7 @@ impl SortPlanCtx {
             let mut lim = -1;
             if !unbounded {
                 let ri = pg_plan_rel_info(self.root, ptr::null_mut(), err);
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 sift_r3_rs_sort_plan_limit(
                     self.root,
                     ri.parse,
@@ -447,9 +439,7 @@ impl SortPlanCtx {
                     &mut lim,
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             let off_expr = if !unbounded && !self.sh.limit_offset.is_null() {
                 self.sh.limit_offset
@@ -465,9 +455,7 @@ impl SortPlanCtx {
                     ptr::null_mut(),
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 zc
             };
             self.spec = core::mem::zeroed();
@@ -499,9 +487,7 @@ impl SortPlanCtx {
                 self.kept.as_mut_ptr(),
             );
             let dri = pg_rel_info(self.derived, false, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             self.spec.derivedoid = dri.oid;
             if !dri.relname.is_null() {
                 let b = CStr::from_ptr(dri.relname).to_bytes();
@@ -521,13 +507,9 @@ impl SortPlanCtx {
                 return false;
             }
             build_sort_keys(&mut self.spec, self.keys, ptr::null_mut(), err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let owner_td = rel_descr(self.owner, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut preds: *mut CSiftProjPred = ptr::null_mut();
             let mut pok = false;
             sift_r3_rs_proj_preds_of_keys(
@@ -545,9 +527,7 @@ impl SortPlanCtx {
                 return false;
             }
             self.spec.ios = self.compile_ios(err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if self.spec.ios && self.pick_projection(preds) {
                 return true;
             }
@@ -581,9 +561,7 @@ impl SortPlanCtx {
                     &mut spc_random,
                     err,
                 );
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             let (startup, total) = sort_plan_path_costs(
                 self.ix.is_null(),
@@ -598,9 +576,7 @@ impl SortPlanCtx {
                 spc_random,
             );
             let priv_list = pack_sort_spec(&self.spec, self.keys, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             if !self.derived.is_null() && pg_env().arms_noted {
                 let dri = pg_rel_info(self.derived, false, err);
                 if !has_err(err) {
@@ -618,9 +594,7 @@ impl SortPlanCtx {
                     );
                 }
             }
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut costs = [rows, startup, total];
             sift_pg_ps_plan_op(
                 5,
@@ -649,20 +623,14 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
             let mut indexes: *mut c_void = ptr::null_mut();
             if has_proj {
                 sift_r3_rs_proj_am_indexes(rel, &mut indexes, err);
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             let mut sh: CPgSortShape = core::mem::zeroed();
             let s_ok = shape_ok_inner(root, rel, rte, &mut sh, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let u_bnd = s_ok
                 && sift_pg_pp_call_c(52, root, rel, ptr::null_mut(), ptr::null_mut(), 0, 0, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             if !s_ok || u_bnd {
                 if pg_env().arms_noted {
                     for i in 0..pg_list_len(indexes) {

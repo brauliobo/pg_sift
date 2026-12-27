@@ -66,14 +66,7 @@ unsafe extern "C" {
 
 pub(crate) use crate::source::totals::sift_f2e_pg_read_sec_in_cx;
 
-#[inline]
-pub(crate) unsafe fn sift_agg_preagg_rows_known(
-    vet: *const c_void,
-    vis: *mut c_void,
-    o: *const CSiftF2GranOffer,
-) -> bool {
-    unsafe { crate::source::totals::sift_agg_preagg_rows_known(vet, vis, o) }
-}
+pub(crate) use crate::source::totals::sift_agg_preagg_rows_known;
 
 pub(crate) use sift_pg_agg_plan::plan::node::datum::sift_agg_vec_type_of;
 pub(crate) use sift_pg_f2_scope::preagg::lookup_read_api::sift_derived_list_granule_dependent;

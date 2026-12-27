@@ -400,9 +400,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                 err,
             );
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !pctx.has_elem {
             return true;
         }
@@ -470,9 +468,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     };
                     // SAFETY: guarded point string decode.
                     unsafe { sift_r3_pg_live_elem_point_str(v, leaf as c_int, row, &mut sc, err) };
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     isnull = sc.isnull;
                     if !isnull {
                         let kd = if dicts.is_null() {
@@ -503,9 +499,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                             err,
                         );
                     }
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                 } else {
                     return false;
                 }
@@ -555,9 +549,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_preagg_elem_live_replay_row(
                     };
                     // SAFETY: guarded point string decode.
                     unsafe { sift_r3_pg_live_elem_point_str(v, leaf as c_int, row, &mut sc, err) };
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if !sc.isnull {
                         ep = sc.p;
                         elen = sc.len;

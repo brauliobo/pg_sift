@@ -1,6 +1,6 @@
 //! Candidate selection and `sift_agg_preagg_choose` (`preagg_plan.c` Rust cutover).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
@@ -20,8 +20,8 @@ use super::host::{
     has_err, pg_env, pg_ix_info, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_mcxt_switch,
     pg_plan_rel_info, pg_pred_implied, pg_rel_info, refuse_preagg_cand, run_pg_ret,
     sift_agg_preagg_star_ok, sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create,
-    sift_host_current_mcxt, sift_pg_pp_list_bms, sift_pg_pp_plan_op, sift_pg_pp_rel_op,
-    sift_pg_pp_rel_schema, sift_preagg_plan_is_month_only, spec_range_days_inner,
+    sift_host_current_mcxt, sift_pg_pp_plan_op, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    sift_preagg_plan_is_month_only, spec_range_days_inner, veto_append,
 };
 use super::plan_lookup::{
     CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match,
@@ -57,14 +57,10 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                     0.0,
                     err,
                 );
-                if has_err(err) {
-                    return 0.0;
-                }
+                return_on_error!(err, 0.0);
             }
             let ri = pg_plan_rel_info(root, rel, err);
-            if has_err(err) {
-                return 0.0;
-            }
+            return_on_error!(err, 0.0);
             let rows_in_units = if !scan.is_null() {
                 (*scan).rows_in_units
             } else {
@@ -80,19 +76,6 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                 rows_in_units,
             )
         })
-    }
-}
-
-unsafe fn veto_append(
-    veto: *mut c_void,
-    oid: u32,
-    reason: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    // SAFETY: guarded `sift_preagg_veto_append`.
-    unsafe {
-        sift_pg_pp_list_bms(12, veto, oid as c_int, reason as usize as u64, err) as usize
-            as *mut c_void
     }
 }
 
@@ -168,9 +151,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 return rows;
             }
             let rinfo = pg_plan_rel_info(root, rel, err);
-            if has_err(err) {
-                return rows;
-            }
+            return_on_error!(err, rows);
             let mut indexes: *mut c_void = ptr::null_mut();
             let mut ix_vec: Vec<(*mut c_void, u32, bool, bool)> = Vec::new();
             let n_ix = pg_list_len(rinfo.indexlist);
@@ -179,9 +160,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let (ix_oid, ix_am, hyp, has_pred, pred_ok) = pg_ix_info(ix);
                 if ix_am == am && !hyp {
                     indexes = pg_list_append_ptr(indexes, ix, err);
-                    if has_err(err) {
-                        return rows;
-                    }
+                    return_on_error!(err, rows);
                     ix_vec.push((ix, ix_oid, has_pred, pred_ok));
                 }
             }
@@ -209,9 +188,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             ptr::null(),
                             err,
                         );
-                        if has_err(err) {
-                            return rows;
-                        }
+                        return_on_error!(err, rows);
                         let has_ll = pg_rel_info(idx, false, err).has_list_lookup;
                         let mut ce = SiftErrBuf::zeroed();
                         sift_pg_pp_rel_op(
@@ -223,9 +200,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             ptr::null(),
                             &mut ce,
                         );
-                        if has_err(err) {
-                            return rows;
-                        }
+                        return_on_error!(err, rows);
                         if has_ll {
                             sr.derived_list_veto = veto_append(
                                 sr.derived_list_veto,
@@ -233,9 +208,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 c"derived_shape".as_ptr(),
                                 err,
                             );
-                            if has_err(err) {
-                                return rows;
-                            }
+                            return_on_error!(err, rows);
                         }
                     }
                 }
@@ -264,9 +237,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 ptr::null(),
                 err,
             );
-            if has_err(err) {
-                return rows;
-            }
+            return_on_error!(err, rows);
             let base = if sr.is_table {
                 heap
             } else {

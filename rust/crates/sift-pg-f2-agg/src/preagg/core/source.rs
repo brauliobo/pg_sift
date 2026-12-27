@@ -253,9 +253,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
                 ptr::addr_of_mut!(parts).cast(),
                 err,
             );
-            if has_err(err) {
-                return empty;
-            }
+            return_on_error!(err, empty);
             let n = parts.n.max(0) as usize;
             let alloc_n = n.max(1);
             let clean = pg_alloc_cur(alloc_n * size_of::<*const SiftPartDesc>(), false)
@@ -311,9 +309,7 @@ pub(crate) unsafe fn stored_candidates_inner(
     // SAFETY: guarded PG RelationGetIndexList + sift_relid_relam.
     unsafe {
         let indexes = sift_pg_pp_rel_op(4, preferred, heap, 0, ptr::null(), ptr::null(), err);
-        if has_err(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         let mut out = ptr::null_mut();
         let n = pg_list_len(indexes);
         for i in 0..n {
@@ -365,9 +361,7 @@ pub(crate) unsafe fn stored_can_open_inner(
     // SAFETY: guarded PG calls.
     unsafe {
         let di = pg_rel_info(derived, false, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let quar = sift_index_quarantined(derived);
         if !di.indisvalid
             || sift_derived_kind(di.am) != SIFT_AM_PREAGG as u32
@@ -383,9 +377,7 @@ pub(crate) unsafe fn stored_can_open_inner(
         let mut b = CSiftDerivedBase::default();
         if rel_base_ok(heap, base, err) {
             let st = store_open_inner(base, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             sift_pg_pp_derived_op(
                 0,
                 heap,
@@ -399,9 +391,7 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let mut sp: *const c_void = ptr::null();
         if !b.rel.is_null() {
@@ -418,9 +408,7 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let sp = sp.cast::<CSiftPreaggIndexSpec>();
         if sp.is_null() || (group_leaf >= 0 && (*sp).group_leaf != group_leaf) {
@@ -597,9 +585,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null_mut(), |err| {
             let oids = stored_candidates_inner(heap, 0, ptr::null(), err);
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             let mut out: *mut c_void = ptr::null_mut();
             let n = pg_list_len(oids);
             for idx in 0..n {

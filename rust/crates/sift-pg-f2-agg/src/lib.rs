@@ -1,6 +1,14 @@
 //! Format 2 analytical aggregation.
 #![cfg(feature = "host-pg")]
 
+macro_rules! return_on_error {
+    ($err:expr $(, $value:expr)?) => {
+        if $crate::common::err_failed($err) {
+            return $($value)?;
+        }
+    };
+}
+
 pub use sift_pg_base::ffi_guard;
 pub mod abi_readers;
 pub mod common;

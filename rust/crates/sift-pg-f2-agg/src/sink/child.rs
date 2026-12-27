@@ -266,9 +266,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                 err,
             );
         }
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let p_n = unsafe { pull_field::<u32>(p, OFF_N) };
         let p_poison = unsafe { pull_field::<*mut u64>(p, OFF_POISON) };
         let pwords = (p_n as usize).div_ceil(64) + 1;
@@ -290,9 +288,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                         err,
                     );
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 if !exc_mask.is_null() && k == 0 && at == run[0] {
                     // SAFETY: `gr.lay.offsets` has `n_parents + 1` entries, `exc_mask` covers `gr.n_elems`.
                     let offs = unsafe {
@@ -371,9 +367,7 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
     // SAFETY: guarded granule tag reader.
     let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
     unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     for e in 0..n {
         // SAFETY: `e < n` within `value` and `tag`.
         let is_val = unsafe { ((*value.add(e >> 6) >> (e & 63)) & 1) != 0 };
@@ -435,9 +429,7 @@ pub(crate) unsafe fn pull_decode_children_impl(p: *mut c_void, g: c_int, err: *m
                 unsafe { pull_stat_add(p, STAT_CHILD_STR_GRANULES, 1) };
             }
         }
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
     }
 }
 
@@ -466,9 +458,7 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
         let index = unsafe { pull_field::<*mut c_void>(p, OFF_INDEX) };
         let lg = unsafe { p.cast::<u8>().add(OFF_LG).cast::<CSiftLazyGranule>() };
         unsafe { sift_f2as_pg_lazy_gran_load(index, lg, chunks, nc, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
     }
     for g in 0..spec.ngroups.max(0) {
         let gu = g as usize;
@@ -500,9 +490,7 @@ pub(crate) unsafe fn pull_decode_groups_impl(p: *mut c_void, err: *mut SiftErrBu
             }
             if gr.has_layout && sg.image == 0 {
                 unsafe { pull_decode_children_impl(p, g, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
     }
@@ -582,9 +570,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
                 break;
             }
             let answered = unsafe { pull_granule_answered(p, g, err) };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !answered {
                 unsafe {
                     let idx = *ahead_n_ptr as usize;
@@ -596,14 +582,10 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
                 return false;
             }
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if spec.gran_flush.is_some() {
             unsafe { sift_f2as_pg_call_void_cb(spec.gran_flush, spec.gran_arg, err) };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if !spec.gran_bail.is_null() && unsafe { *spec.gran_bail } {
             return false;
@@ -618,9 +600,7 @@ pub(crate) unsafe fn pull_next_granule_impl(p: *mut c_void, err: *mut SiftErrBuf
         }
         let pf =
             unsafe { pull_read_ahead_prefetch(p, spans.spans.as_ptr(), spans.len as c_int, err) };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if pf > 0 {
             unsafe {
                 pull_stat_add(p, STAT_AIO_BATCHES, 1);

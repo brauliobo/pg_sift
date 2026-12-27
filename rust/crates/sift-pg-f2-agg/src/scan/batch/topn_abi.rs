@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
+use sift_abi::HostMemCtx;
 
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 
@@ -64,8 +65,8 @@ pub(super) struct TopPart {
 
 #[repr(C)]
 pub(super) struct TopSrc {
-    pub cx: *mut c_void,
-    pub gcx: *mut c_void,
+    pub cx: *mut HostMemCtx,
+    pub gcx: *mut HostMemCtx,
     pub c: *mut CF2AggCtx,
     pub ev: *mut CF2Src,
     pub spec: CSiftAggTopNSpec,
@@ -75,7 +76,7 @@ pub(super) struct TopSrc {
     pub(super) dev: CSiftAggTopNDevice,
     pub(super) lead_key: bool,
     pub(super) lead_flags: u32,
-    pub pcx: *mut c_void,
+    pub pcx: *mut HostMemCtx,
     pub metadata: usize,
     pub px: *const c_void,
     pub current: TopPart,

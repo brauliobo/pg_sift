@@ -130,24 +130,18 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             };
             let oid = fc_oid(fc, 0, err)?;
             let idx = open_store(oid, mode, err)?;
-            let mut ea = SiftCoreTestArgs::default();
-            ea.n[0] = 2;
-            ea.p[0] = idx;
+            let mut ea = SiftCoreTestArgs::default().counts(&[2]).pointers(&[idx]);
             ct_op(2, &mut ea, err)?;
             if ea.b[0] {
                 close_rel(idx, mode, err)?;
-                let mut ca = SiftCoreTestArgs::default();
-                ca.n[0] = 18;
-                ca.n[1] = oid;
+                let mut ca = SiftCoreTestArgs::default().counts(&[18, oid]);
                 ct_op(2, &mut ca, err)?;
                 return Ok(Some(0));
             }
             if !standby {
                 maint_lock(idx, true, err)?;
             }
-            let mut va = SiftCoreTestArgs::default();
-            va.n[0] = 19;
-            va.p[0] = idx;
+            let mut va = SiftCoreTestArgs::default().counts(&[19]).pointers(&[idx]);
             let vres = ct_op(2, &mut va, err);
             let mut n = 0i64;
             let r = vres.and_then(|()| {
@@ -228,9 +222,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
             let mut nb = 0u32;
             let _ = rel_nblocks(idx, &mut nb, err);
-            let mut sa = SiftCoreTestArgs::default();
-            sa.n[0] = 3;
-            sa.p[0] = idx;
+            let mut sa = SiftCoreTestArgs::default().counts(&[3]).pointers(&[idx]);
             ct_op(2, &mut sa, err)?;
             let s = unsafe { &*snap };
             let flh = s.meta_u32(48);
@@ -282,8 +274,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         106 => Ok(Some(SIFT_META_SIZE as u64)),
         107 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 27;
+            let mut a = SiftCoreTestArgs::default().counts(&[27]);
             ct_op(2, &mut a, err)?;
             Ok(Some(a.i[0] as u64))
         }
@@ -418,14 +409,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 UnlockReleaseBuffer(buf);
             }
             if blk == SIFT_METAPAGE_BLKNO {
-                let mut ia = SiftCoreTestArgs::default();
-                ia.n[0] = 21;
-                ia.p[0] = idx;
+                let mut ia = SiftCoreTestArgs::default().counts(&[21]).pointers(&[idx]);
                 ct_op(2, &mut ia, err)?;
             }
             close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
-            let mut da = SiftCoreTestArgs::default();
-            da.n[0] = 22;
+            let mut da = SiftCoreTestArgs::default().counts(&[22]);
             ct_op(2, &mut da, err)?;
             Ok(Some(0))
         }
@@ -437,11 +425,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err("invalid SQLSTATE", err));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = SiftCoreTestArgs::default();
-            ea.n[0] = 7;
-            ea.n[1] = 1;
-            ea.n[2] = oid;
-            ea.p[0] = ectx.as_mut_ptr().cast();
+            let mut ea = SiftCoreTestArgs::default()
+                .counts(&[7, 1, oid])
+                .pointers(&[ectx.as_mut_ptr().cast()]);
             ct_op(6, &mut ea, err)?;
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let st = raise_ereport(
@@ -460,10 +446,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         113 => {
             let first = open_index(fc_oid(fc, 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
             let other = open_index(fc_oid(fc, 1, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 7;
-            a.n[1] = 7;
-            a.p[0] = other;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[7, 7])
+                .pointers(&[other]);
             ct_op(6, &mut a, err)?;
             a.n[1] = 5;
             a.p[0] = first;
@@ -481,9 +466,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         114 => run_live_clear(fc, false, err).map(Some),
         115 => run_live_clear(fc, true, err).map(Some),
         116 => {
-            let mut a = SiftCoreTestArgs::default();
-            a.n[0] = 23;
-            a.i[0] = fc_i64(fc, 0, err)?;
+            let mut a = SiftCoreTestArgs::default()
+                .counts(&[23])
+                .signed(&[fc_i64(fc, 0, err)?]);
             ct_op(2, &mut a, err)?;
             Ok(Some(u64::from(a.b[0])))
         }
@@ -500,9 +485,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         122 => {
             let n = fc_i32(fc, 0, err)?;
             for _ in 0..n {
-                let mut a = SiftCoreTestArgs::default();
-                a.n[0] = 7;
-                a.n[1] = 9;
+                let mut a = SiftCoreTestArgs::default().counts(&[7, 9]);
                 ct_op(6, &mut a, err)?;
             }
             Ok(Some(0))
@@ -589,9 +572,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     }
     unsafe { UnlockReleaseBuffer(buf) };
     if st.is_ok() && mode == "expired" {
-        let mut ra = SiftCoreTestArgs::default();
-        ra.n[0] = 20;
-        ra.p[0] = idx;
+        let mut ra = SiftCoreTestArgs::default().counts(&[20]).pointers(&[idx]);
         ct_op(2, &mut ra, err)?;
     }
     close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err)?;
@@ -607,11 +588,9 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let kind = fc_text(fc, 1, err)?;
     let ext_first = fc_bool(fc, 2, err)?;
     let mut ectx = [0u8; 256];
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 7;
-    a.n[1] = 1;
-    a.n[2] = fc_oid(fc, 0, err)?;
-    a.p[0] = ectx.as_mut_ptr().cast();
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[7, 1, fc_oid(fc, 0, err)?])
+        .pointers(&[ectx.as_mut_ptr().cast()]);
     ct_op(6, &mut a, err)?;
     a.n[1] = 4;
     ct_op(6, &mut a, err)?;
@@ -639,10 +618,9 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
             .as_ptr()
             .cast_mut()
             .cast();
-        let mut da = SiftCoreTestArgs::default();
-        da.n[0] = 7;
-        da.n[1] = 10;
-        da.p[1] = msg;
+        let mut da = SiftCoreTestArgs::default()
+            .counts(&[7, 10])
+            .pointers(&[core::ptr::null_mut(), msg]);
         match kind.as_str() {
             "index" => {
                 da.p[0] = idx;

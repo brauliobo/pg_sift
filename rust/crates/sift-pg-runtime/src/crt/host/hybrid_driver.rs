@@ -3,7 +3,7 @@
 use super::{
     OP_HYB_BATCH_CHECK, OP_HYB_HEAP_CHECK, OP_HYB_HIT_NEXT, OP_HYB_PAGE_NEXT, OP_HYB_SCAN_BRIDGE,
     OP_HYB_SCAN_QUALS, OP_HYB_SINK_CALL, OP_MCXT_ALLOC_ZERO, OP_MCXT_CREATE_ALLOCSET, OP_PALLOC,
-    Q_MCXT_DELETE, crt_q, crt_ret_bool, crt_ret_ptr, crt_void, set_invariant, sift_par_host_pfree,
+    Q_MCXT_DELETE, crt_q, crt_ret, crt_void, set_invariant, sift_par_host_pfree,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -188,7 +188,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
             let nw = n.div_ceil(64).max(1);
             let mut live_p: *mut c_void = ptr::null_mut();
             let mut score_p: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret_ptr(
+            st_try!(crt_ret(
                 OP_PALLOC,
                 &[],
                 &[(nw * 8) as u64],
@@ -196,7 +196,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                 &mut live_p,
                 eb
             ));
-            let st_sc = crt_ret_ptr(
+            let st_sc = crt_ret(
                 OP_PALLOC,
                 &[],
                 &[(n.max(1) * 4) as u64],
@@ -240,7 +240,7 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                                 let w = *live.add(i / 64);
                                 if ((w >> (i % 64)) & 1) != 0 {
                                     let mut vis = false;
-                                    st_try!(crt_ret_bool(
+                                    st_try!(crt_ret(
                                         OP_HYB_HEAP_CHECK,
                                         &[hc as *mut c_void, r.check_arg],
                                         &[*b.tid.add(i), 0],
@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let mut cx: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret_ptr(
+            st_try!(crt_ret(
                 OP_MCXT_CREATE_ALLOCSET,
                 &[parent, c"sift hybrid".as_ptr().cast_mut().cast()],
                 &[],
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
                 eb,
             ));
             let mut r_raw: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret_ptr(
+            st_try!(crt_ret(
                 OP_MCXT_ALLOC_ZERO,
                 &[cx],
                 &[core::mem::size_of::<CSiftHybridRun>() as u64],
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_hybrid_a_accept(run: *mut CSiftHybridRun, key: u64
             let need_quals =
                 p == SiftTidProbe::Lossy || ((*r.br).flags & SIFT_TBR_EXACT_QUALS) == 0;
             if let Some(hc) = r.heap_check {
-                return crt_ret_bool(
+                return crt_ret(
                     OP_HYB_HEAP_CHECK,
                     &[hc as *mut c_void, r.check_arg],
                     &[key, u64::from(need_quals)],
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk(
                 let mut key = 0u64;
                 let mut score = 0.0f32;
                 let mut got = false;
-                st_try!(crt_ret_bool(
+                st_try!(crt_ret(
                     OP_HYB_HIT_NEXT,
                     &[
                         next as *mut c_void,
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn sift_hybrid_b_chunk_pages(
                     break;
                 }
                 let mut got = false;
-                st_try!(crt_ret_bool(
+                st_try!(crt_ret(
                     OP_HYB_PAGE_NEXT,
                     &[
                         next as *mut c_void,

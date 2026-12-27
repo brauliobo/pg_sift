@@ -33,19 +33,7 @@ struct CSiftXlStructReuse {
     locator: crate::abi::pg_types::CRelFileLocator,
     blocks: [u32; 64],
 }
-#[inline]
-unsafe fn leaf(op: u32, a: &mut SiftCrtLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_crt_leaf_op(op, a, err) }
-}
-trait CastPtrExt {
-    fn cast_ptr<T>(self) -> *mut T;
-}
-impl CastPtrExt for u64 {
-    #[inline]
-    fn cast_ptr<T>(self) -> *mut T {
-        self as usize as *mut T
-    }
-}
+use super::CastPtrExt;
 
 std::thread_local! {
     static PART_STRIPES_SHM: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -81,10 +69,10 @@ pub(crate) unsafe fn dispatch_op_rt(
     unsafe {
         match op {
             // ---- Misc / Runtime / Horizon / Extlock / Check ----
-            OP_WAIT_LATCH => leaf(110, a, err),
-            OP_COLL_PROBE => leaf(111, a, err),
-            OP_WAL_CONFLICT => leaf(113, a, err),
-            OP_LOG_PAGES => leaf(114, a, err),
+            OP_WAIT_LATCH => sift_crt_leaf_op(110, a, err),
+            OP_COLL_PROBE => sift_crt_leaf_op(111, a, err),
+            OP_WAL_CONFLICT => sift_crt_leaf_op(113, a, err),
+            OP_LOG_PAGES => sift_crt_leaf_op(114, a, err),
             OP_FSM_REUSE_LOG => {
                 let n = (a.u[0] as usize).min(64);
                 if n == 0 {
@@ -107,15 +95,15 @@ pub(crate) unsafe fn dispatch_op_rt(
                 for (dst, ext) in rec.blocks.iter_mut().zip(exts.iter()) {
                     *dst = ext.start;
                 }
-                let mut wa = SiftCrtLeafArgs::default();
-                wa.p[0] = a.p[0];
-                wa.p[1] = (&raw const rec).cast_mut().cast();
-                wa.u[0] = (core::mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64;
+                let mut wa = SiftCrtLeafArgs::new(
+                    &[a.p[0], (&raw const rec).cast_mut().cast()],
+                    &[(core::mem::offset_of!(CSiftXlStructReuse, blocks) + n * 4) as u64],
+                    &[],
+                );
                 leaf_sub(225, 0, &mut wa, err)
             }
             OP_FSM_REUSE_REDO => {
-                let mut ra = SiftCrtLeafArgs::default();
-                ra.p[0] = a.p[0];
+                let mut ra = SiftCrtLeafArgs::new(&[a.p[0]], &[], &[]);
                 st_try!(leaf_sub(225, 4, &mut ra, err));
                 let len = ra.u[0] as usize;
                 let header = core::mem::offset_of!(CSiftXlStructReuse, blocks);
@@ -123,8 +111,7 @@ pub(crate) unsafe fn dispatch_op_rt(
                     || len > core::mem::size_of::<CSiftXlStructReuse>()
                     || (len - header) % 4 != 0
                 {
-                    let mut pa = SiftCrtLeafArgs::default();
-                    pa.u[0] = ra.u[0];
+                    let mut pa = SiftCrtLeafArgs::new(&[], &[ra.u[0]], &[]);
                     return leaf_sub(225, 2, &mut pa, err);
                 }
                 if ra.ret == 0 {
@@ -135,9 +122,11 @@ pub(crate) unsafe fn dispatch_op_rt(
                 let rec = rec.assume_init();
                 let count = (len - header) / 4;
                 for &blk in &rec.blocks[..count] {
-                    let mut ba = SiftCrtLeafArgs::default();
-                    ba.p[0] = (&raw const rec.locator).cast_mut().cast();
-                    ba.u[0] = u64::from(blk);
+                    let mut ba = SiftCrtLeafArgs::new(
+                        &[(&raw const rec.locator).cast_mut().cast()],
+                        &[u64::from(blk)],
+                        &[],
+                    );
                     st_try!(leaf_sub(225, 1, &mut ba, err));
                 }
                 SiftStatus::Ok
@@ -158,15 +147,13 @@ pub(crate) unsafe fn dispatch_op_rt(
                     );
                 }
                 let arg0 = sift_crt_leaf_query(340, fc, ptr::null(), 0);
-                let mut ga = SiftCrtLeafArgs::default();
-                ga.i[0] = 1;
-                ga.u[0] = arg0;
-                st_try!(leaf(120, &mut ga, err));
+                let mut ga = SiftCrtLeafArgs::new(&[], &[arg0], &[1]);
+                st_try!(sift_crt_leaf_op(120, &mut ga, err));
                 let pairs_oid = if ga.u[1] != 0 { 0u32 } else { ga.ret as u32 };
                 let mut ma = SiftCrtLeafArgs::default();
                 ma.i[0] = 0; // sift_rel_must_exist
                 ma.u[0] = u64::from(pairs_oid);
-                st_try!(leaf(201, &mut ma, err));
+                st_try!(sift_crt_leaf_op(201, &mut ma, err));
                 let verified_oid = ma.ret as u32;
                 let t0 = sift_crt_leaf_query(340, fc, ptr::null(), 300) as u32;
                 let types = [t0, INT8ARRAYOID, INT8ARRAYOID];
@@ -203,11 +190,12 @@ pub(crate) unsafe fn dispatch_op_rt(
                     out: ptr::null_mut(),
                 };
                 let prev = crate::crt::small_pg::sift_rs_r3_follow_set_refreshing(true);
-                let mut oa = SiftCrtLeafArgs::default();
-                oa.i[0] = 0;
-                oa.p[0] = (&raw const q).cast_mut().cast();
-                oa.u[0] = u64::from(verified_oid);
-                let st = leaf(120, &mut oa, err);
+                let mut oa = SiftCrtLeafArgs::new(
+                    &[(&raw const q).cast_mut().cast()],
+                    &[u64::from(verified_oid)],
+                    &[0],
+                );
+                let st = sift_crt_leaf_op(120, &mut oa, err);
                 let _ = crate::crt::small_pg::sift_rs_r3_follow_set_refreshing(prev);
                 st
             }
@@ -282,23 +270,19 @@ pub(crate) unsafe fn dispatch_op_rt(
                 a.i[0] = 8;
                 a.i[1] = kind;
                 a.i[2] = mode;
-                leaf(125, a, err)
+                sift_crt_leaf_op(125, a, err)
             }
-            OP_READS_CALL_MET => leaf(127, a, err),
+            OP_READS_CALL_MET => sift_crt_leaf_op(127, a, err),
             OP_READS_META_UPD => {
                 a.u[0] = 33;
-                leaf(128, a, err)
+                sift_crt_leaf_op(128, a, err)
             }
             OP_HORIZON_REM => leaf_sub(129, 0, a, err),
             OP_HORIZON_COMPUTE => leaf_sub(129, 1, a, err),
-            OP_EXTEND_BY_BATCH => leaf(136, a, err),
+            OP_EXTEND_BY_BATCH => sift_crt_leaf_op(136, a, err),
             OP_CHECK_SUBXACT => {
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = a.p[0];
-                sa.p[1] = a.p[1];
-                sa.p[2] = a.p[2];
-                sa.u[0] = 32;
-                st_try!(leaf(72, &mut sa, err));
+                let mut sa = SiftCrtLeafArgs::new(&[a.p[0], a.p[1], a.p[2]], &[32], &[]);
+                st_try!(sift_crt_leaf_op(72, &mut sa, err));
                 a.p[3] = sa.p[3];
                 a.i[0] = sa.ret as i64;
                 SiftStatus::Ok
@@ -308,16 +292,12 @@ pub(crate) unsafe fn dispatch_op_rt(
                 let ed = &*a.p[1].cast::<CErrorDataHead>();
                 let seg = a.u[0];
                 let d2: u64;
-                let mut t1 = SiftCrtLeafArgs::default();
-                t1.i[0] = 0;
-                t1.p[0] = ed.message.cast();
-                st_try!(leaf(25, &mut t1, err));
+                let mut t1 = SiftCrtLeafArgs::new(&[ed.message.cast()], &[], &[0]);
+                st_try!(sift_crt_leaf_op(25, &mut t1, err));
                 let mut d3 = 0u64;
                 if !ed.detail.is_null() {
-                    let mut t2 = SiftCrtLeafArgs::default();
-                    t2.i[0] = 0;
-                    t2.p[0] = ed.detail.cast();
-                    st_try!(leaf(25, &mut t2, err));
+                    let mut t2 = SiftCrtLeafArgs::new(&[ed.detail.cast()], &[], &[0]);
+                    st_try!(sift_crt_leaf_op(25, &mut t2, err));
                     d3 = t2.ret;
                 }
                 d2 = t1.ret;
@@ -342,22 +322,18 @@ pub(crate) unsafe fn dispatch_op_rt(
                 } else {
                     3
                 };
-                let mut da = SiftCrtLeafArgs::default();
-                da.i[0] = sub;
-                da.p[0] = ck;
-                da.u[0] = u64::from(relid);
-                da.u[1] = u64::from(heapall);
-                leaf(141, &mut da, err)
+                let mut da =
+                    SiftCrtLeafArgs::new(&[ck], &[u64::from(relid), u64::from(heapall)], &[sub]);
+                sift_crt_leaf_op(141, &mut da, err)
             }
             OP_CHECK_ONE_EXEC => {
                 let (fc, relid, heapall, max_problems) =
                     (a.p[0], a.u[0] as u32, a.u[1] != 0, a.i[0] as c_int);
-                let mut sa = SiftCrtLeafArgs::default();
-                sa.p[0] = fc;
+                let mut sa = SiftCrtLeafArgs::new(&[fc], &[], &[]);
                 st_try!(leaf_sub(21, 2, &mut sa, err));
                 let rsi = sa.ret as usize as *mut c_void;
-                let mut ca = SiftCrtLeafArgs::default();
-                ca.u[0] = core::mem::size_of::<CSiftCheck>() as u64;
+                let mut ca =
+                    SiftCrtLeafArgs::new(&[], &[core::mem::size_of::<CSiftCheck>() as u64], &[]);
                 st_try!(leaf_sub(4, 1, &mut ca, err));
                 let ck = &mut *ca.ret.cast_ptr::<CSiftCheck>();
                 (ck.relid, ck.rows, ck.max_problems, ck.cx) = (
@@ -366,11 +342,12 @@ pub(crate) unsafe fn dispatch_op_rt(
                     max_problems,
                     super::pg_syms::CurrentMemoryContext,
                 );
-                let mut ma = SiftCrtLeafArgs::default();
-                ma.i[0] = 0;
-                ma.p[0] = ck.cx;
-                ma.p[1] = c"sift check".as_ptr().cast_mut().cast();
-                st_try!(leaf(10, &mut ma, err));
+                let mut ma = SiftCrtLeafArgs::new(
+                    &[ck.cx, c"sift check".as_ptr().cast_mut().cast()],
+                    &[],
+                    &[0],
+                );
+                st_try!(sift_crt_leaf_op(10, &mut ma, err));
                 let scratch = ma.ret as usize as *mut c_void;
                 let old = sift_crt_leaf_query(1, scratch, ptr::null(), 4) as usize as *mut c_void;
                 let st = crate::crt::errctx_extlock::sift_rs_r3_check_relation(

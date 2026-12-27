@@ -141,9 +141,7 @@ unsafe fn apply_pending_deletes(p: *mut c_void, any_tid: bool) {
 
 unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
     unsafe { pull_reset_granule_impl(p, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     let old = unsafe { sift_r3_pg_mcxt_switch(gcx) };
     unsafe {
@@ -503,9 +501,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
 
 unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
     unsafe { pull_reset_granule_impl(p, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     let old = unsafe { sift_r3_pg_mcxt_switch(gcx) };
     unsafe { *pull_field_mut::<bool>(p, OFF_SLAB_PENDING) = false };
@@ -579,29 +575,21 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
         let spec = unsafe { pull_spec(p) };
         let has_next = !part.is_null() && unsafe { pull_next_granule_impl(p, err) };
         if has_next {
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if unsafe { begin_granule(p, err) } {
                 return true;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             continue;
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !spec.gran_bail.is_null() && unsafe { *spec.gran_bail } {
             return false;
         }
         unsafe { *pull_field_mut::<*mut c_void>(p, OFF_PART) = ptr::null_mut() };
         if unsafe { pull_field::<bool>(p, OFF_SLAB_PENDING) } {
             unsafe { begin_slab(p, err) };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if unsafe { pull_field::<u32>(p, OFF_N) > 0 } {
                 return true;
             }
@@ -634,9 +622,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
                 };
                 pr
             };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if pruned {
                 unsafe {
                     *pull_field_mut::<c_int>(p, OFF_PI) += 1;
@@ -644,9 +630,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
                 }
             } else {
                 unsafe { pull_begin_part(p, err) };
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             continue;
         }
@@ -660,9 +644,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
         let _ = unsafe {
             sift_rs_f2_pull_prune_entry(prune, parts_arr.add(ent).cast(), &mut pruned_ent, err)
         };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if pruned_ent {
             unsafe {
                 *pull_field_mut::<c_int>(p, OFF_ENT) += 1;
@@ -671,9 +653,7 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             continue;
         }
         unsafe { pull_begin_entry(p, err) };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
     }
 }
 
@@ -780,9 +760,7 @@ pub unsafe fn sift_r3_rs_pull_next(
             while unsafe { pull_field::<u32>(p, OFF_OFF) >= pull_field::<u32>(p, OFF_N) } {
                 // SAFETY: guarded interrupt check.
                 unsafe { sift_host_check_interrupts(err) };
-                if err_failed(err) {
-                    return ptr::null();
-                }
+                return_on_error!(err, ptr::null());
                 // SAFETY: direct Rust host advance dispatch (no C callback bounce).
                 let is_table = unsafe { !pull_field::<*mut c_void>(p, OFF_TBL).is_null() };
                 let ok = if is_table {
@@ -822,9 +800,7 @@ pub unsafe fn sift_r3_rs_pull_next(
                 pull_index_fill_slice_impl(p, off, cnt, err);
             }
         }
-        if err_failed(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         // SAFETY: populates `p->out` and returns `&p->out`.
         unsafe {
             let host = &*pull_field::<*const CSiftF2PullHost>(p, OFF_HOST);

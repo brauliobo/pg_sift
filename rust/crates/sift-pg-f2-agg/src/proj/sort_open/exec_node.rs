@@ -68,9 +68,7 @@ unsafe fn sort_begin_scan(node: *mut c_void, b: *mut CProjSortBody, err: *mut Si
         br.began = true;
         let mut econtext: *mut c_void = ptr::null_mut();
         sift_pg_ps_exec_op(5, node, b, ptr::addr_of_mut!(econtext).cast(), 0, err);
-        if has_err(err) {
-            return;
-        }
+        return_on_error!(err);
         let old = pg_mcxt_switch(br.cx);
         let s = &mut *br.spec;
         build_sort_keys(s, s.key_list, econtext, err);
@@ -213,9 +211,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
             let br = &mut *b;
             let mut info = [ptr::null_mut::<c_void>(); 4];
             sift_pg_ps_exec_op(8, arg, b, info.as_mut_ptr().cast(), 0, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let snap = info[1];
             let cur_rel = info[2];
             if !quals && !br.index.is_null() {
@@ -229,9 +225,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
                     &mut ans,
                     err,
                 );
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if ans {
                     return true;
                 }
@@ -242,9 +236,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
             let mut ok = true;
             if quals {
                 ok = sift_pg_ps_exec_op(3, arg, b, ptr::null_mut(), 0, err);
-                if has_err(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             if ok {
                 sift_r3_rs_vet_cache_put(&mut br.vet_cache, br.cx.cast(), tid, br.vet_slot, err);
@@ -263,15 +255,11 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
             let br = &mut *b;
             if !br.began {
                 sort_begin_scan(ss, b, err);
-                if has_err(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
             }
             let mut info = [ptr::null_mut::<c_void>(); 4];
             sift_pg_ps_exec_op(8, ss, b, info.as_mut_ptr().cast(), 1, err);
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             let slot = info[0];
             let snap = info[1];
             let cur_rel = info[2];
@@ -313,9 +301,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                             &mut ans,
                             err,
                         );
-                        if has_err(err) {
-                            return ptr::null_mut();
-                        }
+                        return_on_error!(err, ptr::null_mut());
                         ans
                     };
                     if vis_ok {
@@ -329,9 +315,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                             &mut filled,
                             err,
                         );
-                        if has_err(err) {
-                            return ptr::null_mut();
-                        }
+                        return_on_error!(err, ptr::null_mut());
                         if filled {
                             return slot;
                         }
@@ -339,9 +323,7 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                 }
                 let mut hit = false;
                 sift_r3_rs_vet_cache_take(&mut br.vet_cache, tid, slot, &mut hit, err);
-                if has_err(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
                 if hit {
                     br.nfetch += i64::from(s.ios);
                     return slot;
@@ -350,18 +332,14 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut c_void) -> *mut c_void {
                     if sift_pg_ps_exec_op(1, ss, b, slot, tid, err) && !has_err(err) {
                         return slot;
                     }
-                    if has_err(err) {
-                        return ptr::null_mut();
-                    }
+                    return_on_error!(err, ptr::null_mut());
                 } else {
                     br.nfetch += 1;
                     if sift_pg_ps_exec_op(1, ss, b, br.vet_slot, tid, err) && !has_err(err) {
                         sift_pg_ps_exec_op(2, ss, b, br.vet_slot, 0, err);
                         return if has_err(err) { ptr::null_mut() } else { slot };
                     }
-                    if has_err(err) {
-                        return ptr::null_mut();
-                    }
+                    return_on_error!(err, ptr::null_mut());
                 }
             }
             ptr::null_mut()
@@ -381,9 +359,7 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
             let b = sift_pg_ps_body(node);
             let mut priv_l: *mut c_void = ptr::null_mut();
             sift_pg_ps_exec_op(0, node, b, ptr::addr_of_mut!(priv_l).cast(), 0, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let br = &mut *b;
             br.spec = unpack_sort_spec(priv_l, err);
             if has_err(err) || br.spec.is_null() {
@@ -412,9 +388,7 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
                     err,
                 );
             }
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut info = [ptr::null_mut::<c_void>(); 4];
             sift_pg_ps_exec_op(8, node, b, info.as_mut_ptr().cast(), 0, err);
             let owner = if !br.index.is_null() {

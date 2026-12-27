@@ -45,11 +45,9 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
     };
     let mut h = SiftLive2HeaderDataC::default();
     if is_v2 {
-        let mut s1 = SiftCoreTestArgs::default();
-        s1.n[0] = 24;
+        let mut s1 = SiftCoreTestArgs::default().counts(&[24]);
         ct_op(2, &mut s1, err)?;
-        let mut s2 = SiftCoreTestArgs::default();
-        s2.n[0] = 24;
+        let mut s2 = SiftCoreTestArgs::default().counts(&[24]);
         ct_op(2, &mut s2, err)?;
         unsafe {
             sift_live2_write(
@@ -218,14 +216,14 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             return Err(st);
         }
     };
-    let mut sa = SiftCoreTestArgs::default();
-    sa.n[0] = 10;
-    sa.p[0] = wt;
-    sa.p[1] = h.as_mut_ptr().cast();
-    sa.p[2] = ext.as_ptr().cast_mut().cast();
-    sa.n[2] = n;
-    sa.p[3] = extra.as_ptr().cast_mut().cast();
-    sa.n[3] = extralen;
+    let mut sa = SiftCoreTestArgs::default()
+        .counts(&[10, 0, n, extralen])
+        .pointers(&[
+            wt,
+            h.as_mut_ptr().cast(),
+            ext.as_ptr().cast_mut().cast(),
+            extra.as_ptr().cast_mut().cast(),
+        ]);
     let r = ct_op(2, &mut sa, err);
     if let Err(st) = r {
         maint_unlock(idx, false);

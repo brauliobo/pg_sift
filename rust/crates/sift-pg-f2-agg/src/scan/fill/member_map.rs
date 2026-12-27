@@ -5,10 +5,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SAGG_C_F64, SVEC_DATUM, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::pg::{JSONBOID, TEXTOID};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::member::{
@@ -41,9 +41,7 @@ unsafe fn map_layout_for(
         if (*s).map_lay_views != views {
             if !(*s).map_lay_cx.is_null() {
                 let _ = sift_host_pg_mcxt_reset((*s).map_lay_cx, err);
-                if err_failed(err) {
-                    return ptr::null();
-                }
+                return_on_error!(err, ptr::null());
             }
             (*s).map_lay_views = views;
             (*s).map_lay_n = 0;
@@ -60,9 +58,7 @@ unsafe fn map_layout_for(
         if (*s).map_lay_cx.is_null() {
             (*s).map_lay_cx =
                 sift_f2agg_mcxt_create((*s).cx, c"sift agg map layouts".as_ptr(), err);
-            if err_failed(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
         }
         let lay_ptr = if ((*s).map_lay_n as usize) < SIFT_AGG_MAX_MAP_LAYOUTS {
             let idx = (*s).map_lay_n as usize;
@@ -72,13 +68,8 @@ unsafe fn map_layout_for(
             slot.len_ptr = g.i;
             ptr::addr_of_mut!(slot.lay)
         } else {
-            host_alloc_in(
-                (*s).map_lay_cx.cast::<HostMemCtx>(),
-                size_of::<CSiftArrayLayout>(),
-                8,
-                false,
-            )
-            .cast::<CSiftArrayLayout>()
+            host_alloc_in((*s).map_lay_cx, size_of::<CSiftArrayLayout>(), 8, false)
+                .cast::<CSiftArrayLayout>()
         };
         if lay_ptr.is_null() {
             return ptr::null();
@@ -139,9 +130,7 @@ unsafe fn put_cell_or_raise(
         if put_cell(s, cr, i, m, err) {
             return true;
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         mark_raise_bit(s, raises, i);
         true
     }
@@ -178,9 +167,7 @@ unsafe fn fill_map_member(
 
         if nruns > 0 {
             ensure_deferred_leaf(b, views, mem.key, err);
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             let k = &*views.add(mem.key as usize);
             let mut target_code = u32::MAX;
             if !k.dcode.is_null() && !k.dict.is_null() {
@@ -227,15 +214,11 @@ unsafe fn fill_map_member(
                         cr.leaf,
                         err,
                     );
-                    if err_failed(err) {
-                        return ptr::null_mut();
-                    }
+                    return_on_error!(err, ptr::null_mut());
                     sift_pg_sf_stat_op(0, SIFT_EL_MAP_ELEM_VALUE_DECODES, nmatched as u64, 0);
                 } else {
                     ensure_deferred_leaf(b, views, cr.leaf, err);
-                    if err_failed(err) {
-                        return ptr::null_mut();
-                    }
+                    return_on_error!(err, ptr::null_mut());
                 }
             }
         }
@@ -278,13 +261,9 @@ unsafe fn fill_map_member(
                 } else {
                     Cell::NULL
                 };
-                if err_failed(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
                 m = finish_member_cell(s, cr, m, row_tid, err);
-                if err_failed(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
                 if !put_cell_or_raise(s, cr, i, &m, &mut raises, err) {
                     return ptr::null_mut();
                 }
@@ -357,9 +336,7 @@ pub(crate) unsafe fn fill_member_impl(
                         *tid.add((off as usize) + i)
                     };
                     let m = member_cell(s, cr, views, (off as usize) + i, 0, 0, row_tid, err);
-                    if err_failed(err) {
-                        return ptr::null_mut();
-                    }
+                    return_on_error!(err, ptr::null_mut());
                     if !put_cell_or_raise(s, cr, i, &m, &mut r_mask, err) {
                         return ptr::null_mut();
                     }
@@ -367,9 +344,7 @@ pub(crate) unsafe fn fill_member_impl(
             }
             r_mask
         };
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         let vtype = if cr.typid == TEXTOID {
             SVEC_STRVIEW
         } else if cr.cls == SAGG_C_F64 {
@@ -443,9 +418,7 @@ pub(crate) unsafe fn member_raise_impl(
     unsafe {
         let cr = &*c;
         let m = member_cell_at_row(s, c, views, tid, r, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let op = if (*cr.member).length {
             5
         } else if m.kind == CellKind::Float {
@@ -486,9 +459,7 @@ pub(crate) unsafe fn member_raise_expr_impl(
     unsafe {
         let cr = &*c;
         let m = member_cell_at_row(s, c, views, tid, r, err);
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         if (*cr.member).length && m.kind == CellKind::Jsonb {
             let mut expr_out = ptr::null_mut();
             let _ = sift_pg_mem_jb_op(

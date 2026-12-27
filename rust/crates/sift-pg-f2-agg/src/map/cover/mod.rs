@@ -105,22 +105,16 @@ unsafe fn stored_rec_and_budget_rs(
         }
         let ce = map_part_cache_at_rs(m, st, stored_idx, err);
         *ce_out = ce;
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         let mut rej1 = false;
         let _ = map_budget_rec_rejects_rs(m, ce, o, rec, &mut rej1, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         if rej1 {
             return 2;
         }
         let mut rej2 = false;
         let _ = map_preopen_budget_rejects_rs(m, o, st, ce, rec, &mut rej2, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         if rej2 { 2 } else { 1 }
     }
 }
@@ -394,9 +388,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
                     sift_preagg_stored_scan(saved[s].pb.stored);
                 }
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         sift_pg_map_note_elem_hit(
             saved[0].pb.stored,
@@ -427,15 +419,11 @@ unsafe fn bind_granule_rs(
         mr.preds_checked = false;
         if !mr.part_bound || mr.part_gen != (*or.desc).part_gen {
             map_bind_part_rs(m, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if or.phys.is_null() && !whole_part && !mr.lazy_stored.is_null() {
             map_materialize_lazy_stored_rs(m, o, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if mr.stored.is_null() && !inline_ok {
             mr.pb.usable = false;
@@ -470,9 +458,7 @@ unsafe fn bind_granule_rs(
                 miss_fixable,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if combined {
                 return true;
             }
@@ -501,9 +487,7 @@ unsafe fn bind_granule_rs(
                 {
                     fast_tried = true;
                 }
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             let fast_stored = if fast_tried {
                 mr.pb.stored
@@ -516,9 +500,7 @@ unsafe fn bind_granule_rs(
                 let mut ce = ptr::null_mut();
                 let brc =
                     stored_rec_and_budget_rs(m, o, fast_stored, fast_idx, &mut rec, &mut ce, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if brc == 2 {
                     set_cost_miss(miss_reason, miss_fixable);
                 } else if brc == 1
@@ -528,9 +510,7 @@ unsafe fn bind_granule_rs(
                 {
                     return true;
                 }
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             let nstored = sift_pg_map_list_len(mr.stored).max(0) as usize;
             let pass_start = if prefer_month { 0 } else { 1 };
@@ -558,9 +538,7 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     if !map_stored_plan_preds_ok_rs(m, o, st, err) || err_failed(err) {
-                        if err_failed(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                         continue;
                     }
                     if sift_agg_map_budget_dominated(m, st) {
@@ -578,9 +556,7 @@ unsafe fn bind_granule_rs(
                         &mut ce,
                         err,
                     );
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if brc == 0 {
                         continue;
                     }
@@ -591,16 +567,12 @@ unsafe fn bind_granule_rs(
                     let mut incompat = false;
                     let bound_ok =
                         bind_payload_cb_rs(m, o, st, cur_idx as c_int, rec, &mut incompat, err);
-                    if err_failed(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if bound_ok {
                         if try_bound(m) {
                             return true;
                         }
-                        if err_failed(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                         continue;
                     }
                     if incompat {
@@ -636,9 +608,7 @@ unsafe fn bind_granule_rs(
             {
                 return try_bound(m);
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if emb_incompat || (mr.pb.pp.is_null() && no_emb) {
                 mr.emb_checked = true;
                 mr.emb_unusable = true;

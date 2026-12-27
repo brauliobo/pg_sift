@@ -90,8 +90,7 @@ fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: SiftC
 }
 
 fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
-    let mut a = SiftCoreTestArgs::default();
-    a.b[0] = boot;
+    let a = SiftCoreTestArgs::default().flags(&[boot]);
     reg_guc(0, var_id, name, desc, a);
 }
 
@@ -106,20 +105,15 @@ fn reg_int(
     flags: u32,
     assign: u64,
 ) {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[3] = flags;
-    a.u[0] = assign;
-    a.i[0] = i64::from(boot);
-    a.i[1] = i64::from(lo);
-    a.i[2] = i64::from(hi);
+    let a = SiftCoreTestArgs::default()
+        .counts(&[0, 0, 0, flags])
+        .unsigned(&[assign])
+        .signed(&[i64::from(boot), i64::from(lo), i64::from(hi)]);
     reg_guc(1, var_id, name, desc, a);
 }
 
 fn reg_real(var_id: u32, name: &str, desc: &'static CStr, boot: f64, lo: f64, hi: f64) {
-    let mut a = SiftCoreTestArgs::default();
-    a.u[0] = boot.to_bits();
-    a.u[1] = lo.to_bits();
-    a.u[2] = hi.to_bits();
+    let a = SiftCoreTestArgs::default().unsigned(&[boot.to_bits(), lo.to_bits(), hi.to_bits()]);
     reg_guc(2, var_id, name, desc, a);
 }
 

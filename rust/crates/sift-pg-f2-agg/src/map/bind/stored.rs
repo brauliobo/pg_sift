@@ -116,9 +116,7 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
                 continue;
             }
             if !map_plan_layout_preds_ok_rs(m, o, &cand.plan_layout, cand.implied, -1, true, err) {
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             cand.opened = true;
@@ -140,14 +138,10 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
                 (*(*mr.u).x).elem.group_leaf,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if opened {
                 mr.stored = sift_pg_map_list_append(mr.stored, st, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 added = true;
             } else {
                 crate::common::host_free_ptr(st);
@@ -259,9 +253,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         let group_leaf = (*u.x).elem.group_leaf;
         let mut first_dummy: *const c_int = ptr::null();
         let schema = sift_pg_map_host_schema(base, u.table, false, &mut first_dummy, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let mut oids = [0u32; 256];
         let noids = sift_pg_map_stored_candidates(
             heap,
@@ -296,18 +288,14 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 &mut implied,
                 err,
             ) {
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             if (group_leaf >= 0 && cand_group_leaf != group_leaf)
                 || !map_layout_req_dims_ok_rs(mr.spec, base, schema, &layout, err)
             {
                 sift_pg_map_bms_free(implied);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             if gran == SIFT_PREAGG_GRANULE {
@@ -326,9 +314,7 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 (*cand).plan_layout = layout;
                 (*cand).implied = implied;
                 mr.lazy_stored = sift_pg_map_list_append(mr.lazy_stored, cand.cast(), err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 mr.stored_granules = true;
                 continue;
             }
@@ -376,14 +362,10 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 group_leaf,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if opened {
                 mr.stored = sift_pg_map_list_append(mr.stored, st.cast(), err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 if (*st).granularity == SIFT_PREAGG_GRANULE {
                     mr.stored_granules = true;
                 }

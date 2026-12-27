@@ -47,8 +47,8 @@ use super::{
     B_BG_WORKER, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR,
     SIFT_SKIP_CAP_REACHED, SIFT_SKIP_ERROR, SIFT_SKIP_LOCK_BUSY, SIFT_SKIP_PACER_OLTP,
     SIFT_SKIP_PAUSED, SIFT_SKIP_QUARANTINED, SIFT_SKIP_STANDBY_LAG, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_STANDBY_DEFER_LAG, SiftPmLeafArgs, leaf_op, leaf_q, my_db_id, now_ts, pg_call,
-    sift_am_oid_is_derived, sift_damage_caught, wal_bytes_now,
+    SIFT_STANDBY_DEFER_LAG, leaf_op, leaf_q, my_db_id, now_ts, pg_call, sift_am_oid_is_derived,
+    sift_damage_caught, wal_bytes_now,
 };
 
 pub(super) use crate::abi::consts::SIFT_GOAL_ANY;
@@ -93,10 +93,7 @@ pub extern "C" fn sift_maint_step_lock_waiter() -> bool {
             return true;
         }
         pg_call(|| {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 8;
-            a.u[0] = 0;
-            a.u[1] = 0;
+            let mut a = super::maint_args(&[], &[0, 0], &[8]);
             leaf_op(3, &mut a)
         });
     }
@@ -160,9 +157,7 @@ pub extern "C" fn sift_maint_step_cap_yield() -> bool {
     };
     if waits {
         pg_call(|| {
-            let mut a = SiftPmLeafArgs::default();
-            a.i[0] = 9;
-            a.i[1] = 7;
+            let mut a = super::maint_args(&[], &[], &[9, 7]);
             a.p[0] = c"sift maint step yields to due P0 work"
                 .as_ptr()
                 .cast_mut()
@@ -232,10 +227,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
             let ops = unsafe { sift_mops_of(rel) };
             let mut is_ok = false;
             if !ops.is_null() {
-                let mut ia = SiftPmLeafArgs::default();
-                ia.i[0] = 0;
-                ia.p[0] = ops.cast_mut();
-                ia.p[1] = rel;
+                let mut ia = super::maint_args(&[ops.cast_mut(), rel], &[], &[0]);
                 leaf_op(1, &mut ia)?;
                 is_ok = ia.u[0] != 0;
             }
@@ -245,10 +237,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
                     "is not an index that is merged in the background",
                 ));
             }
-            let mut fa = SiftPmLeafArgs::default();
-            fa.i[0] = 2;
-            fa.p[0] = rel;
-            fa.u[0] = 19;
+            let mut fa = super::maint_args(&[rel], &[19], &[2]);
             leaf_op(4, &mut fa)?;
             if fa.u[1] as u32 == SIFT_FORMAT_MAJOR {
                 // SAFETY: `ops` and `rel` are valid.
@@ -258,10 +247,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
         }
         // SAFETY: `relam` is valid OID.
         let derived = unsafe { sift_am_oid_is_derived(leaf_q(2, rel, ptr::null(), 18) as u32) };
-        let mut sa = SiftPmLeafArgs::default();
-        sa.i[0] = 2;
-        sa.p[0] = rel;
-        sa.p[1] = claim.cast_mut().cast();
+        let mut sa = super::maint_args(&[rel, claim.cast_mut().cast()], &[], &[2]);
         sa.u[0] = if c.kind == SIFT_MK_TAIL_SHRINK && derived {
             13
         } else {
@@ -275,11 +261,11 @@ pub unsafe extern "C" fn sift_maint_relation_step(
 }
 
 fn lock_claim_relations(c: &CMaintClaim) -> Result<bool, sift_host::SiftError> {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 3;
-    a.i[1] = i64::from(sift_maint_step_lock(c.kind, c.part_id));
-    a.u[0] = 0;
-    a.u[1] = u64::from(c.rel);
+    let mut a = super::maint_args(
+        &[],
+        &[0, u64::from(c.rel)],
+        &[3, i64::from(sift_maint_step_lock(c.kind, c.part_id))],
+    );
     leaf_op(4, &mut a)?;
     if a.u[2] != 0 {
         sift_maint_step_watch_rel(a.u[3] as u32);
@@ -320,9 +306,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
     }
     let mut step = SIFT_MSTEP_GONE;
     pg_call(|| {
-        let mut tx = SiftPmLeafArgs::default();
-        tx.i[0] = 2;
-        tx.u[0] = 3;
+        let mut tx = super::maint_args(&[], &[3], &[2]);
         leaf_op(4, &mut tx)?;
         if c.kind == SIFT_MK_DERIVED_REFRESH {
             if cold && !cold_admit(&c) {
@@ -334,19 +318,15 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             tx.u[0] = 5;
             leaf_op(4, &mut tx)?;
             let wal0 = wal_bytes_now();
-            let mut da = SiftPmLeafArgs::default();
-            da.i[0] = 2;
-            da.u[0] = 12;
-            da.u[2] = u64::from(c.rel);
+            let mut da = super::maint_args(&[], &[12, 0, u64::from(c.rel)], &[2]);
             leaf_op(4, &mut da)?;
             step = da.u[1] as u32;
-            let mut lg = SiftPmLeafArgs::default();
-            lg.i[0] = 5;
-            lg.i[1] = i64::from(sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded());
-            lg.u[0] = 6;
-            lg.u[1] = u64::from(c.rel);
-            lg.u[2] = wal_bytes_now().saturating_sub(wal0);
-            leaf_op(2, &mut lg)?;
+            let yielded = sift_maint_step_lock_yielded() || sift_maint_step_cap_yielded();
+            let usage = [6, u64::from(c.rel), wal_bytes_now().saturating_sub(wal0)];
+            leaf_op(
+                2,
+                &mut super::maint_args(&[], &usage, &[5, i64::from(yielded)]),
+            )?;
             tx.u[0] = 6;
             leaf_op(4, &mut tx)?;
             tx.u[0] = 4;
@@ -366,10 +346,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
             step = SIFT_MSTEP_DEFERRED;
             return Ok(());
         }
-        let mut oa = SiftPmLeafArgs::default();
-        oa.i[0] = 2;
-        oa.u[0] = 15;
-        oa.u[2] = u64::from(c.rel);
+        let mut oa = super::maint_args(&[], &[15, 0, u64::from(c.rel)], &[2]);
         leaf_op(4, &mut oa)?;
         let rel = oa.u[1] as usize as *mut c_void;
         if !rel.is_null() {
@@ -378,10 +355,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                 tx.u[0] = 5;
                 leaf_op(4, &mut tx)?;
             }
-            let mut ga = SiftPmLeafArgs::default();
-            ga.i[0] = 5;
-            ga.i[1] = i64::from(c.kind);
-            ga.u[0] = 5;
+            let mut ga = super::maint_args(&[], &[5], &[5, i64::from(c.kind)]);
             leaf_op(2, &mut ga)?;
             // SAFETY: `rel` and `claim` are valid.
             if c.kind == SIFT_MK_QUARANTINE_MARK || unsafe { sift_maint_worker_options(rel) } {
@@ -391,11 +365,7 @@ pub unsafe extern "C" fn sift_maint_step(claim: *const CMaintClaim, _arg: *mut c
                 tx.u[0] = 6;
                 leaf_op(4, &mut tx)?;
             }
-            let mut ca = SiftPmLeafArgs::default();
-            ca.i[0] = 2;
-            ca.i[1] = 0;
-            ca.p[0] = rel;
-            ca.u[0] = 9;
+            let mut ca = super::maint_args(&[rel], &[9], &[2, 0]);
             leaf_op(4, &mut ca)?;
         }
         tx.u[0] = 4;
@@ -491,15 +461,10 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
         return;
     }
     pg_call(|| {
-        let mut tx = SiftPmLeafArgs::default();
-        tx.i[0] = 2;
-        tx.u[0] = 3;
+        let mut tx = super::maint_args(&[], &[3], &[2]);
         leaf_op(4, &mut tx)?;
         if lock_claim_relations(&c)? {
-            let mut oa = SiftPmLeafArgs::default();
-            oa.i[0] = 2;
-            oa.u[0] = 15;
-            oa.u[2] = u64::from(c.rel);
+            let mut oa = super::maint_args(&[], &[15, 0, u64::from(c.rel)], &[2]);
             leaf_op(4, &mut oa)?;
             let rel = oa.u[1] as usize as *mut c_void;
             if !rel.is_null() {

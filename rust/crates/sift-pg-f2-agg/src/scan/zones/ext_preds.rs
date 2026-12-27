@@ -565,9 +565,7 @@ unsafe fn extract_column_pred(
             ptr::addr_of_mut!(strategy).cast(),
             err,
         ) {
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             *pred = SiftColPred {
                 col: leaf,
                 op: SIFT_COLOP_IN,
@@ -615,9 +613,7 @@ unsafe fn json_leaf_value(
             && (ctype == FLOAT8OID || ctype == FLOAT4OID)
         {
             let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out.cast(), err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             return !arr || !(*out).v.f.is_nan();
         }
         if base == SIFT_AGG_JB_VATT
@@ -823,12 +819,10 @@ unsafe fn agg_ext_preds(
         let mut n: c_int = 0;
         let sch = &*schema;
         for i in 0..(prune_n as usize) {
-            let clause = pg_list_nth((*spec).vqual, i, err);
+            let clause = pg_list_nth((*spec).vqual, i);
             let mut ci = CF2ZoneClauseInfo::default();
             sift_pg_zones_unpack_clause(clause, &mut ci, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let dst = preds.add(n as usize);
             if extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, err)
                 || (!err_failed(err)
@@ -837,9 +831,7 @@ unsafe fn agg_ext_preds(
             {
                 n += 1;
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         *out = preds;
         *nout = n;
@@ -905,9 +897,7 @@ pub(crate) unsafe fn scan_set_ext_impl(
             ptr::null_mut(),
             err,
         );
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let mut meta = CF2ScanRelMeta::default();
         if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
             return;

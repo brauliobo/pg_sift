@@ -228,9 +228,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     );
                     wr_off(c, OFF_C_NROWS, 0i32);
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             if slab_sorting {
@@ -248,9 +246,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     wr_off(c, OFF_C_SLAB_NROWS, sn + 1);
                     wr_off(c, OFF_C_NROWS, 0i32);
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             let ret_arr = unsafe { o_ptr.add(OFF_ORDROW_RET).cast::<u64>() };
@@ -270,9 +266,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                             err,
                         )
                     };
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     if !ok {
                         o.retnull |= 1u32 << j;
                     }
@@ -459,9 +453,7 @@ pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
                 sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
                 wr_off(c, OFF_C_SLAB_SORT, ptr::null_mut::<c_void>());
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
     }
 }
@@ -475,22 +467,16 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     err: *mut SiftErrBuf,
 ) {
     unsafe { ord_end_slabs_impl(os, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     unsafe { wr_off(os, OFF_OS_MAT_VALID, false) };
     let mat_cx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX) };
     if !mat_cx.is_null() {
         unsafe { sift_host_pg_mcxt_reset(mat_cx, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
     }
     let pcx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_PCX) };
     unsafe { sift_host_pg_mcxt_reset(pcx, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     unsafe {
         wr_off(os, OFF_OS_NCUR, 0i32);
         wr_off(os, OFF_OS_NHEAP, 0i32);

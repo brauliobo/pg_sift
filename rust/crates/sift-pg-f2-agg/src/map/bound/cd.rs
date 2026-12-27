@@ -272,9 +272,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
             &mut new_bloom,
             err,
         );
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         *att_bloom_out = new_bloom;
         *inputs_out = filtered;
     }

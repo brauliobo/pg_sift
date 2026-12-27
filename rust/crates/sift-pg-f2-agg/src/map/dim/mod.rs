@@ -18,7 +18,7 @@ use sift_f2_agg::preagg::core_bind::{SIFT_COLT_INT2, SIFT_COLT_INT8};
 use sift_f2_agg::preagg_pred::SIFT_COLOP_IN;
 use sift_vec::VEC_LEN;
 
-use crate::common::{err_failed, finish_out, host_alloc_in};
+use crate::common::{finish_out, host_alloc_in};
 use crate::map::abi::{
     CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP,
 };
@@ -567,9 +567,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 if !*mr.pb.db.req_zones_done.add(i) {
                     let zs =
                         crate::preagg::dist::sift_agg_preagg_read_zones(o, (mr.bcx).cast(), phys);
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                     *mr.pb.db.req_zones.add(i) = zs;
                     *mr.pb.db.req_zones_done.add(i) = true;
                 }

@@ -223,14 +223,10 @@ pub(crate) unsafe fn scan_amrescan_impl(
         };
     }
     unsafe { scan_sort_end_impl(s, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     let cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
     unsafe { sift_host_pg_mcxt_reset(cx, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     unsafe {
         let hdr = rd_off::<*const c_void>(s, OFF_S_HDR);
         let itupdesc = rd_off::<*const c_void>(s, OFF_S_ITUPDESC);
@@ -350,9 +346,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
     err: *mut SiftErrBuf,
 ) -> bool {
     let s = unsafe { scan_collected(scan, ptr::null_mut(), err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     let mut t = 0u64;
     let got = if !unsafe { rd_off::<*const c_void>(s, OFF_S_STREAM) }.is_null() {
         unsafe { sift_f2_stream_next(s, dir, &mut t) }
@@ -381,13 +375,9 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf
         unsafe { sift_f2as_pg_stat_add(2, dirty) };
     }
     unsafe { scan_sort_end_impl(s, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     unsafe { rescan_end_impl(s, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     let cx = unsafe { rd_off::<*mut HostMemCtx>(s, OFF_S_CX) };
     unsafe { sift_f2as_pg_am_endscan_free(s, cx, err) };
 }
@@ -664,9 +654,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             let empty = unsafe {
                 sift_f2as_pg_row_mask_empty(row_mask, pgen, g, nrows, &mut has_mask, err)
             };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if empty {
                 unsafe {
                     if !grans.is_null() {
@@ -679,9 +667,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
         }
         if !has_mask && !gran_sink.is_null() && bridge.is_null() && cands.is_null() {
             let dg = unsafe { sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 1, g, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let tix_g = if !tix.is_null() {
                 unsafe { tix.add(g as usize) }
             } else {
@@ -708,9 +694,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     err,
                 )
             };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if ans {
                 unsafe { *skipped.add(iu) = true };
             }
@@ -822,9 +806,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
             unsafe {
                 sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], err);
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
     }
     unsafe {
@@ -862,9 +844,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
     let pin_p = pin.cast::<CSiftF2PartPin>();
     let mut nexc = 0i32;
     let _ = unsafe { sift_f2as_pg_pin_exc(rel, pin_p, &mut nexc, err) };
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     unsafe { *ng_out = (*(*pin_p).part).hdr.ngranules };
     nexc == 0
 }

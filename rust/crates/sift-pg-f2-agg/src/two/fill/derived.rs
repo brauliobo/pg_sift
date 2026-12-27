@@ -127,9 +127,7 @@ unsafe fn quals_match(
         }
         sift_f2pg_two_rstat_inc(2, 1);
         let matched = sift_f2pg_two_quals_eval_pg(lctx, index, lookup_oid, raw_where, actual, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let ent = sift_f2pg_two_mcxt_alloc(
             lctx.cache_cx,
             size_of::<CTwoQualCacheEntry>(),
@@ -307,9 +305,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
                 ispec.derived_list_veto,
                 err,
             );
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let mut oids_buf = [0u32; 64];
             let n = sift_f2pg_two_list_copy(
                 oids_list,
@@ -359,9 +355,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
                         false,
                         err,
                     );
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                     cr.stored_granules |= (*stored).granularity == TWO_PREAGG_GRANULE;
                 } else {
                     sift_f2pg_two_pfree(stored.cast::<c_void>());
@@ -383,9 +377,7 @@ unsafe fn close_validations_rs(validations: *mut c_void, err: *mut SiftErrBuf) {
         for &vp in &pg_list_ptrs(validations) {
             let v = &*vp.cast::<CTwoLookupValidation>();
             sift_f2pg_two_cache_close(v.cache, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
     }
 }
@@ -587,9 +579,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         let offer = &*o;
         let slot = stored_slot(record, offer.g);
         let _ = sift_f2pg_two_misc_op(5, lookup.cast::<c_void>(), ptr::null_mut(), err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !sift_derived_list_granule_dependent(lookup, slot) {
             return true;
         }
@@ -612,9 +602,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         if !found {
             let cx = (*lctx.validation_mem).root_cx;
             let opened = sift_f2pg_two_validation_open(src_rel, o, cx, lctx.validation_mem, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !opened.is_null() {
                 let v =
                     sift_f2pg_two_mcxt_alloc(cx, size_of::<CTwoLookupValidation>(), 0, true, err)
@@ -632,9 +620,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
                     false,
                     err,
                 );
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 cache = opened;
             }
         }

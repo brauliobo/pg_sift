@@ -449,9 +449,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                     civ.as_mut_ptr(),
                     err,
                 );
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if ok {
                     shift_derive = k.derive - 1;
                     break;
@@ -469,9 +467,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                     civ.as_mut_ptr(),
                     err,
                 );
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if ok {
                     shift_jexpr = k.slot;
                     break;
@@ -522,9 +518,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             let mut it: CSiftAggPgItem = core::mem::zeroed();
             sift_agg_pgexpr_item(spec, &sr.derive[k], &mut it);
             let minv = sift_pg_map_month_invariant_derive(spec, k as c_int, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             for c in 0..(it.nin.clamp(0, 256) as usize) {
                 if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
                     let leaf = spec_col_leaf(sr, sch, first, &it.col[c]);
@@ -565,16 +559,12 @@ pub(crate) unsafe fn map_layout_req_dims_ok_rs(
         }
         let mut first: *const c_int = ptr::null();
         let _ = sift_pg_map_host_schema(base, (*spec).is_table, false, &mut first, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         for c in 0..(lr.ncubes.min(48) as usize) {
             if map_cube_req_dims_ok_rs(spec, schema, first, &lr.cube[c], ptr::null_mut(), err) {
                 return true;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         false
     }
@@ -648,9 +638,7 @@ unsafe fn plan_cube_cal_aligned(
             {
                 return false;
             }
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         true
     }
@@ -798,9 +786,7 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
             let mut eev = ptr::null_mut();
             if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
                 eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
             }
             let mut dims = 0u64;
             if !map_preagg_spec_ok_rs(spec, eev, &mut dims, err) || err_failed(err) {

@@ -16,9 +16,9 @@ use super::{
     OP_SQL_MAINT_TBL_ACL, OP_SQL_PARTS_RUN, OP_SQL_RELID_IS_DER, OP_SQL_STATUS_EMIT,
     OP_SQL_STATUS_GUARDED, OP_SQL_STATUS_PEEK_OPS, OP_SQL_TBL_OPTS_UNAPP, Q_MCXT_DELETE,
     Q_MCXT_RESET, Q_SQL_API_CLOSE, Q_SQL_FG_PACE_LEAVE, Q_SQL_GET_AM_NAME, Q_SQL_NOTE_MAINT_OBS,
-    Q_SQL_NOW_AND_WAL, Q_SQL_REL_AM, Q_SQL_REL_CLOSE_SHARE, crt_call, crt_q, crt_q_ptr,
-    crt_ret_bool, crt_ret_ptr, crt_ret_u32, crt_ret_u64, crt_void, set_pg_err, sift_par_host_pfree,
-    sift_r3_host_check_interrupts, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
+    Q_SQL_NOW_AND_WAL, Q_SQL_REL_AM, Q_SQL_REL_CLOSE_SHARE, crt_call, crt_q, crt_q_ptr, crt_ret,
+    crt_void, set_pg_err, sift_par_host_pfree, sift_r3_host_check_interrupts,
+    sift_r3_host_recovery_in_progress, sift_r3_host_rel_name,
 };
 use crate::crt::meta_peek::{sift_rs_r3_meta_resolve_major, sift_rs_r3_meta_resolve_minor};
 use crate::crt::misc::sift_shrink_block_name;
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_sql_host_rel_nblocks(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
-    st_try!(unsafe { crt_ret_u32(OP_REL_NBLOCKS, &[rel], &[], &[], &mut n, err) });
+    st_try!(unsafe { crt_ret(OP_REL_NBLOCKS, &[rel], &[], &[], &mut n, err) });
     unsafe { *out = i64::from(n) };
     SiftStatus::Ok
 }
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_sql_host_inspect_long_words(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_SQL_INSPECT_LW,
             &[r.cast_mut().cast()],
             &[],
@@ -232,7 +232,7 @@ unsafe fn cstr_to_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0u64;
-    st_try!(unsafe { crt_ret_u64(op, &[s.cast_mut().cast()], &[], &[], &mut d, err) });
+    st_try!(unsafe { crt_ret(op, &[s.cast_mut().cast()], &[], &[], &mut d, err) });
     unsafe { *out = d as usize };
     SiftStatus::Ok
 }
@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_SQL_MAINT_F2_PROBE,
             &[],
             &[u64::from(relid)],
@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_fg_pace_enter(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_SQL_FG_PACE_ENTER,
             &[],
             &[u64::from(relid)],
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_sql_host_relid_is_derived(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_bool(OP_SQL_RELID_IS_DER, &[], &[u64::from(relid)], &[], out, err) }
+    unsafe { crt_ret(OP_SQL_RELID_IS_DER, &[], &[u64::from(relid)], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_derived_maintain(
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_sql_host_try_open_listed(
         *out_rel = ptr::null_mut();
         *out_busy = false;
         // AccessShareLock == 1 in PostgreSQL
-        crt_ret_ptr(
+        crt_ret(
             super::OP_INSPECT_TRY_OPEN_LIST,
             &[out_busy.cast()],
             &[u64::from(relid)],
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_sql_host_derived_base_oid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_u32(
+        crt_ret(
             OP_SQL_DER_BASE_OID,
             &[heap],
             &[u64::from(relid)],
@@ -632,7 +632,7 @@ pub(crate) unsafe fn sift_sql_host_status_guarded(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_SQL_STATUS_GUARDED,
             &[cand.cast_mut().cast(), row.cast(), scratch],
             &[],
@@ -666,7 +666,7 @@ pub(crate) unsafe fn sift_sql_host_scratch_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_MCXT_CREATE_ALLOCSET,
             &[ptr::null_mut(), name.cast_mut().cast()],
             &[],
@@ -700,7 +700,7 @@ pub(crate) unsafe fn sift_sql_host_table_options_unapplied_rel(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_bool(OP_SQL_TBL_OPTS_UNAPP, &[rel], &[], &[], out, err) }
+    unsafe { crt_ret(OP_SQL_TBL_OPTS_UNAPP, &[rel], &[], &[], out, err) }
 }
 
 pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
@@ -708,7 +708,7 @@ pub(crate) unsafe fn sift_sql_host_l0_backlog_due_rel(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_ret_bool(OP_SQL_L0_BACKLOG_DUE, &[rel], &[], &[], out, err) }
+    unsafe { crt_ret(OP_SQL_L0_BACKLOG_DUE, &[rel], &[], &[], out, err) }
 }
 
 // ---- SQL public C-ABI entrypoints ----
@@ -805,7 +805,7 @@ pub unsafe extern "C" fn sift_api_ratio(num: u64, den: u64) -> usize {
 pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(
+            crt_ret(
                 OP_SQL_LOCK_BUSY,
                 &[tag.cast_mut()],
                 &[],

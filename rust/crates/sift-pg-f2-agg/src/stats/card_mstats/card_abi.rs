@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
+use sift_abi::HostMemCtx;
 
 use sift_abi::ffi::CSiftCardZone;
 
@@ -38,7 +39,7 @@ pub(super) struct CF2CardPart {
 #[allow(missing_debug_implementations)]
 pub struct CF2CardView {
     pub view: SiftCardStatsView,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub relid: u32,
     pub is_table: bool,
     pub all_parts: bool,

@@ -97,7 +97,7 @@ pub struct F2ScanQuals {
 /// C-ABI mirror of `F2AggCtx` (`src/col/f2/agg/read.h`, 1336 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggCtx {
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub index: *mut c_void,
     pub heap: *mut c_void,
     pub f: *const CSiftF2Rel,
@@ -164,7 +164,7 @@ pub(super) struct F2Run {
     pub d: *const CSiftPartDesc,
     pub px: *const c_void,
     pub l0_head: u32,
-    pub cx: *mut c_void,
+    pub cx: *mut HostMemCtx,
     pub g: u32,
     pub spans: CSiftF2Spans,
     pub nspans: c_int,
@@ -180,11 +180,11 @@ pub(super) struct F2Run {
 #[repr(C)]
 pub(crate) struct CF2Src {
     pub base: CSiftAggSource,
-    pub(super) cx: *mut c_void,
-    pub(super) batch_cx: *mut c_void,
-    pub(super) part_cx: *mut c_void,
-    pub(super) run_cx: *mut c_void,
-    pub(super) gran_cx: *mut c_void,
+    pub(super) cx: *mut HostMemCtx,
+    pub(super) batch_cx: *mut HostMemCtx,
+    pub(super) part_cx: *mut HostMemCtx,
+    pub(super) run_cx: *mut HostMemCtx,
+    pub(super) gran_cx: *mut HostMemCtx,
     pub(super) c: *mut CF2AggCtx,
     pub(super) in_r: CSiftAggInput,
     pub(super) quals: F2ScanQuals,
@@ -329,19 +329,14 @@ unsafe fn alloc_bm(cx: *mut HostMemCtx) -> *mut u64 {
 pub(super) unsafe fn load_run_zones(
     s: *mut CF2Src,
     r: *mut F2Run,
-    owner: *mut c_void,
+    owner: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: `s`, `r.part`, `owner` are valid.
     unsafe {
         let nb = (*s).quals.nbounds.max(0) as usize;
-        (*r).zones = host_alloc_in(
-            owner.cast::<HostMemCtx>(),
-            nb.max(1) * size_of::<*mut SiftZone>(),
-            8,
-            true,
-        )
-        .cast::<*mut SiftZone>();
+        (*r).zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true)
+            .cast::<*mut SiftZone>();
         for b in 0..nb {
             let mut zout = ptr::null_mut();
             let _ = sift_r3_rs_f2agg_zones(
@@ -351,9 +346,7 @@ pub(super) unsafe fn load_run_zones(
                 &mut zout,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             *(*r).zones.add(b) = zout.cast();
         }
         if (*s).sip_leaf >= 0 {
@@ -638,7 +631,7 @@ unsafe fn time_window_init(s: *mut CF2Src) {
 }
 
 pub(crate) unsafe fn eval_new_impl(
-    cx: *mut c_void,
+    cx: *mut HostMemCtx,
     c: *mut CF2AggCtx,
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
@@ -647,11 +640,10 @@ pub(crate) unsafe fn eval_new_impl(
 ) -> *mut CF2Src {
     // SAFETY: allocates `CF2Src` in `cx` and initializes vectors and key bounds.
     unsafe {
-        let old = mcxt_switch(cx, err);
-        let hcx = cx.cast::<HostMemCtx>();
-        let s = host_alloc_in(hcx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
+        let old = mcxt_switch(cx);
+        let s = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
         if s.is_null() {
-            let _ = mcxt_switch(old, err);
+            mcxt_switch(old);
             return ptr::null_mut();
         }
         (*s).cx = cx;
@@ -665,7 +657,7 @@ pub(crate) unsafe fn eval_new_impl(
         }
         (*s).c = c;
         let mut vctx = ptr::null_mut();
-        let _ = sift_rs_vexpr_ctx_new(hcx, &mut vctx, err);
+        let _ = sift_rs_vexpr_ctx_new(cx, &mut vctx, err);
         (*s).vctx = vctx.cast();
         if !err_failed(err) {
             leaves_of(s, &*(*c).rel, &*(*c).f);
@@ -688,20 +680,20 @@ pub(crate) unsafe fn eval_new_impl(
                     }
                 }
                 (*s).data[i] = host_alloc_in(
-                    hcx,
+                    cx,
                     (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type),
                     SIFT_VEC_ALIGN,
                     true,
                 );
-                (*s).valid[i] = alloc_bm(hcx);
-                (*s).nan[i] = alloc_bm(hcx);
+                (*s).valid[i] = alloc_bm(cx);
+                (*s).nan[i] = alloc_bm(cx);
             }
             for m in 0..((*in_p).nmasks.max(0) as usize) {
-                (*s).mbits[m] = alloc_bm(hcx);
-                (*s).mvalid[m] = alloc_bm(hcx);
+                (*s).mbits[m] = alloc_bm(cx);
+                (*s).mvalid[m] = alloc_bm(cx);
             }
         }
-        let _ = mcxt_switch(old, err);
+        mcxt_switch(old);
         s
     }
 }
@@ -732,14 +724,10 @@ pub(crate) unsafe fn eval_rows_impl(
                 continue;
             }
             batch_reset(s, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             (*s).batch_vet = !g.tid.is_null();
             fill_rows(s, g, r0, n, 0, false, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             (*s).live_mask.fill(0);
             ptr::copy_nonoverlapping(cand.add(w0), (*s).live_mask.as_mut_ptr(), words);
             if (n & 63) != 0 {
@@ -759,9 +747,7 @@ pub(crate) unsafe fn eval_rows_impl(
                     total += (*s).mask[w].count_ones();
                 }
             }
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             r0 += VEC_LEN as c_int;
         }
         total
@@ -785,20 +771,16 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
         pg_rs_call(ptr::null_mut(), |eb| {
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             let mut c_ptr = ptr::null_mut();
             let _ = sift_r3_rs_f2agg_begin(cx.cast(), snap, (*in_p).indexoid, &mut c_ptr, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             let c = c_ptr.cast::<CF2AggCtx>();
             if !(*in_p).par.is_null() {
                 let par = &*(*in_p).par.cast::<CSiftSourceParState>();
-                let old = mcxt_switch(cx, eb);
+                let old = mcxt_switch(cx);
                 (*c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as c_int);
-                let _ = mcxt_switch(old, eb);
+                mcxt_switch(old);
             }
             let s = eval_new_impl(cx, c, in_p, quals, sorted, eb);
             if err_failed(eb) || s.is_null() {

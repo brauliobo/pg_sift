@@ -154,17 +154,11 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                 ptr::null()
             };
             let (time_frac, time_covers_gran) = map_time_frac_impl(m, vpb, or, true, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let match_frac = map_match_frac_impl(m, vpb, or, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let row_elems = crate::map::contract::map_row_elems_rs(m, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let budget = elem_raw_budget(base_rows, match_frac, row_elems);
             if budget <= 0.0 {
                 return Ok(());
@@ -264,9 +258,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 &mut z,
                             )
                         {
-                            if err_failed(err) {
-                                return Ok(());
-                            }
+                            return_on_error!(err, Ok(()));
                             let mut in_ov = None;
                             if exact_opt.is_none() && ld == 0 && mr.dim_ctx.mem_in_pred >= 0 {
                                 let mut ilo = 0i64;
@@ -279,9 +271,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 ) {
                                     in_ov = Some((ilo, ihi));
                                 }
-                                if err_failed(err) {
-                                    return Ok(());
-                                }
+                                return_on_error!(err, Ok(()));
                             }
                             let mz = preopen_mem_zone_eval(
                                 z.min_bits as i64,
@@ -328,9 +318,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         if (o).is_null() { 0 } else { (*(o)).g },
                         &mut z0,
                     ) {
-                        if err_failed(err) {
-                            return Ok(());
-                        }
+                        return_on_error!(err, Ok(()));
                         let z0_min = z0.min_bits as i64;
                         let z0_max = z0.max_bits as i64;
                         d0_zone = Some((z0_min, z0_max));
@@ -342,9 +330,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 o,
                                 c_int::from(cd.dim_leaf[0]),
                             );
-                            if err_failed(err) {
-                                return Ok(());
-                            }
+                            return_on_error!(err, Ok(()));
                             if !d0_ov {
                                 for (d, ov_s) in dim_ov
                                     .iter_mut()
@@ -358,9 +344,7 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                             o,
                                             c_int::from(cd.dim_leaf[d]),
                                         );
-                                        if err_failed(err) {
-                                            return Ok(());
-                                        }
+                                        return_on_error!(err, Ok(()));
                                     }
                                 }
                             }
@@ -480,18 +464,12 @@ pub(crate) unsafe fn map_budget_rec_rejects_rs(
             } else {
                 map_time_frac_impl(m.cast_mut(), ptr::null(), or, true, err).0
             };
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let base_rows = or.nrows();
             let mf = map_match_frac_impl(m.cast_mut(), &cer.pb, or, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let row_elems = crate::map::contract::map_row_elems_rs(m, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let budget = elem_raw_budget(base_rows, mf, row_elems);
             rej = map_budget_rec_rejects(
                 cer.has_budget_rej,
@@ -542,9 +520,7 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
                 return Ok(());
             }
             let wlen = sift_pg_map_gran_wire_len(rel, pp, cube, slot, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             rej = map_budget_dir_rejects(
                 cer.has_budget_rej,
                 cer.rej_wlen,

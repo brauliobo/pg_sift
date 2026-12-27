@@ -98,9 +98,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         let has_batch_cd = !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
         let applied = if has_batch_cd {
             let cd = stored_cd_inner(stored, record, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             cd_slot_digest(cd, derived_payload_slot(&*record, or.g))
         } else {
             [0; 3]
@@ -180,9 +178,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
             {
                 return true;
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !or.dead.is_null() || has_src_dead {
                 let mut dead = [0u64; SIFT_DV_MASK_WORDS];
                 let mut prior = [0u64; SIFT_DV_MASK_WORDS];
@@ -200,9 +196,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                         return true;
                     }
                     let bg = gran_baseline_inner(stored, record, o, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                     if !bg.is_null() {
                         let mut dummy = 0u16;
                         sift_r3_dv_mask64(
@@ -212,17 +206,13 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                             &mut dummy,
                             err,
                         );
-                        if has_err(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                     }
                 }
                 if !or.dead.is_null() {
                     let mut dummy = 0u16;
                     sift_r3_dv_mask64(or.dead.cast(), or.snap, dead.as_mut_ptr(), &mut dummy, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                 }
                 return dead[..nwords] != prior[..nwords];
             }
@@ -294,9 +284,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
                 &mut dead_u16,
                 err,
             );
-            if has_err(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
         }
         let dead = u32::from(dead_u16);
         if sift_preagg_has_pending_row(o.cast()) {
@@ -364,9 +352,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
         {
             let cur = cd_granule_digest(or.patch, sr.att_bloom, sr.inputs, sr.binding.store, err);
             let cd = stored_cd_inner(stored, rec, err);
-            if has_err(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
             let applied = cd_slot_digest(cd, derived_payload_slot(rr, or.g));
             if !cd_equal(cur, applied) {
                 set_why(SIFT_PREAGG_FB_COL_DELTA_MISMATCH);
@@ -482,9 +468,7 @@ pub(crate) unsafe fn stored_scan_inner(stored: *mut CSiftPreaggStored, err: *mut
         let sr = &mut *stored;
         if !sr.scanned {
             let oid = pg_rel_info(sr.index, false, err).oid;
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             sift_r3_pg_count_index_scan(sr.index);
             sift_pg_pp_call_c(
                 18,
@@ -524,9 +508,7 @@ pub(crate) unsafe fn live_record_inner(
         } else {
             stored_part_inner(stored, desc, err)
         };
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         if !r.is_null()
             && (*r).link.derived_gen != 0
             && (sr.granularity == SIFT_PREAGG_GRANULE
@@ -606,9 +588,7 @@ pub(crate) unsafe fn live_parts_inner(
             let vis = *parts.vis.add(i);
             let del_heard = vis == SPV_LIVE_DV
                 && sift_pg_pp_call_c(16, base, heap, snap, ptr::null_mut(), 0, 0, err);
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let has_pdel_and_cd =
                 heap != base && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
@@ -632,9 +612,7 @@ pub(crate) unsafe fn live_parts_inner(
             } else {
                 live_record_inner(stored, d.cast(), 0, coverage, err)
             };
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             if sr.cursor.is_null() && r.is_null() {
                 continue;
             }

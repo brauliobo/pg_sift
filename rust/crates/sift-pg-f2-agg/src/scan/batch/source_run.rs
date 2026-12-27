@@ -9,7 +9,7 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, NUMERICOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -41,9 +41,7 @@ unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool
                 || (*c).guard.part_gen != (*(*c).b.part.cast::<CSiftPartDesc>()).part_gen)
         {
             let _ = sift_rs_vis_f2_desc(ptr::addr_of_mut!((*c).guard), (*c).b.part, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         sift_agg_vet_f2_row(
             ptr::addr_of_mut!((*v).vet).cast(),
@@ -171,13 +169,7 @@ unsafe fn cur_heap_sift_down(
 unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf) {
     // SAFETY: `s` and `part` are valid.
     unsafe {
-        let c = host_alloc_in(
-            (*s).run_cx.cast::<HostMemCtx>(),
-            size_of::<Cursor>(),
-            8,
-            true,
-        )
-        .cast::<Cursor>();
+        let c = host_alloc_in((*s).run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
         if c.is_null() {
             return;
         }
@@ -202,12 +194,10 @@ unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf)
 unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
     // SAFETY: `s` is valid.
     unsafe {
-        let cur_len = pg_list_len((*s).run, err) as c_int;
+        let cur_len = pg_list_len((*s).run) as c_int;
         if (*s).next_part == cur_len {
             let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             (*s).run = sift_pg_src_store_op(
                 1,
                 (*s).scan,
@@ -219,13 +209,11 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 ptr::null_mut(),
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             (*s).next_part = 0;
-            let nlen = pg_list_len((*s).run, err);
+            let nlen = pg_list_len((*s).run);
             (*s).heap_of = host_alloc_in(
-                (*s).run_cx.cast::<HostMemCtx>(),
+                (*s).run_cx,
                 nlen.max(1) * size_of::<*mut Cursor>(),
                 8,
                 false,
@@ -235,15 +223,13 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 return false;
             }
         }
-        let rlen = pg_list_len((*s).run, err) as c_int;
+        let rlen = pg_list_len((*s).run) as c_int;
         loop {
             let idx = (*s).next_part;
             (*s).next_part += 1;
-            let part = pg_list_nth((*s).run, idx as usize, err);
+            let part = pg_list_nth((*s).run, idx as usize);
             cursor_start(s, part, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !((*s).sorted && (*s).next_part < rlen) {
                 break;
             }
@@ -269,9 +255,7 @@ unsafe fn merge_pop(s: *mut JoinSrc, err: *mut SiftErrBuf) {
     unsafe {
         let c = *(*s).heap_of;
         if !cursor_advance(c, err) {
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             (*s).nheap -= 1;
             *(*s).heap_of = *(*s).heap_of.add((*s).nheap as usize);
         }
@@ -305,14 +289,12 @@ unsafe fn put_col(
                 (*s).bare[i],
                 cv,
                 r as c_int,
-                (*o).cx.cast::<HostMemCtx>(),
+                (*o).cx,
                 &mut d,
                 &mut ok,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if ok {
                 *(*o).valid[i].add(n >> 6) |= 1u64 << (n & 63);
             }
@@ -359,9 +341,7 @@ unsafe fn put_col(
                     CSiftStrView::empty()
                 };
                 if sv.len > 12 {
-                    let own =
-                        host_alloc_in((*o).cx.cast::<HostMemCtx>(), sv.len as usize, 1, false)
-                            .cast::<c_char>();
+                    let own = host_alloc_in((*o).cx, sv.len as usize, 1, false).cast::<c_char>();
                     if !own.is_null() {
                         ptr::copy_nonoverlapping(sv.u.ptr, own, sv.len as usize);
                         sv.u.ptr = own;
@@ -409,9 +389,7 @@ unsafe fn put_row_cols(
                 n,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         for m in 0..((*s).in_r.nmasks.max(0) as usize) {
             put_mask(dst, m, &*views.add(*(*s).mask_leaf.add(m) as usize), r, n);
@@ -461,18 +439,14 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
     unsafe {
         let mut n = 0usize;
         batch_start(s, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         while n < VEC_LEN {
             let c = merge_top(s, err);
             if err_failed(err) || c.is_null() {
                 break;
             }
             let keep = (*s).vet.is_null() || vet_row((*s).vet, c, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             if keep {
                 let r = (*c).row as usize;
                 if !put_row_cols(s, ptr::addr_of_mut!((*s).out), (*c).b.views, r, n, err) {
@@ -482,9 +456,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
                 n += 1;
             }
             merge_pop(s, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
         }
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             finish_out_vec(s, i, n);
@@ -500,7 +472,7 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
             let s = arg.cast::<JoinSrc>();
             let bn = (*b).n.max(0) as usize;
             let words = bn.div_ceil(64).max(1);
-            let gcx = (*s).gran.cx.cast::<HostMemCtx>();
+            let gcx = (*s).gran.cx;
             (*s).par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
             let bm_bytes = words * size_of::<u64>();
             for i in 0..((*s).in_r.ncols.max(0) as usize) {
@@ -544,9 +516,7 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
             (*s).par_nrows = 0;
             (*s).par_pos = 0;
             let _ = sift_host_pg_mcxt_reset((*s).gran.cx, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             let _ = sift_pg_src_store_op(
                 4,
                 (*s).scan,
@@ -558,14 +528,10 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
                 s.cast(),
                 err,
             );
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
         }
         batch_start(s, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         let p0 = (*s).par_pos as usize;
         let n = VEC_LEN.min(((*s).par_nrows as usize) - p0);
         let src_words = (p0 + n).div_ceil(64);

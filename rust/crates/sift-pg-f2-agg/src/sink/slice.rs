@@ -488,9 +488,7 @@ pub(crate) unsafe fn granule_tags(p: *mut c_void, i: c_int, err: *mut SiftErrBuf
         // SAFETY: guarded granule tag reader.
         let gv = unsafe { p.cast::<u8>().add(OFF_GV).cast::<c_void>() };
         unsafe { sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, err) };
-        if err_failed(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         *slot = buf;
     }
     *slot
@@ -582,9 +580,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         }
         // SAFETY: writes typed cell value.
         unsafe { pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         // SAFETY: records NaN flag if applicable.
         unsafe { sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag) };
     }
@@ -624,9 +620,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
     for i in 0..spec.ncols.max(0) {
         if is_slab {
             unsafe { fill_slab_col(p, i, off, cnt, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             continue;
         }
         let idx = i as usize;
@@ -650,9 +644,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             unsafe {
                 sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, err);
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe { *cur_on.add(idx) = true };
         }
         let mut has_exc = false;
@@ -715,18 +707,12 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
         }
         if has_exc {
             unsafe { pull_unholdable_impl(p, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         unsafe { granule_nans(p, i, off, cnt, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         unsafe { pull_patch_col(p, i, off, cnt, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         if col_spec.jtype {
             let tags = unsafe { granule_tags(p, i, err) };
             if err_failed(err) || tags.is_null() {
@@ -758,20 +744,14 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 unsafe {
                     sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, err);
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 unsafe { *mcur_on.add(midx) = true };
             }
             unsafe {
                 sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 pull_patch_mask(p, m, off, cnt, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         unsafe {

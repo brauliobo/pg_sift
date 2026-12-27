@@ -172,9 +172,7 @@ unsafe fn verify_null_sub_with_bins(
                 err,
             );
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if rgran.ncells > 0 && subtract {
             let mut rdict = [core::mem::zeroed::<CSiftKeyDict>(); SIFT_PREAGG_MAX_DIMS];
             for rd in 0..usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS) {

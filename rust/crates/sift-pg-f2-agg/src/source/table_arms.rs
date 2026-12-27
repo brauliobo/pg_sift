@@ -169,9 +169,7 @@ unsafe fn alloc_table_dict_leaves(
     err: *mut SiftErrBuf,
 ) -> *const bool {
     let by_col = unsafe { sift_f2as_pg_agg_dict_leaves(s, err) };
-    if err_failed(err) {
-        return ptr::null();
-    }
+    return_on_error!(err, ptr::null());
     let nl = nleaves.max(1) as usize;
     let out = unsafe { host_alloc_in(ptr::null_mut(), nl, 1, true) }.cast::<bool>();
     let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
@@ -342,9 +340,7 @@ unsafe fn scan_prune_inputs(
 ) -> bool {
     let zones = unsafe { sift_f2as_pg_agg_zone_tests(spec, rel, star, &mut o.nzones, stats, err) };
     o.zones = zones.cast();
-    if err_failed(err) {
-        return false;
-    }
+    return_on_error!(err, false);
     let preds = (&raw mut o.dyn_preds).cast();
     let _ = unsafe { sift_r3_rs_agg_dyn_preds(spec, rel, &mut o.ndyn_preds, preds, err) };
     !err_failed(err)
@@ -389,9 +385,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
             wr_off(s, OFF_AS_ROWS_SNAP, snap);
             sift_f2as_pg_agg_scan_setup(s, (*(*store).schema).cols, (*store).att_first, star, err);
         }
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let mut nleaves = 0i32;
         let leaves = unsafe { sift_f2_agg_scan_leaves(s, &mut nleaves) };
         unsafe { wr_off(s, OFF_AS_LEAVES, leaves) };
@@ -400,9 +394,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
         let tid_range = unsafe { rd_off::<bool>(spec, OFF_SPEC_TID_RANGE) };
         let nan_leaves = unsafe { alloc_table_nan_leaves(s, (*store).ncols) };
         let dict_leaves = unsafe { alloc_table_dict_leaves(s, (*store).ncols, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let o = unsafe { &mut *o_ptr };
         o.rel = rel;
         o.store = store;
@@ -422,9 +414,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
         };
         o.deferred_leaves = true;
         unsafe { table_merge_ext(spec, rel, store, o, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         unsafe { table_set_bound(s, o) };
         if !unsafe { scan_prune_inputs(o, spec, rel, star, stats, err) } {
             return;
@@ -451,9 +441,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
                         err,
                     )
                 };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 pa
             } else {
                 ptr::null_mut()
@@ -466,9 +454,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_morsels(
         };
         o.gran_arg = preagg;
         let sc = unsafe { sift_f2as_pg_store_scan_open(o, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         unsafe {
             wr_off(s, OFF_AS_STORE_SCAN, sc);
             wr_off(s, OFF_AS_UNSAT, !q.possible);
@@ -541,9 +527,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             wr_off(s, OFF_AS_ROWS_SNAP, snap);
             sift_f2as_pg_agg_scan_setup(s, (*(*store).schema).cols, (*store).att_first, star, err);
         }
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let pipe = unsafe { rd_off::<*mut c_void>(s, OFF_AS_PIPE) };
         let reads = use_q.possible
             && (pipe.is_null() || !unsafe { sift_f2as_pg_agg_star_joins_none(star) });
@@ -552,14 +536,10 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             return;
         }
         unsafe { table_merge_ext(spec, rel, store, &mut o, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         o.nan_leaves = unsafe { alloc_table_nan_leaves(s, (*store).ncols) };
         o.dict_leaves = unsafe { alloc_table_dict_leaves(s, (*store).ncols, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         if next_chunk.is_null() && unsafe { sift_f2_agg_can_part_dict(s) } {
             o.part_dict_sink = unsafe { sift_f2as_pg_part_dict_offer_fn().cast_mut() };
         }
@@ -592,9 +572,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                     err,
                 )
             };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe { wr_off(s, OFF_AS_PREAGG, pa) };
             if !pa.is_null() {
                 o.gran_sink = unsafe { sift_f2as_pg_preagg_try_granule_fn().cast_mut() };
@@ -613,9 +591,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
             && (!group.is_null()) != (!rows.is_null())
         {
             unsafe { sift_f2as_pg_agg_par_attach(s, rel, snap, (*store).att_first, &mut o, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         let sink_fn = unsafe { sift_f2as_pg_agg_sink_fn() };
         if reads && next_chunk.is_null() {
@@ -623,9 +599,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
         } else if reads {
             let mut bridge = ptr::null();
             while unsafe { sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, err) } {
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 let ntids = unsafe { rd_off::<u64>(bridge, OFF_BRIDGE_NTIDS) };
                 unsafe {
                     *stats.cast::<u8>().add(OFF_STATS_CHUNKS).cast::<u64>() += 1;
@@ -633,9 +607,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table_run(
                 }
                 o.bridge = bridge.cast();
                 unsafe { sift_f2as_pg_store_scan_sink(&o, sink_fn, s, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         if !err_failed(err) {
@@ -665,9 +637,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_scan_table(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let router = unsafe { sift_f2as_pg_agg_scope_router(spec, err) };
-    if err_failed(err) {
-        return err_status(err);
-    }
+    sift_pg_base::try_status!(err_status(err));
     // SAFETY: `CAggScan` is `#[repr(C, align(64))]` POD and zero-initializable.
     let mut s_buf = Box::new(unsafe { core::mem::zeroed::<crate::scan::fill::CAggScan>() });
     let s = ptr::from_mut(s_buf.as_mut()).cast::<c_void>();
@@ -736,9 +706,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
         unsafe {
             sift_f2as_pg_agg_scan_setup(s, cols, first, ptr::null_mut(), err);
         }
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         unsafe {
             sift_f2as_pg_vet_begin(
                 s.cast::<u8>().add(OFF_AS_VET).cast(),
@@ -749,9 +717,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_begin(
                 err,
             );
         }
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         let ncols = unsafe { rd_off::<c_int>(s, OFF_AS_NCOLS) }.max(0) as usize;
         let pub_arr = unsafe {
             host_alloc_in(
@@ -804,9 +770,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
 ) -> SiftStatus {
     (|| {
         unsafe { sift_f2as_pg_agg_fold_batch_begin(s, vm_trusted, vm_arg, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let stats = unsafe { rd_off::<*mut u8>(s, OFF_AS_STATS) };
         let recheck = unsafe { rd_off::<*const c_void>(s, OFF_AS_RECHECK) };
         let recheck_arg = unsafe { rd_off::<*mut c_void>(s, OFF_AS_RECHECK_ARG) };
@@ -819,9 +783,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
                 *stats.add(OFF_STATS_BATCHES).cast::<u64>() += 1;
                 sift_f2as_pg_agg_vet_slice(s, ptr::null(), live, tid, SIFT_VET_VM, off, n, err);
             }
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if !maybe.is_null() {
                 let words = (n as usize).div_ceil(64).min(VEC_WORDS);
                 let mut n_active = unsafe { rd_off::<u16>(bs, OFF_BS_NACT) };
@@ -836,9 +798,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
                         let t = unsafe { *tid.add((off as usize) + r) };
                         let keep =
                             unsafe { sift_f2as_pg_agg_recheck_row(recheck, recheck_arg, t, err) };
-                        if err_failed(err) {
-                            return;
-                        }
+                        return_on_error!(err);
                         if keep {
                             unsafe { *bs_mask.add(w) |= 1u64 << (r & 63) };
                             n_active += 1;
@@ -852,9 +812,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_fold_batch_scored(
             }
             if unsafe { rd_off::<u16>(bs, OFF_BS_NACT) } > 0 {
                 unsafe { sift_f2as_pg_agg_fold_slice(s, views, score, tid, 0, off, n, err) };
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             off += VEC_LEN as c_int;
         }

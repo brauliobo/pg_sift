@@ -178,9 +178,7 @@ pub(super) unsafe fn two_preagg_pull(
                 (ctx as *mut CTwoPreaggCtx).cast::<c_void>(),
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if ctx.permanent_no_cube {
                 if ctx.gran_data_rejected && !(*ctx.ext).data_bailed.is_null() {
                     *(*ctx.ext).data_bailed = true;
@@ -215,13 +213,9 @@ pub(super) unsafe fn two_preagg_pull(
                 err,
             );
             (*u).ps.plan = plan;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             two_preagg_batch_flush_rs(ctx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         (*u).ps.gran_bail = if !ctx.ext.is_null() && (*ctx.ext).bail_no_cube {
             &raw mut ctx.progress.gran_bailed
@@ -239,22 +233,16 @@ pub(super) unsafe fn two_preagg_pull(
                 err,
             );
             (*u).pull = pull_p;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             loop {
                 let mut b: *const CSiftF2ExtBatch = ptr::null();
                 let _ = sift_r3_rs_pull_next((*u).pull, &mut b, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if b.is_null() {
                     break;
                 }
                 two_preagg_batch_flush_rs(ctx, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if !ctx.progress.used_fallback {
                     if can_bail(ctx, true, true) {
                         if ctx.gran_data_rejected && !(*ctx.ext).data_bailed.is_null() {
@@ -266,17 +254,13 @@ pub(super) unsafe fn two_preagg_pull(
                     if !(*u).star.is_null() {
                         let _ =
                             sift_f2pg_two_misc_op(7, (*u).star, (*u).pipe.cast::<c_void>(), err);
-                        if err_failed(err) {
-                            return false;
-                        }
+                        return_on_error!(err, false);
                     }
                     ctx.progress.used_fallback = true;
                     *used_fallback = true;
                 }
                 let _ = sift_rs_unnest_batch(u.cast::<c_void>(), b.cast::<c_void>(), err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             if ctx.progress.gran_bailed {
                 if ctx.gran_data_rejected && !ctx.ext.is_null() && !(*ctx.ext).data_bailed.is_null()
@@ -287,13 +271,9 @@ pub(super) unsafe fn two_preagg_pull(
                 return false;
             }
             two_preagg_batch_flush_rs(ctx, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let _ = sift_rs_unnest_pull_end(u.cast::<c_void>(), err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !ctx.progress.used_fallback
                 || (*u).star.is_null()
                 || !sift_f2pg_two_misc_op(8, (*u).star, ptr::null_mut(), err)
@@ -302,14 +282,10 @@ pub(super) unsafe fn two_preagg_pull(
                 break;
             }
             let _ = sift_f2pg_two_misc_op(9, (*u).star, (*u).pipe.cast::<c_void>(), err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             sift_f2_unnest_dict_close(u.cast::<c_void>());
             let _ = sift_rs_unnest_dict_open(u.cast::<c_void>(), err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             (*u).ps.gran_sink = Some(two_preagg_gran_set_skip);
             (*u).ps.gran_flush = None;
             (*u).ps.gran_bail = ptr::null_mut();
@@ -569,9 +545,7 @@ pub(super) unsafe fn shared_record_cov(
             if whole { ptr::null() } else { &first.mplan },
             err,
         );
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         (*sh.cov).any_covered = true;
         if !whole {
             (*sh.cov).any_uncovered = true;
@@ -607,9 +581,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 return Ok(());
             }
             two_preagg_shared_reset_cache(sh, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
             let mut all_ok = true;
             let mut same_cov = true;
@@ -626,9 +598,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 let ci = &mut *sh.ctxs.add(i);
                 ci.gran_data_rejected = false;
                 let ok = two_preagg_try_granule_rs(ci, o, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 if ok {
                     if i < 64 {
                         ok_mask |= 1u64 << i;
@@ -673,9 +643,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 return Ok(());
             }
             two_preagg_shared_flush_all(arg, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             match step.action {
                 SharedStepAction::RecordCovAndReturnTrue => {
                     shared_record_cov(

@@ -110,9 +110,7 @@ unsafe fn clause_zone_all_true(
         groups[p] = cl.pred[p].group;
         // SAFETY: `s`, `b`, `cl.pred[p]` are valid.
         ok[p] = unsafe { pred_zone_all_true(s, b, ptr::addr_of!(cl.pred[p]), err) };
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
     }
     clause_groups_all_true(&groups[..n], &ok[..n])
 }
@@ -281,9 +279,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
                 if clause_zone_all_true(s, b, &*(*s).gate_clause.add(f), eb) {
                     mask |= 1u64 << f;
                 }
-                if err_failed(eb) {
-                    return err_status(eb);
-                }
+                sift_pg_base::try_status!(err_status(eb));
             }
             (*s).batch_filter_all_true = mask;
             SiftStatus::Ok
@@ -305,7 +301,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         pg_rs_call(ptr::null_mut(), |eb| {
             let f = &*arg.cast::<CAggSliceFill>();
             let s = f.s;
-            let old = mcxt_switch(f.cx, eb);
+            let old = mcxt_switch(f.cx);
             let mut raises: *mut *mut u64 = ptr::null_mut();
             let ncols = (*s).ncols.max(0) as usize;
             for i in 0..ncols {
@@ -340,7 +336,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                     }
                 }
             }
-            let _ = mcxt_switch(old, eb);
+            mcxt_switch(old);
             err_status(eb)
         });
     }
@@ -474,9 +470,7 @@ unsafe fn conds_raising(
             err,
         ) as usize
     };
-    if err_failed(err) {
-        return -1;
-    }
+    return_on_error!(err, -1);
     // SAFETY: `s.pipe` is valid; `att - 1` indexes `p.rslot`.
     unsafe {
         let p = &*(*s).pipe.cast::<CSiftAggPipe>();
@@ -545,7 +539,7 @@ unsafe extern "C" fn raise_late_jexpr_cb(
                 3,
                 p.cast(),
                 b.cast(),
-                (*lr.s).batch_cx,
+                (*lr.s).batch_cx.cast(),
                 arg,
                 late_any_slot_raising_cb as *const c_void,
                 late_make_expr_cb as *const c_void,
@@ -627,9 +621,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
                 ptr::addr_of_mut!(none)
             };
             let _ = sift_pg_sf_batch_op(1, dv.cast(), bs_ptr.cast(), ptr::null(), 0, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         bin_keys_impl(s, &none, err);
     }
@@ -662,20 +654,16 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         };
         if (((*r).r#where[(i as usize) >> 6] >> ((i as usize) & 63)) & 1) != 0 {
             raise_at_impl(s, views, tid, r, off, i, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let spec = &*(*s).spec;
         let x = &*spec.ext;
         let p = &*(*s).pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
-            let lo_e = pg_list_nth(x.kexpr, (x.series.lo - 1) as usize, err);
-            let hi_e = pg_list_nth(x.kexpr, (x.series.hi - 1) as usize, err);
+            let lo_e = pg_list_nth(x.kexpr, (x.series.lo - 1) as usize);
+            let hi_e = pg_list_nth(x.kexpr, (x.series.hi - 1) as usize);
             let k = conds_raising(s, r, lo_e, hi_e, i, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if k >= 0 {
                 raise_row_impl(s, (*s).cols.add(k as usize), views, tid, off + i, err);
                 return false;
@@ -695,26 +683,22 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 k = if xdim_key_is_col(xd, j) {
                     slot_raising(s, r, p.fslot[d][j], i)
                 } else {
-                    let ke = pg_list_nth(x.kexpr, (xd.kx[j] - 1) as usize, err);
+                    let ke = pg_list_nth(x.kexpr, (xd.kx[j] - 1) as usize);
                     conds_raising(s, r, ke, ptr::null(), i, err)
                 };
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
             }
             g.key_col[d] = k + 1;
         }
         for d_idx in 0..((x.ndims.max(0) as usize) + 1) {
             let conds = if d_idx == 0 { x.resid } else { x.on[d_idx - 1] };
-            let len = pg_list_len(conds, err);
+            let len = pg_list_len(conds);
             let mut pos = 0u32;
             let mut fcol: c_int = -1;
             for idx in 0..len {
-                let e = pg_list_nth(conds, idx, err);
+                let e = pg_list_nth(conds, idx);
                 let k = conds_raising(s, r, e, ptr::null(), i, err);
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if k >= 0 {
                     fcol = k;
                     pos = (idx + 1) as u32;
@@ -740,9 +724,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 ptr::null(),
                 err,
             ) as usize;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             for &att in &atts[..na.min(atts.len())] {
                 let k = slot_raising(s, r, p.rslot[(att - 1) as usize], i);
                 if k < 0 {
@@ -799,9 +781,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 err,
             )
             .cast::<c_int>();
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             g.filter_col = fcol_ptr;
         }
         if !sift_agg_gate_reads(&g) {
@@ -883,9 +863,7 @@ pub(crate) unsafe fn cut_equi_filter_impl(
                 ptr::null(),
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             sift_star_apply(
                 p.dim[d],
                 p.r#match,

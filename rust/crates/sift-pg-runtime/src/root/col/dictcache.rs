@@ -69,17 +69,11 @@ pub(super) fn state() -> &'static Mutex<DictCacheState> {
     STATE.get_or_init(|| Mutex::new(DictCacheState::new()))
 }
 
-pub(super) unsafe fn sift_cache_limit_bytes() -> usize {
-    crate::crt::cachebudget_evict::sift_cache_limit_bytes()
-}
+pub(super) use crate::crt::cachebudget_evict::sift_cache_limit_bytes;
 
-pub(super) unsafe fn sift_cache_budget_explicit() -> bool {
-    crate::crt::cachebudget_evict::sift_cache_budget_explicit()
-}
+pub(super) use crate::crt::cachebudget_evict::sift_cache_budget_explicit;
 
-pub(super) unsafe fn sift_cache_tick() -> u64 {
-    crate::crt::cachebudget_evict::sift_cache_tick()
-}
+pub(super) use crate::crt::cachebudget_evict::sift_cache_tick;
 
 #[inline]
 pub(super) unsafe fn sift_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
@@ -107,12 +101,9 @@ unsafe extern "C" fn on_relcache_changed() {
 }
 
 pub(super) unsafe extern "C" fn on_unpin(ent_id: u64) {
-    let delete_cx = state().lock().map_or(0, |mut st| {
-        st.unpin(ent_id, || {
-            // SAFETY: `sift_cache_tick` is infallible.
-            unsafe { sift_cache_tick() }
-        })
-    });
+    let delete_cx = state()
+        .lock()
+        .map_or(0, |mut st| st.unpin(ent_id, || sift_cache_tick()));
     if delete_cx != 0 {
         // SAFETY: deletes retired context after last pin released.
         unsafe { sift_cache_delete_context(delete_cx as *mut HostMemCtx) };
@@ -195,8 +186,7 @@ pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut 
     // SAFETY: resyncs context with cache budget and enforces limit.
     unsafe { sift_cache_resync_context(cx as *mut c_void) };
     // SAFETY: reads budget limit and commits.
-    let over =
-        new_size > unsafe { sift_cache_limit_bytes() } / 2 || !unsafe { sift_cache_commit() };
+    let over = new_size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() };
     if over {
         let (det_cx, do_del) = state()
             .lock()
@@ -272,11 +262,8 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
 
 pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
     let found = state().lock().ok().and_then(|mut st| {
-        st.pin_lookup(key, || {
-            // SAFETY: `sift_cache_tick` is infallible.
-            unsafe { sift_cache_tick() }
-        })
-        .map(|(id, obj)| (id, obj as *mut c_void))
+        st.pin_lookup(key, || sift_cache_tick())
+            .map(|(id, obj)| (id, obj as *mut c_void))
     });
     // SAFETY: records cache hit/miss stats.
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
@@ -320,8 +307,7 @@ pub(super) fn insert_entry(
     if cache_cx.is_null() {
         return (0, true);
     }
-    // SAFETY: `sift_cache_tick` is infallible.
-    let tick = unsafe { sift_cache_tick() };
+    let tick = sift_cache_tick();
     let id = match state().lock() {
         Ok(mut st) => st.insert_pinned(key, cx as usize, obj as usize, size, tick),
         Err(_) => return (0, true),
@@ -366,8 +352,7 @@ pub(super) fn obj_keep(key: DictKey, cx: *mut HostMemCtx, obj: *mut c_void, mcxt
     // SAFETY: reads allocated bytes of `cx`.
     let size = unsafe { sift_flip7_dc_mem_allocated(cx) };
     let _ = ensure_init();
-    // SAFETY: reads per-backend cache limit.
-    let limit = unsafe { sift_cache_limit_bytes() };
+    let limit = sift_cache_limit_bytes();
     if !vacate_key(&key) || size > limit / 2 {
         return;
     }

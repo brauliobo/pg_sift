@@ -70,9 +70,7 @@ pub(super) unsafe fn setup_derived(
                 err,
             )
             .is_null();
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let carries_nan = dr.kind == SVD_NUM_EXPR;
             if !is_sl {
                 let dcap = if dr.kind == SVD_PG_EXPR && spec.ext.is_null() {
@@ -91,9 +89,7 @@ pub(super) unsafe fn setup_derived(
                     headerless,
                     err,
                 );
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 dv.src = ptr::addr_of!((*col).vec);
             }
             for i in 0..(dr.ncond.max(0) as usize) {
@@ -108,9 +104,7 @@ pub(super) unsafe fn setup_derived(
                     headerless,
                     err,
                 );
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 dv.cond[i] = ptr::addr_of!((*col).vec);
             }
             let esz = if dr.kind == SVD_NUM_EXPR {
@@ -196,24 +190,18 @@ pub(super) unsafe fn setup_pipe(
                 if xd.kx[k] == 0 {
                     let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as c_int);
                     pr.fslot[d][k] = slot_of(s, first, &key, false, headerless, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                 }
             }
         }
         for i in 0..(x.nrcol.max(0) as usize) {
             pr.rslot[i] = slot_of(s, first, &x.rcol[i], false, headerless, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         for i in 0..(spec.nkeys.max(0) as usize) {
             let takes = sift_agg_key_takes_nan(spec, i as c_int);
             *pr.key_slot.add(i) = slot_of(s, first, &*spec.key.add(i), takes, headerless, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         for b in 0..((*s).nbins.max(0) as usize) {
             *pr.key_slot.add((*(*s).bins.add(b)).key as usize) = nbin + b as c_int;
@@ -232,9 +220,7 @@ pub(super) unsafe fn setup_pipe(
                     err,
                 )
             };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         (*s).fact = host_alloc_in(
             ptr::null_mut(),

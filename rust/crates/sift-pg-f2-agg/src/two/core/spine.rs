@@ -83,9 +83,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
             let mut typlen = 0i16;
             let mut typbyval = false;
             sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let vt = sift_agg_vec_type_of(base);
             let datum = vt == TWO_SVEC_DATUM;
             let data = sift_f2pg_two_mcxt_alloc(
@@ -103,9 +101,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
                 err,
             )
             .cast::<u64>();
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             let iu = i as usize;
             let cr = &mut *ctx;
             cr.kv_buf[iu] = CSiftVec {
@@ -489,15 +485,11 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     let q = ew_ptrs[k];
                     if !sift_f2_unnest_nn_elem(q, nn) {
                         kept = sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false, err);
-                        if err_failed(err) {
-                            return Ok(());
-                        }
+                        return_on_error!(err, Ok(()));
                     }
                 }
                 cr.eev = sift_f2pg_two_open_eev(kept, ext.mapped_elem_quals, &mut cr.eev_cols, err);
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
             }
             if cr.ext.is_null() {
                 ok = true;
@@ -513,17 +505,13 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     c"sift two preagg spine batch".as_ptr(),
                     err,
                 );
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
                 let nkeys = (*cr.outer_spec).nkeys as usize;
                 for i in 0..nkeys {
                     if ext.keys[i].kind == TWO_KEY_SPINE {
                         cr.sp.spine_expr[i] =
                             sift_f2pg_two_init_expr(ext.outer_inputs, ext.keys[i].idx, err);
-                        if err_failed(err) {
-                            return Ok(());
-                        }
+                        return_on_error!(err, Ok(()));
                     }
                 }
             }
@@ -593,9 +581,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                         c"sift two preagg spine cache".as_ptr(),
                         err,
                     );
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                     cr.sp.probe_cache = sift_f2pg_two_mcxt_alloc(
                         cr.sp.probe_cache_cx,
                         TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(),
@@ -604,9 +590,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                         err,
                     )
                     .cast::<CTwoSpineProbeEntry>();
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                 }
             }
             if ext.mapping_entity_dim >= 0 {
@@ -659,9 +643,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     c"sift two preagg spine batch".as_ptr(),
                     err,
                 );
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
             }
             if ext.filter_ecol >= 0 {
                 let naggs = (*cr.outer_spec).naggs as usize;

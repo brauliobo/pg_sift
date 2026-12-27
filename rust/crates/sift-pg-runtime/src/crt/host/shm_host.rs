@@ -13,7 +13,7 @@ use super::{
     Q_SHM_MY_PROCNO, Q_SHM_RES_INT, Q_SHM_RET_INIT, Q_SHM_RET_OVF_ATTACH, Q_SHM_RET_SHARD,
     Q_SHM_RET_VIEW, Q_SHM_TID_DYN_AREA, Q_SHM_TID_DYN_NOTE, Q_SHM_TID_DYN_READY,
     Q_SHM_TID_DYN_SH_V, Q_SHM_TID_IDX_V, Q_SHM_TID_REG, Q_SHM_TID_TBL_V, Q_SHM_USLEEP10,
-    Q_SHM_WAKE, Q_SHM_XACT_TRACK, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_void,
+    Q_SHM_WAKE, Q_SHM_XACT_TRACK, crt_call, crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void,
     set_invariant, sift_r3_host_now_us, sift_r3_host_recovery_in_progress,
     sift_shm_host_backoff_no_cfi,
 };
@@ -312,7 +312,7 @@ pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut c_void) {
 pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut c_void, owner: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
-            crt_ret_bool(OP_SHM_EPOCH_HOLD, &[rel, owner], &[], &[], out, eb)
+            crt_ret(OP_SHM_EPOCH_HOLD, &[rel, owner], &[], &[], out, eb)
         })
     }
 }

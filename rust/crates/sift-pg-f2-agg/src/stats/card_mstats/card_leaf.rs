@@ -19,7 +19,7 @@ use super::card::{
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan_host::{
-    CF2ScanRelMeta, mcxt_cur, mcxt_switch, pg_rel_close, pg_rel_open, sift_f2e_pg_part_read_sec,
+    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_f2e_pg_part_read_sec,
     sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
     sift_pg_scan_rel_meta,
 };
@@ -98,9 +98,7 @@ pub(super) unsafe fn sample_unheld(
                 matched_cols.len() as c_int,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
             for ((&leaf, &nent), &ov) in matched_leaves
                 .iter()
@@ -295,9 +293,7 @@ unsafe fn fold_leaf(
         let zsz = size_of::<SiftZone>() as u64;
         for pk in parts {
             let part = card_open_part(index, locator, &pk.d, pk.part_id as u32, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let col = if pk.phys.is_null() {
                 leaf as c_int
             } else {
@@ -470,7 +466,7 @@ pub(super) unsafe fn count_and_choose_parts(
 unsafe fn hydrate_chosen(
     rel: *mut c_void,
     fv: *mut CF2CardView,
-    work: *mut c_void,
+    work: *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) {
     // SAFETY: `rel`, `fv`, `work` are valid.
@@ -478,7 +474,7 @@ unsafe fn hydrate_chosen(
         let plan_p = sift_pg_card_op(
             2,
             rel,
-            work,
+            work.cast(),
             ptr::null_mut(),
             0,
             ptr::null_mut(),
@@ -509,9 +505,7 @@ unsafe fn hydrate_chosen(
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let (total_parts, nchosen, _) =
             count_and_choose_parts(rel, meta.locator, meta.store, plan, &mut chosen, false, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
         if (*fv).has_shm_key
             && (plan.manifest_version != (*fv).shm_key.manifest_version
@@ -557,19 +551,17 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
             return;
         }
         pg_rs_call(ptr::null_mut(), |eb| {
-            let rel = pg_rel_open(6, (*fv).relid, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            let rel = ScanRelation::Relation.open((*fv).relid, eb);
+            sift_pg_base::try_status!(err_status(eb));
             let mut work = ptr::null_mut();
-            let cur_cx = mcxt_cur(eb);
+            let cur_cx = mcxt_cur();
             let _ =
                 sift_host_pg_mcxt_create_small(cur_cx, c"sift card leaf".as_ptr(), &mut work, eb);
             if err_failed(eb) {
-                pg_rel_close(9, rel, eb);
+                ScanRelation::Relation.close(rel, true, eb);
                 return err_status(eb);
             }
-            let old = mcxt_switch(work, eb);
+            let old = mcxt_switch(work);
             if (*fv).needs_chosen {
                 hydrate_chosen(rel, fv, work, eb);
             }
@@ -628,9 +620,9 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     }
                 }
             }
-            let _ = mcxt_switch(old, eb);
+            mcxt_switch(old);
             let _ = sift_host_pg_mcxt_delete(work, eb);
-            pg_rel_close(9, rel, eb);
+            ScanRelation::Relation.close(rel, true, eb);
             err_status(eb)
         });
     }

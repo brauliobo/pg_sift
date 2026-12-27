@@ -17,8 +17,8 @@ use super::{
     Q_PAR_CV_CANCEL, Q_PAR_CV_PREP, Q_PAR_LDR_PART, Q_PAR_REG_EXIT, Q_PAR_STOP, Q_PAR_TERM,
     Q_REG_SYSCACHE_CB, Q_REL_IS_PLAIN_SLOW, Q_STMT_START_TS, Q_WRK_BGW_TYPE, Q_WRK_LEASE_MS,
     Q_WRK_MAX_GUC, Q_WRK_MAX_PROCS, Q_WRK_NAP_IO, Q_WRK_QUEUE_ENTER_IO, Q_WRK_REFUSED,
-    Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool, crt_q_ptr, crt_ret_bool, crt_ret_i32,
-    crt_ret_ptr, crt_void, set_invariant,
+    Q_WRK_REG_HELD_EXIT, Q_WRK_SLOTS, crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void,
+    set_invariant,
 };
 use crate::crt::dispatch::{
     sift_rs_r3_dispatch_count, sift_rs_r3_dispatch_rel_is_plain, sift_rs_r3_dispatch_subxact,
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_r3_host_worker_register_bgw(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_WRK_REG_BGW,
             &[job_name.cast_mut().cast(), subject.cast_mut().cast()],
             &[main_arg as u64, claim],
@@ -184,14 +184,7 @@ pub(crate) extern "C" fn sift_crt_worker_release_self() {
 pub unsafe extern "C" fn sift_worker_subject(index: *mut c_void) -> *mut c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(
-                OP_WRK_SUBJECT,
-                &[index],
-                &[],
-                &[],
-                ptr::from_mut(out).cast(),
-                eb,
-            )
+            crt_ret(OP_WRK_SUBJECT, &[index], &[], &[], out, eb)
         })
     }
 }
@@ -200,14 +193,7 @@ pub unsafe extern "C" fn sift_worker_subject(index: *mut c_void) -> *mut c_char 
 pub unsafe extern "C" fn sift_worker_subject_db() -> *mut c_char {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(
-                OP_WRK_SUBJECT_DB,
-                &[],
-                &[],
-                &[],
-                ptr::from_mut(out).cast(),
-                eb,
-            )
+            crt_ret(OP_WRK_SUBJECT_DB, &[], &[], &[], out, eb)
         })
     }
 }
@@ -333,7 +319,7 @@ pub(crate) unsafe fn sift_r3_host_par_launch_core(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret_bool(
+        crt_ret(
             OP_PAR_LAUNCH_CORE,
             &[ldr, what.cast_mut().cast(), index],
             &[],
@@ -352,7 +338,7 @@ pub(crate) extern "C" fn sift_crt_par_members_exit() {
 pub unsafe extern "C" fn sift_par_enter(concurrent: bool) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            crt_ret_ptr(OP_PAR_ENTER, &[], &[u64::from(concurrent)], &[], out, eb)
+            crt_ret(OP_PAR_ENTER, &[], &[u64::from(concurrent)], &[], out, eb)
         })
     }
 }
@@ -368,7 +354,7 @@ pub unsafe extern "C" fn sift_par_setup(
 ) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret_bool(
+            crt_ret(
                 OP_PAR_SETUP,
                 &[ldr, worker.cast_mut().cast(), snapshot],
                 &[shared_size as u64, parts_size as u64],
@@ -384,7 +370,7 @@ pub unsafe extern "C" fn sift_par_setup(
 pub unsafe extern "C" fn sift_par_launch_workers(ldr: *mut c_void) -> c_int {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
-            crt_ret_i32(OP_PAR_LAUNCH_WRK, &[ldr], &[], &[], out, eb)
+            crt_ret(OP_PAR_LAUNCH_WRK, &[ldr], &[], &[], out, eb)
         })
     }
 }
@@ -618,7 +604,7 @@ pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
         pg_rs_call(ptr::null_mut(), |eb| {
             let heap = crt_q(Q_HEAP_OF_REL, ptr::null(), ptr::null(), i64::from(relid)) as u32;
             let mut ok = false;
-            let st = crt_ret_bool(
+            let st = crt_ret(
                 OP_OPS_OBJ_ACCESS,
                 &[],
                 &[u64::from(relid), u64::from(heap)],

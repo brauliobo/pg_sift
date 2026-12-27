@@ -3,10 +3,10 @@
 //! preagg ledger headers, cube stats, and family metadata.
 
 pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_meta_key,
-    sift_f2e_pg_cost_hdr_sample_family_meta, sift_f2e_pg_cost_hdr_sizes,
+    sift_f2e_pg_cost_hdr_load_miss, sift_f2e_pg_cost_hdr_sample_family_meta,
 };
 use core::ffi::{c_int, c_void};
+use sift_pg_f2_storage::storage::leaf_bridge::F2AggLeafArgs;
 use std::sync::Mutex;
 
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
@@ -167,15 +167,17 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
             link_gen,
         } = key;
 
-        if let Some((hdr, stats)) = find_matching_entry(&key, true, |e| {
-            (e.header.len() == hdr_bytes).then(|| (e.header.clone(), e.cube_stats))
-        }) {
-            // SAFETY: `out` has `hdr_bytes` writable bytes; `stats_out`/`hit_out` valid.
+        if find_matching_entry(&key, true, |e| {
+            if e.header.len() != hdr_bytes {
+                return false;
+            }
             unsafe {
-                core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
-                *stats_out = stats;
+                core::ptr::copy_nonoverlapping(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
+                *stats_out = e.cube_stats;
                 *hit_out = true;
             }
+            true
+        }) {
             return Ok(());
         }
 
@@ -190,10 +192,10 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
                     index,
                     meta,
                     syn,
-                    hdr.as_mut_ptr(),
+                    &mut hdr,
                     &mut stats,
                     &mut syn_flags,
-                    fm.as_mut_ptr(),
+                    &mut fm,
                     eb,
                 )
             }
@@ -264,55 +266,57 @@ struct CostHdrKey {
 }
 
 unsafe fn read_cost_hdr_key(index: *mut c_void, meta: *const c_void) -> CostHdrKey {
-    let mut key = CostHdrKey {
-        hdr_bytes: 0,
-        fm_bytes: 0,
-        loc: CRelFileLocator::default(),
-        link_blk: 0,
-        nlinks: 0,
-        link_gen: 0,
+    let rel = unsafe { F2AggLeafArgs::default().ps([index]).qa(21) };
+    let link = unsafe {
+        F2AggLeafArgs::default()
+            .ps([core::ptr::null_mut(), meta.cast_mut()])
+            .qb(103)
     };
-    // SAFETY: non-throwing accessors.
-    unsafe {
-        sift_f2e_pg_cost_hdr_sizes(&mut key.hdr_bytes, &mut key.fm_bytes);
-        sift_f2e_pg_cost_hdr_meta_key(
-            index,
-            meta,
-            &mut key.loc,
-            &mut key.link_blk,
-            &mut key.nlinks,
-            &mut key.link_gen,
-        );
+    CostHdrKey {
+        hdr_bytes: link.u[0] as usize,
+        fm_bytes: link.u[1] as usize,
+        loc: CRelFileLocator {
+            spc_oid: rel.w[3],
+            db_oid: rel.w[4],
+            rel_number: rel.w[5],
+        },
+        link_blk: link.w[0],
+        nlinks: link.w[1],
+        link_gen: link.u[2],
     }
-    key
 }
 
-fn find_matching_entry<R>(
+fn find_matching_entry(
     key: &CostHdrKey,
     promote_hot: bool,
-    f: impl FnOnce(&CacheEntry) -> Option<R>,
-) -> Option<R> {
-    let mut guard = HDR_CACHE.lock().ok()?;
+    read: impl FnOnce(&CacheEntry) -> bool,
+) -> bool {
+    let Ok(mut guard) = HDR_CACHE.lock() else {
+        return false;
+    };
     let cache = guard.get_or_insert_with(HdrCache::new);
-    for i in 0..cache.nused {
-        let e = &cache.entries[i];
-        if !e.valid || e.locator != key.loc {
-            continue;
-        }
-        if e.link_blk == key.link_blk
-            && e.nlinks == key.nlinks
-            && e.link_gen == key.link_gen
-            && let Some(res) = f(e)
-        {
-            if promote_hot {
-                cache.unlink(i as i8);
-                cache.push_front(HDR_Q_HOT, i as i8);
-            }
-            return Some(res);
-        }
-        break;
+    let Some(i) = cache.entries[..cache.nused]
+        .iter()
+        .position(|e| key.matches(e))
+    else {
+        return false;
+    };
+    let hit = read(&cache.entries[i]);
+    if hit && promote_hot {
+        cache.unlink(i as i8);
+        cache.push_front(HDR_Q_HOT, i as i8);
     }
-    None
+    hit
+}
+
+impl CostHdrKey {
+    fn matches(&self, entry: &CacheEntry) -> bool {
+        entry.valid
+            && entry.locator == self.loc
+            && entry.link_blk == self.link_blk
+            && entry.nlinks == self.nlinks
+            && entry.link_gen == self.link_gen
+    }
 }
 
 /// Looks up or samples cached `SiftPreaggFamilyMeta` (`sift_agg_preagg_cached_family_meta`),
@@ -331,36 +335,23 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
     ffi_guard!(err, {
         // SAFETY: non-throwing accessors.
         let key = unsafe { read_cost_hdr_key(index, meta) };
-        let CostHdrKey {
-            hdr_bytes: _hdr_bytes,
-            fm_bytes,
-            loc,
-            link_blk,
-            nlinks,
-            link_gen,
-        } = key;
-
-        if let Some((has, fm)) = find_matching_entry(&key, false, |e| {
-            (e.family_meta_loaded && e.family_meta_global == is_global).then(|| {
-                let has = e.has_family_meta;
-                (
-                    has,
-                    if has {
-                        e.family_meta.clone()
-                    } else {
-                        Vec::new()
-                    },
-                )
-            })
-        }) {
-            if has && fm.len() == fm_bytes && !out.is_null() {
-                // SAFETY: `out` has `fm_bytes` writable bytes.
-                unsafe {
-                    core::ptr::copy_nonoverlapping(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
-                }
+        let fm_bytes = key.fm_bytes;
+        if find_matching_entry(&key, false, |e| {
+            if !e.family_meta_loaded || e.family_meta_global != is_global {
+                return false;
             }
-            // SAFETY: `has_out` is valid.
-            unsafe { *has_out = has };
+            if e.has_family_meta && e.family_meta.len() == fm_bytes && !out.is_null() {
+                unsafe {
+                    core::ptr::copy_nonoverlapping(
+                        e.family_meta.as_ptr(),
+                        out.cast::<u8>(),
+                        fm_bytes,
+                    )
+                };
+            }
+            unsafe { *has_out = e.has_family_meta };
+            true
+        }) {
             return Ok(());
         }
 
@@ -370,12 +361,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
             // SAFETY: SIFT_HOST_TRY-guarded C hook samples family meta.
             unsafe {
                 sift_f2e_pg_cost_hdr_sample_family_meta(
-                    index,
-                    meta,
-                    is_global,
-                    fm.as_mut_ptr(),
-                    &mut has,
-                    eb,
+                    index, meta, is_global, &mut fm, &mut has, eb,
                 )
             }
         })?;
@@ -389,20 +375,14 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
         unsafe { *has_out = has };
         if let Ok(mut guard) = HDR_CACHE.lock() {
             let cache = guard.get_or_insert_with(HdrCache::new);
-            for i in 0..cache.nused {
-                let e = &mut cache.entries[i];
-                if e.valid
-                    && e.locator == loc
-                    && e.link_blk == link_blk
-                    && e.nlinks == nlinks
-                    && e.link_gen == link_gen
-                {
-                    e.family_meta = if has { fm } else { Vec::new() };
-                    e.has_family_meta = has;
-                    e.family_meta_global = is_global;
-                    e.family_meta_loaded = true;
-                    break;
-                }
+            if let Some(e) = cache.entries[..cache.nused]
+                .iter_mut()
+                .find(|e| key.matches(e))
+            {
+                e.family_meta = if has { fm } else { Vec::new() };
+                e.has_family_meta = has;
+                e.family_meta_global = is_global;
+                e.family_meta_loaded = true;
             }
         }
         Ok(())

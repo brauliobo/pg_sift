@@ -347,9 +347,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         let cur_cx = sift_host_current_mcxt();
         par.pcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg part".as_ptr(), err);
         par.gcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg granule".as_ptr(), err);
-        if has_err(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         par.kb = pg_alloc_cur(10792, true).cast(); // sizeof(KeyBatch) == 10792, data@2312
         let kb_data = par.kb.cast::<u8>().add(2312).cast::<*mut c_void>();
         for i in 0..(sr.nkeys.max(0) as usize) {
@@ -374,15 +372,11 @@ pub(crate) unsafe fn preagg_begin_inner(
                 )
                 .cast();
             }
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
         }
         if dist {
             par.ddata = pg_alloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, err);
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false).cast();
         }
         par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast()).cast();

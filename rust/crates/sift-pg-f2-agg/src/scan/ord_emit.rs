@@ -120,9 +120,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         if !mat_valid || mat_pgen != pgen || mat_g != g {
             let mcx = unsafe { rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX) };
             unsafe { sift_host_pg_mcxt_reset(mcx, err) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             let old = unsafe { sift_r3_pg_mcxt_switch(mcx) };
             unsafe {
                 sift_f2as_pg_lazy_gran_open(
@@ -145,9 +143,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 };
             }
             unsafe { sift_r3_pg_mcxt_switch(old) };
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             unsafe {
                 wr_off(os, OFF_OS_MAT_PART_GEN, pgen);
                 wr_off(os, OFF_OS_MAT_G, g);
@@ -221,9 +217,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             nulls[att] = !ok;
         }
         unsafe { sift_r3_pg_mcxt_switch(old) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
     }
     unsafe {
         sift_f2as_pg_ord_form_tuple(
@@ -246,9 +240,7 @@ pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
     if !os.is_null() {
         unsafe { ord_end_slabs_impl(os, err) };
     }
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     let sort_ptr = unsafe { rd_off::<*mut c_void>(s, OFF_S_SORT) };
     if !sort_ptr.is_null() {
         let put = unsafe { rd_off::<*mut c_void>(s, 2360) };
@@ -278,9 +270,7 @@ pub(crate) unsafe fn scan_sort_put_impl(
     }
     if sort_ptr.is_null() {
         unsafe { sift_f2as_pg_scan_sort_drain_begin(s, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
     }
     unsafe { sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, err) };
 }

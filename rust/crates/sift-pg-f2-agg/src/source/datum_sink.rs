@@ -345,9 +345,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
                     err,
                 )
             };
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if ok {
                 unsafe { *valid.add(w) |= 1u64 << b };
             }

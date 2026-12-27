@@ -143,9 +143,7 @@ unsafe fn pull_new(
     ] {
         // SAFETY: creates child memory context under `cx` and stores it in `p`.
         let child = unsafe { sift_f2agg_mcxt_create(cx, name.as_ptr(), err) };
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         // SAFETY: `off` is a valid `HostMemCtx` pointer slot in `p`.
         unsafe { *pull_field_mut::<*mut HostMemCtx>(p, off) = child };
     }
@@ -378,16 +376,12 @@ unsafe fn poison_granule(p: *mut c_void) {
 pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBuf) {
     // SAFETY: closes cursors and resets `p->gcx`.
     unsafe { pull_close_cursors(p, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     // SAFETY: reads `p->gcx`.
     let gcx = unsafe { pull_field::<*mut HostMemCtx>(p, OFF_GCX) };
     // SAFETY: resets `p->gcx`.
     unsafe { sift_host_pg_mcxt_reset(gcx, err) };
-    if err_failed(err) {
-        return;
-    }
+    return_on_error!(err);
     let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     // SAFETY: updates `gcx_gen`, zeroes `grp`, `es`, `xtag`, clears `vec[i].dict`.
     unsafe {

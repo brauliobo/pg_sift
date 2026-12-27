@@ -406,9 +406,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_const_keys(
                         typid,
                         err,
                     );
-                    if err_failed(err) {
-                        return Ok(());
-                    }
+                    return_on_error!(err, Ok(()));
                     if !isnull {
                         cr.sp.const_valid |= 1u32 << (i as u32);
                     }
@@ -459,9 +457,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                             typid,
                             err,
                         );
-                        if err_failed(err) {
-                            return;
-                        }
+                        return_on_error!(err);
                     }
                 }
                 TWO_KEY_CONST => {
@@ -506,9 +502,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                     let bcx = ctx.sp.batch_cx;
                     let typid = (*(*ctx.outer_spec).key.add(i)).typid;
                     let _ = eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull, err);
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                 }
                 TWO_KEY_ELEM => {
                     if v == &raw mut ctx.kv_buf[i] {
@@ -645,9 +639,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
     unsafe {
         let mut old: *mut HostMemCtx = ptr::null_mut();
         sift_f2pg_two_slot_op(ctx, 0, 0, 0, false, ptr::null(), 0, &mut old, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         let n_sk = (*ctx.ext).n_spine_keys.max(0) as usize;
         for s in 0..n_sk {
             let kp = (*ctx.ext).spine_keys[s];
@@ -658,9 +650,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
             if kp.kind == TWO_KEY_CONST {
                 let c = (*ctx.ext).consts[kp.idx as usize];
                 sift_f2pg_two_slot_op(ctx, 1, att, 0, false, c, 0, &mut old, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 continue;
             }
             if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
@@ -678,9 +668,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                     &mut isnull,
                     err,
                 );
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 sift_f2pg_two_slot_op(ctx, 2, att, d, isnull, ptr::null(), 0, &mut old, err);
                 continue;
             }
@@ -734,9 +722,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                     };
                     sift_f2pg_two_slot_op(ctx, 2, att, datum, false, ptr::null(), 0, &mut old, err);
                 }
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         sift_f2pg_two_slot_op(ctx, 4, 0, 0, false, ptr::null(), 0, &mut old, err);
@@ -834,14 +820,10 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
             ctx.sp.probe_rows = ptr::null_mut();
             ctx.sp.probe_rows_n = 0;
             ctx.sp.probe_rows_cap = 0;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         two_preagg_probe_spine(ctx, o, grp, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let off = ctx.sp.probe_rows_n;
         let mut cnt = 0u32;
         let _ = sift_rs_two_hash_collect(
@@ -853,9 +835,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
             &mut cnt,
             err,
         );
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let em = &mut *ctx.sp.probe_cache.add(slot_idx);
         em.used = true;
         em.hash = h;

@@ -13,10 +13,10 @@ use sift_f2_agg::preagg::source_rank::{analyze_lookup_cubes, find_lookup_raw_lea
 use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, CSiftPreaggIndexSpec, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
-    has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_switch, pg_plan_rel_info,
-    pg_rel_info, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op,
-    sift_pg_pp_list_bms, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_op,
-    sift_pg_pp_rel_schema,
+    copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
+    pg_mcxt_switch, pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c,
+    sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op, sift_pg_pp_node_view,
+    sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::map::kmap::sift_agg_pgexpr_item;
@@ -236,9 +236,7 @@ pub(super) unsafe fn lookup_rels_match(
         let mut glob_cx = ptr::null_mut();
         while !cur.is_null() {
             let ri = pg_plan_rel_info(cur.cast_mut(), ptr::null_mut(), err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if glob == 0 {
                 glob = ri.glob as usize;
                 glob_cx = ri.glob_cx;
@@ -250,13 +248,9 @@ pub(super) unsafe fn lookup_rels_match(
             return false;
         };
         let slot_idx = ensure_glob_slot(glob, glob_cx, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let (mut f0, mut f1) = with_caches(|pc| {
             let s = pc.slots[slot_idx].as_ref().unwrap();
             (
@@ -281,9 +275,7 @@ pub(super) unsafe fn lookup_rels_match(
                 continue;
             }
             lookup_level_ensure(slot_idx, level, q, rtlen, false, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let (h0, h1) = with_caches(|pc| {
                 let s = pc.slots[slot_idx].as_ref().unwrap();
                 (
@@ -657,9 +649,7 @@ pub(super) unsafe fn load_cand_lookup(
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             entry.lookup_ready = true;
             entry.group_leaf = (*def).group_leaf;
             entry.lookup_ncols = (*def).plan.ncols;
@@ -678,9 +668,7 @@ pub(super) unsafe fn load_cand_lookup(
                     decl.relation[i],
                     err,
                 ) as usize as u32;
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             let nc = (*def).plan.ncubes.max(0) as usize;
             let mut flags = Vec::with_capacity(nc);
@@ -722,9 +710,7 @@ pub(super) unsafe fn plan_cand_get(
             (true, None, memo_cx)
         } else {
             let ri = pg_plan_rel_info(root, ptr::null_mut(), err);
-            if has_err(err) {
-                return (PreaggPlanCand::default(), None, key, true, 0);
-            }
+            return_on_error!(err, (PreaggPlanCand::default(), None, key, true, 0));
             let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx, err);
             (false, Some(si), ri.glob_cx)
         };
@@ -800,11 +786,9 @@ pub(super) unsafe fn plan_cand_get(
                     entry.base_resolved = true;
                     if rbase == base_oid {
                         let old = pg_mcxt_switch(cx);
-                        entry.relname =
-                            sift_pg_pp_list_bms(11, ri.relname.cast_mut().cast(), 0, 0, err)
-                                as usize;
+                        entry.relname = copy_relname(ri.relname, err) as usize;
                         if !has_err(err) && ix_has_pred && !ri.indpred.is_null() {
-                            entry.indpred = sift_pg_pp_list_bms(10, ri.indpred, 0, 0, err) as usize;
+                            entry.indpred = copy_predicate(ri.indpred, err) as usize;
                         }
                         if !has_err(err) && entry.has_unnest {
                             let mut sc: *const SiftColSchema = ptr::null();

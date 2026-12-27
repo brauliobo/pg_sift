@@ -5,9 +5,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::SIFT_CELL_F8;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::agg_topn::{
     drop_worse_than_theta_f64, drop_worse_than_theta_i64, drop_worse_than_theta_null,
     live_rows_collect,
@@ -82,9 +82,7 @@ pub(super) unsafe extern "C" fn top_expand_cb(
                 return err_status(eb);
             }
             let p = part_of(s, tk.part_slot, tk.part_idx, eb);
-            if err_failed(eb) {
-                return err_status(eb);
-            }
+            sift_pg_base::try_status!(err_status(eb));
             let ng = (*(*p).part).ngranules;
             if (*p).r#match != SF2_ORDER_NONE {
                 let first_g = if (*p).r#match == SF2_ORDER_REVERSE {
@@ -111,15 +109,11 @@ pub(super) unsafe extern "C" fn top_expand_cb(
                     let end = g + (*s).granules.min(ng - g);
                     while g < end {
                         push_granule(s, t, STOK_GRANULE, tk.part_slot, tk.part_idx, g, eb);
-                        if err_failed(eb) {
-                            return err_status(eb);
-                        }
+                        sift_pg_base::try_status!(err_status(eb));
                         g += 1;
                     }
                     let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
-                    if err_failed(eb) {
-                        return err_status(eb);
-                    }
+                    sift_pg_base::try_status!(err_status(eb));
                 }
             }
             if !err_failed(eb) {
@@ -247,9 +241,7 @@ unsafe fn vet_granule(
                     &mut kept,
                     err,
                 );
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 total += u32::from(kept);
             }
             r0 += VEC_LEN as c_int;
@@ -302,9 +294,7 @@ unsafe fn offer_rows(
                     }
                 }
                 let _ = sift_pg_topn_op(6, t, ptr::addr_of!(row).cast(), ptr::null_mut(), 0, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         (crate::host().sift_progress_inputs)(phase, rows);
@@ -340,7 +330,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             let s = src.cast::<TopSrc>();
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let _ = sift_host_pg_mcxt_reset((*s).gcx, eb);
-            let old = mcxt_switch((*s).gcx, eb);
+            let old = mcxt_switch((*s).gcx);
             let mut g: CF2AggGran = core::mem::zeroed();
             let mut pass: *mut u64 = ptr::null_mut();
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
@@ -379,7 +369,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     ) > 0
                     {
                         pass = host_alloc_in(
-                            (*s).gcx.cast::<HostMemCtx>(),
+                            (*s).gcx,
                             nu.div_ceil(64).max(1) * size_of::<u64>(),
                             8,
                             false,
@@ -443,7 +433,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                         }
                         if !err_failed(eb) {
                             pass = host_alloc_in(
-                                (*s).gcx.cast::<HostMemCtx>(),
+                                (*s).gcx,
                                 nu.div_ceil(64).max(1) * size_of::<u64>(),
                                 8,
                                 false,
@@ -513,7 +503,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     (crate::host().sift_progress_inputs)(topn_expand_phase(), g.n.max(0) as u32);
                 }
             }
-            let _ = mcxt_switch(old, eb);
+            mcxt_switch(old);
             err_status(eb)
         });
     }

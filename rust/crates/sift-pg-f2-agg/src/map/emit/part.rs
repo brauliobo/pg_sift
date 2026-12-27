@@ -10,8 +10,8 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_STRVIEW;
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND};
 
 use crate::common::{err_failed, host_alloc_in};
@@ -43,31 +43,13 @@ unsafe extern "C" {
 
 }
 
-#[allow(non_snake_case)]
-#[inline]
-pub(crate) unsafe fn MemoryContextReset(cx: *mut c_void) {
-    unsafe { sift_pg_base::pg::externs::MemoryContextReset(cx) };
-}
+pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
 
-#[allow(non_snake_case)]
-#[inline]
-pub(crate) unsafe fn MemoryContextDelete(cx: *mut c_void) {
-    unsafe { sift_pg_base::pg::externs::MemoryContextDelete(cx) };
-}
+pub(crate) use sift_pg_base::pg::externs::MemoryContextDelete;
 
-#[inline]
-pub(crate) unsafe fn sift_f2agg_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut HostMemCtx {
-    unsafe { crate::common::sift_f2agg_mcxt_create(parent, name, err) }
-}
+pub(crate) use crate::common::sift_f2agg_mcxt_create;
 
-#[inline]
-pub(crate) unsafe fn bms_free(bms: *mut c_void) {
-    unsafe { crate::leaf::pg_context::bms_free(bms) };
-}
+pub(crate) use crate::leaf::pg_context::bms_free;
 
 #[inline]
 pub(crate) unsafe fn sift_derived_list_unlock(derived: *mut c_void) {
@@ -168,17 +150,13 @@ pub(super) unsafe fn preopen_prep_rs(
                 &mut cd_inputs,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let nl = sift_pg_map_gran_live_dirty(stored_arg, rec, o, cd_bloom, cd_inputs, err);
         if cd_inputs != stored.inputs {
             sift_pg_map_bms_free(cd_inputs.cast_mut());
         }
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         *need_live_out = nl;
         if sift_pg_map_force_agg()
             || !mr.dim_ctx.has_mem_filter
@@ -201,9 +179,7 @@ pub(super) unsafe fn preopen_prep_rs(
                 ptr::null_mut()
             };
             sift_r3_pg_mcxt_switch(old);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             cer.part = part;
             cer.counts = counts;
             cer.part_gen_cached = dgen;
@@ -260,9 +236,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
             return true;
         }
         map_ensure_part_exc(m, o, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut nmatch = 0u32;
         let rpay = if mr.has_count_rows {
             mr.dist_rpay.as_ptr()
@@ -326,9 +300,7 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
         for c in 0..nc {
             let cd = ptr::addr_of!((*layout).cube[c as usize]);
             if !map_plan_calendar_ok_rs(m, o, cd, err) {
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 continue;
             }
             if sift_rs_preagg_layout_cube_preds_ok(ptr::addr_of!(q).cast(), c) {
@@ -374,9 +346,7 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
                 npred,
                 err,
             );
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let ok =
             map_plan_layout_preds_ok_rs(m, o, &stored.plan_layout, implied, want_kind, false, err);

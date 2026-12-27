@@ -51,7 +51,7 @@ use super::set_err;
 
 /// Unified argument carrier for `sift_crt_leaf_op` (`src/host_pg/core_rt_pg.c`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCrtLeafArgs {
     pub p: [*mut c_void; 8],
     pub u: [u64; 6],
@@ -59,15 +59,23 @@ pub struct SiftCrtLeafArgs {
     pub ret: u64,
 }
 
-impl Default for SiftCrtLeafArgs {
-    #[inline]
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 8],
-            u: [0; 6],
-            i: [0; 4],
-            ret: 0,
-        }
+impl SiftCrtLeafArgs {
+    fn new(p: &[*mut c_void], u: &[u64], i: &[i64]) -> Self {
+        let mut args = Self::default();
+        args.p[..p.len()].copy_from_slice(p);
+        args.u[..u.len()].copy_from_slice(u);
+        args.i[..i.len()].copy_from_slice(i);
+        args
+    }
+}
+
+trait CastPtrExt {
+    fn cast_ptr<T>(self) -> *mut T;
+}
+
+impl CastPtrExt for u64 {
+    fn cast_ptr<T>(self) -> *mut T {
+        self as usize as *mut T
     }
 }
 
@@ -151,10 +159,7 @@ pub(crate) unsafe fn leaf_open_rel(
     lock: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut oa = SiftCrtLeafArgs::default();
-    oa.i[0] = sub;
-    oa.u[0] = u64::from(relid);
-    oa.i[1] = i64::from(lock);
+    let mut oa = SiftCrtLeafArgs::new(&[], &[u64::from(relid)], &[sub, i64::from(lock)]);
     // SAFETY: opens relation via compacted `case 205` under `SIFT_HOST_TRY`.
     let st = unsafe { sift_crt_leaf_op(205, &mut oa, err) };
     if st == SiftStatus::Ok {
@@ -172,9 +177,7 @@ pub(crate) unsafe fn palloc_copy_bytes(
     if bytes == 0 {
         return Ok(ptr::null_mut());
     }
-    let mut pa = SiftCrtLeafArgs::default();
-    pa.i[0] = 0;
-    pa.u[0] = bytes as u64;
+    let mut pa = SiftCrtLeafArgs::new(&[], &[bytes as u64], &[0]);
     // SAFETY: allocates via `case 4` and copies `bytes`.
     let st = unsafe { sift_crt_leaf_op(4, &mut pa, err) };
     if st != SiftStatus::Ok {
@@ -196,7 +199,7 @@ pub(crate) unsafe fn crt_create_mcxt(
         sift_pg_f2_storage::storage::common::pg_rs_call_out(
             ptr::null_mut(),
             ptr::null_mut(),
-            |out, eb| crt_ret_ptr(op, &[parent, name.cast_mut().cast()], &[], &[], out, eb),
+            |out, eb| crt_ret(op, &[parent, name.cast_mut().cast()], &[], &[], out, eb),
         )
     }
 }
@@ -258,16 +261,7 @@ pub(crate) unsafe fn crt_call(
     i: &[i64],
     err: *mut SiftErrBuf,
 ) -> Result<SiftCrtLeafArgs, SiftStatus> {
-    let mut a = SiftCrtLeafArgs::default();
-    for (idx, &v) in p.iter().enumerate() {
-        a.p[idx] = v;
-    }
-    for (idx, &v) in u.iter().enumerate() {
-        a.u[idx] = v;
-    }
-    for (idx, &v) in i.iter().enumerate() {
-        a.i[idx] = v;
-    }
+    let mut a = SiftCrtLeafArgs::new(p, u, i);
     // SAFETY: dispatches through Rust leaf adapters to `sift_crt_leaf_op` under `SIFT_HOST_TRY`.
     let st = if op < OP_EXT_BASE {
         unsafe { leaf_op::dispatch_op_part1(op, &mut a, err) }
@@ -292,114 +286,63 @@ pub(crate) unsafe fn crt_void(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn crt_ret_ptr(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `crt_call` and writes valid `out`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid and writable.
-                unsafe { *out = a.ret as usize as *mut c_void };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
+pub(crate) trait LeafResult {
+    fn from_word(word: u64) -> Self;
+}
+
+impl<T> LeafResult for *const T {
+    fn from_word(word: u64) -> Self {
+        word.cast_ptr()
+    }
+}
+impl<T> LeafResult for *mut T {
+    fn from_word(word: u64) -> Self {
+        word.cast_ptr()
+    }
+}
+
+impl LeafResult for bool {
+    fn from_word(word: u64) -> Self {
+        word != 0
+    }
+}
+
+impl LeafResult for u32 {
+    fn from_word(word: u64) -> Self {
+        word as u32
+    }
+}
+
+impl LeafResult for c_int {
+    fn from_word(word: u64) -> Self {
+        word as c_int
+    }
+}
+
+impl LeafResult for u64 {
+    fn from_word(word: u64) -> Self {
+        word
     }
 }
 
 #[inline]
-pub(crate) unsafe fn crt_ret_bool(
+pub(crate) unsafe fn crt_ret<T: LeafResult>(
     op: u32,
     p: &[*mut c_void],
     u: &[u64],
     i: &[i64],
-    out: *mut bool,
+    out: *mut T,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `crt_call` and writes valid `out`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid and writable.
-                unsafe { *out = a.ret != 0 };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
+    // SAFETY: the caller supplies the operation's arguments and optional writable output.
+    let a = match unsafe { crt_call(op, p, u, i, err) } {
+        Ok(a) => a,
+        Err(st) => return st,
+    };
+    if !out.is_null() {
+        unsafe { *out = T::from_word(a.ret) };
     }
-}
-
-#[inline]
-pub(crate) unsafe fn crt_ret_u32(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `crt_call` and writes valid `out`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid and writable.
-                unsafe { *out = a.ret as u32 };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn crt_ret_i32(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `crt_call` and writes valid `out`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid and writable.
-                unsafe { *out = a.ret as c_int };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn crt_ret_u64(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `crt_call` and writes valid `out`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => {
-            if !out.is_null() {
-                // SAFETY: caller guarantees `out` is valid and writable.
-                unsafe { *out = a.ret };
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    SiftStatus::Ok
 }
 
 #[inline]

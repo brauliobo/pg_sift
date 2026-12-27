@@ -6,7 +6,7 @@ use super::cache_prog::{
 use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
 use super::{
     ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, OP_PROG_PHASE_INPUTS, OP_PROG_TEST_OPEN,
-    OP_SRF_INIT, Q_PROG_CLOSE_REL, Q_PROG_CONSTS, crt_q, crt_ret_ptr, crt_void, set_pg_err,
+    OP_SRF_INIT, Q_PROG_CLOSE_REL, Q_PROG_CONSTS, crt_q, crt_ret, crt_void, set_pg_err,
 };
 use crate::crt::R3PhaseVisit;
 use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY, sift_progress_visit};
@@ -28,7 +28,7 @@ pub(crate) unsafe extern "C" fn sift_crt_progress_rows(
     // SAFETY: phase visit + SRF init + visit rows.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlRows as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret_ptr(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
     let mut ctx = LegacyCtx {
         rsi,
         err,
@@ -54,7 +54,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_progress_frames(
 ) -> SiftStatus {
     let mut rel: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
-        crt_ret_ptr(
+        crt_ret(
             OP_PROG_TEST_OPEN,
             &[],
             &[u64::from(relid)],

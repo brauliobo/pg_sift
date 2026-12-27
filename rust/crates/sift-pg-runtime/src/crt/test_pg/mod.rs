@@ -14,7 +14,6 @@ pub mod store_ops;
 pub mod store_ops_live;
 
 use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
@@ -26,7 +25,7 @@ use crate::f1::store::host::{PG_ELEVEL_ERROR, SiftF1PgArgs, pg_op as f1_pg_op, r
 pub(crate) type CtResult<T> = Result<T, SiftStatus>;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct SiftCoreTestArgs {
     pub p: [*mut c_void; 6],
     pub u: [u64; 6],
@@ -35,15 +34,26 @@ pub(crate) struct SiftCoreTestArgs {
     pub b: [bool; 4],
 }
 
-impl Default for SiftCoreTestArgs {
-    fn default() -> Self {
-        Self {
-            p: [ptr::null_mut(); 6],
-            u: [0; 6],
-            i: [0; 4],
-            n: [0; 4],
-            b: [false; 4],
-        }
+impl SiftCoreTestArgs {
+    fn pointers(mut self, values: &[*mut c_void]) -> Self {
+        self.p[..values.len()].copy_from_slice(values);
+        self
+    }
+    fn counts(mut self, values: &[u32]) -> Self {
+        self.n[..values.len()].copy_from_slice(values);
+        self
+    }
+    fn signed(mut self, values: &[i64]) -> Self {
+        self.i[..values.len()].copy_from_slice(values);
+        self
+    }
+    fn unsigned(mut self, values: &[u64]) -> Self {
+        self.u[..values.len()].copy_from_slice(values);
+        self
+    }
+    fn flags(mut self, values: &[bool]) -> Self {
+        self.b[..values.len()].copy_from_slice(values);
+        self
     }
 }
 
@@ -83,10 +93,9 @@ pub(crate) fn fc_arg(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 0;
-    a.n[1] = idx;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[0, idx]);
     ct_op(1, &mut a, err)?;
     Ok((a.u[0], a.b[0], a.n[2]))
 }
@@ -108,19 +117,17 @@ pub(crate) fn fc_bool(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> Ct
 }
 
 pub(crate) fn fc_fxid(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 5;
-    a.n[1] = idx;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[5, idx]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
 
 pub(crate) fn fc_text(fcinfo: *mut c_void, idx: u32, err: *mut SiftErrBuf) -> CtResult<String> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 1;
-    a.n[1] = idx;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[1, idx]);
     ct_op(1, &mut a, err)?;
     // SAFETY: PG `text_to_cstring` returns a valid NUL-terminated palloc'd C string.
     let s = unsafe { CStr::from_ptr(a.p[1].cast::<c_char>()) }
@@ -134,10 +141,9 @@ pub(crate) fn fc_array_raw(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 2;
-    a.n[1] = idx;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[2, idx]);
     ct_op(1, &mut a, err)?;
     Ok((a.p[1].cast(), a.i[0].max(0) as usize))
 }
@@ -147,10 +153,9 @@ pub(crate) fn fc_jsonb(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 4;
-    a.n[1] = idx;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[4, idx]);
     ct_op(1, &mut a, err)?;
     Ok(a.p[1])
 }
@@ -164,17 +169,15 @@ pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
             .collect::<Vec<u8>>(),
     )
     .unwrap_or_default();
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 6;
-    a.p[1] = c.as_ptr().cast_mut().cast();
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[6])
+        .pointers(&[core::ptr::null_mut(), c.as_ptr().cast_mut().cast()]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
 
 pub(crate) fn srf_init(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 8;
+    let mut a = SiftCoreTestArgs::default().pointers(&[fcinfo]).counts(&[8]);
     ct_op(1, &mut a, err)
 }
 
@@ -184,11 +187,13 @@ pub(crate) fn srf_put(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 9;
-    a.p[1] = vals.as_ptr().cast_mut().cast();
-    a.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[
+            fcinfo,
+            vals.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ])
+        .counts(&[9]);
     ct_op(1, &mut a, err)
 }
 
@@ -198,11 +203,13 @@ pub(crate) fn res_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 10;
-    a.p[1] = vals.as_ptr().cast_mut().cast();
-    a.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[
+            fcinfo,
+            vals.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ])
+        .counts(&[10]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
@@ -213,11 +220,13 @@ pub(crate) fn tuple_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 11;
-    a.p[1] = vals.as_ptr().cast_mut().cast();
-    a.p[2] = nulls.as_ptr().cast_mut().cast();
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[
+            fcinfo,
+            vals.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
+        ])
+        .counts(&[11]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
@@ -229,13 +238,10 @@ pub(crate) fn make_array(
     typalign: u8,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = SiftCoreTestArgs::default();
-    a.n[0] = 12;
-    a.n[2] = elem_oid;
-    a.p[1] = elems.as_ptr().cast_mut().cast();
-    a.i[0] = elems.len() as i64;
-    a.i[1] = typlen;
-    a.i[2] = i64::from(typalign);
+    let mut a = SiftCoreTestArgs::default()
+        .counts(&[12, 0, elem_oid])
+        .pointers(&[core::ptr::null_mut(), elems.as_ptr().cast_mut().cast()])
+        .signed(&[elems.len() as i64, typlen, i64::from(typalign)]);
     ct_op(1, &mut a, err)?;
     Ok(a.u[0])
 }
@@ -254,9 +260,9 @@ pub(crate) fn srf_per_query_mcxt(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 13;
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[13]);
     ct_op(1, &mut a, err)?;
     Ok(a.p[1])
 }
@@ -266,13 +272,10 @@ pub(crate) fn deconstruct_i32_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 3;
-    a.n[1] = idx;
-    a.n[2] = INT4OID;
-    a.i[0] = 4;
-    a.i[1] = i64::from(b'i');
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[3, idx, INT4OID])
+        .signed(&[4, i64::from(b'i')]);
     ct_op(1, &mut a, err)?;
     let n = a.i[2].max(0) as usize;
     let mut out = Vec::with_capacity(n);
@@ -296,13 +299,10 @@ pub(crate) fn deconstruct_i64_arr(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
-    let mut a = SiftCoreTestArgs::default();
-    a.p[0] = fcinfo;
-    a.n[0] = 3;
-    a.n[1] = idx;
-    a.n[2] = INT8OID;
-    a.i[0] = 8;
-    a.i[1] = i64::from(b'd');
+    let mut a = SiftCoreTestArgs::default()
+        .pointers(&[fcinfo])
+        .counts(&[3, idx, INT8OID])
+        .signed(&[8, i64::from(b'd')]);
     ct_op(1, &mut a, err)?;
     let n = a.i[2].max(0) as usize;
     let mut out = Vec::with_capacity(n);

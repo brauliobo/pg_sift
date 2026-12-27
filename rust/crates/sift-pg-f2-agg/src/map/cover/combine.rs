@@ -157,9 +157,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let mut pruned = false;
         let mut dim_ok = false;
         let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !dim_ok {
             for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
                 if mr.pb.db.req[i].dim < 0
@@ -245,9 +243,7 @@ unsafe fn lazy_open_stored_rs(
         }
         *idx_out = sift_pg_map_list_len((*m).stored);
         (*m).stored = sift_pg_map_list_append((*m).stored, st, err);
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         st
     }
 }
@@ -301,9 +297,7 @@ unsafe fn load_range_zone_rs(
             return false;
         }
         map_ensure_part_exc(m, o, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut part_z = SiftZone::default();
         let mut z: *const SiftZone = ptr::null();
         let mut empty = false;
@@ -388,9 +382,7 @@ pub(super) unsafe fn open_month_day_recs_rs(
                 } else if ds.is_null() && has_day && !has_month {
                     ds = lazy_open_stored_rs(m, cand, &mut di, err);
                 }
-                if err_failed(err) {
-                    return false;
-                }
+                return_on_error!(err, false);
                 if !ms.is_null() && !ds.is_null() {
                     break;
                 }
@@ -404,33 +396,23 @@ pub(super) unsafe fn open_month_day_recs_rs(
         *day_stored = ds;
         *day_idx = di;
         let mr_rec = sift_pg_map_stored_elem_record(ms, o, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let dr_rec = sift_pg_map_stored_elem_record(ds, o, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         *month_rec = mr_rec;
         *day_rec = dr_rec;
         if mr_rec.is_null() || dr_rec.is_null() {
             return false;
         }
         let month_ce = map_part_cache_at_rs(m, ms, mi, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut rej1 = false;
         let _ = map_budget_rec_rejects_rs(m, month_ce, o, mr_rec, &mut rej1, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut rej2 = false;
         if !rej1 {
             let _ = map_preopen_budget_rejects_rs(m, o, ms, month_ce, mr_rec, &mut rej2, err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         if rej1 || rej2 {
             if !miss_reason.is_null() {
@@ -641,9 +623,7 @@ unsafe fn try_combine_range_month_day_rs(
         mr.preds_checked = false;
 
         let _ = map_apply_bound_rs(m, o, &mut saved[0], err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !saved[0].pb.stored.is_null() {
             sift_preagg_stored_scan(saved[0].pb.stored);
         }
@@ -651,14 +631,10 @@ unsafe fn try_combine_range_month_day_rs(
             (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_day).cast();
             sift_pg_map_pull_only_granule(mr.u, o, ptr::null(), err);
             (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         } else {
             let _ = map_apply_bound_rs(m, o, &mut saved[1], err);
-            if err_failed(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if !saved[1].pb.stored.is_null() {
                 sift_preagg_stored_scan(saved[1].pb.stored);
             }
@@ -734,9 +710,7 @@ pub(super) unsafe fn date_classify_rs(
             range_md = true;
             span_leaf = mr.range_leaf;
             has_range_zone = load_range_zone_rs(m, o, &mut rz, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             sift_agg_map_classify_range_zone(
                 (*(*mr.u).pipe).dim[mr.range_dim as usize],
                 &rsplit,

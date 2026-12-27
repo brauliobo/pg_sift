@@ -79,14 +79,10 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
                 ptr::null_mut(),
                 err,
             );
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut guarded = false;
             (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             let mut meta = super::abi::CSiftColMetaPageData {
                 _pad0: [0; 16],
                 compat_flags: 0,
@@ -165,9 +161,7 @@ unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
             sr.derived_bytes = sr.ledger.header.total_derived_bytes;
             sr.guarded = guarded;
             sr.cd_cx = sift_f2agg_mcxt_create(sr.open_cx, c"sift preagg cd stamps".as_ptr(), err);
-            if has_err(err) {
-                return;
-            }
+            return_on_error!(err);
             sr.ledger_ready = true;
             sift_preagg_stored_note_open(sr);
         });
@@ -193,9 +187,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         sr.ledger_loaded = true;
         let ix_oid = pg_rel_info(sr.index, false, err).oid;
         let base_oid = pg_rel_info(sr.binding.rel, false, err).oid;
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut plan_base = ix_oid;
         sift_pg_pp_derived_op(
             4,
@@ -302,9 +294,7 @@ unsafe fn stored_cov_misses(
                 &mut implied,
                 err,
             );
-            if has_err(err) {
-                return best;
-            }
+            return_on_error!(err, best);
         }
         let cols = (*schema).cols.cast::<SiftColDef>();
         for c in 0..(sr.plan_layout.ncubes as usize) {
@@ -417,9 +407,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
                     ptr::null_mut(),
                     err,
                 );
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
             let mut col_types = Vec::new();
             if !schema.is_null() && (*schema).ncols > 0 {
@@ -438,9 +426,7 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
                 let mut grain = 255u8;
                 let cov_miss = stored_cov_misses(s, base, schema, &col_types, req, &mut grain, err);
                 let oid = pg_rel_info((*s).index, false, err).oid;
-                if has_err(err) {
-                    return;
-                }
+                return_on_error!(err);
                 orig.push(s);
                 arr.push(StoredRankKey {
                     orig_idx: i,
@@ -480,14 +466,10 @@ pub(crate) unsafe fn stored_residual_inner(
         for i in 0..n {
             let clause = pg_list_nth((*spec).vqual, i);
             let imp = pg_pred_implied(clause, ri.indpred, true, err);
-            if has_err(err) {
-                return spec;
-            }
+            return_on_error!(err, spec);
             if !imp {
                 (*residual).vqual = pg_list_append_ptr((*residual).vqual, clause, err);
-                if has_err(err) {
-                    return spec;
-                }
+                return_on_error!(err, spec);
                 if i < (*spec).vqual_prune_n {
                     (*residual).vqual_prune_n += 1;
                 }
@@ -683,9 +665,7 @@ pub(crate) unsafe fn stored_cd_inner(
             return sr.cd;
         }
         sift_host_pg_mcxt_reset(sr.cd_cx.cast(), err);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let old = pg_mcxt_switch(sr.cd_cx);
         let part = open_derived_part(sr.index, &rr.part, err);
         let mut cd: *const c_void = ptr::null();
@@ -702,9 +682,7 @@ pub(crate) unsafe fn stored_cd_inner(
             );
         }
         pg_mcxt_switch(old);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         sr.cd = cd;
         sr.cd_part_gen = rr.link.derived_gen;
         sr.cd
@@ -730,9 +708,7 @@ unsafe fn stored_dv(
         let or = &*o;
         let mut dir: *const c_void = ptr::null();
         sift_r3_part_granule_dir(or.rel, or.part, ptr::addr_of_mut!(dir).cast(), err);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         if sr.dv_cx.is_null() {
             sr.dv_cx = sift_f2agg_mcxt_create(
                 sr.open_cx,
@@ -742,9 +718,7 @@ unsafe fn stored_dv(
         } else {
             sift_host_pg_mcxt_reset(sr.dv_cx.cast(), err);
         }
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let old = pg_mcxt_switch(sr.dv_cx);
         let part = open_derived_part(sr.index, &rr.part, err);
         let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
@@ -779,9 +753,7 @@ unsafe fn stored_dv(
             );
         }
         pg_mcxt_switch(old);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         sr.dv = dv_io;
         sr.dv_part_gen = rr.link.derived_gen;
         sr.dv
@@ -863,9 +835,7 @@ pub(crate) unsafe fn part_baseline_inner(
             0,
             err,
         );
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         let mut why: *const c_char = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
         sift_r3_dvd_deserialize(

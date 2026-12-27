@@ -19,10 +19,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
 };
 use sift_pg_agg_plan::plan::maint::step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
 
-use super::{
-    EXCLUSIVE_LOCK, SiftPmLeafArgs, leaf_op, leaf_op_st, leaf_q, now_ts, pg_call, rel_id,
-    sift_dir_free,
-};
+use super::{EXCLUSIVE_LOCK, leaf_op, leaf_op_st, leaf_q, now_ts, pg_call, rel_id, sift_dir_free};
 
 pub(super) use crate::abi::consts::SIFT_STEP_DONE;
 
@@ -100,11 +97,7 @@ pub unsafe extern "C" fn sift_maint_options_written(index: *mut c_void) {
 pub unsafe extern "C" fn maint_lock_mode(index: *mut c_void, wait: bool, mode: c_int) -> bool {
     let mut got = false;
     pg_call(|| {
-        let mut a = SiftPmLeafArgs::default();
-        a.i[0] = 8;
-        a.i[1] = i64::from(mode);
-        a.p[0] = index;
-        a.u[0] = u64::from(wait);
+        let mut a = super::maint_args(&[index], &[u64::from(wait)], &[8, i64::from(mode)]);
         leaf_op(1, &mut a)?;
         got = a.u[1] != 0;
         Ok(())
@@ -141,10 +134,7 @@ pub unsafe fn host_mops_is_index_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 0;
-    a.p[0] = ops.cast_mut();
-    a.p[1] = index;
+    let mut a = super::maint_args(&[ops.cast_mut(), index], &[], &[0]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -161,10 +151,7 @@ pub unsafe fn host_imm_extents_try(
     k_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 1;
-    a.p[0] = index;
-    a.p[1] = seg.cast_mut().cast();
+    let mut a = super::maint_args(&[index, seg.cast_mut().cast()], &[], &[1]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -182,9 +169,7 @@ pub unsafe fn host_dir_snap_info_try(
     out: *mut DirSnapInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 7;
-    a.p[0] = index;
+    let mut a = super::maint_args(&[index], &[], &[7]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if !st.is_ok() {
@@ -232,11 +217,7 @@ pub unsafe fn host_lock_try(
     got_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 8;
-    a.i[1] = i64::from(mode);
-    a.p[0] = index;
-    a.u[0] = u64::from(wait);
+    let mut a = super::maint_args(&[index], &[u64::from(wait)], &[8, i64::from(mode)]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -257,10 +238,7 @@ pub unsafe fn host_wait_claim_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let start = now_ts();
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 9;
-    a.p[0] = index;
-    a.u[0] = generation;
+    let mut a = super::maint_args(&[index], &[generation], &[9]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -282,13 +260,11 @@ unsafe fn host_step_next_try(
     res_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = sub;
-    a.i[2] = i64::from(goal);
-    a.p[0] = ops.cast_mut();
-    a.p[1] = index;
-    a.u[0] = u64::from(u0);
-    a.u[1] = u64::from(u1);
+    let mut a = super::maint_args(
+        &[ops.cast_mut(), index],
+        &[u64::from(u0), u64::from(u1)],
+        &[sub, 0, i64::from(goal)],
+    );
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -345,11 +321,7 @@ pub unsafe fn host_seal_try(
     gen_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 4;
-    a.p[0] = ops.cast_mut();
-    a.p[1] = index;
-    a.u[0] = u64::from(force);
+    let mut a = super::maint_args(&[ops.cast_mut(), index], &[u64::from(force)], &[4]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -360,9 +332,7 @@ pub unsafe fn host_seal_try(
 }
 
 pub unsafe fn host_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 14;
-    a.u[0] = 5;
+    let mut a = super::maint_args(&[], &[5], &[14]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
@@ -374,11 +344,11 @@ pub unsafe fn host_progress_begin_try(
     began_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 10;
-    a.i[1] = i64::from(job);
-    a.p[0] = index;
-    a.p[1] = phase.cast_mut().cast();
+    let mut a = super::maint_args(
+        &[index, phase.cast_mut().cast()],
+        &[],
+        &[10, i64::from(job)],
+    );
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() && job >= 0 {
@@ -426,11 +396,7 @@ pub unsafe fn host_log_stall_try(
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 14;
-    a.i[1] = start_us;
-    a.p[0] = index;
-    a.u[0] = 3;
+    let mut a = super::maint_args(&[index], &[3], &[14, start_us]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
@@ -457,10 +423,7 @@ pub unsafe fn host_rewrite_due_try(
     all_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 11;
-    a.p[0] = ops.cast_mut();
-    a.p[1] = index;
+    let mut a = super::maint_args(&[ops.cast_mut(), index], &[], &[11]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     let st = unsafe { leaf_op_st(1, &mut a, err) };
     if st.is_ok() {
@@ -491,15 +454,11 @@ pub unsafe fn host_log_rewrite_try(
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 12;
-    a.i[1] = start_us;
-    a.i[2] = -1;
-    a.p[0] = index;
-    a.p[1] = why.cast_mut().cast();
-    a.u[0] = 1;
-    a.u[1] = u64::from(all);
-    a.u[2] = u64::MAX;
+    let mut a = super::maint_args(
+        &[index, why.cast_mut().cast()],
+        &[1, u64::from(all), u64::MAX],
+        &[12, start_us, -1],
+    );
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }
@@ -510,12 +469,7 @@ pub unsafe fn host_worker_ok_try(
     began_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = SiftPmLeafArgs::default();
-    a.i[0] = 14;
-    a.i[1] = i64::from(job);
-    a.i[2] = began_us;
-    a.p[0] = index;
-    a.u[0] = 4;
+    let mut a = super::maint_args(&[index], &[4], &[14, i64::from(job), began_us]);
     // SAFETY: runs inside `SIFT_HOST_TRY`.
     unsafe { leaf_op_st(1, &mut a, err) }
 }

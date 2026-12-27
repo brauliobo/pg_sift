@@ -222,9 +222,7 @@ pub unsafe fn vqual_compile_inner(
         let mut absent = -1;
         if sr.naggs == 0 && vq_len == 1 {
             sift_pg_pp_expr_leaf(7, 0, 0, 0, 0, pg_list_nth(sr.vqual, 0), &mut absent, err);
-            if has_err(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
         }
         if absent >= 0 {
             let lf = offer_leaf_of(&*o, absent);
@@ -271,9 +269,7 @@ pub unsafe fn vqual_compile_inner(
                 leaf: -1,
             };
             if sift_pg_pp_expr_leaf(6, 0, 0, 0, 0, clause, ptr::addr_of_mut!(dp).cast(), err) {
-                if has_err(err) {
-                    return ptr::null_mut();
-                }
+                return_on_error!(err, ptr::null_mut());
                 dp.node = clause;
                 let mut col = -1;
                 if (*vq).ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
@@ -392,17 +388,13 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 let mut logical = -1;
                 if sr.naggs == 0 {
                     sift_pg_pp_expr_leaf(7, 0, 0, 0, 0, clause, &mut logical, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                 }
                 if pg_list_member_ptr(vqual_exact, clause) {
                     skipped = true;
                 } else if logical < 0 {
                     ranges = pg_list_append_ptr(ranges, clause, err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                 } else {
                     let leaf = offer_leaf_of(&*o, logical);
                     if leaf < 0 {
@@ -410,9 +402,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                     }
                     let zones = sift_agg_preagg_read_zones(o, pcx.cast(), leaf);
                     absent = pg_list_append_ptr(absent, zones.cast_mut().cast(), err);
-                    if has_err(err) {
-                        return false;
-                    }
+                    return_on_error!(err, false);
                 }
             }
             if !skipped && absent.is_null() {

@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_cseg_gordh_grew(seg: *const c_void, col: c_int, by
     // SAFETY: resyncs context and enforces budget.
     unsafe { sift_cache_resync_context(cx as *mut c_void) };
     // SAFETY: checks cap and commits.
-    if sz > unsafe { sift_cache_limit_bytes() } / 2 || !unsafe { sift_cache_commit() } {
+    if sz > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() } {
         let (det_cx, do_del) = state()
             .lock()
             .map_or((0, false), |mut st| st.detach_by_id(id, true));
@@ -434,10 +434,8 @@ pub unsafe extern "C" fn sift_cseg_dict_nokeep(seg: *const c_void, col: c_int) -
 /// Returns the dictionary cache budget for Format 1 writer heuristics.
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cdict_cache_budget() -> usize {
-    // SAFETY: queries cache budget GUCs via C helpers.
-    let limit = unsafe { sift_cache_limit_bytes() };
-    // SAFETY: queries budget explicit flag.
-    let explicit = unsafe { sift_cache_budget_explicit() };
+    let limit = sift_cache_limit_bytes();
+    let explicit = sift_cache_budget_explicit();
     // SAFETY: queries backend_cache_kb GUC.
     let cache_kb = unsafe { sift_flip7_dc_backend_cache_kb() };
     if !explicit && cache_kb > 0 {
@@ -509,7 +507,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_keep(
     // SAFETY: queries allocated bytes in `cx`.
     let size = unsafe { sift_flip7_dc_mem_allocated(cx) } + (n as usize) * CDICT_SLOT_BYTES;
     // SAFETY: checks cap and requests room.
-    if size > unsafe { sift_cache_limit_bytes() } / 2 || !unsafe { sift_cache_room(size) } {
+    if size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_room(size) } {
         // SAFETY: marks `nokeep` in asks map.
         unsafe { with_ask_ent(seg, col, |e| e.nokeep = true) };
         return d;
@@ -636,8 +634,7 @@ pub unsafe extern "C" fn sift_cseg_lens_keep(
     let mut cx: *mut HostMemCtx = ptr::null_mut();
     let mut size = 0usize;
     let est = 16 + (n as usize) * size_of::<u16>();
-    // SAFETY: reads per-backend cache limit.
-    let limit = unsafe { sift_cache_limit_bytes() };
+    let limit = sift_cache_limit_bytes();
     if est > limit / 2 || !vacate_key(&k) {
         return;
     }

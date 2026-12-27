@@ -443,9 +443,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_window(
             }
             while lo < hi && taken < win {
                 let want = sift_f2as_pg_store_pf_granule_wanted(p, lo, err);
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 if want {
                     spans.push(lo);
                 }
@@ -506,9 +504,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_store_prefetch_morsel(
         let mut g = g_lo;
         while g < g_hi && taken < win {
             let want = sift_f2as_pg_store_pf_granule_wanted(p, g, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             if want {
                 spans.push(g);
             }

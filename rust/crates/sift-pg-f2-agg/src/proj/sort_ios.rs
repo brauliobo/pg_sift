@@ -162,9 +162,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_vet_cache_put(
         }
         // SAFETY: guarded PG minimal tuple copy hook.
         let tup = unsafe { sift_r3_pg_vet_cache_copy_minimal(cx, src, err) };
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         ent.tid = tid;
         ent.tup = tup;
         ent.valid = true;
@@ -271,9 +269,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_sort_plan_limit(
         let mut off = 0i64;
         // SAFETY: guarded PG expression estimator hook.
         unsafe { sift_r3_pg_sort_plan_limit_vals(root, q, guess, &mut n, &mut off, err) };
-        if err_failed(err) {
-            return -1;
-        }
+        return_on_error!(err, -1);
         limit_rows(n, off)
     })();
     // SAFETY: caller provides a valid writable `out` pointer (or null).

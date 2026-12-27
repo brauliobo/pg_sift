@@ -100,9 +100,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                 par.base = base;
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = stored_residual_inner(&par.stored, par.spec, err);
-                    if has_err(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     let nq = pg_list_len((*res).vqual);
                     par.stored_quals = ptr::null_mut();
                     par.stored_nquals = 0;
@@ -125,9 +123,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
                                 break;
                             }
                         }
-                        if has_err(err) {
-                            return;
-                        }
+                        return_on_error!(err);
                         if !ok {
                             host_free_ptr(sq.cast());
                             par.stored_quals_unusable = true;
@@ -202,9 +198,7 @@ unsafe fn tracked_part_visible(
             return false;
         }
         sift_host_pg_mcxt_reset(par.gcx.cast(), err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let mut part: *mut c_void = ptr::null_mut();
         sift_r3_part_open_desc(par.base, desc.cast(), SIFT_PART_ID_ANY, &mut part, err);
@@ -246,9 +240,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_part(
             if has_err(err) || rec.is_null() || (!visible && !tracked_part_visible(pa, part, err)) {
                 return false;
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let mut offer: CSiftF2GranOffer = core::mem::zeroed();
             offer.rel = (*pa).base;
             offer.schema = schema.cast();
@@ -290,9 +282,7 @@ unsafe fn stored_plan_preds_ok(
                 err,
             );
         }
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let q = CSiftPreaggPlanPredQuery {
             layout: &par.stored.plan_layout,
             offer: o,
@@ -337,9 +327,7 @@ unsafe fn row_open_month_partner(
         }
         let day_oid = pg_rel_info(par.stored.index, false, err).oid;
         let ri = pg_rel_info((*o).rel, false, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
             (*o).rel
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
@@ -598,15 +586,11 @@ pub(crate) unsafe fn try_stored_inner(
                 || sift_vis_part_class(or.desc.cast(), false, sift_vis_snap_xmin(or.snap))
                     > SIFT_VIS_PART_SETTLED_DV);
         let gran_vis = preagg_granule_visible_inner(pa, o, err);
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut live_ins_vis = false;
         if !gran_vis && par.stored.live && (*par.vet).heard_xmin != 0 {
             sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis, err);
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         let pre_why = stored_try_precheck_reason(
             or.vis == 2,
@@ -622,9 +606,7 @@ pub(crate) unsafe fn try_stored_inner(
         if row_try_combine_month_day(pa, o, err) {
             return true;
         }
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut why = SIFT_PREAGG_FB_NONE;
         let mut record =
             if par.stored.live && is_gran && !pg_env().serializable && pg_snapshot_is_mvcc(or.snap)
@@ -639,9 +621,7 @@ pub(crate) unsafe fn try_stored_inner(
             } else {
                 stored_granule_why_inner(&mut par.stored, o, &mut why, err)
             };
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         if !record.is_null()
             && !is_gran
             && part_hdr_ngranules(or.part) != 1
@@ -760,9 +740,7 @@ pub(crate) unsafe fn preagg_cover_inner(
                 0,
                 err,
             );
-            if has_err(err) {
-                return ptr::null();
-            }
+            return_on_error!(err, ptr::null());
         }
         let store = store_open_inner(base, err);
         let mut plan = if !has_err(err) {
@@ -797,9 +775,7 @@ pub(crate) unsafe fn preagg_cover_inner(
             &mut (*par.stats).coverage,
             err,
         );
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         if n > 1 {
             let sl = sift_pg_base::guard::opt_slice_mut(units, n as usize);
             sl.sort_by_key(|u| (*u.desc).part_gen);
@@ -808,9 +784,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         let global_done = router.is_null()
             && par.stored.granularity == SIFT_PREAGG_GLOBAL as u32
             && fold_global(pa, units, n, total, &filter, skipped, nskip, err);
-        if has_err(err) {
-            return ptr::null();
-        }
+        return_on_error!(err, ptr::null());
         if !global_done {
             *nskip = 0;
             for i in 0..(n.max(0) as usize) {
@@ -827,9 +801,7 @@ pub(crate) unsafe fn preagg_cover_inner(
                         &mut (*par.stats).coverage,
                         err,
                     );
-                    if has_err(err) {
-                        return ptr::null();
-                    }
+                    return_on_error!(err, ptr::null());
                     if unit.record.is_null() {
                         continue;
                     }
@@ -842,9 +814,7 @@ pub(crate) unsafe fn preagg_cover_inner(
                     *nskip += 1;
                     (*par.stats).grans_preagg += ng;
                 }
-                if has_err(err) {
-                    return ptr::null();
-                }
+                return_on_error!(err, ptr::null());
             }
         }
         if *nskip == 0 {
@@ -900,9 +870,7 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             quals.possible = true;
             if nkeys > 0 && !(*(*pa).spec).derived_quals_implied {
                 quals = scan_preds_inner(index, keys, nkeys, err);
-                if has_err(err) {
-                    return ptr::null();
-                }
+                return_on_error!(err, ptr::null());
             }
             if !quals.possible || quals.recheck {
                 return ptr::null();

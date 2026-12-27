@@ -95,9 +95,7 @@ unsafe fn elem_cd_check(
             has_applied_cd,
             err,
         ) {
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             let has_batch_cd =
                 !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
             let rel_patch = !or.patch.is_null()
@@ -211,9 +209,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
                 &mut early,
                 err,
             );
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
             if early {
                 return gran_fb_ok;
             }
@@ -310,9 +306,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
             view_buf.as_mut_ptr().cast(),
             err,
         );
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let mut cell_cap = gr.ncells + u32::from(nappend);
         let csize = pag_cell_size(cdr);
         let cells = host_alloc_in(
@@ -518,9 +512,7 @@ unsafe fn live_dict_code(
         unsafe {
             sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast(), err)
         };
-        if has_err(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         *is_null = sc.isnull;
         if *is_null {
             return true;
@@ -804,9 +796,7 @@ pub(super) unsafe fn append_live_row(
                     err,
                 );
             }
-            if has_err(err) {
-                return false;
-            }
+            return_on_error!(err, false);
         }
         true
     }

@@ -21,8 +21,8 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use super::member::{member_end_impl, member_new_impl};
 use super::pg_scan_host::{
-    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_pg_scan_mcxt_op, sift_pg_scan_rel_meta, sift_pg_scan_setup_op,
+    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_mcxt_create_exact, set_inv_err,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, sift_pg_scan_setup_op,
 };
 use super::scan_filter::filter_proof_setup_impl;
 use super::scan_pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -270,9 +270,7 @@ unsafe fn lane_cols(s: *mut CAggScan, head: c_int, headerless: bool, err: *mut S
                 headerless,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             (*(*s).cols.add(((*s).ncols - 1) as usize)).lane = true;
         }
     }
@@ -341,9 +339,7 @@ unsafe fn init_member_lane_col(
         col.attno = attno;
         col.typid = typid;
         col_init(s, leaf, &col, false, AGG_DCAP_BLOCK, false, headerless, err);
-        if err_failed(err) {
-            return false;
-        }
+        return_on_error!(err, false);
         let last = &mut *(*s).cols.add(((*s).ncols - 1) as usize);
         last.lane = true;
         if member_key {
@@ -382,9 +378,7 @@ pub(super) unsafe fn col_for(
                 c.attno,
                 err,
             );
-            if err_failed(err) {
-                return ptr::null_mut();
-            }
+            return_on_error!(err, ptr::null_mut());
             c = vc;
         }
         let leaf = if c.attno == SIFT_AGG_SCORE_ATTNO {
@@ -412,9 +406,7 @@ pub(super) unsafe fn col_for(
             }
         }
         col_init(s, leaf, &c, key, dcap, takes_nan, headerless, err);
-        if err_failed(err) {
-            return ptr::null_mut();
-        }
+        return_on_error!(err, ptr::null_mut());
         let n = col_gate((*s).cols.add(((*s).ncols - 1) as usize), gate);
         (*n).jmember = c.jmember;
         if c.jmember > 0 {
@@ -555,9 +547,7 @@ unsafe fn setup_spec(
                     headerless,
                     err,
                 );
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 *(*s).keyvec.add(i) = ptr::addr_of_mut!((*col).vec);
             }
         }
@@ -588,9 +578,7 @@ unsafe fn setup_spec(
                     headerless,
                     err,
                 );
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
                 *(*s).argvec.add(v) = ptr::addr_of_mut!((*col).vec);
             }
         }
@@ -612,9 +600,7 @@ unsafe fn setup_spec(
                             headerless,
                             err,
                         );
-                        if err_failed(err) {
-                            return;
-                        }
+                        return_on_error!(err);
                         if SAGG_STAGE_JOIN < (*col).stage {
                             (*col).stage = SAGG_STAGE_JOIN;
                         }
@@ -635,9 +621,7 @@ unsafe fn setup_spec(
                         headerless,
                         err,
                     );
-                    if err_failed(err) {
-                        return;
-                    }
+                    return_on_error!(err);
                     if SAGG_STAGE_JOIN < (*col).stage {
                         (*col).stage = SAGG_STAGE_JOIN;
                     }
@@ -645,9 +629,7 @@ unsafe fn setup_spec(
             }
         }
         setup_derived(s, first, headerless, err);
-        if err_failed(err) {
-            return;
-        }
+        return_on_error!(err);
         for i in 0..(spec.nfcols.max(0) as usize) {
             let drv = spec.fcol[i].derive;
             if drv > 0 {
@@ -673,9 +655,7 @@ unsafe fn setup_spec(
                 0,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         for k in 0..((*s).nderived.max(0) as usize) {
             let dv = &mut *(*s).derived.add(k);
@@ -699,9 +679,7 @@ unsafe fn setup_spec(
                     err,
                 )
                 .cast();
-                if err_failed(err) {
-                    return;
-                }
+                return_on_error!(err);
             }
         }
         let nb = spec.nbins.max(0) as usize;
@@ -725,9 +703,7 @@ unsafe fn setup_spec(
                 0,
                 err,
             );
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
             bn.src = *(*s).keyvec.add(bn.key as usize);
             bn.out = host_alloc_in(
                 ptr::null_mut(),
@@ -779,25 +755,18 @@ pub(crate) unsafe fn scan_setup_impl(
         let mut meta = CF2ScanRelMeta::default();
         if (*s).is_table && !(*s).host.is_null() {
             let _ = sift_pg_scan_rel_meta((*s).host, true, &mut meta, err);
-            if err_failed(err) {
-                return;
-            }
+            return_on_error!(err);
         }
         let headerless = meta.headerless;
         let spec = &*(*s).spec;
         let nvec = spec_nvec(spec);
-        let cx = sift_pg_scan_mcxt_op(
-            0,
-            ptr::null_mut(),
-            c"sift agg scan".as_ptr().cast(),
-            ptr::null_mut(),
-            err,
-        );
+        let cx = pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), err)
+            .cast::<sift_abi::HostMemCtx>();
         if err_failed(err) || cx.is_null() {
             return;
         }
         (*s).cx = cx;
-        let old = mcxt_switch(cx, err);
+        let old = mcxt_switch(cx);
         (*s).defs = defs;
         (*s).star = star;
         (*s).grans0 = if (*s).stats.is_null() {
@@ -878,7 +847,7 @@ pub(crate) unsafe fn scan_setup_impl(
         if !err_failed(err) {
             filter_proof_setup_impl(s, err);
         }
-        let _ = mcxt_switch(old, err);
+        mcxt_switch(old);
     }
 }
 

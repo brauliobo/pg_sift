@@ -9,9 +9,9 @@ use crate::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
 use sift_pg_agg_plan::plan::bridge::pg_common::sift_agg_class;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_ARRAY_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_MCXT_CREATE, A_MCXT_QUERY, A_NODE_UNPACK,
-    A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs,
-    call_a, call_b, pg_mcxt_alloc, pg_pfree,
+    A_ARRAY_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
+    A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b,
+    pg_mcxt_alloc, pg_pfree,
 };
 
 use crate::consts::NOT_EXPR;
@@ -55,73 +55,39 @@ pub(crate) unsafe fn sift_pg_pp_env(o: *mut CPgEnvState) {
     }
 }
 
-pub(crate) unsafe fn sift_pg_pp_mcxt_op(
-    op: c_int,
-    cx: *mut c_void,
-    name: *const c_char,
-    sz: usize,
-    align: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    if op == 0 {
-        let mut a = F2AggLeafArgs::ws(1, 0).ps([cx]);
-        unsafe { call_a(A_MCXT_QUERY, &mut a, err) };
-        return a.p[0];
-    }
-    if op == 3 {
-        let mut a = F2AggLeafArgs::ws(1, 0).ps([cx, name.cast_mut().cast()]);
-        if unsafe { call_a(A_MCXT_CREATE, &mut a, err) } != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
-        return a.p[0];
-    }
-    unsafe { pg_mcxt_alloc(ptr::null_mut(), sz, align, false, err) }
+pub(crate) unsafe fn pg_string_value(node: *mut c_void) -> *const c_char {
+    let args = F2AggLeafArgs::default().ps([node]);
+    unsafe { args.qa(A_STR_NODE).p[0].cast() }
 }
 
-pub(crate) unsafe fn sift_pg_pp_list_bms(
-    op: c_int,
-    a_ptr: *mut c_void,
-    b: c_int,
-    c: u64,
+pub(crate) unsafe fn copy_relname(name: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
+    let args = F2AggLeafArgs::ws(2, 0).ps([name.cast_mut().cast()]);
+    unsafe { args.ptr_a(A_STR_NODE, err) }
+}
+
+pub(crate) unsafe fn copy_predicate(pred: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+    let args = F2AggLeafArgs::ws(4, 0).ps([pred]);
+    unsafe { args.ptr_a(A_STR_NODE, err) }
+}
+
+pub(crate) unsafe fn veto_append(
+    veto: *mut c_void,
+    oid: u32,
+    reason: *const c_char,
     err: *mut SiftErrBuf,
-) -> u64 {
-    let mut a = F2AggLeafArgs::default();
-    match op {
-        8 => {
-            a.p[0] = a_ptr;
-            unsafe { call_a(A_STR_NODE, &mut a, err) };
-            a.p[0] as usize as u64
-        }
-        9 => {
-            a = F2AggLeafArgs::default().ws_arr([6, c as u32]).ps([a_ptr]);
-            if unsafe { call_a(A_LIST_OP, &mut a, err) } != SiftStatus::Ok {
-                return a_ptr as usize as u64;
-            }
-            a.p[0] as usize as u64
-        }
-        10 | 11 => {
-            let w0 = if op == 10 { 4 } else { 2 };
-            unsafe {
-                F2AggLeafArgs::ws(w0, 0)
-                    .ps([a_ptr])
-                    .ptr_a::<c_void>(A_STR_NODE, err) as usize as u64
-            }
-        }
-        12 => {
-            a = F2AggLeafArgs::ws(0, 55)
-                .ws_arr([0, b as u32])
-                .ps([a_ptr, c as usize as *mut c_void]);
-            if unsafe { call_b(107, &mut a, err) } != SiftStatus::Ok {
-                return a_ptr as usize as u64;
-            }
-            a.p[0] as usize as u64
-        }
-        _ => {
-            a = F2AggLeafArgs::ws(0, 56).ws_arr([0, b as u32]).ps([a_ptr]);
-            unsafe { call_b(107, &mut a, err) };
-            u64::from(a.b[0])
-        }
-    }
+) -> *mut c_void {
+    let args = F2AggLeafArgs::ws(0, 55)
+        .ws_arr([0, oid])
+        .ps([veto, reason.cast_mut().cast()]);
+    let (status, result) = unsafe { args.run_b(107, err) };
+    if status.is_ok() { result.p[0] } else { veto }
+}
+
+pub(crate) unsafe fn sift_preagg_stored_oid_allowed(oid: u32, veto: *const c_void) -> bool {
+    let args = F2AggLeafArgs::ws(0, 56)
+        .ws_arr([0, oid])
+        .ps([veto.cast_mut()]);
+    unsafe { args.qb(107).b[0] }
 }
 
 pub(crate) unsafe fn sift_pg_pp_rel_info(

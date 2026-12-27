@@ -154,9 +154,7 @@ unsafe fn pre_checks_rs(
                 o,
                 err,
             );
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             if !gok {
                 return 1;
             }
@@ -167,9 +165,7 @@ unsafe fn pre_checks_rs(
                 pb.record.cast(),
                 err,
             );
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             if !cur {
                 return 2;
             }
@@ -194,9 +190,7 @@ unsafe fn pre_checks_rs(
             o,
             err,
         );
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         if !rk {
             return 4;
         }
@@ -208,9 +202,7 @@ unsafe fn pre_checks_rs(
                 false
             } else {
                 let baked = sift_pg_map_dead_baked(pb.stored, pb.record.cast(), o, err);
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 !baked
             }
         };
@@ -225,9 +217,7 @@ unsafe fn pre_checks_rs(
             }
         }
         let absence = sift_pg_map_vqual_absence(pb.eb.vq.cast(), o, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         let mut pruned = absence == ZoneVerdict::ZNone;
         let mut rc = 0;
         if absence == ZoneVerdict::ZMaybe {
@@ -269,9 +259,7 @@ unsafe fn pre_checks_rs(
             } else if !pruned {
                 let mut dim_ok = false;
                 let _ = map_dim_gran_ok_rs(m, o, &mut pruned, &mut dim_ok, err);
-                if err_failed(err) {
-                    return 0;
-                }
+                return_on_error!(err, 0);
                 if !dim_ok {
                     rc = 3;
                 }
@@ -306,16 +294,12 @@ unsafe fn read_gran_rs(
             pb.cd_inputs,
             err,
         );
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         *need_live_out = need_live;
         let mut whole = false;
         let dense_rej = map_dense_rejects_rs(m, o, cd, &mut whole, err);
         *whole_out = whole;
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         if dense_rej {
             return 1;
         }
@@ -394,9 +378,7 @@ unsafe fn verify_and_plan_rs(
         if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
             let mut inj_ok = false;
             let _ = map_dim_kmap_gran_injective_rs(m, o, cd, gran, nmatch, &mut inj_ok, err);
-            if err_failed(err) {
-                return 0;
-            }
+            return_on_error!(err, 0);
             if !inj_ok {
                 return 2;
             }
@@ -404,9 +386,7 @@ unsafe fn verify_and_plan_rs(
         mr.has_period_row = false;
         let mut plan_ok = false;
         let _ = map_build_cell_plan_rs(m, o, cd, gran, plan_out, &mut plan_ok, err);
-        if err_failed(err) {
-            return 0;
-        }
+        return_on_error!(err, 0);
         if !plan_ok { 3 } else { 0 }
     }
 }
@@ -527,9 +507,7 @@ pub(crate) unsafe fn map_apply_bound_rs(
                     true,
                     err,
                 );
-                if err_failed(err) {
-                    return Ok(());
-                }
+                return_on_error!(err, Ok(()));
             }
             sift_agg_map_release_bound(m, sp);
         }
@@ -579,9 +557,7 @@ pub(crate) unsafe fn map_try_bound_rs(
             let mut pruned = false;
             let mut nmatch = 1u32;
             let pre_rc = pre_checks_rs(m, o, cd, &mut pruned, &mut nmatch, err);
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             match pre_rc {
                 0 => {}
                 1 => {
@@ -631,9 +607,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                 &mut old_cx,
                 err,
             );
-            if err_failed(err) {
-                return Ok(());
-            }
+            return_on_error!(err, Ok(()));
             if read_rc == 1 {
                 set_miss(miss_reason, miss_fixable, SLUG_COST_EXCEEDS, false);
                 return Ok(());
