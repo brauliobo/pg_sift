@@ -9,10 +9,9 @@
 pub(crate) use crate::crt::host::par_host::{
     sift_par_host_aux_workers, sift_par_host_check_interrupts, sift_par_host_colz_fini,
     sift_par_host_colz_init, sift_par_host_lease_clear, sift_par_host_lease_get,
-    sift_par_host_log_spawned, sift_par_host_max_parallel_workers, sift_par_host_max_per_gather,
-    sift_par_host_my_procno, sift_par_host_parallel_scan_on, sift_par_host_register_exit,
-    sift_par_host_should_cancel, sift_par_host_sigmask_pop, sift_par_host_sigmask_push,
-    sift_par_host_usable,
+    sift_par_host_max_parallel_workers, sift_par_host_max_per_gather, sift_par_host_my_procno,
+    sift_par_host_parallel_scan_on, sift_par_host_register_exit, sift_par_host_should_cancel,
+    sift_par_host_sigmask_pop, sift_par_host_sigmask_push, sift_par_host_usable,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -532,13 +531,11 @@ pub unsafe extern "C" fn sift_par_pool_start(
 
     let mut guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
     guard.lease_shard = sh;
-    let before = guard.live;
     let leased = if helpers > 0 {
         pool_create_locked(&mut guard, helpers)
     } else {
         0
     };
-    let spawned = guard.live - before;
     guard.leased = leased;
     lease_give(sh, helpers - leased);
     guard.fn_ptr = Some(fn_ptr);
@@ -553,12 +550,9 @@ pub unsafe extern "C" fn sift_par_pool_start(
     }
     drop(guard);
 
-    // SAFETY: updates maintenance aux worker counter and optional DEBUG1 test log.
+    // SAFETY: updates maintenance aux worker counter.
     unsafe {
         sift_par_host_aux_workers(leased);
-        if spawned > 0 {
-            sift_par_host_log_spawned(spawned);
-        }
     }
 }
 

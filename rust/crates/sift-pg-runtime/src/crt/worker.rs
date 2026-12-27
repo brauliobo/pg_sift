@@ -6,7 +6,7 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_worker_max_guc, sift_r3_host_worker_max_procs, sift_r3_host_worker_nap_io,
     sift_r3_host_worker_queue_enter_io, sift_r3_host_worker_refused,
     sift_r3_host_worker_register_bgw, sift_r3_host_worker_register_held_exit,
-    sift_r3_host_worker_slots, sift_r3_host_worker_stamp_ok,
+    sift_r3_host_worker_slots,
 };
 use crate::maint::pacer::sift_pacer_note_starved;
 use crate::maint::pacer::sift_pacer_should_yield;
@@ -15,7 +15,7 @@ use crate::maint::runtime::sift_maint_other_bgworkers;
 use crate::maint::step_drain::sift_maint_wake_quiet;
 use crate::shm::maint_db::sift_maint_effective_max;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::maint::orch_ext::sift_maint_async_enabled;
@@ -545,22 +545,4 @@ pub extern "C" fn sift_worker_should_yield(db: u32) -> bool {
 pub extern "C" fn sift_worker_nap(ms: i64) {
     // SAFETY: reports IDLE, naps, reports RUNNING.
     unsafe { sift_r3_host_worker_nap_io(ms) };
-}
-
-/// Fallible Rust core of `sift_worker_ok`.
-///
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe extern "C" fn sift_rs_r3_worker_ok(
-    index: *mut c_void,
-    job: i32,
-    start: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: reads timestamp and updates metapage inside `SIFT_HOST_TRY`.
-    unsafe {
-        let now = sift_r3_host_now_us();
-        let ms = ((now - start) / 1000).clamp(0, i64::from(u32::MAX)) as u32;
-        sift_r3_host_worker_stamp_ok(index, job, now, ms, err)
-    }
 }

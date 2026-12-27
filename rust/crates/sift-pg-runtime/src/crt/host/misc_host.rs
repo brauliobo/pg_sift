@@ -1,6 +1,7 @@
 //! Rust orchestration and unified leaf adapters replacing `src/host_pg/core_misc.c`
 //! and `src/host_pg/hybrid_driver.c`.
 
+use super::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -8,18 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::cache_prog::CSiftPhase;
 use super::prog_sql::{explain_resource_inner, resource_identity_inner};
-use super::{
-    ERRCODE_OBJECT_NOT_IN_PREREQ, OP_COLL_PROBE, OP_DATUM_CSTR_TEXT, OP_DEFAULT_BTREE_OC,
-    OP_DEPEND_BEGIN, OP_DEPEND_END, OP_DEPEND_NEXT, OP_EXPLAIN_CLOSE_GRP, OP_EXPLAIN_INDEX_STATS,
-    OP_EXPLAIN_OPEN_GRP, OP_EXPLAIN_PROP_FLOAT, OP_EXPLAIN_PROP_INT, OP_EXPLAIN_PROP_TEXT,
-    OP_EXPLAIN_PROP_UINT, OP_INIT_SUBSYS, OP_LOG_PAGES, OP_OWNER_SQL, OP_SCOPE_REFRESH_OWNER,
-    OP_SRF_INIT, OP_WAIT_LATCH, OP_WAL_CONFLICT, Q_BGW_OTHER_BUILD, Q_BGW_STAMP_BUILD,
-    Q_CENSUS_CTXS, Q_CENSUS_KB, Q_CENSUS_LOG, Q_CENSUS_SAMPLE, Q_COLL_CTYPE_C, Q_COLL_UTF8_DET,
-    Q_EXPLAIN_APPEND, Q_EXPLAIN_INIT_BUF, Q_EXPLAIN_IS_TEXT, Q_EXPLAIN_IS_VERBOSE,
-    Q_EXPLAIN_TAKE_REFUSALS, Q_EXPLAIN_WANTED, Q_IS_PAR_WORKER, Q_LIB_BUILD, Q_LIMIT_INFO,
-    Q_OP_MEMO_BEGIN, Q_OP_MEMO_SLOT, Q_OP_MEMO_VALID, Q_OPCLASS_FAM, Q_SESSION_BUILD,
-    Q_WAIT_EVENT_NEW, crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void, sift_par_host_pfree,
-};
+use super::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
 use crate::crt::explain_json::{
     CExplainLine, CStringInfoData, sift_explain_begin, sift_explain_end, sift_explain_int,
     sift_explain_pct, sift_rs_r3_explain_format_refusal,
@@ -43,7 +33,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 pub(crate) unsafe fn sift_r3_host_explain_init_buf(buf: *mut CStringInfoData) {
     // SAFETY: calls `initStringInfo`.
     unsafe {
-        crt_q(Q_EXPLAIN_INIT_BUF, buf.cast(), ptr::null(), 0);
+        super::leaf_q_rt::explain_init_buf(buf.cast());
     }
 }
 
@@ -55,20 +45,20 @@ pub(crate) unsafe fn sift_r3_host_explain_append(
 ) {
     // SAFETY: calls `appendBinaryStringInfo`.
     unsafe {
-        crt_q(Q_EXPLAIN_APPEND, buf.cast(), s.cast(), len as i64);
+        super::leaf_q_rt::explain_append(buf.cast(), s.cast(), len as i64);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_is_text(es: *mut c_void) -> bool {
     // SAFETY: reads `es->format == EXPLAIN_FORMAT_TEXT`.
-    unsafe { crt_q_bool(Q_EXPLAIN_IS_TEXT, es, ptr::null(), 0) }
+    unsafe { pg::sift_crt_pg_explain_text_format(es) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_explain_is_verbose(es: *mut c_void) -> bool {
     // SAFETY: reads `es->verbose`.
-    unsafe { crt_q_bool(Q_EXPLAIN_IS_VERBOSE, es, ptr::null(), 0) }
+    unsafe { pg::sift_crt_pg_verbose(es) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_host_explain_prop_int(
@@ -80,13 +70,7 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_int(
     // SAFETY: `ExplainPropertyInteger`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(
-                OP_EXPLAIN_PROP_INT,
-                &[es, prop.cast_mut().cast(), unit.cast_mut().cast()],
-                &[],
-                &[v],
-                eb,
-            )
+            pg::sift_crt_pg_explain_int(es, prop.cast_mut().cast(), unit.cast_mut().cast(), v, eb)
         });
     }
 }
@@ -101,11 +85,12 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_float(
     // SAFETY: `ExplainPropertyFloat`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(
-                OP_EXPLAIN_PROP_FLOAT,
-                &[es, prop.cast_mut().cast(), unit.cast_mut().cast()],
-                &[v.to_bits()],
-                &[i64::from(nd)],
+            pg::sift_crt_pg_explain_float(
+                es,
+                prop.cast_mut().cast(),
+                unit.cast_mut().cast(),
+                v.to_bits(),
+                i64::from(nd),
                 eb,
             )
         });
@@ -118,13 +103,13 @@ pub(crate) unsafe fn sift_r3_host_explain_prop_text(
     text: *const c_char,
 ) {
     // SAFETY: `ExplainPropertyText`.
-    unsafe { super::crt_pg_void3(OP_EXPLAIN_PROP_TEXT, es, label, text) };
+    unsafe { super::crt_pg_void3_explain_prop_text(es, label, text) };
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 {
     // SAFETY: `WaitEventExtensionNew`.
-    unsafe { crt_q(Q_WAIT_EVENT_NEW, name.cast(), ptr::null(), 0) as u32 }
+    unsafe { super::leaf_q_rt::wait_event_new(name.cast()) as u32 }
 }
 
 pub(crate) unsafe fn sift_r3_host_wait_latch(
@@ -133,19 +118,19 @@ pub(crate) unsafe fn sift_r3_host_wait_latch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `WaitLatch` + `ResetLatch` + `CHECK_FOR_INTERRUPTS` under `SIFT_HOST_TRY`.
-    unsafe { crt_void(OP_WAIT_LATCH, &[], &[u64::from(wait_event)], &[ms], err) }
+    unsafe { pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_coll_ctype_is_c(collid: u32) -> bool {
     // SAFETY: `sift_ctype_is_c`.
-    unsafe { crt_q_bool(Q_COLL_CTYPE_C, ptr::null(), ptr::null(), i64::from(collid)) }
+    unsafe { super::pg::sift_crt_pg_ctype_c(collid) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool {
     // SAFETY: checks UTF8 + deterministic collation.
-    unsafe { crt_q_bool(Q_COLL_UTF8_DET, ptr::null(), ptr::null(), i64::from(collid)) }
+    unsafe { super::pg::sift_crt_pg_deterministic(collid) }
 }
 
 pub(crate) unsafe fn sift_r3_host_coll_ascii_lower_probe(
@@ -154,25 +139,29 @@ pub(crate) unsafe fn sift_r3_host_coll_ascii_lower_probe(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: probes ASCII lowercasing under `SIFT_HOST_TRY`.
-    unsafe { crt_ret(OP_COLL_PROBE, &[], &[u64::from(collid)], &[], out_ok, err) }
+    unsafe {
+        super::return_value(out_ok, |result| {
+            pg::sift_crt_pg_lower_ascii(u64::from(collid), result, err)
+        })
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_opclass_memo_begin() -> u64 {
     // SAFETY: `sift_catmemo_begin(&opclass_memo_ring)`.
-    unsafe { crt_q(Q_OP_MEMO_BEGIN, ptr::null(), ptr::null(), 0) }
+    unsafe { pg::sift_crt_pg_memo_begin() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_opclass_memo_valid(gen_id: u64) -> bool {
     // SAFETY: `sift_catmemo_valid`.
-    unsafe { crt_q_bool(Q_OP_MEMO_VALID, ptr::null(), ptr::null(), gen_id as i64) }
+    unsafe { super::leaf_q_rt::op_memo_valid(gen_id as i64) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_opclass_memo_slot() -> usize {
     // SAFETY: `SIFT_CATMEMO_SLOT`.
-    unsafe { crt_q(Q_OP_MEMO_SLOT, ptr::null(), ptr::null(), 0) as usize }
+    unsafe { pg::sift_crt_pg_opclass_slot() as usize }
 }
 
 pub(crate) unsafe fn sift_r3_host_get_default_btree_opclass(
@@ -182,27 +171,26 @@ pub(crate) unsafe fn sift_r3_host_get_default_btree_opclass(
 ) -> SiftStatus {
     // SAFETY: `GetDefaultOpClass(type_oid, BTREE_AM_OID)` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret(
-            OP_DEFAULT_BTREE_OC,
-            &[],
-            &[u64::from(type_oid)],
-            &[],
-            out_opclass,
-            err,
-        )
+        super::return_value(out_opclass, |result| {
+            pg::sift_crt_pg_default_class(u64::from(type_oid), result, err)
+        })
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 {
     // SAFETY: `get_opclass_family`.
-    unsafe { crt_q(Q_OPCLASS_FAM, ptr::null(), ptr::null(), i64::from(opclass)) as u32 }
+    unsafe {
+        (u64::from(super::pg_syms::get_opclass_family(
+            (i64::from(opclass)) as u32,
+        ))) as u32
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_census_kb() -> i32 {
     // SAFETY: reads `r3_census_kb`.
-    unsafe { crt_q(Q_CENSUS_KB, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::sift_r3_census_kb_val }
 }
 
 #[repr(C)]
@@ -234,7 +222,7 @@ pub(crate) unsafe fn sift_r3_host_census_sample(
     let want_db = i64::from(!out_db.is_null());
     // SAFETY: populates `CCensusSampleOut`.
     unsafe {
-        crt_q(Q_CENSUS_SAMPLE, (&raw mut s).cast(), ptr::null(), want_db);
+        super::leaf_q_rt::census_sample((&raw mut s).cast(), want_db);
         *out_hwm_kb = s.hwm;
         *out_top = s.top;
         *out_kept = s.kept;
@@ -255,12 +243,8 @@ pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
     let mut nsums: i32 = 0;
     // SAFETY: walks `TopMemoryContext` for `"sift*"` contexts.
     let total = unsafe {
-        crt_q(
-            Q_CENSUS_CTXS,
-            sums.cast(),
-            (&raw mut nsums).cast(),
-            i64::from(max_sums),
-        ) as usize
+        super::leaf_q_rt::census_ctxs(sums.cast(), (&raw mut nsums).cast(), i64::from(max_sums))
+            as usize
     };
     // SAFETY: caller pointers are valid.
     unsafe {
@@ -273,7 +257,7 @@ pub(crate) unsafe fn sift_r3_host_census_collect_sift_ctxs(
 pub(crate) unsafe fn sift_r3_host_census_log(line: *const c_char) {
     // SAFETY: logs `LOG_SERVER_ONLY` line.
     unsafe {
-        crt_q(Q_CENSUS_LOG, line.cast(), ptr::null(), 0);
+        pg::sift_crt_pg_log_server(line.cast());
     }
 }
 
@@ -310,7 +294,7 @@ pub unsafe extern "C" fn sift_explain_resource(es: *mut c_void, id: c_int) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_explain_wanted(es: *mut c_void) -> bool {
     // SAFETY: queries PG18+ explain extension state.
-    unsafe { crt_q_bool(Q_EXPLAIN_WANTED, es, ptr::null(), 0) }
+    unsafe { pg::sift_crt_pg_explain_state(es) != 0 }
 }
 
 #[repr(C)]
@@ -335,14 +319,14 @@ pub unsafe extern "C" fn sift_explain_index(es: *mut c_void, indexoid: u32) {
             segments: 0,
         };
         let ok = pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret(
-                OP_EXPLAIN_INDEX_STATS,
-                &[(&raw mut st).cast()],
-                &[u64::from(indexoid)],
-                &[],
-                out,
-                eb,
-            )
+            super::return_value(out, |result| {
+                super::leaf_op::explain_index_stats(
+                    (&raw mut st).cast(),
+                    u64::from(indexoid),
+                    result,
+                    eb,
+                )
+            })
         });
         if !ok {
             return;
@@ -414,14 +398,7 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
 ) -> SiftStatus {
     let mut notes_ptr: *mut CRefusalNoteView = ptr::null_mut();
     // SAFETY: takes refusal notes array allocated in CurrentMemoryContext.
-    let n = unsafe {
-        crt_q(
-            Q_EXPLAIN_TAKE_REFUSALS,
-            (&raw mut notes_ptr).cast(),
-            ptr::null(),
-            0,
-        ) as usize
-    };
+    let n = unsafe { pg::sift_crt_pg_take_refusals((&raw mut notes_ptr).cast()) as usize };
     if n == 0 || notes_ptr.is_null() {
         return SiftStatus::Ok;
     }
@@ -449,50 +426,32 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
                     );
                 }
                 st_try!(unsafe {
-                    crt_void(
-                        OP_EXPLAIN_PROP_TEXT,
-                        &[
-                            es,
-                            c"Sift Refusal".as_ptr().cast_mut().cast(),
-                            line.as_ptr().cast_mut().cast(),
-                        ],
-                        &[],
-                        &[],
+                    pg::sift_crt_pg_explain_text(
+                        es,
+                        c"Sift Refusal".as_ptr().cast_mut().cast(),
+                        line.as_ptr().cast_mut().cast(),
                         err,
                     )
                 });
             }
         } else {
             let grp_name = c"Sift Refusals".as_ptr().cast_mut().cast();
-            st_try!(unsafe {
-                crt_void(
-                    OP_EXPLAIN_OPEN_GRP,
-                    &[es, grp_name, grp_name],
-                    &[0],
-                    &[],
-                    err,
-                )
-            });
+            st_try!(unsafe { pg::sift_crt_pg_open_group(es, grp_name, grp_name, 0, err) });
             for note in notes {
                 st_try!(unsafe {
-                    crt_void(
-                        OP_EXPLAIN_OPEN_GRP,
-                        &[
-                            es,
-                            c"Sift Refusal".as_ptr().cast_mut().cast(),
-                            ptr::null_mut(),
-                        ],
-                        &[1],
-                        &[],
+                    pg::sift_crt_pg_open_group(
+                        es,
+                        c"Sift Refusal".as_ptr().cast_mut().cast(),
+                        ptr::null_mut(),
+                        1,
                         err,
                     )
                 });
                 let txt = |k: &CStr, v: *const c_char| unsafe {
-                    crt_void(
-                        OP_EXPLAIN_PROP_TEXT,
-                        &[es, k.as_ptr().cast_mut().cast(), v.cast_mut().cast()],
-                        &[],
-                        &[],
+                    pg::sift_crt_pg_explain_text(
+                        es,
+                        k.as_ptr().cast_mut().cast(),
+                        v.cast_mut().cast(),
                         err,
                     )
                 };
@@ -502,15 +461,11 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
                 st_try!(txt(c"Candidate", note.candidate));
                 if note.candidate_oid != 0 {
                     st_try!(unsafe {
-                        crt_void(
-                            OP_EXPLAIN_PROP_UINT,
-                            &[
-                                es,
-                                c"Candidate OID".as_ptr().cast_mut().cast(),
-                                ptr::null_mut(),
-                            ],
-                            &[u64::from(note.candidate_oid)],
-                            &[],
+                        pg::sift_crt_pg_explain_uint(
+                            es,
+                            c"Candidate OID".as_ptr().cast_mut().cast(),
+                            ptr::null_mut(),
+                            u64::from(note.candidate_oid),
                             err,
                         )
                     });
@@ -522,22 +477,23 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
                     }
                     if note.cube_ordinal >= 0 {
                         st_try!(unsafe {
-                            crt_void(
-                                OP_EXPLAIN_PROP_INT,
-                                &[es, c"Cube".as_ptr().cast_mut().cast(), ptr::null_mut()],
-                                &[],
-                                &[i64::from(note.cube_ordinal)],
+                            pg::sift_crt_pg_explain_int(
+                                es,
+                                c"Cube".as_ptr().cast_mut().cast(),
+                                ptr::null_mut(),
+                                i64::from(note.cube_ordinal),
                                 err,
                             )
                         });
                     }
                     let flt = |k: &CStr, u: Option<&CStr>, val: f64, nd: i64| unsafe {
                         let up = u.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-                        crt_void(
-                            OP_EXPLAIN_PROP_FLOAT,
-                            &[es, k.as_ptr().cast_mut().cast(), up],
-                            &[val.to_bits()],
-                            &[nd],
+                        pg::sift_crt_pg_explain_float(
+                            es,
+                            k.as_ptr().cast_mut().cast(),
+                            up,
+                            val.to_bits(),
+                            nd,
                             err,
                         )
                     };
@@ -560,29 +516,21 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
                     }
                 }
                 st_try!(unsafe {
-                    crt_void(
-                        OP_EXPLAIN_CLOSE_GRP,
-                        &[
-                            es,
-                            c"Sift Refusal".as_ptr().cast_mut().cast(),
-                            ptr::null_mut(),
-                        ],
-                        &[1],
-                        &[],
+                    pg::sift_crt_pg_close_group(
+                        es,
+                        c"Sift Refusal".as_ptr().cast_mut().cast(),
+                        ptr::null_mut(),
+                        1,
                         err,
                     )
                 });
             }
             st_try!(unsafe {
-                crt_void(
-                    OP_EXPLAIN_CLOSE_GRP,
-                    &[
-                        es,
-                        c"Sift Refusals".as_ptr().cast_mut().cast(),
-                        c"Sift Refusals".as_ptr().cast_mut().cast(),
-                    ],
-                    &[0],
-                    &[],
+                pg::sift_crt_pg_close_group(
+                    es,
+                    c"Sift Refusals".as_ptr().cast_mut().cast(),
+                    c"Sift Refusals".as_ptr().cast_mut().cast(),
+                    0,
                     err,
                 )
             });
@@ -597,11 +545,7 @@ pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_explain_init() {
     // SAFETY: registers PG18+ EXPLAIN extension and hooks.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_INIT_SUBSYS, &[], &[], &[1], eb)
-        })
-    };
+    unsafe { super::leaf_op_par::init_explain() };
 }
 
 #[unsafe(no_mangle)]
@@ -649,14 +593,9 @@ pub unsafe extern "C" fn sift_wal_snapshot_conflict(
     // SAFETY: logs `XLOG_BTREE_REUSE_PAGE` when standby info active and WAL needed.
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
-            crt_ret(
-                OP_WAL_CONFLICT,
-                &[index],
-                &[u64::from(blk), horizon],
-                &[],
-                out,
-                eb,
-            )
+            super::return_value(out, |result| {
+                pg::sift_crt_pg_log_reuse(index, u64::from(blk), horizon, result, eb)
+            })
         })
     }
 }
@@ -671,13 +610,7 @@ pub unsafe extern "C" fn sift_log_pages(
     // SAFETY: writes FPI WAL record inside critical section.
     unsafe {
         pg_rs_call(index, |eb| {
-            crt_void(
-                OP_LOG_PAGES,
-                &[index, bufs.cast(), srcs.cast()],
-                &[],
-                &[i64::from(n)],
-                eb,
-            )
+            pg::sift_crt_pg_log_pages(index, bufs.cast(), srcs.cast(), i64::from(n), eb)
         });
     }
 }
@@ -692,11 +625,11 @@ pub unsafe extern "C" fn sift_depend_scan_begin(
     // SAFETY: opens `pg_depend` systable scan.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(
-                OP_DEPEND_BEGIN,
-                &[s],
-                &[u64::from(classid), u64::from(objid), u64::from(dep)],
-                &[],
+            pg::sift_crt_pg_depend_begin(
+                s,
+                u64::from(classid),
+                u64::from(objid),
+                u64::from(dep),
                 eb,
             )
         });
@@ -708,7 +641,7 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
     // SAFETY: advances `pg_depend` systable scan.
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            crt_ret(OP_DEPEND_NEXT, &[s, e], &[], &[], out, eb)
+            super::return_value(out, |result| pg::sift_crt_pg_depend_next(s, e, result, eb))
         })
     }
 }
@@ -716,11 +649,7 @@ pub unsafe extern "C" fn sift_depend_scan_next(s: *mut c_void, e: *mut c_void) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_depend_scan_end(s: *mut c_void) {
     // SAFETY: closes `pg_depend` systable scan.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_DEPEND_END, &[s], &[], &[], eb)
-        })
-    };
+    unsafe { pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_depend_end(s, eb)) };
 }
 
 #[unsafe(no_mangle)]
@@ -728,7 +657,7 @@ pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     // SAFETY: executes SPI statement as relation owner under `PG_TRY`/`PG_FINALLY`.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_OWNER_SQL, &[q.cast_mut()], &[u64::from(rel)], &[], eb)
+            pg::sift_crt_pg_owner_sql(q.cast_mut(), u64::from(rel), eb)
         });
     }
 }
@@ -739,7 +668,7 @@ pub(crate) unsafe extern "C" fn sift_crt_scope_refresh_as_owner(
 ) -> SiftStatus {
     let prev = sift_rs_r3_follow_set_refreshing(true);
     // SAFETY: runs scope refresh SPI as owner under `SIFT_HOST_TRY`.
-    let st = unsafe { crt_void(OP_SCOPE_REFRESH_OWNER, &[fcinfo], &[], &[], err) };
+    let st = unsafe { super::leaf_op_rt::scope_refresh_owner(fcinfo, err) };
     let _ = sift_rs_r3_follow_set_refreshing(prev);
     st
 }
@@ -750,7 +679,10 @@ pub(crate) extern "C" fn sift_crt_in_follow_refresh() -> bool {
 
 unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
     // SAFETY: compares library build ID with session/bgw build ID.
-    let lib = unsafe { crt_q_ptr(Q_LIB_BUILD, ptr::null(), ptr::null(), 0).cast::<c_char>() };
+    let lib = unsafe {
+        ((super::pg_syms::sift_library_build() as usize as u64) as usize as *mut c_void)
+            .cast::<c_char>()
+    };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             let st = sift_rs_r3_build_guard_check(lib, other, max_len, eb);
@@ -767,9 +699,8 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_parallel_check_build() {
     // SAFETY: checks parallel worker build parity.
-    if unsafe { crt_q_bool(Q_IS_PAR_WORKER, ptr::null(), ptr::null(), 0) } {
-        let sess =
-            unsafe { crt_q_ptr(Q_SESSION_BUILD, ptr::null(), ptr::null(), 0).cast::<c_char>() };
+    if unsafe { pg::sift_crt_pg_parallel_worker() != 0 } {
+        let sess = unsafe { (super::pg_syms::sift_r3_session_build_val).cast::<c_char>() };
         unsafe { build_check_raise(sess, 0) };
     }
 }
@@ -778,38 +709,37 @@ pub unsafe extern "C" fn sift_parallel_check_build() {
 pub unsafe extern "C" fn sift_bgw_stamp_build(bw: *mut c_void) {
     // SAFETY: stamps library build ID into `bgw_extra`.
     unsafe {
-        crt_q(Q_BGW_STAMP_BUILD, bw, ptr::null(), 0);
+        super::pg::sift_crt_pg_stamp_worker(bw, super::pg_syms::sift_library_build());
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bgw_check_build() {
-    // SAFETY: reads bgw build string and validates parity.
-    let mut max_len = 0usize;
-    let other = unsafe {
-        crt_q_ptr(Q_BGW_OTHER_BUILD, (&raw mut max_len).cast(), ptr::null(), 0).cast::<c_char>()
+    unsafe {
+        build_check_raise(
+            super::pg::sift_crt_pg_worker_build(),
+            super::pg_syms::SIFT_DSM_CODE_ID_BYTES - 1,
+        )
     };
-    unsafe { build_check_raise(other, max_len) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_build_guard_init() {
     // SAFETY: defines `sift.session_build` GUC and hooks `ExecutorStart_hook`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_INIT_SUBSYS, &[], &[], &[2], eb)
-        })
-    };
+    unsafe { super::leaf_op_par::init_build_guard() };
 }
 
+#[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {
     sift_rs_r3_census_stmt_begin();
 }
 
+#[unsafe(no_mangle)]
 pub(crate) extern "C" fn sift_crt_census_stmt_abort() {
     sift_rs_r3_census_stmt_abort();
 }
 
+#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_census_stmt_end(query: *const c_char) {
     // SAFETY: forwards to `memcensus_limits`.
     unsafe { sift_rs_r3_census_stmt_end(query) };
@@ -823,25 +753,18 @@ pub(crate) extern "C" fn sift_crt_census_at_exit(has_top: bool) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_memcensus_init() {
     // SAFETY: registers memcensus GUC and executor/utility/exit hooks.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_INIT_SUBSYS, &[], &[], &[3], eb)
-        })
-    };
+    unsafe { super::leaf_op_par::init_census() };
 }
 
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_limits_init() {
     // SAFETY: initializes `sift_limit_eff` and registers `sift.test_limits` GUC.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_INIT_SUBSYS, &[], &[], &[4], eb)
-        })
-    };
+    unsafe { super::leaf_op_par::init_limits() };
 }
 
 #[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
     nv: *const c_char,
     rows: *const CLimitRow,
@@ -883,7 +806,11 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe {
+        super::return_value(&mut rsi, |result| {
+            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+        })
+    });
     let mut info = CLimitTableInfo {
         rows: ptr::null(),
         defs: ptr::null(),
@@ -892,7 +819,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
     };
     // SAFETY: reads static limit tables from C.
     unsafe {
-        crt_q(Q_LIMIT_INFO, (&raw mut info).cast(), ptr::null(), 0);
+        super::leaf_q_rt::limit_info((&raw mut info).cast());
     }
     let rows = unsafe { core::slice::from_raw_parts(info.rows, info.count) };
     let defs = unsafe { core::slice::from_raw_parts(info.defs, info.count) };
@@ -901,24 +828,14 @@ pub(crate) unsafe extern "C" fn sift_crt_test_limits(
         let mut d0 = 0u64;
         let mut d1 = 0u64;
         st_try!(unsafe {
-            crt_ret(
-                OP_DATUM_CSTR_TEXT,
-                &[rows[i].id.cast_mut().cast()],
-                &[],
-                &[],
-                &mut d0,
-                err,
-            )
+            super::return_value(&mut d0, |result| {
+                pg::sift_crt_pg_cstring_text(rows[i].id.cast_mut().cast(), result, err)
+            })
         });
         st_try!(unsafe {
-            crt_ret(
-                OP_DATUM_CSTR_TEXT,
-                &[rows[i].macro_name.cast_mut().cast()],
-                &[],
-                &[],
-                &mut d1,
-                err,
-            )
+            super::return_value(&mut d1, |result| {
+                pg::sift_crt_pg_cstring_text(rows[i].macro_name.cast_mut().cast(), result, err)
+            })
         });
         let vals = [
             d0 as usize,

@@ -70,12 +70,19 @@ host_pg/core_f2_pg_rt.c	callback	swept_oldest_cb vm_desc vm_redo
 host_pg/core_f2_pg_rt.c	loop	publish_init
 host_pg/core_f2_pg_rt.c	write	sift_cf2_rt_xlog_redo_op
 host_pg/core_f2_pg_rt.c	write*2	sift_cf2_rt_xlog_crit
-host_pg/core_rt_pg.c	allocate loop*3	sift_crt_leaf_query
-host_pg/core_rt_pg.c	allocate*10 loop*7 read*3 write*3	crt_op_run
-host_pg/core_rt_pg.c	callback	r3_entry_rel_info r3_entry_simple_rel
-host_pg/core_rt_pg_sql.c	allocate*2 loop*3 write	sift_crt_leaf_op_ext
-host_pg/core_rt_pg_sql.c	callback	r3_per_node_hook r3_per_plan_hook
-host_pg/core_rt_pg_sql.c	loop*2	sift_crt_leaf_query_ext
+host_pg/core_rt_pg.c	allocate	sift_crt_pg_alloc sift_crt_pg_alloc_aligned sift_crt_pg_alloc_local sift_crt_pg_alloc_owner sift_crt_pg_alloc_zero sift_crt_pg_index_list sift_crt_pg_resize sift_crt_pg_take_refusals
+host_pg/core_rt_pg.c	allocate*2	sift_crt_pg_resize_huge
+host_pg/core_rt_pg.c	callback	crt_entry_rel_info crt_entry_simple_rel
+host_pg/core_rt_pg.c	loop	sift_crt_pg_depend_next sift_crt_pg_extend_batch sift_crt_pg_lock_held
+host_pg/core_rt_pg.c	loop*2	sift_crt_pg_standby_xmin
+host_pg/core_rt_pg.c	loop*3 write*2	sift_crt_pg_log_pages
+host_pg/core_rt_pg.c	read	sift_crt_pg_next_buffer sift_crt_pg_peek_meta sift_crt_pg_read_buffer
+host_pg/core_rt_pg.c	write	sift_crt_pg_log_reuse
+host_pg/core_rt_pg_sql.c	allocate	sift_crt_pg_arg_meta sift_crt_pg_epoch_hold
+host_pg/core_rt_pg_sql.c	allocate loop	sift_crt_pg_invalidations
+host_pg/core_rt_pg_sql.c	callback	crt_per_node_hook crt_per_plan_hook
+host_pg/core_rt_pg_sql.c	loop	sift_crt_pg_attr_types sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks sift_crt_pg_scan_indexes
+host_pg/core_rt_pg_sql.c	write	sift_crt_pg_record_reuse
 host_pg/core_test_leaf_pg.c	callback	ct_par_emit ct_par_fill ct_par_overflow
 host_pg/core_test_leaf_pg.c	loop*2	ct_maint_par_op
 host_pg/core_test_pg.c	allocate*3 loop*3 read	ct_mem_root_op

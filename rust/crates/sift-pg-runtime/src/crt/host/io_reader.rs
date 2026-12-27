@@ -5,12 +5,6 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{
-    OP_SR_COPY_STREAM, OP_SR_INIT_ENV, OP_SR_LOCK_CHECK, OP_SR_MULTI_WAVE, OP_SR_READ_BUF,
-    OP_SR_READ_RANGE, OP_SR_READ_RANGES, OP_SR_STREAM_BEGIN, OP_SR_STREAM_NEXT, Q_SR_EFF_IO_CONC,
-    Q_SR_IO_COMBINE, Q_SR_PREFETCH_LIM, Q_SR_RELEASE_BUF, Q_SR_SH_BLKS_READ, Q_SR_STREAM_END,
-    Q_SR_TEST_AHEAD_COLD, Q_SR_UNLOCK_BUF, crt_call, crt_q, crt_q_bool, crt_ret, crt_void,
-};
 use crate::crt::pg_rs_call;
 use crate::crt::reader::{
     CMultiRange, CSrRange, CStreamReader, sift_rs_r3_sr_get, sift_rs_r3_sr_init,
@@ -19,8 +13,6 @@ use crate::crt::reader::{
 };
 use crate::crt::verify::CExtent;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
-
-use super::io_stream::call_p_u2;
 
 // ---- StreamReader host adapters & direct C-ABI exports ----
 
@@ -40,12 +32,22 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
     out_pagestart: *mut *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { crt_call(OP_SR_INIT_ENV, &[], &[], &[i64::from(nextents)], err) } {
-        Ok(a) => {
+    match unsafe {
+        super::outputs(|(result_p0, result_p1, result_p2)| {
+            super::leaf_op_io::sr_init_env(
+                i64::from(nextents),
+                result_p0,
+                result_p1,
+                result_p2,
+                err,
+            )
+        })
+    } {
+        Ok((result_p0, result_p1, result_p2)) => {
             unsafe {
-                *out_mcxt = a.p[0];
-                *out_bas = a.p[1];
-                *out_pagestart = a.p[2].cast();
+                *out_mcxt = result_p0;
+                *out_bas = result_p1;
+                *out_pagestart = result_p2.cast();
             }
             SiftStatus::Ok
         }
@@ -55,47 +57,50 @@ pub(crate) unsafe fn sift_r3_host_sr_init_env(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_shared_blks_read() -> u64 {
-    unsafe { crt_q(Q_SR_SH_BLKS_READ, ptr::null(), ptr::null(), 0) }
+    unsafe { super::pg_syms::pgBufferUsage.shared_blks_read as u64 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_io_combine_limit() -> u32 {
-    unsafe { crt_q(Q_SR_IO_COMBINE, ptr::null(), ptr::null(), 0) as u32 }
+    unsafe { (super::pg_syms::io_combine_limit.max(1) as u64) as u32 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_eff_io_concurrency() -> i32 {
-    unsafe { crt_q(Q_SR_EFF_IO_CONC, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::effective_io_concurrency }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_test_ahead_cold() -> bool {
-    unsafe { crt_q_bool(Q_SR_TEST_AHEAD_COLD, ptr::null(), ptr::null(), 0) }
+    unsafe { super::leaf_q::sr_test_ahead_cold() != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_prefetch_limit() -> usize {
-    unsafe { crt_q(Q_SR_PREFETCH_LIM, ptr::null(), ptr::null(), 0) as usize }
+    unsafe { super::leaf_q::sr_prefetch_lim() as usize }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_unlock_buf(buf: i32) {
     unsafe {
-        crt_q(Q_SR_UNLOCK_BUF, ptr::null(), ptr::null(), i64::from(buf));
+        super::pg_syms::sift_pg_lock_buffer(
+            (i64::from(buf)) as c_int,
+            super::pg_syms::BUFFER_LOCK_UNLOCK,
+        );
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_release_buf(buf: i32) {
     unsafe {
-        crt_q(Q_SR_RELEASE_BUF, ptr::null(), ptr::null(), i64::from(buf));
+        super::pg_syms::ReleaseBuffer((i64::from(buf)) as c_int);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_sr_stream_end(sr: *mut CStreamReader) {
     unsafe {
-        crt_q(Q_SR_STREAM_END, sr.cast(), ptr::null(), 0);
+        super::leaf_q::sr_stream_end(sr.cast());
     }
 }
 
@@ -107,11 +112,11 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_SR_STREAM_BEGIN,
-            &[sr.cast()],
-            &[u64::from(first), u64::from(end), u64::from(full)],
-            &[],
+        super::leaf_op_io::sr_stream_begin(
+            sr.cast(),
+            u64::from(first),
+            u64::from(end),
+            u64::from(full),
             err,
         )
     }
@@ -123,11 +128,15 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_next(
     out_page: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { crt_call(OP_SR_STREAM_NEXT, &[sr.cast()], &[], &[], err) } {
-        Ok(a) => {
+    match unsafe {
+        super::outputs(|(result_i0, result_u0)| {
+            super::leaf_op_io::sr_stream_next(sr.cast(), result_i0, result_u0, err)
+        })
+    } {
+        Ok((result_i0, result_u0)) => {
             unsafe {
-                *out_buf = a.i[0] as i32;
-                *out_page = a.u[0] as u32;
+                *out_buf = result_i0 as i32;
+                *out_page = result_u0 as u32;
             }
             SiftStatus::Ok
         }
@@ -142,11 +151,10 @@ pub(crate) unsafe fn sift_r3_host_sr_read_range(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_SR_READ_RANGE,
-            &[sr.cast_mut().cast()],
-            &[u64::from(first), u64::from(end)],
-            &[],
+        super::leaf_op_io::sr_read_range(
+            sr.cast_mut().cast(),
+            u64::from(first),
+            u64::from(end),
             err,
         )
     }
@@ -162,11 +170,13 @@ pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_SR_COPY_STREAM,
-            &[sr.cast(), dst.cast()],
-            &[u64::from(first), u64::from(end), in_off as u64, len as u64],
-            &[],
+        super::leaf_op_io::sr_copy_stream(
+            sr.cast(),
+            dst.cast(),
+            u64::from(first),
+            u64::from(end),
+            in_off as u64,
+            len as u64,
             err,
         )
     }
@@ -180,16 +190,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_buf(
     out_us: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { call_p_u2(OP_SR_READ_BUF, index, u64::from(blk), u64::from(timed), err) } {
-        Ok(a) => {
-            unsafe {
-                *out_buf = a.i[0] as i32;
-                *out_us = a.u[2];
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    unsafe { super::pg::sift_crt_pg_read_buffer(index, blk, timed, out_us, out_buf, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
@@ -200,14 +201,9 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_SR_LOCK_CHECK,
-            &[sr.cast()],
-            &[in_off as u64, len as u64],
-            &[],
-            out_ptr,
-            err,
-        )
+        super::return_value(out_ptr, |result| {
+            super::leaf_op_io::sr_lock_check(sr.cast(), in_off as u64, len as u64, result, err)
+        })
     }
 }
 
@@ -219,14 +215,15 @@ pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_SR_READ_RANGES,
-            &[sr.cast_mut().cast(), r.cast_mut().cast()],
-            &[],
-            &[i64::from(n)],
-            out_reads,
-            err,
-        )
+        super::return_value(out_reads, |result| {
+            super::leaf_op_io::sr_read_ranges(
+                sr.cast_mut().cast(),
+                r.cast_mut().cast(),
+                i64::from(n),
+                result,
+                err,
+            )
+        })
     }
 }
 
@@ -237,11 +234,10 @@ pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_SR_MULTI_WAVE,
-            &[sr.cast_mut().cast(), blks.cast_mut().cast()],
-            &[],
-            &[i64::from(n)],
+        super::leaf_op_io::sr_multi_wave(
+            sr.cast_mut().cast(),
+            blks.cast_mut().cast(),
+            i64::from(n),
             err,
         )
     }

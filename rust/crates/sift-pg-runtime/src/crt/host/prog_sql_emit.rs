@@ -4,17 +4,12 @@ use super::cache_prog::{
     sift_r3_host_mcxt_delete, sift_r3_host_my_db, sift_r3_host_phase_visit,
     sift_r3_host_prog_phase_count,
 };
+use super::pg;
 use super::prog_sql::{
     Fields, IO_NAMES, PROG_LOSSES, PROG_STATES, Reading, ReportCtx, SIFT_BOUND_OBSERVED,
     SIFT_BOUND_UNBOUNDED, SIFT_REDUCE_GAUGE, datum_cstr, datum_lim_ids, datum_num, explain_close,
     explain_int, explain_open, explain_resource_inner, explain_text, explain_uint, io_byte_name,
     phases_slice, resources_slice,
-};
-use super::{
-    OP_DATUM_NUMERIC_SUB, OP_MCXT_CREATE_ALLOCSET, OP_PROG_ROW_VIS_SYS, OP_SRF_INIT,
-    OP_TUPLESTORE_PUT, Q_BOUNDS_DIGEST, Q_BOUNDS_VER, Q_EXPLAIN_IS_TEXT, Q_MAY_READ_STATS,
-    Q_MCXT_RESET, Q_MCXT_SWITCH, Q_USER_IDS, Q_WAIT_EVENT_NAME, crt_q, crt_q_bool, crt_q_ptr,
-    crt_ret, crt_void,
 };
 use crate::crt::progress::{
     CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_PAGES, IO_TEMP_BLKS_WRITTEN,
@@ -52,8 +47,8 @@ unsafe fn explain_reading(
             st_try!(explain_text(es, c"Owner ID", res.site, err));
             st_try!(explain_text(es, c"Bound Source", phase.source, err));
         } else {
-            let ver = crt_q(Q_BOUNDS_VER, ptr::null(), ptr::null(), 0) as i64;
-            let dig = crt_q_ptr(Q_BOUNDS_DIGEST, ptr::null(), ptr::null(), 0).cast::<c_char>();
+            let ver = pg::sift_crt_pg_bounds_version() as i64;
+            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
             st_try!(explain_int(es, c"Schema Version", ptr::null(), ver, err));
             st_try!(explain_text(es, c"Schema Digest", dig, err));
             st_try!(explain_text(es, c"Operation ID", phase.operation, err));
@@ -195,7 +190,7 @@ unsafe fn emit_reading(
     let resources = unsafe { resources_slice() };
     let p = (r.phase as usize != phases.len()).then(|| &phases[r.phase as usize]);
     let d = m.res_idx.map(|ri| &resources[ri]);
-    let old = unsafe { crt_q_ptr(Q_MCXT_SWITCH, out.scratch, ptr::null(), 0) };
+    let old = unsafe { pg::sift_crt_pg_switch_context(out.scratch) as usize as *mut c_void };
 
     let st = (|| -> SiftStatus {
         let mut f = Fields::new();
@@ -260,13 +255,9 @@ unsafe fn emit_reading(
         if s.state == PROGRESS_WAITING {
             let wait_p = if s.wait_event != 0 {
                 unsafe {
-                    crt_q_ptr(
-                        Q_WAIT_EVENT_NAME,
-                        ptr::null(),
-                        ptr::null(),
-                        i64::from(s.wait_event),
-                    )
-                    .cast::<c_char>()
+                    ((super::pg_syms::pgstat_get_wait_event((i64::from(s.wait_event)) as u32)
+                        as usize as u64) as usize as *mut c_void)
+                        .cast::<c_char>()
                 }
             } else {
                 c"AdvisoryLock".as_ptr()
@@ -313,14 +304,9 @@ unsafe fn emit_reading(
                 };
                 let mut diff_d = 0u64;
                 st_try!(unsafe {
-                    crt_ret(
-                        OP_DATUM_NUMERIC_SUB,
-                        &[],
-                        &[f.v[29] as u64, rhs as u64],
-                        &[],
-                        &mut diff_d,
-                        err,
-                    )
+                    super::return_value(&mut diff_d, |result| {
+                        pg::sift_crt_pg_numeric_sub(f.v[29] as u64, rhs as u64, result, err)
+                    })
                 });
                 f.put(35, diff_d as usize);
             }
@@ -352,8 +338,8 @@ unsafe fn emit_reading(
 
     // SAFETY: restores memory context and resets scratch.
     unsafe {
-        crt_q(Q_MCXT_SWITCH, old, ptr::null(), 0);
-        crt_q(Q_MCXT_RESET, out.scratch, ptr::null(), 0);
+        pg::sift_crt_pg_switch_context(old);
+        super::leaf_q::mcxt_reset(out.scratch);
     }
     st
 }
@@ -594,23 +580,18 @@ unsafe fn row_visible(
 ) -> Result<bool, SiftStatus> {
     // SAFETY: reads PG database/user/session IDs.
     let my_db = unsafe { sift_r3_host_my_db() };
-    let uid = unsafe { crt_q(Q_USER_IDS, ptr::null(), ptr::null(), 0) as u32 };
-    let suid = unsafe { crt_q(Q_USER_IDS, ptr::null(), ptr::null(), 1) as u32 };
-    let may_stats = unsafe { crt_q_bool(Q_MAY_READ_STATS, ptr::null(), ptr::null(), 0) };
+    let uid = unsafe { super::pg_syms::GetUserId() };
+    let suid = unsafe { super::pg_syms::GetSessionUserId() };
+    let may_stats = unsafe { super::leaf_q::may_read_stats() != 0 };
     if r.db != my_db || (local && r.session != suid) || (r.role != uid && (local || !may_stats)) {
         return Ok(false);
     }
     let mut ok = false;
     // SAFETY: checks `RELOID` syscache `relfilenode == r.file`.
     let st = unsafe {
-        crt_ret(
-            OP_PROG_ROW_VIS_SYS,
-            &[],
-            &[u64::from(r.rel), u64::from(r.file)],
-            &[],
-            &mut ok,
-            err,
-        )
+        super::return_value(&mut ok, |result| {
+            pg::sift_crt_pg_row_visible(u64::from(r.rel), u64::from(r.file), result, err)
+        })
     };
     if st != SiftStatus::Ok {
         return Err(st);
@@ -668,20 +649,21 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
     // SAFETY: phase visit + SRF init + scratch context.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlResourceUsage as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe {
+        super::return_value(&mut rsi, |result| {
+            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+        })
+    });
     let mut scratch: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
-        crt_ret(
-            OP_MCXT_CREATE_ALLOCSET,
-            &[
+        super::return_value(&mut scratch, |result| {
+            pg::sift_crt_pg_create_allocset(
                 ptr::null_mut(),
                 c"sift resource row".as_ptr().cast_mut().cast(),
-            ],
-            &[],
-            &[],
-            &mut scratch,
-            err,
-        )
+                result,
+                err,
+            )
+        })
     });
 
     let mut out = ReportCtx {
@@ -708,7 +690,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
     };
 
     if out.status == SiftStatus::Ok
-        && (epoch == 0 || unsafe { crt_q_bool(Q_MAY_READ_STATS, ptr::null(), ptr::null(), 0) })
+        && (epoch == 0 || unsafe { super::leaf_q::may_read_stats() != 0 })
     {
         out.status = (|| -> SiftStatus {
             let mut f = Fields::new();
@@ -770,7 +752,7 @@ pub unsafe extern "C" fn sift_progress_explain(
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlExplain as i32);
-            if crt_q_bool(Q_EXPLAIN_IS_TEXT, es, ptr::null(), 0) {
+            if pg::sift_crt_pg_explain_text_format(es) != 0 {
                 return SiftStatus::Ok;
             }
             st_try!(explain_open(
@@ -888,15 +870,10 @@ unsafe fn progress_legacy_inner(
         };
     }
     unsafe {
-        crt_void(
-            OP_TUPLESTORE_PUT,
-            &[
-                rsi,
-                v.as_ptr().cast_mut().cast(),
-                nulls.as_ptr().cast_mut().cast(),
-            ],
-            &[],
-            &[],
+        pg::sift_crt_pg_put_values(
+            rsi,
+            v.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
             err,
         )
     }

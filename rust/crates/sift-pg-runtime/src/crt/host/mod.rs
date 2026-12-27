@@ -1,12 +1,3 @@
-//! Unified PostgreSQL leaf dispatcher and Rust runtime orchestration replacing
-//! the 15 `src/host_pg/` core-runtime, SHM, IO, SQL, store, par, and hybrid
-//! driver C files.
-//!
-//! Every PG-throwing C-API call crosses `sift_crt_leaf_op` under a single
-//! `SIFT_HOST_TRY`/`SIFT_HOST_CATCH` frame so `siglongjmp` never unwinds across
-//! Rust stack frames. Non-throwing PG struct/macro queries cross
-//! `sift_crt_leaf_query`.
-
 pub mod cache_prog;
 pub(crate) mod cb_hooks;
 pub(crate) mod cb_sql;
@@ -24,10 +15,10 @@ pub(crate) mod leaf_q;
 pub(crate) mod leaf_q_rt;
 pub(crate) mod leaf_q_sql;
 pub(crate) mod leaf_queries;
-pub mod misc_host;
-pub(crate) use sift_pg_core::sys::crt::host::opcodes;
 pub mod memory_transactions;
+pub mod misc_host;
 pub mod par_host;
+mod pg;
 pub mod pg_syms;
 pub(crate) mod prog_sql;
 pub mod prog_sql_emit;
@@ -48,26 +39,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::set_err;
-
-/// Unified argument carrier for `sift_crt_leaf_op` (`src/host_pg/core_rt_pg.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCrtLeafArgs {
-    pub p: [*mut c_void; 8],
-    pub u: [u64; 6],
-    pub i: [i64; 4],
-    pub ret: u64,
-}
-
-impl SiftCrtLeafArgs {
-    fn new(p: &[*mut c_void], u: &[u64], i: &[i64]) -> Self {
-        let mut args = Self::default();
-        args.p[..p.len()].copy_from_slice(p);
-        args.u[..u.len()].copy_from_slice(u);
-        args.i[..i.len()].copy_from_slice(i);
-        args
-    }
-}
 
 trait CastPtrExt {
     fn cast_ptr<T>(self) -> *mut T;
@@ -90,19 +61,6 @@ pub(crate) use crate::pg::externs::{
     sift_shm_host_lwlock_rel, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
 
-unsafe extern "C" {
-    pub(crate) fn sift_crt_leaf_op(
-        op: u32,
-        a: *mut SiftCrtLeafArgs,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub(crate) fn sift_crt_leaf_query(
-        op: u32,
-        p0: *const c_void,
-        p1: *const c_void,
-        i0: i64,
-    ) -> u64;
-}
 pub(crate) use crate::pg::externs::sift_fc_host_my_pid;
 
 pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
@@ -128,42 +86,35 @@ pub(crate) unsafe fn set_pg_err(
     st
 }
 
-#[inline]
-pub(crate) unsafe fn leaf_sub(
-    c_op: u32,
-    sub: i64,
-    a: &mut SiftCrtLeafArgs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    a.i[0] = sub;
-    // SAFETY: dispatches compacted sub-opcode through `sift_crt_leaf_op`.
-    unsafe { sift_crt_leaf_op(c_op, a, err) }
-}
-
-#[inline]
-pub(crate) unsafe fn leaf_sub_shift(
-    c_op: u32,
-    sub: i64,
-    a: &mut SiftCrtLeafArgs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    a.i[1] = a.i[0];
-    a.i[0] = sub;
-    // SAFETY: dispatches compacted sub-opcode preserving `i[0]` in `i[1]`.
-    unsafe { sift_crt_leaf_op(c_op, a, err) }
-}
-
-pub(crate) unsafe fn leaf_open_rel(
-    sub: i64,
+pub(crate) unsafe fn open_relation(
     relid: u32,
     lock: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut oa = SiftCrtLeafArgs::new(&[], &[u64::from(relid)], &[sub, i64::from(lock)]);
-    // SAFETY: opens relation via compacted `case 205` under `SIFT_HOST_TRY`.
-    let st = unsafe { sift_crt_leaf_op(205, &mut oa, err) };
+    let mut oa_ret: u64 = 0;
+    let oa_u0: u64 = u64::from(relid);
+    let oa_i1: i64 = i64::from(lock);
+
+    let st = unsafe { pg::sift_crt_pg_open_relation(oa_u0, oa_i1, &mut oa_ret, err) };
     if st == SiftStatus::Ok {
-        Ok(oa.ret as usize as *mut c_void)
+        Ok(oa_ret as usize as *mut c_void)
+    } else {
+        Err(st)
+    }
+}
+
+pub(crate) unsafe fn open_table(
+    relid: u32,
+    lock: c_int,
+    err: *mut SiftErrBuf,
+) -> Result<*mut c_void, SiftStatus> {
+    let mut oa_ret: u64 = 0;
+    let oa_u0: u64 = u64::from(relid);
+    let oa_i1: i64 = i64::from(lock);
+
+    let st = unsafe { pg::sift_crt_pg_open_table(oa_u0, oa_i1, &mut oa_ret, err) };
+    if st == SiftStatus::Ok {
+        Ok(oa_ret as usize as *mut c_void)
     } else {
         Err(st)
     }
@@ -177,20 +128,21 @@ pub(crate) unsafe fn palloc_copy_bytes(
     if bytes == 0 {
         return Ok(ptr::null_mut());
     }
-    let mut pa = SiftCrtLeafArgs::new(&[], &[bytes as u64], &[0]);
-    // SAFETY: allocates via `case 4` and copies `bytes`.
-    let st = unsafe { sift_crt_leaf_op(4, &mut pa, err) };
+    let pa_p0: *mut c_void = core::ptr::null_mut();
+    let mut pa_ret: u64 = 0;
+    let pa_u0: u64 = bytes as u64;
+
+    let st = unsafe { pg::sift_crt_pg_alloc(pa_p0, pa_u0, &mut pa_ret, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let dst = pa.ret as usize as *mut u8;
+    let dst = pa_ret as usize as *mut u8;
     // SAFETY: `dst` has `bytes` writable bytes and `src` has `bytes` readable bytes.
     unsafe { ptr::copy_nonoverlapping(src, dst, bytes) };
     Ok(dst.cast())
 }
 
-pub(crate) unsafe fn crt_create_mcxt(
-    op: u32,
+pub(crate) unsafe fn crt_create_mcxt_mcxt_create_cache_in(
     parent: *mut c_void,
     name: *const c_char,
 ) -> *mut c_void {
@@ -199,7 +151,45 @@ pub(crate) unsafe fn crt_create_mcxt(
         sift_pg_f2_storage::storage::common::pg_rs_call_out(
             ptr::null_mut(),
             ptr::null_mut(),
-            |out, eb| crt_ret(op, &[parent, name.cast_mut().cast()], &[], &[], out, eb),
+            |out, eb| {
+                return_value(out, |result| {
+                    pg::sift_crt_pg_create_cache_child(parent, name.cast_mut().cast(), result, eb)
+                })
+            },
+        )
+    }
+}
+pub(crate) unsafe fn crt_create_mcxt_mcxt_create_allocset(
+    parent: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
+    // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
+    unsafe {
+        sift_pg_f2_storage::storage::common::pg_rs_call_out(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            |out, eb| {
+                return_value(out, |result| {
+                    pg::sift_crt_pg_create_allocset(parent, name.cast_mut().cast(), result, eb)
+                })
+            },
+        )
+    }
+}
+pub(crate) unsafe fn crt_create_mcxt_mcxt_create_gen(
+    parent: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
+    // SAFETY: creates PG MemoryContext under `pg_rs_call_out`.
+    unsafe {
+        sift_pg_f2_storage::storage::common::pg_rs_call_out(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            |out, eb| {
+                return_value(out, |result| {
+                    pg::sift_crt_pg_create_generation(parent, name.cast_mut().cast(), result, eb)
+                })
+            },
         )
     }
 }
@@ -210,33 +200,35 @@ pub(crate) unsafe fn crt_put_srf_row(
     nulls: &[bool],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: invokes `tuplestore_putvalues` via `OP_TUPLESTORE_PUT`.
     unsafe {
-        crt_void(
-            OP_TUPLESTORE_PUT,
-            &[
-                rsi,
-                vals.as_ptr().cast_mut().cast(),
-                nulls.as_ptr().cast_mut().cast(),
-            ],
-            &[],
-            &[],
+        pg::sift_crt_pg_put_values(
+            rsi,
+            vals.as_ptr().cast_mut().cast(),
+            nulls.as_ptr().cast_mut().cast(),
             err,
         )
     }
 }
 
-pub(crate) unsafe fn crt_pg_void3(op: u32, p0: *mut c_void, p1: *const c_char, p2: *const c_char) {
-    // SAFETY: invokes 3-pointer throwing leaf op under `pg_rs_call`.
+pub(crate) unsafe fn crt_pg_void3_inspect_cat_trig_chk(
+    p0: *mut c_void,
+    p1: *const c_char,
+    p2: *const c_char,
+) {
     unsafe {
         super::pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(
-                op,
-                &[p0, p1.cast_mut().cast(), p2.cast_mut().cast()],
-                &[],
-                &[],
-                eb,
-            )
+            leaf_actions::inspect_cat_trig_chk(p0, p1.cast_mut().cast(), p2.cast_mut().cast(), eb)
+        });
+    }
+}
+pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
+    p0: *mut c_void,
+    p1: *const c_char,
+    p2: *const c_char,
+) {
+    unsafe {
+        super::pg_rs_call(ptr::null_mut(), |eb| {
+            pg::sift_crt_pg_explain_text(p0, p1.cast_mut().cast(), p2.cast_mut().cast(), eb)
         });
     }
 }
@@ -249,41 +241,6 @@ pub(crate) unsafe fn crt_pg_void3(op: u32, p0: *mut c_void, p1: *const c_char, p
 pub(crate) unsafe fn set_invariant(err: *mut SiftErrBuf, msg: &str) -> SiftStatus {
     // SAFETY: forwards validated `err`.
     unsafe { set_err(err, SiftStatus::ErrInvariant, msg, None, None) }
-}
-
-// ---- Unified ergonomic leaf call helpers ----
-
-#[inline]
-pub(crate) unsafe fn crt_call(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    err: *mut SiftErrBuf,
-) -> Result<SiftCrtLeafArgs, SiftStatus> {
-    let mut a = SiftCrtLeafArgs::new(p, u, i);
-    // SAFETY: dispatches through Rust leaf adapters to `sift_crt_leaf_op` under `SIFT_HOST_TRY`.
-    let st = if op < OP_EXT_BASE {
-        unsafe { leaf_op::dispatch_op_part1(op, &mut a, err) }
-    } else {
-        unsafe { leaf_actions::dispatch_op_part2(op, &mut a, err) }
-    };
-    if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
-}
-
-#[inline]
-pub(crate) unsafe fn crt_void(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `crt_call`.
-    match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(_) => SiftStatus::Ok,
-        Err(st) => st,
-    }
 }
 
 pub(crate) trait LeafResult {
@@ -325,51 +282,22 @@ impl LeafResult for u64 {
     }
 }
 
-#[inline]
-pub(crate) unsafe fn crt_ret<T: LeafResult>(
-    op: u32,
-    p: &[*mut c_void],
-    u: &[u64],
-    i: &[i64],
+unsafe fn return_value<T: LeafResult>(
     out: *mut T,
-    err: *mut SiftErrBuf,
+    call: impl FnOnce(&mut u64) -> SiftStatus,
 ) -> SiftStatus {
-    // SAFETY: the caller supplies the operation's arguments and optional writable output.
-    let a = match unsafe { crt_call(op, p, u, i, err) } {
-        Ok(a) => a,
-        Err(st) => return st,
-    };
-    if !out.is_null() {
-        unsafe { *out = T::from_word(a.ret) };
+    let mut value = 0;
+    let status = call(&mut value);
+    if status == SiftStatus::Ok && !out.is_null() {
+        unsafe { *out = T::from_word(value) }
     }
-    SiftStatus::Ok
+    status
 }
 
-#[inline]
-pub(crate) unsafe fn crt_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
-    // SAFETY: dispatches non-throwing PG queries via direct symbols or `sift_crt_leaf_query`.
-    if op < Q_EXT_BASE {
-        unsafe { leaf_q::dispatch_q_part1(op, p0, p1, i0) }
-    } else {
-        unsafe { leaf_queries::dispatch_q_part2(op, p0, p1, i0) }
+fn outputs<T: Default>(call: impl FnOnce(&mut T) -> SiftStatus) -> Result<T, SiftStatus> {
+    let mut result = T::default();
+    match call(&mut result) {
+        SiftStatus::Ok => Ok(result),
+        st => Err(st),
     }
 }
-
-#[inline]
-pub(crate) unsafe fn crt_q_bool(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> bool {
-    // SAFETY: forwards to `crt_q`.
-    unsafe { crt_q(op, p0, p1, i0) != 0 }
-}
-
-#[inline]
-pub(crate) unsafe fn crt_q_ptr(
-    op: u32,
-    p0: *const c_void,
-    p1: *const c_void,
-    i0: i64,
-) -> *mut c_void {
-    // SAFETY: forwards to `crt_q`.
-    unsafe { crt_q(op, p0, p1, i0) as usize as *mut c_void }
-}
-
-pub(crate) use opcodes::*;

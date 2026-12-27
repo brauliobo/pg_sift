@@ -1,16 +1,7 @@
 //! Rust orchestration and leaf adapters for memtrack, errctx, extlock, subxact, and check.
 
-use super::{
-    OP_CAT_PRIME, OP_CHECK_DIRECT, OP_CHECK_DISPATCH_REL, OP_CHECK_ONE_EXEC, OP_CHECK_PUT_PROB,
-    OP_CHECK_RETHROW, OP_CHECK_SUBXACT, OP_EXTEND_BY_BATCH, OP_EXTEND_ZEROED_BAS, OP_LOCK_REL_EXT,
-    OP_MCXT_CREATE_ALLOCSET, OP_MCXT_CREATE_GEN, OP_PSTRDUP, OP_QUOTE_IDENT, OP_TEST_DISK_FULL,
-    Q_CHECK_IS_PROB, Q_DIR_TEST_UNLK, Q_ERRCTX_CAN_LK, Q_ERRCTX_GET, Q_ERRCTX_LK_NAME,
-    Q_ERRCTX_REPORT, Q_ERRCTX_SET, Q_EXT_HELD, Q_GUC_AUTOVAC_WM, Q_GUC_MAINT_WM, Q_GUC_MAX_SRV_MEM,
-    Q_GUC_SIFT_MWM, Q_GUC_WORK_MEM, Q_HASH_MEM_LIM, Q_HAVE_MALLINFO2, Q_HEAP_FREE_BYTES,
-    Q_MAINT_AUTOVAC, Q_MAINT_RING, Q_MALLOC_TRIM, Q_MCXT_ALLOC_NOOOM, Q_MCXT_RESET,
-    Q_SUBXACT_MUST_RETHROW, Q_TEST_DISK_CHECK, Q_UNLOCK_REL_EXT, crt_call, crt_q, crt_q_bool,
-    crt_q_ptr, crt_ret, crt_void, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
-};
+use super::pg;
+use super::{sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts};
 use crate::crt::errctx_extlock::{
     CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
     sift_rs_r3_check_validate_max, sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to,
@@ -30,49 +21,49 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 #[inline]
 pub unsafe fn sift_r3_host_maint_is_autovacuum() -> bool {
-    unsafe { crt_q_bool(Q_MAINT_AUTOVAC, ptr::null(), ptr::null(), 0) }
+    unsafe { super::leaf_q_rt::maint_autovac() != 0 }
 }
 
 #[inline]
 pub unsafe fn sift_r3_host_guc_work_mem() -> i32 {
-    unsafe { crt_q(Q_GUC_WORK_MEM, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::work_mem }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_guc_maint_work_mem() -> i32 {
-    unsafe { crt_q(Q_GUC_MAINT_WM, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::maintenance_work_mem }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_guc_autovac_work_mem() -> i32 {
-    unsafe { crt_q(Q_GUC_AUTOVAC_WM, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::autovacuum_work_mem }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_guc_sift_maint_work_mem() -> i32 {
-    unsafe { crt_q(Q_GUC_SIFT_MWM, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::sift_maintenance_work_mem }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_guc_max_server_mem_kb() -> i32 {
-    unsafe { crt_q(Q_GUC_MAX_SRV_MEM, ptr::null(), ptr::null(), 0) as i32 }
+    unsafe { super::pg_syms::sift_max_server_memory_usage }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_hash_mem_limit() -> usize {
-    unsafe { crt_q(Q_HASH_MEM_LIM, ptr::null(), ptr::null(), 0) as usize }
+    unsafe { (super::pg_syms::get_hash_memory_limit() as u64) as usize }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_reset(cx: *mut c_void) {
     unsafe {
-        crt_q(Q_MCXT_RESET, cx, ptr::null(), 0);
+        super::leaf_q::mcxt_reset(cx);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_mcxt_alloc_nooom(cx: *mut c_void, bytes: usize) -> *mut c_void {
-    unsafe { crt_q_ptr(Q_MCXT_ALLOC_NOOOM, cx, ptr::null(), bytes as i64) }
+    unsafe { super::leaf_q::mcxt_alloc_nooom(cx, bytes as i64) as usize as *mut c_void }
 }
 
 #[inline]
@@ -98,18 +89,18 @@ pub(crate) unsafe fn sift_r3_host_memtrack_note(t: *mut CMemTracker, used: usize
 #[inline]
 pub(crate) unsafe fn sift_r3_host_malloc_trim() {
     unsafe {
-        crt_q(Q_MALLOC_TRIM, ptr::null(), ptr::null(), 0);
+        super::leaf_q_rt::malloc_trim();
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_heap_free_bytes() -> usize {
-    unsafe { crt_q(Q_HEAP_FREE_BYTES, ptr::null(), ptr::null(), 0) as usize }
+    unsafe { super::leaf_q_rt::heap_free_bytes() as usize }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_have_mallinfo2() -> bool {
-    unsafe { crt_q_bool(Q_HAVE_MALLINFO2, ptr::null(), ptr::null(), 0) }
+    unsafe { super::leaf_q_rt::have_mallinfo2() != 0 }
 }
 
 #[unsafe(no_mangle)]
@@ -117,7 +108,7 @@ pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut c_void,
     name: *const c_char,
 ) -> *mut c_void {
-    unsafe { super::crt_create_mcxt(OP_MCXT_CREATE_ALLOCSET, parent, name) }
+    unsafe { super::crt_create_mcxt_mcxt_create_allocset(parent, name) }
 }
 
 #[unsafe(no_mangle)]
@@ -137,7 +128,7 @@ pub unsafe extern "C" fn sift_mem_generation_create(
     parent: *mut c_void,
     name: *const c_char,
 ) -> *mut c_void {
-    unsafe { super::crt_create_mcxt(OP_MCXT_CREATE_GEN, parent, name) }
+    unsafe { super::crt_create_mcxt_mcxt_create_gen(parent, name) }
 }
 
 #[unsafe(no_mangle)]
@@ -183,51 +174,22 @@ pub unsafe extern "C" fn sift_mem_alloc(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_stack_get() -> *mut CErrorContextCallback {
-    unsafe { crt_q_ptr(Q_ERRCTX_GET, ptr::null(), ptr::null(), 0).cast() }
+    unsafe { (super::pg_syms::error_context_stack).cast() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_stack_set(top: *mut CErrorContextCallback) {
     unsafe {
-        crt_q(Q_ERRCTX_SET, top.cast(), ptr::null(), 0);
+        super::leaf_q_rt::errctx_set(top.cast());
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_errctx_can_lookup() -> bool {
-    unsafe { crt_q_bool(Q_ERRCTX_CAN_LK, ptr::null(), ptr::null(), 0) }
+    unsafe { pg::sift_crt_pg_can_interrupt() != 0 }
 }
 
-#[repr(C)]
-struct CErrCtxLkArgs {
-    relid: u32,
-    out_kind: *mut c_char,
-    buf: *mut c_char,
-    cap: usize,
-}
-
-pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
-    relid: u32,
-    out_kind: *mut c_char,
-    buf: *mut c_char,
-    cap: usize,
-) -> bool {
-    let args = CErrCtxLkArgs {
-        relid,
-        out_kind,
-        buf,
-        cap,
-    };
-    unsafe { crt_q_bool(Q_ERRCTX_LK_NAME, (&raw const args).cast(), ptr::null(), 0) }
-}
-
-#[repr(C)]
-struct CErrCtxReportArgs {
-    what: *const c_char,
-    name: *const c_char,
-    seg: u64,
-    segmented: bool,
-}
+pub(crate) use super::leaf_q_rt::sift_r3_host_errctx_lookup_name;
 
 pub(crate) unsafe fn sift_r3_host_errctx_report(
     what: *const c_char,
@@ -235,20 +197,16 @@ pub(crate) unsafe fn sift_r3_host_errctx_report(
     segmented: bool,
     seg: u64,
 ) {
-    let args = CErrCtxReportArgs {
-        what,
-        name,
-        seg,
-        segmented,
-    };
-    unsafe {
-        crt_q(Q_ERRCTX_REPORT, (&raw const args).cast(), ptr::null(), 0);
-    }
+    unsafe { pg::sift_crt_pg_error_context(what, name, segmented, seg) }
 }
 
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
     let mut out: *mut c_void = ptr::null_mut();
-    let st = unsafe { crt_ret(OP_PSTRDUP, &[s.cast_mut().cast()], &[], &[], &mut out, err) };
+    let st = unsafe {
+        super::return_value(&mut out, |result| {
+            pg::sift_crt_pg_strdup(s.cast_mut().cast(), result, err)
+        })
+    };
     if st == SiftStatus::Ok {
         out.cast()
     } else {
@@ -270,7 +228,9 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut c_void) -> *const c_char {
     unsafe {
         pg_rs_call_out(index, ptr::null(), |out, eb| {
             let mut p: *mut c_void = ptr::null_mut();
-            let st = crt_ret(OP_QUOTE_IDENT, &[index], &[], &[], &mut p, eb);
+            let st = super::return_value(&mut p, |result| {
+                pg::sift_crt_pg_quote_ident(index, result, eb)
+            });
             *out = p.cast();
             st
         })
@@ -281,56 +241,51 @@ pub unsafe extern "C" fn sift_index_ident(index: *mut c_void) -> *const c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
     unsafe {
-        if crt_q_bool(
-            Q_TEST_DISK_CHECK,
-            ptr::null(),
-            ptr::null(),
-            i64::from(nblocks),
-        ) {
+        if super::leaf_q_rt::test_disk_check(i64::from(nblocks)) != 0 {
             pg_rs_call(ptr::null_mut(), |eb| {
-                crt_void(OP_TEST_DISK_FULL, &[], &[u64::from(nblocks)], &[], eb)
+                pg::sift_crt_pg_disk_limit(u64::from(nblocks), eb)
             });
         }
     }
 }
 
 pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crt_void(OP_TEST_DISK_FULL, &[], &[u64::from(nblocks)], &[], err) }
+    unsafe { pg::sift_crt_pg_disk_limit(u64::from(nblocks), err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_catalog_prime(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crt_void(OP_CAT_PRIME, &[], &[], &[], err) }
+    unsafe { pg::sift_crt_pg_init_catalog(err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_lock_rel_ext(
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_void(OP_LOCK_REL_EXT, &[rel], &[], &[], err) }
+    unsafe { pg::sift_crt_pg_lock_extension(rel, err) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_unlock_rel_ext(rel: *mut c_void) {
     unsafe {
-        crt_q(Q_UNLOCK_REL_EXT, rel, ptr::null(), 0);
+        super::leaf_q_rt::unlock_rel_ext(rel);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_ext_held(id: CLockRelId) -> bool {
-    unsafe { crt_q_bool(Q_EXT_HELD, (&raw const id).cast(), ptr::null(), 0) }
+    unsafe { super::leaf_q_rt::ext_held((&raw const id).cast()) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_dir_test_unlocked() {
     unsafe {
-        crt_q(Q_DIR_TEST_UNLK, ptr::null(), ptr::null(), 0);
+        pg::sift_crt_pg_dir_unlocked();
     }
 }
 
 #[inline]
 pub unsafe fn sift_r3_host_maint_ring() -> *mut c_void {
-    unsafe { crt_q_ptr(Q_MAINT_RING, ptr::null(), ptr::null(), 0) }
+    unsafe { super::pg_syms::sift_maint_ring }
 }
 
 pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
@@ -341,14 +296,9 @@ pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_EXTEND_ZEROED_BAS,
-            &[rel, bas],
-            &[u64::from(nblocks)],
-            &[],
-            out_buf,
-            err,
-        )
+        super::return_value(out_buf, |result| {
+            pg::sift_crt_pg_extend_zeroed(rel, bas, u64::from(nblocks), result, err)
+        })
     }
 }
 
@@ -359,14 +309,9 @@ pub(crate) unsafe fn sift_r3_host_extend_by_batch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_EXTEND_BY_BATCH,
-            &[rel],
-            &[u64::from(want)],
-            &[],
-            out_got,
-            err,
-        )
+        super::return_value(out_got, |result| {
+            pg::sift_crt_pg_extend_batch(rel, u64::from(want), result, err)
+        })
     }
 }
 
@@ -417,14 +362,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_locked_to(
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
-    unsafe {
-        crt_q_bool(
-            Q_CHECK_IS_PROB,
-            ptr::null(),
-            ptr::null(),
-            i64::from(sqlerrcode),
-        )
-    }
+    unsafe { super::leaf_q_rt::check_is_prob(i64::from(sqlerrcode)) != 0 }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_run_direct(
@@ -432,7 +370,7 @@ pub(crate) unsafe fn sift_r3_host_check_run_direct(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_void(OP_CHECK_DIRECT, &[step as *mut c_void, arg], &[], &[], err) }
+    unsafe { pg::sift_crt_pg_check_direct(step, arg, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_run_subxact(
@@ -443,24 +381,7 @@ pub(crate) unsafe fn sift_r3_host_check_run_subxact(
     out_sqlerrcode: *mut i32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe {
-        crt_call(
-            OP_CHECK_SUBXACT,
-            &[step as *mut c_void, arg, err_cx],
-            &[],
-            &[],
-            err,
-        )
-    } {
-        Ok(a) => {
-            unsafe {
-                *out_edata = a.p[3];
-                *out_sqlerrcode = a.i[0] as i32;
-            }
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    unsafe { pg::sift_crt_pg_run_step(step, arg, err_cx, out_edata, out_sqlerrcode, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
@@ -469,14 +390,14 @@ pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     edata: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_void(OP_CHECK_PUT_PROB, &[ck.cast(), edata], &[segment], &[], err) }
+    unsafe { super::leaf_op_rt::check_put_prob(ck.cast(), edata, segment, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_rethrow_edata(
     edata: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_void(OP_CHECK_RETHROW, &[edata], &[], &[], err) }
+    unsafe { pg::sift_crt_pg_rethrow(edata, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
@@ -486,11 +407,10 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_CHECK_DISPATCH_REL,
-            &[ck.cast()],
-            &[u64::from(relid), u64::from(heapallindexed)],
-            &[],
+        super::leaf_op_rt::check_dispatch_rel(
+            ck.cast(),
+            u64::from(relid),
+            u64::from(heapallindexed),
             err,
         )
     }
@@ -498,14 +418,14 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_must_rethrow(e: *const c_void) -> bool {
-    unsafe { crt_q_bool(Q_SUBXACT_MUST_RETHROW, e, ptr::null(), 0) }
+    unsafe { super::leaf_q_rt::subxact_must_rethrow(e) != 0 }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            if crt_q_bool(Q_SUBXACT_MUST_RETHROW, ptr::null(), ptr::null(), 1) {
+            if super::leaf_q_rt::subxact_must_rethrow(ptr::null()) != 0 {
                 st_try!(sift_r3_host_check_interrupts(eb));
             }
             sift_r3_host_check_rethrow_edata(e, eb)
@@ -545,11 +465,11 @@ pub(crate) unsafe extern "C" fn sift_crt_check_one(
 ) -> SiftStatus {
     st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, err) });
     unsafe {
-        crt_void(
-            OP_CHECK_ONE_EXEC,
-            &[fcinfo],
-            &[u64::from(relid), u64::from(heapallindexed)],
-            &[i64::from(max_problems)],
+        super::leaf_op_rt::check_one_exec(
+            fcinfo,
+            u64::from(relid),
+            u64::from(heapallindexed),
+            i64::from(max_problems),
             err,
         )
     }

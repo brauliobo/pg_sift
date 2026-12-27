@@ -7,8 +7,7 @@
 use crate::bm25::status::status_ok;
 pub(crate) use crate::crt::host::store_host::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,
-    sift_store_host_note_foreign_probe, sift_store_host_raise_invariant,
-    sift_store_host_raise_no_owner, sift_store_host_relid_relam,
+    sift_store_host_raise_invariant, sift_store_host_raise_no_owner, sift_store_host_relid_relam,
 };
 use crate::try_status;
 use core::cell::RefCell;
@@ -346,10 +345,6 @@ pub(crate) unsafe extern "C" fn sift_rs_store_ops_for_oid(
     // SAFETY: looks up relation AM OID from syscache.
     let relam = unsafe { sift_store_host_relid_relam(relid) };
     if !sift_store_ops_may_own(relam, is_table) {
-        if !is_table {
-            // SAFETY: updates foreign probe test counter.
-            unsafe { sift_store_host_note_foreign_probe() };
-        }
         return SiftStatus::Ok;
     }
     // Snapshot registered providers so `owns_rel` can safely re-enter without borrowing `STORE_OPS`.

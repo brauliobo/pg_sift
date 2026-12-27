@@ -1,6 +1,7 @@
 //! Direct PostgreSQL-exported symbols, untouched C-module symbols, and
 //! C-compatible layout definitions used by the `crt` leaf dispatchers.
 
+use super::pg;
 use core::ffi::{c_char, c_int, c_long, c_void};
 
 pub(crate) use crate::abi::consts::{
@@ -10,10 +11,10 @@ pub(crate) use crate::abi::consts::{
     GUC_UNIT_KB, GUC_UNIT_MS, INDEX_RELATION_ID, INT8ARRAYOID, MAX_KILOBYTES, NO_LOCK, OAT_DROP,
     OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, PGC_S_OVERRIDE, PGC_SIGHUP,
     PGC_SUSET, PGC_USERSET, RELATION_RELATION_ID, ROW_EXCLUSIVE_LOCK, SHARE_LOCK,
-    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES,
-    SPI_OK_SELECT, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT,
-    XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT,
-    XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
+    SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE, SIFT_DSM_CODE_ID_BYTES, SPI_OK_SELECT,
+    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
+    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT,
+    XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 pub(crate) use crate::abi::pg_types::{CErrorDataHead, CRusage};
 pub(crate) use crate::abi::sift_types::CSiftMaintOptions;
@@ -29,17 +30,17 @@ pub(crate) use crate::pg::externs::{
     IsUnderPostmaster, LWLockConditionalAcquire, LWLockInitialize, LockHeldByMe, LockRelease,
     LogAccessExclusiveLock, MaxConnections, MemoryContextAllocExtended, MemoryContextDelete,
     MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
-    MemoryContextSetParent, MessageContext, MyBackendType, MyBgworkerEntry, MyDatabaseId,
-    MyProcNumber, MyProcPid, MyStartTimestamp, ParallelWorkerNumber, ProcDiePending,
-    QueryCancelHoldoffCount, QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback,
-    RelationClose, ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
+    MemoryContextSetParent, MessageContext, MyBackendType, MyDatabaseId, MyProcNumber, MyProcPid,
+    MyStartTimestamp, ParallelWorkerNumber, ProcDiePending, QueryCancelHoldoffCount,
+    QueryCancelPending, RegisterSubXactCallback, RegisterXactCallback, RelationClose,
+    ReleaseBuffer, ResourceOwnerDelete, ResourceOwnerRelease, SetConfigOption,
     SharedInvalidMessageCounter, TerminateBackgroundWorker, TopMemoryContext,
     TopTransactionContext, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
     TransactionIdIsInProgress, UnlockPage, UnlockRelationForExtension, UnlockReleaseBuffer,
     WaitEventExtensionNew, WaitForBackgroundWorkerShutdown, XidInMVCCSnapshot,
     appendBinaryStringInfo, autovacuum_work_mem, before_shmem_exit, bms_next_member, dsa_detach,
     dsa_get_total_size, effective_io_concurrency, error_context_stack, get_am_name,
-    get_database_name, get_element_type, get_func_name, get_hash_memory_limit, get_namespace_name,
+    get_database_name, get_element_type, get_hash_memory_limit, get_namespace_name,
     get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_namespace, get_rel_relkind,
     getrusage, has_privs_of_role, hash_bytes, hash_destroy, index_close, initStringInfo,
     io_combine_limit, maintenance_work_mem, max_parallel_workers, max_parallel_workers_per_gather,
@@ -197,7 +198,6 @@ pub(crate) struct CParCommonHead {
     pub pace: [u8; 24],
 }
 
-/// Exact C layout sizes/offsets queried once via `sift_crt_leaf_query(200, ..., 13)`.
 #[derive(Copy, Clone, Default)]
 pub(crate) struct ShmLayouts {
     pub lwlock_sz: usize,
@@ -228,9 +228,9 @@ pub(crate) struct ShmLayouts {
 
 pub(crate) fn shm_layouts() -> ShmLayouts {
     let mut raw = [0usize; 24];
-    // SAFETY: `case 200, i0 == 13` writes 24 `size_t` values into `raw`.
+
     unsafe {
-        super::sift_crt_leaf_query(200, core::ptr::null(), raw.as_mut_ptr().cast(), 13);
+        pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast());
     }
     ShmLayouts {
         lwlock_sz: raw[0],
@@ -305,10 +305,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_backend_visits: [u64; 4096];
     #[cfg(feature = "testing")]
-    pub(crate) static mut sift_test_sr_demand: u64;
-    #[cfg(feature = "testing")]
-    pub(crate) static mut sift_test_sr_ahead: u64;
-    #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_disk_blocks: c_int;
     #[cfg(feature = "testing")]
     pub(crate) static mut sift_test_worker_lease_ms: c_int;
@@ -360,7 +356,7 @@ pub(crate) use crate::maint::sift_dir_free;
 pub(crate) use crate::maint::step_drain_ops::{
     sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
 };
-pub(crate) use sift_pg_f2_scope::preagg::derived_maint_api::maint_step::sift_derived_wants_restart;
+
 pub(crate) use sift_pg_f2_scope::preagg::pdl_pg::derived_am::{
     sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
 };

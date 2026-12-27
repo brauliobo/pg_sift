@@ -1,5 +1,6 @@
 //! Object access, index retirement, and pending-delete xact hooks for `crt`.
 
+use super::pg;
 use crate::f1::ks::rel::sift_drop_stats;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -23,7 +24,7 @@ use super::pg_syms::{
     sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
     sift_maint_table, smgrGetPendingDeletes, table_close,
 };
-use super::{SiftCrtLeafArgs, io_meta, misc_host, sift_crt_leaf_op, worker_par};
+use super::{io_meta, misc_host, worker_par};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::f1::store::store_entry::sift_store_meta_peek;
 use crate::shm::maint_claim::sift_maint_rel_purge;
@@ -38,27 +39,30 @@ unsafe fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bo
     let mut eb = SiftErrBuf::default();
     // SAFETY: opens heap with `NoLock`, fetches its index OIDs, evaluates `pred`, closes.
     unsafe {
-        let Ok(h) = super::leaf_open_rel(0, heapoid, NO_LOCK, &mut eb) else {
+        let Ok(h) = super::open_relation(heapoid, NO_LOCK, &mut eb) else {
             return false;
         };
         if h.is_null() {
             return false;
         }
-        let mut la = SiftCrtLeafArgs::new(&[h], &[], &[4]);
-        let n = if sift_crt_leaf_op(161, &mut la, &mut eb) == SiftStatus::Ok {
-            la.ret as usize
+        let mut la_ret: u64 = 0;
+        let mut la_p0: *mut c_void = h;
+        let n = if pg::sift_crt_pg_index_list(la_p0, &mut la_p0, &mut la_ret, &mut eb)
+            == SiftStatus::Ok
+        {
+            la_ret as usize
         } else {
             0
         };
         let mut found = false;
-        if n > 0 && !la.p[0].is_null() {
-            for &id in core::slice::from_raw_parts(la.p[0].cast::<u32>(), n) {
+        if n > 0 && !la_p0.is_null() {
+            for &id in core::slice::from_raw_parts(la_p0.cast::<u32>(), n) {
                 if pred(id) {
                     found = true;
                     break;
                 }
             }
-            pfree(la.p[0]);
+            pfree(la_p0);
         }
         relation_close(h, NO_LOCK);
         found
@@ -118,27 +122,27 @@ pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_voi
             return;
         }
         let mut eb = SiftErrBuf::default();
-        let mut ia = SiftCrtLeafArgs::new(&[], &[], &[1]);
-        if sift_crt_leaf_op(161, &mut ia, &mut eb) != SiftStatus::Ok
-            || ia.ret == 0
-            || ia.p[0].is_null()
+        let mut ia_p0: *mut c_void = core::ptr::null_mut();
+        let mut ia_ret: u64 = 0;
+        if pg::sift_crt_pg_invalidations(&mut ia_p0, &mut ia_ret, &mut eb) != SiftStatus::Ok
+            || ia_ret == 0
+            || ia_p0.is_null()
         {
             return;
         }
-        let raw_oids = core::slice::from_raw_parts(ia.p[0].cast::<u32>(), ia.ret as usize);
+        let raw_oids = core::slice::from_raw_parts(ia_p0.cast::<u32>(), ia_ret as usize);
         let mut heaps = std::vec::Vec::new();
         for &o in raw_oids {
             if !heaps.contains(&o) {
                 heaps.push(o);
             }
         }
-        pfree(ia.p[0]);
+        pfree(ia_p0);
         if heaps.is_empty() {
             return;
         }
         let cat = &*sift_catalog();
-        let Ok(idxs) = super::leaf_open_rel(2, INDEX_RELATION_ID, ACCESS_SHARE_LOCK, &mut eb)
-        else {
+        let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK, &mut eb) else {
             return;
         };
         if idxs.is_null() {
@@ -146,10 +150,17 @@ pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_voi
         }
         let mut buf = [0u64; 128];
         for h in heaps {
-            let mut sa =
-                SiftCrtLeafArgs::new(&[idxs, buf.as_mut_ptr().cast()], &[u64::from(h)], &[2, 64]);
-            let n = if sift_crt_leaf_op(161, &mut sa, &mut eb) == SiftStatus::Ok {
-                sa.ret as usize
+            let mut sa_ret: u64 = 0;
+            let n = if pg::sift_crt_pg_scan_indexes(
+                idxs,
+                buf.as_mut_ptr().cast(),
+                u64::from(h),
+                64,
+                &mut sa_ret,
+                &mut eb,
+            ) == SiftStatus::Ok
+            {
+                sa_ret as usize
             } else {
                 0
             };
@@ -263,22 +274,27 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         }
         let cat = &*sift_catalog();
         let mut eb = SiftErrBuf::default();
-        let mut la = SiftCrtLeafArgs::new(
-            &[],
-            &[
-                u64::from(object_id),
-                0,
-                0,
-                u64::from(access == OAT_POST_ALTER),
-            ],
-            &[3],
-        );
-        if sift_crt_leaf_op(161, &mut la, &mut eb) != SiftStatus::Ok || la.ret == 0 {
+        let mut la_p0: *mut c_void = core::ptr::null_mut();
+        let mut la_ret: u64 = 0;
+        let mut la_u1: u64 = 0;
+        let mut la_u2: u64 = 0;
+        let la_u3: u64 = u64::from(access == OAT_POST_ALTER);
+        if pg::sift_crt_pg_class_info(
+            u64::from(object_id),
+            la_u3,
+            &mut la_p0,
+            &mut la_u1,
+            &mut la_u2,
+            &mut la_ret,
+            &mut eb,
+        ) != SiftStatus::Ok
+            || la_ret == 0
+        {
             return;
         }
-        let relam = la.u[1] as u32;
-        let rk = (la.u[2] & 0xFF) as u8;
-        let pers = ((la.u[2] >> 8) & 0xFF) as u8;
+        let relam = la_u1 as u32;
+        let rk = (la_u2 & 0xFF) as u8;
+        let pers = ((la_u2 >> 8) & 0xFF) as u8;
         let table = rk == b'r' || rk == b'm';
         let temp = pers == b't';
         let is_index = rk == b'i';
@@ -287,7 +303,7 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         let ours = is_index && (col || relam == cat.am || sift_am_oid_is_derived(relam));
         let stored = ours || (table && relam == cat.tbl_am);
         let before = if ours && access == OAT_POST_ALTER {
-            la.p[0]
+            la_p0
         } else {
             ptr::null_mut()
         };
@@ -322,11 +338,24 @@ pub(crate) unsafe extern "C" fn r3_object_access(
             return;
         }
         CommandCounterIncrement();
-        let mut la2 = SiftCrtLeafArgs::new(&[], &[u64::from(object_id), 0, 0, 1], &[3]);
-        if sift_crt_leaf_op(161, &mut la2, &mut eb) != SiftStatus::Ok || la2.ret == 0 {
+        let mut la2_p0: *mut c_void = core::ptr::null_mut();
+        let mut la2_ret: u64 = 0;
+        let mut la2_u1: u64 = 0;
+        let mut la2_u2: u64 = 0;
+        if pg::sift_crt_pg_class_info(
+            u64::from(object_id),
+            1,
+            &mut la2_p0,
+            &mut la2_u1,
+            &mut la2_u2,
+            &mut la2_ret,
+            &mut eb,
+        ) != SiftStatus::Ok
+            || la2_ret == 0
+        {
             return;
         }
-        let after = la2.p[0];
+        let after = la2_p0;
         let same = if before.is_null() || after.is_null() {
             before == after
         } else {
@@ -339,16 +368,35 @@ pub(crate) unsafe extern "C" fn r3_object_access(
         if same {
             return;
         }
-        let mut oa = SiftCrtLeafArgs::new(&[], &[u64::from(object_id)], &[0, i64::from(NO_LOCK)]);
-        if sift_crt_leaf_op(205, &mut oa, &mut eb) != SiftStatus::Ok || oa.ret == 0 {
+        let mut oa_ret: u64 = 0;
+        if pg::sift_crt_pg_open_relation(
+            u64::from(object_id),
+            i64::from(NO_LOCK),
+            &mut oa_ret,
+            &mut eb,
+        ) != SiftStatus::Ok
+            || oa_ret == 0
+        {
             return;
         }
-        let idx = oa.ret as usize as *mut c_void;
-        let mut ma = SiftCrtLeafArgs::new(&[idx, core::ptr::null_mut(), before], &[], &[5]);
-        let enabled = sift_crt_leaf_op(161, &mut ma, &mut eb) == SiftStatus::Ok && ma.ret != 0;
-        let old = ma.p[1];
-        let rd_opts = ma.p[2];
-        let idx_am = ma.u[0] as u32;
+        let idx = oa_ret as usize as *mut c_void;
+        let mut ma_u0: u64 = 0;
+        let mut ma_ret: u64 = 0;
+        let mut ma_p1: *mut c_void = core::ptr::null_mut();
+        let mut ma_p2: *mut c_void = before;
+        let enabled = pg::sift_crt_pg_index_options(
+            idx,
+            ma_p2,
+            &mut ma_p1,
+            &mut ma_p2,
+            &mut ma_u0,
+            &mut ma_ret,
+            &mut eb,
+        ) == SiftStatus::Ok
+            && ma_ret != 0;
+        let old = ma_p1;
+        let rd_opts = ma_p2;
+        let idx_am = ma_u0 as u32;
         let derived = sift_am_oid_is_derived(idx_am);
         let ar = !derived || sift_derived_options_async_refresh(rd_opts);
         let war = !derived || sift_derived_options_async_refresh(old);
@@ -362,8 +410,8 @@ pub(crate) unsafe extern "C" fn r3_object_access(
             sift_list_lookup_reset(idx, before as u64);
         } else if idx_am == cat.am {
             let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            let mut ca = SiftCrtLeafArgs::new(&[idx, cfg.as_mut_ptr().cast()], &[], &[0]);
-            let _ = sift_crt_leaf_op(223, &mut ca, &mut eb);
+
+            let _ = pg::sift_crt_pg_analyzer_config(idx, cfg.as_mut_ptr().cast(), &mut eb);
             let cfg_hash = (*cfg.as_ptr()).hash;
             let mut h = 0u32;
             let mut fl = 0u32;

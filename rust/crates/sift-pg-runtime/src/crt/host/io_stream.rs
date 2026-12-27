@@ -1,21 +1,12 @@
 //! Rust orchestration and unified leaf adapters replacing writer and reader
 //! sections of `src/host_pg/core_io.c` and `src/host_pg/core_io_ext.c`.
 
+use super::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::{
-    OP_MCXT_ALLOC_OWNER, OP_PALLOC0, OP_SW_ALLOC_LOCAL, OP_SW_CALL_EMIT, OP_SW_EXTLIST_ADD,
-    OP_SW_SPOOL_WRITE, OP_WT_BEGIN, OP_WT_FINISH_BULK, OP_WT_FINISH_LAYOUT, OP_WT_GET_PAGE,
-    OP_WT_INIT_META_EX, OP_WT_LOG_BATCH, OP_WT_PUBLISH, OP_WT_PUT_BULK, OP_WT_PUT_PAGE,
-    OP_WT_RESERVE_BELOW, OP_WT_SHARED_TAKE, OP_WT_SPARE_PUSH, OP_WT_STORE_UPDATE_REL,
-    Q_PAGE_DATA_PTR, Q_PAGE_INIT_DATA, Q_PAGE_SET_USED, Q_TEST_MAX_EXTENTS, Q_WT_BM25_F21,
-    Q_WT_BULK_TAKE, Q_WT_CHARGE, Q_WT_EXPECT, Q_WT_INDEX, Q_WT_IS_BULK, Q_WT_META_STATE,
-    Q_WT_PACE_WORKER, Q_WT_SET_BULK_PAGES, Q_WT_SET_EXPECT, Q_WT_SPARE_TAKE, crt_call, crt_q,
-    crt_q_bool, crt_q_ptr, crt_ret, crt_void,
-};
 use crate::crt::verify::CExtent;
 use crate::crt::writer::{
     CExtentList, CStreamWriter, CWriteBytesFn, sift_rs_r3_bulk_trim_spare,
@@ -30,25 +21,17 @@ use crate::abi::consts::SIFT_META_BM25_64BIT;
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wt_is_bulk(wt: *const c_void) -> bool {
-    unsafe { crt_q_bool(Q_WT_IS_BULK, wt, ptr::null(), 0) }
+    unsafe { super::leaf_q::wt_is_bulk(wt) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wt_expect(wt: *const c_void) -> u64 {
-    unsafe { crt_q(Q_WT_EXPECT, wt, ptr::null(), 0) }
+    unsafe { super::leaf_q::wt_expect(wt) }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_wt_index(wt: *const c_void) -> *mut c_void {
-    unsafe { crt_q_ptr(Q_WT_INDEX, wt, ptr::null(), 0) }
-}
-
-#[repr(C)]
-struct CWtTakeArgs {
-    want: u32,
-    min: u32,
-    start: u32,
-    got: u32,
+    unsafe { super::leaf_q::wt_index(wt) as usize as *mut c_void }
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_spare_take(
@@ -58,22 +41,25 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_take(
     out_start: *mut u32,
     out_got: *mut u32,
 ) -> bool {
-    let mut args = CWtTakeArgs {
-        want,
-        min,
-        start: 0,
-        got: 0,
-    };
-    // SAFETY: takes spare extent from `SiftWriteTarget`.
-    let ok = unsafe { crt_q_bool(Q_WT_SPARE_TAKE, wt, (&raw mut args).cast(), 0) };
-    if ok {
-        // SAFETY: caller out pointers are valid.
-        unsafe {
-            *out_start = args.start;
-            *out_got = args.got;
+    unsafe {
+        let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
+        for i in (0..wt.nspare).rev() {
+            let e = &mut *wt.spare.add(i as usize);
+            if e.nblocks >= min {
+                let take = e.nblocks.min(want);
+                *out_start = e.start;
+                *out_got = take;
+                e.start += take;
+                e.nblocks -= take;
+                if e.nblocks == 0 {
+                    *e = *wt.spare.add((wt.nspare - 1) as usize);
+                    wt.nspare -= 1;
+                }
+                return true;
+            }
         }
+        false
     }
-    ok
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_bulk_take(
@@ -82,27 +68,12 @@ pub(crate) unsafe fn sift_r3_host_wt_bulk_take(
     out_start: *mut u32,
     out_overflow: *mut bool,
 ) {
-    let mut start = 0u32;
-    // SAFETY: reserves blocks in bulk write target.
-    let ovf = unsafe { crt_q_bool(Q_WT_BULK_TAKE, wt, (&raw mut start).cast(), i64::from(want)) };
-    // SAFETY: caller out pointers are valid.
     unsafe {
-        *out_overflow = ovf;
-        if !ovf {
-            *out_start = start;
-        }
+        let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
+        *out_start = wt.next;
+        wt.next = wt.next.wrapping_add(want);
+        *out_overflow = false;
     }
-}
-
-pub(super) unsafe fn call_p_u2(
-    op: u32,
-    p0: *mut c_void,
-    u0: u64,
-    u1: u64,
-    err: *mut SiftErrBuf,
-) -> Result<super::SiftCrtLeafArgs, SiftStatus> {
-    // SAFETY: dispatches `(p0, u0, u1)` leaf call under `SIFT_HOST_TRY`.
-    unsafe { crt_call(op, &[p0], &[u0, u1], &[], err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_shared_take(
@@ -114,12 +85,23 @@ pub(crate) unsafe fn sift_r3_host_wt_shared_take(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: locks meta EXCLUSIVE and allocates blocks under `SIFT_HOST_TRY`.
-    match unsafe { call_p_u2(OP_WT_SHARED_TAKE, wt, u64::from(want), u64::from(min), err) } {
-        Ok(a) => {
+    match unsafe {
+        super::outputs(|(result_u2, result_u3)| {
+            super::leaf_op_io::wt_shared_take(
+                wt,
+                u64::from(want),
+                u64::from(min),
+                result_u2,
+                result_u3,
+                err,
+            )
+        })
+    } {
+        Ok((result_u2, result_u3)) => {
             // SAFETY: caller out pointers are valid.
             unsafe {
-                *out_start = a.u[2] as u32;
-                *out_got = a.u[3] as u32;
+                *out_start = result_u2 as u32;
+                *out_got = result_u3 as u32;
             }
             SiftStatus::Ok
         }
@@ -134,15 +116,7 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_push(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: appends spare extent under `SIFT_HOST_TRY`.
-    unsafe {
-        crt_void(
-            OP_WT_SPARE_PUSH,
-            &[wt],
-            &[u64::from(start), u64::from(n)],
-            &[],
-            err,
-        )
-    }
+    unsafe { super::leaf_op_io::wt_spare_push(wt, u64::from(start), u64::from(n), err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_log_batch(
@@ -154,11 +128,11 @@ pub(crate) unsafe fn sift_r3_host_wt_log_batch(
 ) -> SiftStatus {
     // SAFETY: logs batch of pages under `SIFT_HOST_TRY`.
     unsafe {
-        crt_void(
-            OP_WT_LOG_BATCH,
-            &[wt, blknos.cast_mut().cast(), pages_base.cast()],
-            &[],
-            &[i64::from(n)],
+        super::leaf_op_io::wt_log_batch(
+            wt,
+            blknos.cast_mut().cast(),
+            pages_base.cast(),
+            i64::from(n),
             err,
         )
     }
@@ -171,15 +145,7 @@ pub(crate) unsafe fn sift_r3_host_wt_put_bulk(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: puts bulk/logged page under `SIFT_HOST_TRY`.
-    unsafe {
-        crt_void(
-            OP_WT_PUT_BULK,
-            &[wt, page.cast()],
-            &[u64::from(blkno)],
-            &[],
-            err,
-        )
-    }
+    unsafe { super::leaf_op_io::wt_put_bulk(wt, page.cast(), u64::from(blkno), err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_get_page(
@@ -190,14 +156,9 @@ pub(crate) unsafe fn sift_r3_host_wt_get_page(
 ) -> SiftStatus {
     // SAFETY: obtains bulk write buffer or returns `local_slot`.
     unsafe {
-        crt_ret(
-            OP_WT_GET_PAGE,
-            &[wt, local_slot.cast()],
-            &[],
-            &[],
-            out_page,
-            err,
-        )
+        super::return_value(out_page, |result| {
+            super::leaf_op_io::wt_get_page(wt, local_slot.cast(), result, err)
+        })
     }
 }
 
@@ -205,12 +166,7 @@ pub(crate) unsafe fn sift_r3_host_wt_get_page(
 pub(crate) unsafe fn sift_r3_host_page_init_data(page: *mut u8, ptype: u16, gen_id: u64) {
     // SAFETY: initializes Sift page header + opaque.
     unsafe {
-        crt_q(
-            Q_PAGE_INIT_DATA,
-            page.cast(),
-            (&raw const gen_id).cast(),
-            i64::from(ptype),
-        );
+        super::leaf_q::page_init_data(page.cast(), (&raw const gen_id).cast(), i64::from(ptype));
     }
 }
 
@@ -218,14 +174,14 @@ pub(crate) unsafe fn sift_r3_host_page_init_data(page: *mut u8, ptype: u16, gen_
 pub(crate) unsafe fn sift_r3_host_page_set_used(page: *mut u8, used: usize) {
     // SAFETY: sets `pd_lower` to reflect used payload bytes.
     unsafe {
-        crt_q(Q_PAGE_SET_USED, page.cast(), ptr::null(), used as i64);
+        super::leaf_q::page_set_used(page.cast(), used as i64);
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_page_data_ptr(page: *mut u8) -> *mut u8 {
     // SAFETY: returns `SiftPageGetData(page)`.
-    unsafe { crt_q_ptr(Q_PAGE_DATA_PTR, page.cast(), ptr::null(), 0).cast() }
+    unsafe { (super::leaf_q::page_data_ptr(page.cast()) as usize as *mut c_void).cast() }
 }
 
 pub(crate) unsafe fn sift_r3_host_extlist_add(
@@ -234,15 +190,7 @@ pub(crate) unsafe fn sift_r3_host_extlist_add(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: appends block to extent list under `SIFT_HOST_TRY`.
-    unsafe {
-        crt_void(
-            OP_SW_EXTLIST_ADD,
-            &[list.cast()],
-            &[u64::from(blk)],
-            &[],
-            err,
-        )
-    }
+    unsafe { pg::sift_crt_pg_extent_add(list.cast(), u64::from(blk), err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_sw_call_emit(
@@ -254,15 +202,11 @@ pub(crate) unsafe fn sift_r3_host_sw_call_emit(
 ) -> SiftStatus {
     // SAFETY: invokes `SiftWriteBytes` callback under `SIFT_HOST_TRY`.
     unsafe {
-        crt_void(
-            OP_SW_CALL_EMIT,
-            &[
-                emit.map_or(ptr::null_mut(), |f| f as *mut c_void),
-                arg,
-                data.cast_mut(),
-            ],
-            &[len as u64],
-            &[],
+        pg::sift_crt_pg_write_bytes(
+            emit.map_or(ptr::null_mut(), |f| f as *mut c_void),
+            arg,
+            data.cast_mut(),
+            len as u64,
             err,
         )
     }
@@ -275,15 +219,7 @@ pub(crate) unsafe fn sift_r3_host_sw_spool_write(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: writes bytes to `SiftSpool` under `SIFT_HOST_TRY`.
-    unsafe {
-        crt_void(
-            OP_SW_SPOOL_WRITE,
-            &[spool, data.cast_mut()],
-            &[len as u64],
-            &[],
-            err,
-        )
-    }
+    unsafe { pg::sift_crt_pg_spool_write(spool, data.cast_mut(), len as u64, err) }
 }
 
 pub(crate) unsafe fn sift_r3_host_wt_alloc_in_owner(
@@ -294,14 +230,9 @@ pub(crate) unsafe fn sift_r3_host_wt_alloc_in_owner(
 ) -> SiftStatus {
     // SAFETY: allocates in `GetMemoryChunkContext(wt)` under `SIFT_HOST_TRY`.
     unsafe {
-        crt_ret(
-            OP_MCXT_ALLOC_OWNER,
-            &[wt],
-            &[bytes as u64],
-            &[],
-            out_ptr,
-            err,
-        )
+        super::return_value(out_ptr, |result| {
+            pg::sift_crt_pg_alloc_owner(wt, bytes as u64, result, err)
+        })
     }
 }
 
@@ -314,20 +245,20 @@ pub unsafe extern "C" fn sift_wt_index(wt: *const c_void) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_bm25_f21(wt: *const c_void) -> bool {
-    unsafe { crt_q_bool(Q_WT_BM25_F21, wt, ptr::null(), 0) }
+    unsafe { super::leaf_q::wt_bm25_f21(wt) != 0 }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_bulk_pages(wt: *mut c_void, bytes: usize) {
     unsafe {
-        crt_q(Q_WT_SET_BULK_PAGES, wt, ptr::null(), bytes as i64);
+        super::leaf_q::wt_set_bulk_pages(wt, bytes as i64);
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_expect(wt: *mut c_void, bytes: u64) {
     unsafe {
-        crt_q(Q_WT_SET_EXPECT, wt, ptr::null(), bytes as i64);
+        super::leaf_q::wt_set_expect(wt, bytes as i64);
     }
 }
 
@@ -335,14 +266,14 @@ pub unsafe extern "C" fn sift_wt_expect(wt: *mut c_void, bytes: u64) {
 pub unsafe extern "C" fn sift_wt_pace_worker(wt: *mut c_void) {
     let paced = crate::crt::worker::sift_worker_paced();
     unsafe {
-        crt_q(Q_WT_PACE_WORKER, wt, ptr::null(), i64::from(paced));
+        super::leaf_q::wt_pace_worker(wt, i64::from(paced));
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_charge(wt: *mut c_void, pages: u64) {
     unsafe {
-        crt_q(Q_WT_CHARGE, wt, ptr::null(), pages as i64);
+        super::leaf_q::wt_charge(wt, pages as i64);
     }
 }
 
@@ -350,7 +281,7 @@ pub unsafe extern "C" fn sift_wt_charge(wt: *mut c_void, pages: u64) {
 pub unsafe extern "C" fn sift_wt_publish(wt: *mut c_void, chg: *const c_void) {
     unsafe {
         pg_rs_call(sift_r3_host_wt_index(wt), |eb| {
-            crt_void(OP_WT_PUBLISH, &[wt, chg.cast_mut()], &[], &[], eb)
+            pg::sift_crt_pg_publish_dir(wt, chg.cast_mut(), eb)
         })
     };
 }
@@ -360,7 +291,7 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut c_void) {
     // SAFETY: releases taken extents on abort and resets counts.
     unsafe {
         pg_rs_call(sift_r3_host_wt_index(wt), |eb| {
-            crt_void(OP_WT_STORE_UPDATE_REL, &[wt], &[], &[0], eb)
+            super::leaf_op_io::wt_store_update_rel(wt, core::ptr::null_mut(), 0, eb)
         });
     }
 }
@@ -369,7 +300,9 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut c_void) {
 pub unsafe extern "C" fn sift_wt_begin(index: *mut c_void, mode: c_int) -> *mut c_void {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crt_ret(OP_WT_BEGIN, &[index], &[], &[i64::from(mode)], out, eb)
+            super::return_value(out, |result| {
+                super::leaf_op_io::wt_begin(index, i64::from(mode), result, eb)
+            })
         })
     }
 }
@@ -383,20 +316,7 @@ pub unsafe extern "C" fn sift_store_init_meta_ex(
     flags: u32,
 ) {
     unsafe {
-        pg_rs_call(sift_r3_host_wt_index(wt), |eb| {
-            crt_void(
-                OP_WT_INIT_META_EX,
-                &[wt, ptr::null_mut()],
-                &[
-                    u64::from(k1.to_bits()),
-                    u64::from(b.to_bits()),
-                    u64::from(hash),
-                    u64::from(flags),
-                ],
-                &[0],
-                eb,
-            )
-        });
+        super::leaf_op_io::wt_init_meta(wt, k1, b, hash, flags, ptr::null());
     }
 }
 
@@ -412,19 +332,23 @@ pub unsafe extern "C" fn sift_store_init_meta(
         let mut flags = SIFT_META_LONG_WORDS;
         let fmt_v = super::io_meta::sift_r3_host_meta_format_version();
         let test_f1 = super::io_meta::sift_r3_host_meta_test_create_f1();
-        let segfmt_ok = crt_q_bool(Q_WT_META_STATE, ptr::null(), ptr::null(), 11);
+        #[cfg(feature = "testing")]
+        let segfmt_ok = matches!(super::pg_syms::sift_test_segfmt, 0 | 10..);
+        #[cfg(not(feature = "testing"))]
+        let segfmt_ok = true;
         if fmt_v >= 1 && segfmt_ok && !test_f1 {
             flags |= SIFT_META_BM25_64BIT;
         }
-        pg_rs_call(sift_r3_host_wt_index(wt), |eb| {
-            crt_void(
-                OP_WT_INIT_META_EX,
-                &[wt, opts.cast_mut(), cfg.cast_mut().cast()],
-                &[0, 0, u64::from(hash), u64::from(flags)],
-                &[1],
-                eb,
+        let (k1, b) = if opts.is_null() {
+            (0.0, 0.0)
+        } else {
+            let opts = opts.cast::<u8>();
+            (
+                *opts.add(16).cast::<f64>() as f32,
+                *opts.add(24).cast::<f64>() as f32,
             )
-        });
+        };
+        super::leaf_op_io::wt_init_meta(wt, k1, b, hash, flags, cfg);
     }
 }
 
@@ -451,16 +375,20 @@ pub unsafe extern "C" fn sift_wt_reserve_below(
         pg_rs_call_out(
             sift_r3_host_wt_index(wt),
             INVALID_BLOCK_NUMBER,
-            |out, eb| match crt_call(
-                OP_WT_RESERVE_BELOW,
-                &[wt],
-                &[u64::from(want), u64::from(min), u64::from(limit)],
-                &[],
-                eb,
-            ) {
-                Ok(a) => {
-                    *got = a.u[3] as u32;
-                    *out = a.ret as u32;
+            |out, eb| match super::outputs(|(result_u3, result_ret)| {
+                super::leaf_op_io::wt_reserve_below(
+                    wt,
+                    u64::from(want),
+                    u64::from(min),
+                    u64::from(limit),
+                    result_ret,
+                    result_u3,
+                    eb,
+                )
+            }) {
+                Ok((result_u3, result_ret)) => {
+                    *got = result_u3 as u32;
+                    *out = result_ret as u32;
                     SiftStatus::Ok
                 }
                 Err(st) => st,
@@ -473,13 +401,7 @@ pub unsafe extern "C" fn sift_wt_reserve_below(
 pub unsafe extern "C" fn sift_wt_put_page(wt: *mut c_void, blkno: u32, page: *mut c_char) {
     unsafe {
         pg_rs_call(sift_r3_host_wt_index(wt), |eb| {
-            crt_void(
-                OP_WT_PUT_PAGE,
-                &[wt, page.cast()],
-                &[u64::from(blkno)],
-                &[],
-                eb,
-            )
+            super::leaf_op_io::wt_put_page(wt, page.cast(), u64::from(blkno), eb)
         });
     }
 }
@@ -497,16 +419,8 @@ pub(crate) unsafe fn wt_write_page_try(
     let mut blk = 0u32;
     // SAFETY: reserves one block via Rust writer core (never longjmps).
     st_try!(unsafe { sift_rs_r3_wt_reserve(wt, 1, &mut blk, err) });
-    // SAFETY: writes page via `OP_WT_PUT_PAGE` under `SIFT_HOST_TRY`.
-    st_try!(unsafe {
-        crt_void(
-            OP_WT_PUT_PAGE,
-            &[wt, page.cast()],
-            &[u64::from(blk)],
-            &[],
-            err,
-        )
-    });
+
+    st_try!(unsafe { super::leaf_op_io::wt_put_page(wt, page.cast(), u64::from(blk), err) });
     // SAFETY: `out_blk` is writable.
     unsafe { *out_blk = blk };
     SiftStatus::Ok
@@ -524,64 +438,23 @@ pub unsafe extern "C" fn sift_wt_write_page(wt: *mut c_void, page: *mut c_char) 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_finish(wt: *mut c_void) {
-    // SAFETY: handles LAYOUT, SHARED, and BULK finish modes, delegating spare trimming/subtraction to Rust.
     unsafe {
-        let idx = sift_r3_host_wt_index(wt);
-        let mode = crt_q(Q_WT_META_STATE, wt, ptr::null(), 0) as c_int;
-        if mode == SIFT_WRITE_LAYOUT {
-            pg_rs_call(idx, |eb| crt_void(OP_WT_FINISH_LAYOUT, &[wt], &[], &[], eb));
-            return;
+        let target = wt.cast::<super::pg_syms::CSiftWriteTarget>();
+        let idx = (*target).index;
+        if (*target).mode == SIFT_WRITE_LAYOUT {
+            pg_rs_call(idx, |eb| super::leaf_op_io::wt_finish_layout(wt, eb));
+        } else if sift_r3_host_wt_is_bulk(wt) {
+            sift_rs_r3_bulk_trim_spare(
+                (*target).spare.cast(),
+                &raw mut (*target).nspare,
+                &raw mut (*target).next,
+            );
+            pg_rs_call(idx, |eb| super::leaf_op_io::wt_finish_bulk(wt, eb));
+        } else if (*target).nspare > 0 {
+            sift_wt_release(wt, (*target).spare.cast(), (*target).nspare);
+        } else {
+            (*target).nspare = 0;
         }
-        if !sift_r3_host_wt_is_bulk(wt) {
-            pg_rs_call(idx, |eb| {
-                let mut info = [ptr::null_mut::<c_void>(); 2];
-                let counts = crt_q(Q_WT_META_STATE, wt, info.as_mut_ptr().cast(), 1);
-                let spare_p: *mut CExtent = info[0].cast();
-                let taken_p: *mut CExtent = info[1].cast();
-                let nspare = (counts & 0xFFFF_FFFF) as i32;
-                let mut ntaken = (counts >> 32) as i32;
-                if nspare > 0 {
-                    st_try!(crt_void(
-                        OP_WT_STORE_UPDATE_REL,
-                        &[wt, spare_p.cast()],
-                        &[],
-                        &[i64::from(nspare)],
-                        eb
-                    ));
-                    let mut out_taken: *mut CExtent = ptr::null_mut();
-                    st_try!(sift_rs_r3_extents_subtract(
-                        wt,
-                        taken_p,
-                        &mut ntaken,
-                        spare_p,
-                        nspare,
-                        &mut out_taken,
-                        eb,
-                    ));
-                    crt_q(
-                        Q_WT_META_STATE,
-                        wt,
-                        out_taken.cast(),
-                        20 + i64::from(ntaken),
-                    );
-                } else {
-                    crt_q(Q_WT_META_STATE, wt, ptr::null(), 2);
-                }
-                SiftStatus::Ok
-            });
-            return;
-        }
-        // Bulk finish: trim spare tail in Rust, then write freelist/meta/dir via leaf op.
-        let mut params = [0u64; 3];
-        crt_q(Q_WT_META_STATE, wt, params.as_mut_ptr().cast(), 3);
-        let spare_ptr: *mut CExtent = params[0] as usize as *mut CExtent;
-        let mut nspare: i32 = params[1] as i32;
-        let mut next_blk: u32 = params[2] as u32;
-        sift_rs_r3_bulk_trim_spare(spare_ptr, &mut nspare, &mut next_blk);
-        params[1] = nspare as u32 as u64;
-        params[2] = u64::from(next_blk);
-        crt_q(Q_WT_META_STATE, wt, params.as_ptr().cast(), 4);
-        pg_rs_call(idx, |eb| crt_void(OP_WT_FINISH_BULK, &[wt], &[], &[], eb));
     }
 }
 
@@ -591,17 +464,15 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
     unsafe {
         let idx = sift_r3_host_wt_index(wt);
         pg_rs_call(idx, |eb| {
-            st_try!(crt_void(
-                OP_WT_STORE_UPDATE_REL,
-                &[wt, ext.cast()],
-                &[],
-                &[i64::from(n)],
+            st_try!(super::leaf_op_io::wt_store_update_rel(
+                wt,
+                ext.cast(),
+                i64::from(n),
                 eb
             ));
-            let mut info = [ptr::null_mut::<c_void>(); 2];
-            let counts = crt_q(Q_WT_META_STATE, wt, info.as_mut_ptr().cast(), 1);
-            let taken_p: *mut CExtent = info[1].cast();
-            let mut ntaken = (counts >> 32) as i32;
+            let target = wt.cast::<super::pg_syms::CSiftWriteTarget>();
+            let taken_p = (*target).taken.cast();
+            let mut ntaken = (*target).ntaken;
             let mut out_taken: *mut CExtent = ptr::null_mut();
             st_try!(sift_rs_r3_extents_subtract(
                 wt,
@@ -612,12 +483,10 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
                 &mut out_taken,
                 eb
             ));
-            crt_q(
-                Q_WT_META_STATE,
-                wt,
-                out_taken.cast(),
-                20 + i64::from(ntaken),
-            );
+            (*target).taken = out_taken.cast();
+            (*target).ntaken = ntaken;
+            (*target).maxtaken = ntaken;
+            (*target).nspare = 0;
             SiftStatus::Ok
         });
     }
@@ -625,16 +494,11 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut c_void, ext: *mut CExtent, n: 
 
 unsafe fn sw_alloc_zero(eb: *mut SiftErrBuf) -> Result<*mut CStreamWriter, SiftStatus> {
     let mut raw: *mut c_void = ptr::null_mut();
-    // SAFETY: allocates zeroed `CStreamWriter` via `OP_PALLOC0`.
+
     let st = unsafe {
-        crt_ret(
-            OP_PALLOC0,
-            &[],
-            &[core::mem::size_of::<CStreamWriter>() as u64],
-            &[],
-            &mut raw,
-            eb,
-        )
+        super::return_value(&mut raw, |result| {
+            super::leaf_op::palloc0(core::mem::size_of::<CStreamWriter>() as u64, result, eb)
+        })
     };
     if st == SiftStatus::Ok {
         Ok(raw.cast())
@@ -657,21 +521,18 @@ pub unsafe extern "C" fn sift_sw_begin(wt: *mut c_void, gen_id: u64) -> *mut CSt
             sw.gen_id = gen_id;
             sw.grow = 16;
             let mut ext_raw: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret(
-                super::OP_PALLOC,
-                &[],
-                &[(16 * core::mem::size_of::<CExtent>()) as u64],
-                &[],
-                &mut ext_raw,
-                eb,
-            ));
+            st_try!(super::return_value(&mut ext_raw, |result| {
+                super::leaf_op::palloc((16 * core::mem::size_of::<CExtent>()) as u64, result, eb)
+            }));
             sw.ext.ext = ext_raw.cast();
             sw.ext.n = 0;
             sw.ext.cap = 16;
-            sw.ext.max = crt_q(Q_TEST_MAX_EXTENTS, ptr::null(), ptr::null(), 0) as c_int;
+            sw.ext.max = super::leaf_q::test_max_extents() as c_int;
             if !sift_r3_host_wt_is_bulk(wt) {
                 let mut local: *mut c_void = ptr::null_mut();
-                st_try!(crt_ret(OP_SW_ALLOC_LOCAL, &[], &[], &[], &mut local, eb));
+                st_try!(super::return_value(&mut local, |result| {
+                    pg::sift_crt_pg_alloc_local(result, eb)
+                }));
                 sw.local = local.cast();
             }
             *out = sw_ptr;

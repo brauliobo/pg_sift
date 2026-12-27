@@ -3,11 +3,9 @@
 use super::cache_prog::{
     sift_r3_host_phase_visit, sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off,
 };
+use super::pg;
 use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
-use super::{
-    ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, OP_PROG_PHASE_INPUTS, OP_PROG_TEST_OPEN,
-    OP_SRF_INIT, Q_PROG_CLOSE_REL, Q_PROG_CONSTS, crt_q, crt_ret, crt_void, set_pg_err,
-};
+use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, set_pg_err};
 use crate::crt::R3PhaseVisit;
 use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY, sift_progress_visit};
 #[cfg(feature = "testing")]
@@ -28,7 +26,11 @@ pub(crate) unsafe extern "C" fn sift_crt_progress_rows(
     // SAFETY: phase visit + SRF init + visit rows.
     unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlRows as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
-    st_try!(unsafe { crt_ret(OP_SRF_INIT, &[fcinfo], &[], &[], &mut rsi, err) });
+    st_try!(unsafe {
+        super::return_value(&mut rsi, |result| {
+            pg::sift_crt_pg_init_srf(fcinfo, result, err)
+        })
+    });
     let mut ctx = LegacyCtx {
         rsi,
         err,
@@ -54,29 +56,22 @@ pub(crate) unsafe extern "C" fn sift_crt_test_progress_frames(
 ) -> SiftStatus {
     let mut rel: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
-        crt_ret(
-            OP_PROG_TEST_OPEN,
-            &[],
-            &[u64::from(relid)],
-            &[],
-            &mut rel,
-            err,
-        )
+        super::return_value(&mut rel, |result| {
+            pg::sift_crt_pg_progress_open(u64::from(relid), result, err)
+        })
     });
     let st = (|| -> SiftStatus {
         let mut inputs = [0u64; 128];
         let mut dummy = [0u64; 128];
         st_try!(unsafe {
-            crt_void(
-                OP_PROG_PHASE_INPUTS,
-                &[inputs.as_mut_ptr().cast(), dummy.as_mut_ptr().cast()],
-                &[],
-                &[1], // populate test frame inputs (budget=8192, shared/active/leader=0, consumers=1)
+            super::leaf_op::prog_phase_inputs(
+                inputs.as_mut_ptr().cast(),
+                dummy.as_mut_ptr().cast(),
                 err,
             )
         });
-        let phase_id = unsafe { crt_q(Q_PROG_CONSTS, ptr::null(), ptr::null(), 0) as c_int };
-        let res_id = unsafe { crt_q(Q_PROG_CONSTS, ptr::null(), ptr::null(), 1) as c_int };
+        let phase_id = unsafe { super::pg::sift_crt_pg_agg_phase() as c_int };
+        let res_id = unsafe { super::pg::sift_crt_pg_agg_resource() as c_int };
         if count < 0 || count > (PROGRESS_HISTORY as c_int) + 1 {
             return unsafe {
                 set_pg_err(
@@ -159,7 +154,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_progress_frames(
     })();
     // SAFETY: closes relation with AccessShareLock.
     unsafe {
-        crt_q(Q_PROG_CLOSE_REL, rel, ptr::null(), 0);
+        super::leaf_q::prog_close_rel(rel);
     }
     st
 }

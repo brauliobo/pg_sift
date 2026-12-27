@@ -1,14 +1,7 @@
 //! Rust orchestration and leaf adapters replacing `src/host_pg/par_host.c`.
 
-use super::{
-    ERRCODE_PROGRAM_LIMIT_EXCEEDED, OP_MCXT_ALLOC_ALIGNED, OP_PAR_CALL_FALLBACK, OP_PAR_CALL_FEED,
-    OP_PAR_CALL_FINISH, OP_PAR_CALL_MAY_FEED, OP_PAR_CALL_OVF_DRAIN, OP_PAR_CALL_RELEASE,
-    OP_PAR_CALL_SEAL, OP_PAR_ERR_RETHROW, Q_PAR_ARENA_INIT, Q_PAR_AUX_WORKERS, Q_PAR_COLZ_FINI,
-    Q_PAR_COLZ_INIT, Q_PAR_INT_PEND, Q_PAR_LEASE_CLEAR, Q_PAR_LEASE_GET, Q_PAR_LOG_SPAWNED,
-    Q_PAR_MAX_PER_GATHER, Q_PAR_MAX_WORKERS, Q_PAR_POOL_REG_EXIT, Q_PAR_SCAN_ON,
-    Q_PAR_SHOULD_CANCEL, Q_PAR_SIGMASK_POP, Q_PAR_SIGMASK_PUSH, Q_PAR_USABLE, Q_SHM_MY_PROCNO,
-    crt_q, crt_q_bool, crt_q_ptr, crt_ret, crt_void, set_pg_err, sift_r3_host_check_interrupts,
-};
+use super::pg;
+use super::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, set_pg_err, sift_r3_host_check_interrupts};
 use crate::crt::pg_rs_call;
 use crate::csys::par_morsel::{
     CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,
@@ -32,77 +25,76 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_usable() -> bool {
-    unsafe { crt_q_bool(Q_PAR_USABLE, ptr::null(), ptr::null(), 0) }
+    unsafe {
+        u64::from(
+            super::pg_syms::IsUnderPostmaster
+                && super::pg_syms::MyBackendType == super::pg_syms::B_BACKEND
+                && super::pg_syms::ParallelWorkerNumber < 0,
+        ) != 0
+    }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_max_parallel_workers() -> c_int {
-    unsafe { crt_q(Q_PAR_MAX_WORKERS, ptr::null(), ptr::null(), 0) as c_int }
+    unsafe { (i64::from(super::pg_syms::max_parallel_workers) as u64) as c_int }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_max_per_gather() -> c_int {
-    unsafe { crt_q(Q_PAR_MAX_PER_GATHER, ptr::null(), ptr::null(), 0) as c_int }
+    unsafe { (i64::from(super::pg_syms::max_parallel_workers_per_gather) as u64) as c_int }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_parallel_scan_on() -> bool {
-    unsafe { crt_q_bool(Q_PAR_SCAN_ON, ptr::null(), ptr::null(), 0) }
+    unsafe { super::pg_syms::sift_parallel_scan }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_my_procno() -> c_int {
-    unsafe { crt_q(Q_SHM_MY_PROCNO, ptr::null(), ptr::null(), 0) as c_int }
+    unsafe { (i64::from(super::pg_syms::MyProcNumber) as u64) as c_int }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_lease_get() -> *mut CParLease {
-    unsafe { crt_q_ptr(Q_PAR_LEASE_GET, ptr::null(), ptr::null(), 0).cast() }
+    unsafe { (super::leaf_q_sql::par_lease_get() as usize as *mut c_void).cast() }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_lease_clear() {
     unsafe {
-        crt_q(Q_PAR_LEASE_CLEAR, ptr::null(), ptr::null(), 0);
+        super::leaf_q_sql::par_lease_clear();
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_register_exit() {
     unsafe {
-        crt_q(Q_PAR_POOL_REG_EXIT, ptr::null(), ptr::null(), 0);
+        super::leaf_q_sql::par_pool_reg_exit();
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_aux_workers(delta: c_int) {
-    unsafe {
-        crt_q(
-            Q_PAR_AUX_WORKERS,
-            ptr::null(),
-            ptr::null(),
-            i64::from(delta),
-        );
-    }
+    super::pg_syms::sift_maint_aux_workers((i64::from(delta)) as c_int);
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_colz_init() {
     unsafe {
-        crt_q(Q_PAR_COLZ_INIT, ptr::null(), ptr::null(), 0);
+        super::leaf_q_sql::par_colz_init();
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_colz_fini() {
     unsafe {
-        crt_q(Q_PAR_COLZ_FINI, ptr::null(), ptr::null(), 0);
+        super::leaf_q_sql::par_colz_fini();
     }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_should_cancel() -> bool {
-    unsafe { crt_q_bool(Q_PAR_SHOULD_CANCEL, ptr::null(), ptr::null(), 0) }
+    unsafe { super::leaf_q_sql::par_should_cancel() != 0 }
 }
 
 pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus {
@@ -111,37 +103,18 @@ pub(crate) unsafe fn sift_par_host_check_interrupts(err: *mut SiftErrBuf) -> Sif
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_interrupt_pending() -> bool {
-    unsafe { crt_q_bool(Q_PAR_INT_PEND, ptr::null(), ptr::null(), 0) }
+    unsafe { u64::from(super::pg_syms::InterruptPending != 0) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_push(saved_buf: *mut u8, saved_cap: usize) -> bool {
-    unsafe {
-        crt_q_bool(
-            Q_PAR_SIGMASK_PUSH,
-            saved_buf.cast(),
-            ptr::null(),
-            saved_cap as i64,
-        )
-    }
+    unsafe { super::leaf_q_sql::par_sigmask_push(saved_buf.cast(), saved_cap as i64) != 0 }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
     unsafe {
-        crt_q(Q_PAR_SIGMASK_POP, saved_buf.cast(), ptr::null(), 0);
-    }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_par_host_log_spawned(spawned: c_int) {
-    unsafe {
-        crt_q(
-            Q_PAR_LOG_SPAWNED,
-            ptr::null(),
-            ptr::null(),
-            i64::from(spawned),
-        );
+        super::leaf_q_sql::par_sigmask_pop(saved_buf.cast());
     }
 }
 
@@ -152,14 +125,9 @@ pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
 ) -> SiftStatus {
     // SIFT_PAR_SHM_ALIGN == 128
     unsafe {
-        crt_ret(
-            OP_MCXT_ALLOC_ALIGNED,
-            &[ptr::null_mut()],
-            &[bytes as u64, 128, 0],
-            &[],
-            out,
-            err,
-        )
+        super::return_value(out, |result| {
+            pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, result, err)
+        })
     }
 }
 
@@ -171,14 +139,9 @@ pub(crate) unsafe fn sift_par_host_call_feed(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_PAR_CALL_FEED,
-            &[f as *mut c_void, ctx],
-            &[u64::from(item)],
-            &[],
-            out,
-            err,
-        )
+        super::return_value(out, |result| {
+            pg::sift_crt_pg_par_take(f as *mut c_void, ctx, u64::from(item), result, err)
+        })
     }
 }
 
@@ -188,15 +151,7 @@ pub(crate) unsafe fn sift_par_host_call_release(
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crt_void(
-            OP_PAR_CALL_RELEASE,
-            &[f as *mut c_void, ctx],
-            &[u64::from(item)],
-            &[],
-            err,
-        )
-    }
+    unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
 }
 
 pub(crate) unsafe fn sift_par_host_call_may_feed(
@@ -206,14 +161,9 @@ pub(crate) unsafe fn sift_par_host_call_may_feed(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_PAR_CALL_MAY_FEED,
-            &[f as *mut c_void, ctx],
-            &[],
-            &[],
-            out,
-            err,
-        )
+        super::return_value(out, |result| {
+            pg::sift_crt_pg_par_done(f as *mut c_void, ctx, result, err)
+        })
     }
 }
 
@@ -223,15 +173,7 @@ pub(crate) unsafe fn sift_par_host_call_fallback(
     item: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crt_void(
-            OP_PAR_CALL_FALLBACK,
-            &[f as *mut c_void, ctx],
-            &[u64::from(item)],
-            &[],
-            err,
-        )
-    }
+    unsafe { pg::sift_crt_pg_par_give(f as *mut c_void, ctx, u64::from(item), err) }
 }
 
 pub(crate) unsafe fn sift_par_host_call_seal(
@@ -243,14 +185,16 @@ pub(crate) unsafe fn sift_par_host_call_seal(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_ret(
-            OP_PAR_CALL_SEAL,
-            &[f as *mut c_void, ctx, nparts.cast(), serr.cast()],
-            &[],
-            &[],
-            out,
-            err,
-        )
+        super::return_value(out, |result| {
+            pg::sift_crt_pg_par_next(
+                f as *mut c_void,
+                ctx,
+                nparts.cast(),
+                serr.cast(),
+                result,
+                err,
+            )
+        })
     }
 }
 
@@ -259,7 +203,7 @@ pub(crate) unsafe fn sift_par_host_call_finish(
     ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crt_void(OP_PAR_CALL_FINISH, &[f as *mut c_void, ctx], &[], &[], err) }
+    unsafe { pg::sift_crt_pg_par_finish(f as *mut c_void, ctx, err) }
 }
 
 pub(crate) unsafe fn sift_par_host_call_overflow_drain(
@@ -270,11 +214,11 @@ pub(crate) unsafe fn sift_par_host_call_overflow_drain(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crt_void(
-            OP_PAR_CALL_OVF_DRAIN,
-            &[f as *mut c_void, ctx, left.cast_mut().cast()],
-            &[u64::from(nleft)],
-            &[],
+        pg::sift_crt_pg_par_ranges(
+            f as *mut c_void,
+            ctx,
+            left.cast_mut().cast(),
+            u64::from(nleft),
             err,
         )
     }
@@ -358,29 +302,25 @@ pub unsafe extern "C" fn sift_par_arenas_create(
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
             let mut ar_raw: *mut c_void = ptr::null_mut();
-            st_try!(crt_ret(
-                OP_MCXT_ALLOC_ALIGNED,
-                &[cx],
-                &[core::mem::size_of::<CParArenas>() as u64, 128, 4],
-                &[],
-                &mut ar_raw,
-                eb,
-            ));
+            st_try!(super::return_value(&mut ar_raw, |result| {
+                pg::sift_crt_pg_alloc_aligned(
+                    cx,
+                    core::mem::size_of::<CParArenas>() as u64,
+                    128,
+                    4,
+                    result,
+                    eb,
+                )
+            }));
             let ar = &mut *ar_raw.cast::<CParArenas>();
             ar.n = nthreads;
             for t in 0..(nthreads as usize) {
                 let mut slab: *mut c_void = ptr::null_mut();
-                st_try!(crt_ret(
-                    OP_MCXT_ALLOC_ALIGNED,
-                    &[cx],
-                    &[total_slab as u64, 64, 1],
-                    &[],
-                    &mut slab,
-                    eb,
-                ));
+                st_try!(super::return_value(&mut slab, |result| {
+                    pg::sift_crt_pg_alloc_aligned(cx, total_slab as u64, 64, 1, result, eb)
+                }));
                 let sizes = [sz0, sz1, sz2];
-                crt_q(
-                    Q_PAR_ARENA_INIT,
+                super::leaf_q_sql::par_arena_init(
                     (&raw mut ar.w[t]).cast(),
                     slab.cast(),
                     sizes.as_ptr() as usize as i64,
@@ -429,13 +369,7 @@ pub unsafe extern "C" fn sift_par_run(
         });
         if rethrow_worker {
             pg_rs_call(rel, |eb| {
-                crt_void(
-                    OP_PAR_ERR_RETHROW,
-                    &[rel, (&raw const werr).cast_mut().cast()],
-                    &[],
-                    &[],
-                    eb,
-                )
+                pg::sift_crt_pg_par_rethrow(rel, (&raw const werr).cast_mut().cast(), eb)
             });
         }
     }

@@ -1,8 +1,7 @@
-//! Part 2 throwing leaf op dispatcher (SQL / Store / Qual / Par / Hybrid, OP 250..399).
-
 //! state/wire serialization, tokenize, filter build, SHM test helpers, and
 //! SQL status/API/inspect orchestration in Rust.
 
+use super::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -12,22 +11,7 @@ use super::pg_syms::{
     ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId, MyProcPid,
     pfree, relation_close, sift_catalog,
 };
-use super::{
-    ERRCODE_WRONG_OBJECT_TYPE, OP_HYB_BATCH_CHECK, OP_HYB_HEAP_CHECK, OP_HYB_HIT_NEXT,
-    OP_HYB_PAGE_NEXT, OP_HYB_SCAN_BRIDGE, OP_HYB_SCAN_QUALS, OP_HYB_SINK_CALL,
-    OP_PAR_CALL_FALLBACK, OP_PAR_CALL_FEED, OP_PAR_CALL_FINISH, OP_PAR_CALL_MAY_FEED,
-    OP_PAR_CALL_OVF_DRAIN, OP_PAR_CALL_RELEASE, OP_PAR_CALL_SEAL, OP_PAR_ERR_RETHROW,
-    OP_QUAL_BOOL_QUAL, OP_QUAL_COMMUTE_OPEXPR, OP_QUAL_COPY_NT_STRIP, OP_QUAL_COPY_OPEXPR,
-    OP_QUAL_COPY_SAOP_STRIP, OP_QUAL_DECONSTRUCT_ARR, OP_QUAL_EXPR_TYPE, OP_QUAL_NUMERIC_EXACT,
-    OP_SQL_ACTIVE_IDXS, OP_SQL_API_OPEN, OP_SQL_COLLECT_CANDS, OP_SQL_DER_BASE_OID,
-    OP_SQL_DER_MAINT, OP_SQL_DER_STATUS, OP_SQL_DESC_EXTRACT, OP_SQL_FG_PACE_ENTER,
-    OP_SQL_FG_PACE_PAY, OP_SQL_INSPECT_LW, OP_SQL_INSPECT_MAINT, OP_SQL_INSPECT_SPACE,
-    OP_SQL_INSPECT_STATUS, OP_SQL_L0_BACKLOG_DUE, OP_SQL_LOCK_BUSY, OP_SQL_MAINT_F2_PROBE,
-    OP_SQL_MAINT_TBL_ACL, OP_SQL_PARTS_RUN, OP_SQL_REL_OPEN_SHARE, OP_SQL_RELID_IS_DER,
-    OP_SQL_STATUS_EMIT, OP_SQL_STATUS_GUARDED, OP_SQL_STATUS_PEEK_OPS, OP_SQL_TBL_OPTS_UNAPP,
-    OP_STORE_CALL_OWNS, SiftCrtLeafArgs, leaf_sub, leaf_sub_shift, set_pg_err, sift_crt_leaf_op,
-    sift_crt_leaf_query,
-};
+use super::{ERRCODE_WRONG_OBJECT_TYPE, set_pg_err};
 use crate::abi::consts::{
     PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_CREATE,
     PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY, PROGRESS_CREATEIDX_COMMAND_REINDEX,
@@ -36,456 +20,553 @@ use crate::abi::consts::{
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 
-pub(crate) unsafe fn dispatch_op_sql(
-    op: u32,
-    a: &mut SiftCrtLeafArgs,
+pub(super) unsafe fn sql_inspect_space(
+    a_p0: *mut c_void,
+    a_p1: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates SQL/store/qual/par/hybrid leaf ops under `SIFT_HOST_TRY`.
     unsafe {
-        match op {
-            // ---- SQL Host ----
-            OP_SQL_INSPECT_SPACE => leaf_sub(250, 0, a, err),
-            OP_SQL_INSPECT_LW => leaf_sub(250, 1, a, err),
-            OP_SQL_PARTS_RUN => leaf_sub(250, 2, a, err),
-            OP_SQL_INSPECT_MAINT => leaf_sub(250, 3, a, err),
-            OP_SQL_INSPECT_STATUS => {
-                let row = a.p[0];
-                let r = a.p[1];
-                let sp = a.p[2];
-                a.p[0] = r;
-                a.p[1] = row;
-                a.p[2] = sp;
-                a.i[0] = 4;
-                sift_crt_leaf_op(250, a, err)
+        let mut a_ret: u64 = 0;
+        pg::sift_crt_pg_space(a_p0, a_p1, &mut a_ret, err)
+    }
+}
+
+pub(super) unsafe fn sql_inspect_maint(
+    a_p0: *mut c_void,
+    a_p1: *mut c_void,
+    a_u0: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut a_ret: u64 = 0;
+        pg::sift_crt_pg_maintain(a_p0, a_p1, a_u0, &mut a_ret, err)
+    }
+}
+
+pub(super) unsafe fn sql_inspect_status(
+    mut a_p0: *mut c_void,
+    mut a_p1: *mut c_void,
+    mut a_p2: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut a_ret: u64 = 0;
+        let row = a_p0;
+        let r = a_p1;
+        let sp = a_p2;
+        a_p0 = r;
+        a_p1 = row;
+        a_p2 = sp;
+
+        pg::sift_crt_pg_status(a_p0, a_p1, a_p2, &mut a_ret, err)
+    }
+}
+
+pub(super) unsafe fn sql_fg_pace_enter(
+    a_u0: u64,
+    out_ret: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe { pg::sift_crt_pg_pace_enter(a_u0, 0, out_ret, err) }
+}
+
+pub(super) unsafe fn sql_tbl_opts_unapp(
+    a_p0: *mut c_void,
+    out_ret: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        if !super::pg_syms::sift_tbl_is_table(a_p0) {
+            *out_ret = 0;
+            return SiftStatus::Ok;
+        }
+        let peek = super::io_meta::sift_meta_peek_format(a_p0);
+        if peek.status != crate::abi::consts::SIFT_FMT_KNOWN {
+            *out_ret = 0;
+            return SiftStatus::Ok;
+        }
+
+        let a_u0 = u64::from(peek.major);
+        pg::sift_crt_pg_unapplied(a_p0, a_u0, out_ret, err)
+    }
+}
+
+pub(super) unsafe fn sql_l0_backlog_due(
+    mut a_p0: *mut c_void,
+    out_ret: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let rel = a_p0;
+        let peek = super::io_meta::sift_meta_peek_format(rel);
+        let is_tbl = super::pg_syms::sift_tbl_is_table(rel);
+        let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
+        let mut tmp = CApiRel::default();
+        tmp.rel = rel;
+        tmp.inspect = inspect;
+        a_p0 = (&raw mut tmp).cast();
+        pg::sift_crt_pg_backlog(a_p0, out_ret, err)
+    }
+}
+
+pub(super) unsafe fn sql_api_open(
+    a_p0: *mut c_void,
+    a_u0: u64,
+    a_i0: i64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let out = &mut *a_p0.cast::<CApiRel>();
+        let relid = a_u0 as u32;
+        let lock = a_i0 as c_int;
+        st_try!(super::sql_misc::inspect_expect_inner(
+            relid,
+            ptr::null(),
+            ptr::null(),
+            err
+        ));
+        let mut ma_ret: u64 = 0;
+
+        st_try!(pg::sift_crt_pg_must_exist(
+            u64::from(relid),
+            &mut ma_ret,
+            err
+        ));
+        let verified = ma_ret as u32;
+        st_try!(super::sql_misc::check_inspect_inner(verified, err));
+        let heap = IndexGetRelation(verified, true);
+        if heap != 0 {
+            st_try!(pg::sift_crt_pg_lock_oid(
+                u64::from(heap),
+                i64::from(lock),
+                &mut 0,
+                err
+            ));
+        }
+        let rel = match super::open_relation(verified, lock, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let am_oid = super::leaf_q_sql::sql_rel_am(rel) as u32;
+        let cat = &*sift_catalog();
+        let api_am: u32 = if am_oid == cat.am {
+            0
+        } else if am_oid == cat.col_am {
+            1
+        } else if am_oid == cat.tbl_am {
+            2
+        } else if am_oid == cat.proj_am {
+            3
+        } else if am_oid == cat.preagg_am {
+            4
+        } else if am_oid == cat.scope_am {
+            5
+        } else {
+            let name = super::super::cstr_or_empty(super::sift_r3_host_rel_name(rel));
+            let msg = std::format!("\"{name}\" is not a sift index or sift_table");
+            relation_close(rel, lock);
+            return set_pg_err(err, ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None);
+        };
+        let mut o = [0u32; 5];
+        pg::sift_crt_pg_locator(rel, o.as_mut_ptr().cast());
+        if (o[4] & 0xFF) as u8 == b'i' {
+            let st = super::sql_misc::inspect_require_ready_inner(rel, err);
+            if st != SiftStatus::Ok {
+                relation_close(rel, lock);
+                return st;
             }
-            OP_SQL_DER_MAINT => {
-                a.p[1] = a.p[0];
-                a.i[0] = 5;
-                sift_crt_leaf_op(250, a, err)
+        }
+        let peek = super::io_meta::sift_meta_peek_format(rel);
+        let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
+        out.rel = rel;
+        out.am = api_am;
+        out.peek = crate::csys::sql_api::CMetaPeek {
+            status: peek.status,
+            major: peek.major,
+            minor: peek.minor,
+            flags: peek.flags,
+            magic: peek.magic,
+            used: peek.used,
+        };
+        out.inspect = inspect;
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_maint_f2_probe(
+    a_u0: u64,
+    out_ret: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let relid = a_u0 as u32;
+        let mut oa_ret: u64 = 0;
+
+        st_try!(pg::sift_crt_pg_try_relation(
+            u64::from(relid),
+            i64::from(ACCESS_SHARE_LOCK),
+            &mut oa_ret,
+            err
+        ));
+        let rel = oa_ret as usize as *mut c_void;
+        if rel.is_null() {
+            *out_ret = 0;
+            return SiftStatus::Ok;
+        }
+        let is_f2 = super::io_meta::sift_meta_is_f2(rel);
+        relation_close(rel, ACCESS_SHARE_LOCK);
+        *out_ret = u64::from(is_f2);
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_relid_is_der(
+    a_u0: u64,
+    out_ret: &mut u64,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let am = super::leaf_queries::relid_relam(a_u0 as u32);
+        *out_ret = u64::from(super::pg_syms::sift_am_oid_is_derived(am));
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_status_peek_ops(
+    a_p0: *mut c_void,
+    out_p1: &mut *mut c_void,
+    out_p2: &mut *mut c_void,
+    out_u0: &mut u64,
+    out_u1: &mut u64,
+    out_u2: &mut u64,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let r = &mut *a_p0.cast::<CApiRel>();
+        let mut o = [0u32; 5];
+        pg::sift_crt_pg_locator(r.rel, o.as_mut_ptr().cast());
+        let is_idx = (o[4] & 0xFF) as u8 == b'i';
+        let peek = super::io_meta::sift_meta_peek_format(r.rel);
+        r.peek = crate::csys::sql_api::CMetaPeek {
+            status: peek.status,
+            major: peek.major,
+            minor: peek.minor,
+            flags: peek.flags,
+            magic: peek.magic,
+            used: peek.used,
+        };
+        r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2);
+        let compat = crate::crt::meta_peek::sift_meta_inspect_compatible(peek, r.am as i32);
+        let quar_flag =
+            is_idx && sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined(r.rel);
+        let q = (peek.status != 3 && (peek.flags & 0x0004_0000) != 0) || quar_flag;
+        let quar_reason = if q && is_idx {
+            sift_pg_agg_plan::plan::maint::entry::sift_quarantine_reason(r.rel).cast()
+        } else {
+            ptr::null_mut()
+        };
+        let inspect_note = if !r.inspect.is_null() && (r.am as usize) < 6 {
+            *r.inspect
+                .cast::<u8>()
+                .add(80 + (r.am as usize) * core::mem::size_of::<*const c_char>())
+                .cast::<*const c_char>()
+        } else {
+            ptr::null()
+        };
+        let scope_journal = r.am == 1
+            && peek.major == 1
+            && !inspect_note.is_null()
+            && super::pg_syms::sift_col_is_scope_journal(r.rel);
+        *out_u0 = u64::from(compat);
+        *out_u1 = u64::from(quar_flag);
+        *out_p1 = quar_reason;
+        *out_p2 = inspect_note.cast_mut().cast();
+        *out_u2 = u64::from(scope_journal);
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_collect_cands(
+    a_u0: u64,
+    a_u1: u64,
+    out_p0: &mut *mut c_void,
+    out_u0: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        *out_u0 = a_u0;
+        let has_relid = (*out_u0) != 0;
+        let target_relid = a_u1 as u32;
+        let cat = &*sift_catalog();
+        // Collect active CREATE INDEX OIDs from backend progress stats
+        let mut active = std::vec::Vec::<u32>::new();
+        let mut nb_ret: u64 = 0;
+        st_try!(pg::sift_crt_pg_backend_count(&mut nb_ret, err));
+        let nbe = nb_ret as i64;
+        for idx in 1..=nbe {
+            let mut ba_u0: u64 = 0;
+            let mut ba_u1: u64 = 0;
+            let mut ba_u2: u64 = 0;
+            let mut ba_u3: u64 = 0;
+            let mut ba_i2: i64 = 0;
+            st_try!(pg::sift_crt_pg_backend_status(
+                idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2, err
+            ));
+            if ba_u0 == u64::from(MyDatabaseId)
+                && ba_u1 == PROGRESS_COMMAND_CREATE_INDEX
+                && ba_i2 != i64::from(MyProcPid)
+                && matches!(
+                    ba_u3,
+                    PROGRESS_CREATEIDX_COMMAND_CREATE
+                        | PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY
+                        | PROGRESS_CREATEIDX_COMMAND_REINDEX
+                        | PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY
+                )
+            {
+                active.push(ba_u2 as u32);
             }
-            OP_SQL_DER_BASE_OID => leaf_sub(250, 6, a, err),
-            OP_SQL_DER_STATUS => leaf_sub(250, 7, a, err),
-            OP_SQL_FG_PACE_ENTER => {
-                a.i[0] = 8;
-                a.i[1] = 0;
-                sift_crt_leaf_op(250, a, err)
+        }
+        let mut cands = std::vec::Vec::<CStatusCandidate>::new();
+        st_try!(super::leaf_op::scan_pg_class(err, |row_buf| {
+            let oid = *row_buf.as_ptr().cast::<u32>();
+            if has_relid && oid != target_relid {
+                return Ok(());
             }
-            OP_SQL_FG_PACE_PAY => leaf_sub(250, 9, a, err),
-            OP_SQL_TBL_OPTS_UNAPP => {
-                if !super::pg_syms::sift_tbl_is_table(a.p[0]) {
-                    a.ret = 0;
-                    return SiftStatus::Ok;
+            let relam = *row_buf.as_ptr().add(84).cast::<u32>();
+            let rk = *row_buf
+                .as_ptr()
+                .add(crate::table::pg_leaf::dispatch::pg_off::get(
+                    crate::table::pg_leaf::dispatch::pg_off::CLASS_RELKIND,
+                ));
+            let Some(api_am): Option<u32> = (if rk == b'i' && relam == cat.am {
+                Some(0)
+            } else if rk == b'i' && relam == cat.col_am {
+                Some(1)
+            } else if (rk == b'r' || rk == b'm') && relam == cat.tbl_am {
+                Some(2)
+            } else if rk == b'i' && relam == cat.proj_am {
+                Some(3)
+            } else if rk == b'i' && relam == cat.preagg_am {
+                Some(4)
+            } else if rk == b'i' && relam == cat.scope_am {
+                Some(5)
+            } else {
+                None
+            }) else {
+                return Ok(());
+            };
+            let mut heap = oid;
+            let mut valid = true;
+            if rk == b'i' {
+                let mut ia_u1: u64 = 0;
+                let mut ia_u2: u64 = 0;
+                let mut ia_ret: u64 = 0;
+                let st = pg::sift_crt_pg_index_info(
+                    u64::from(oid),
+                    &mut ia_u1,
+                    &mut ia_u2,
+                    &mut ia_ret,
+                    err,
+                );
+                if st != SiftStatus::Ok {
+                    return Err(st);
                 }
-                let peek = super::io_meta::sift_meta_peek_format(a.p[0]);
-                if peek.status != crate::abi::consts::SIFT_FMT_KNOWN {
-                    a.ret = 0;
-                    return SiftStatus::Ok;
+                if ia_ret == 0 {
+                    return Ok(());
                 }
-                a.i[0] = 10;
-                a.u[0] = u64::from(peek.major);
-                sift_crt_leaf_op(250, a, err)
+                heap = ia_u1 as u32;
+                valid = ia_u2 != 0;
             }
-            OP_SQL_L0_BACKLOG_DUE => {
-                let rel = a.p[0];
-                let peek = super::io_meta::sift_meta_peek_format(rel);
-                let is_tbl = super::pg_syms::sift_tbl_is_table(rel);
-                let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
-                let mut tmp = CApiRel::default();
-                tmp.rel = rel;
-                tmp.inspect = inspect;
-                a.p[0] = (&raw mut tmp).cast();
-                leaf_sub(250, 11, a, err)
+            let building = active.contains(&oid);
+            cands.push(CStatusCandidate {
+                relid: oid,
+                heap,
+                am: api_am,
+                valid,
+                building,
+            });
+            Ok(())
+        }));
+        let n = cands.len();
+        *out_p0 = match super::palloc_copy_bytes(
+            cands.as_ptr().cast(),
+            n * core::mem::size_of::<CStatusCandidate>(),
+            err,
+        ) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        *out_u0 = n as u64;
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_active_idxs(
+    out_p0: &mut *mut c_void,
+    out_u0: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut la_ret: u64 = 0;
+        st_try!(pg::sift_crt_pg_lock_status(&mut la_ret, err));
+        let ld = la_ret as usize as *mut c_void;
+        let ne = pg::sift_crt_pg_lock_count(ld);
+        let mut oids = std::vec::Vec::<u32>::new();
+        for idx in 0..ne {
+            let oid = pg::sift_crt_pg_lock_entry(ld, idx);
+            if oid != 0 && !oids.contains(&oid) {
+                oids.push(oid);
             }
-            OP_SQL_API_OPEN => {
-                let out = &mut *a.p[0].cast::<CApiRel>();
-                let relid = a.u[0] as u32;
-                let lock = a.i[0] as c_int;
-                st_try!(super::sql_misc::inspect_expect_inner(
-                    relid,
-                    ptr::null(),
-                    ptr::null(),
+        }
+        if !ld.is_null() {
+            pfree(ld);
+        }
+        let n = oids.len();
+        *out_p0 = match super::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        *out_u0 = n as u64;
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_status_guarded(
+    a_p0: *mut c_void,
+    a_p1: *mut c_void,
+    a_p2: *mut c_void,
+    out_ret: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let cand = a_p0;
+        let row = a_p1;
+        let scratch = a_p2;
+        let mut sa_p3: *mut c_void = core::ptr::null_mut();
+        let mut sa_u1: u64 = 0;
+        st_try!(pg::sift_crt_pg_status_row(
+            cand, row, scratch, &mut sa_p3, &mut sa_u1, err
+        ));
+        if !sa_p3.is_null() {
+            let ed = &*sa_p3.cast::<CErrorDataHead>();
+            let msg = if ed.message.is_null() {
+                c"".as_ptr()
+            } else {
+                ed.message.cast_const()
+            };
+            let _ =
+                super::sql_host::sift_crt_status_row_unreadable(row.cast(), cand.cast(), msg, err);
+            FreeErrorData(sa_p3);
+            *out_ret = 1;
+        } else {
+            *out_ret = sa_u1;
+        }
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn sql_status_emit(
+    a_p0: *mut c_void,
+    a_p1: *mut c_void,
+    a_u0: u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let rsi = a_p0;
+        let row = &mut *a_p1.cast::<CStatusResult>();
+        let with_health = a_u0 != 0;
+        let ta_p1;
+        let ta_p2;
+        let ta_p0: *mut c_void = rsi;
+        if with_health {
+            const N: usize = crate::csys::sql_status::ST_NCOLS;
+            let mut v = [0usize; N + 1];
+            let mut nulls = [false; N + 1];
+            v[..N].copy_from_slice(&row.v);
+            nulls[..N].copy_from_slice(&row.nulls);
+            if row.derived_lag.is_null() {
+                nulls[N] = true;
+            } else {
+                let mut da_ret: u64 = 0;
+
+                st_try!(pg::sift_crt_pg_cstring_text(
+                    row.derived_lag.cast_mut().cast(),
+                    &mut da_ret,
                     err
                 ));
-                let mut ma = SiftCrtLeafArgs::default();
-                ma.i[0] = 0; // sift_rel_must_exist
-                ma.u[0] = u64::from(relid);
-                st_try!(sift_crt_leaf_op(201, &mut ma, err));
-                let verified = ma.ret as u32;
-                st_try!(super::sql_misc::check_inspect_inner(verified, err));
-                let heap = IndexGetRelation(verified, true);
-                if heap != 0 {
-                    let mut la = SiftCrtLeafArgs::default();
-                    la.i[0] = 4; // LockRelationOid
-                    la.u[0] = u64::from(heap);
-                    la.i[1] = i64::from(lock);
-                    st_try!(sift_crt_leaf_op(205, &mut la, err));
-                }
-                let rel = match super::leaf_open_rel(0, verified, lock, err) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
-                let am_oid =
-                    super::leaf_queries::dispatch_q_part2(super::Q_SQL_REL_AM, rel, ptr::null(), 0)
-                        as u32;
-                let cat = &*sift_catalog();
-                let api_am: u32 = if am_oid == cat.am {
-                    0
-                } else if am_oid == cat.col_am {
-                    1
-                } else if am_oid == cat.tbl_am {
-                    2
-                } else if am_oid == cat.proj_am {
-                    3
-                } else if am_oid == cat.preagg_am {
-                    4
-                } else if am_oid == cat.scope_am {
-                    5
-                } else {
-                    let name = super::super::cstr_or_empty(super::sift_r3_host_rel_name(rel));
-                    let msg = std::format!("\"{name}\" is not a sift index or sift_table");
-                    relation_close(rel, lock);
-                    return set_pg_err(err, ERRCODE_WRONG_OBJECT_TYPE, &msg, None, None);
-                };
-                let mut o = [0u32; 5];
-                sift_crt_leaf_query(54, rel, o.as_mut_ptr().cast(), 0);
-                if (o[4] & 0xFF) as u8 == b'i' {
-                    let st = super::sql_misc::inspect_require_ready_inner(rel, err);
-                    if st != SiftStatus::Ok {
-                        relation_close(rel, lock);
-                        return st;
-                    }
-                }
-                let peek = super::io_meta::sift_meta_peek_format(rel);
-                let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
-                out.rel = rel;
-                out.am = api_am;
-                out.peek = crate::csys::sql_api::CMetaPeek {
-                    status: peek.status,
-                    major: peek.major,
-                    minor: peek.minor,
-                    flags: peek.flags,
-                    magic: peek.magic,
-                    used: peek.used,
-                };
-                out.inspect = inspect;
-                SiftStatus::Ok
+                v[N] = da_ret as usize;
             }
-            OP_SQL_MAINT_F2_PROBE => {
-                let relid = a.u[0] as u32;
-                let mut oa = SiftCrtLeafArgs::default();
-                oa.i[0] = 1; // try_relation_open
-                oa.u[0] = u64::from(relid);
-                oa.i[1] = i64::from(ACCESS_SHARE_LOCK);
-                st_try!(sift_crt_leaf_op(205, &mut oa, err));
-                let rel = oa.ret as usize as *mut c_void;
-                if rel.is_null() {
-                    a.ret = 0;
-                    return SiftStatus::Ok;
-                }
-                let is_f2 = super::io_meta::sift_meta_is_f2(rel);
-                relation_close(rel, ACCESS_SHARE_LOCK);
-                a.ret = u64::from(is_f2);
-                SiftStatus::Ok
-            }
-            OP_SQL_RELID_IS_DER => {
-                let am = super::leaf_queries::relid_relam(a.u[0] as u32);
-                a.ret = u64::from(super::pg_syms::sift_am_oid_is_derived(am));
-                SiftStatus::Ok
-            }
-            OP_SQL_STATUS_PEEK_OPS => {
-                let r = &mut *a.p[0].cast::<CApiRel>();
-                let mut o = [0u32; 5];
-                sift_crt_leaf_query(54, r.rel, o.as_mut_ptr().cast(), 0);
-                let is_idx = (o[4] & 0xFF) as u8 == b'i';
-                let peek = super::io_meta::sift_meta_peek_format(r.rel);
-                r.peek = crate::csys::sql_api::CMetaPeek {
-                    status: peek.status,
-                    major: peek.major,
-                    minor: peek.minor,
-                    flags: peek.flags,
-                    magic: peek.magic,
-                    used: peek.used,
-                };
-                r.inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, r.am == 2);
-                let compat = crate::crt::meta_peek::sift_meta_inspect_compatible(peek, r.am as i32);
-                let quar_flag =
-                    is_idx && sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined(r.rel);
-                let q = (peek.status != 3 && (peek.flags & 0x0004_0000) != 0) || quar_flag;
-                let quar_reason = if q && is_idx {
-                    sift_pg_agg_plan::plan::maint::entry::sift_quarantine_reason(r.rel).cast()
-                } else {
-                    ptr::null_mut()
-                };
-                let inspect_note = if !r.inspect.is_null() && (r.am as usize) < 6 {
-                    *r.inspect
-                        .cast::<u8>()
-                        .add(80 + (r.am as usize) * core::mem::size_of::<*const c_char>())
-                        .cast::<*const c_char>()
-                } else {
-                    ptr::null()
-                };
-                let scope_journal = r.am == 1
-                    && peek.major == 1
-                    && !inspect_note.is_null()
-                    && super::pg_syms::sift_col_is_scope_journal(r.rel);
-                a.u[0] = u64::from(compat);
-                a.u[1] = u64::from(quar_flag);
-                a.p[1] = quar_reason;
-                a.p[2] = inspect_note.cast_mut().cast();
-                a.u[2] = u64::from(scope_journal);
-                SiftStatus::Ok
-            }
-            OP_SQL_COLLECT_CANDS => {
-                let has_relid = a.u[0] != 0;
-                let target_relid = a.u[1] as u32;
-                let cat = &*sift_catalog();
-                // Collect active CREATE INDEX OIDs from backend progress stats
-                let mut active = std::vec::Vec::<u32>::new();
-                let mut nb = SiftCrtLeafArgs::new(&[], &[], &[6, -1]);
-                st_try!(sift_crt_leaf_op(264, &mut nb, err));
-                let nbe = nb.ret as i64;
-                for idx in 1..=nbe {
-                    let mut ba = SiftCrtLeafArgs::new(&[], &[], &[6, idx]);
-                    st_try!(sift_crt_leaf_op(264, &mut ba, err));
-                    if ba.u[0] == u64::from(MyDatabaseId)
-                        && ba.u[1] == PROGRESS_COMMAND_CREATE_INDEX
-                        && ba.i[2] != i64::from(MyProcPid)
-                        && matches!(
-                            ba.u[3],
-                            PROGRESS_CREATEIDX_COMMAND_CREATE
-                                | PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY
-                                | PROGRESS_CREATEIDX_COMMAND_REINDEX
-                                | PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY
-                        )
-                    {
-                        active.push(ba.u[2] as u32);
-                    }
-                }
-                let mut cands = std::vec::Vec::<CStatusCandidate>::new();
-                st_try!(super::leaf_op::scan_pg_class(err, |row_buf| {
-                    let oid = *row_buf.as_ptr().cast::<u32>();
-                    if has_relid && oid != target_relid {
-                        return Ok(());
-                    }
-                    let relam = *row_buf.as_ptr().add(84).cast::<u32>();
-                    let rk = *row_buf
-                        .as_ptr()
-                        .add(crate::table::pg_leaf::dispatch::pg_off::get(
-                            crate::table::pg_leaf::dispatch::pg_off::CLASS_RELKIND,
-                        ));
-                    let Some(api_am): Option<u32> = (if rk == b'i' && relam == cat.am {
-                        Some(0)
-                    } else if rk == b'i' && relam == cat.col_am {
-                        Some(1)
-                    } else if (rk == b'r' || rk == b'm') && relam == cat.tbl_am {
-                        Some(2)
-                    } else if rk == b'i' && relam == cat.proj_am {
-                        Some(3)
-                    } else if rk == b'i' && relam == cat.preagg_am {
-                        Some(4)
-                    } else if rk == b'i' && relam == cat.scope_am {
-                        Some(5)
-                    } else {
-                        None
-                    }) else {
-                        return Ok(());
-                    };
-                    let mut heap = oid;
-                    let mut valid = true;
-                    if rk == b'i' {
-                        let mut ia = SiftCrtLeafArgs::new(&[], &[u64::from(oid)], &[]);
-                        let st = leaf_sub(264, 4, &mut ia, err);
-                        if st != SiftStatus::Ok {
-                            return Err(st);
-                        }
-                        if ia.ret == 0 {
-                            return Ok(());
-                        }
-                        heap = ia.u[1] as u32;
-                        valid = ia.u[2] != 0;
-                    }
-                    let building = active.contains(&oid);
-                    cands.push(CStatusCandidate {
-                        relid: oid,
-                        heap,
-                        am: api_am,
-                        valid,
-                        building,
-                    });
-                    Ok(())
-                }));
-                let n = cands.len();
-                a.p[0] = match super::palloc_copy_bytes(
-                    cands.as_ptr().cast(),
-                    n * core::mem::size_of::<CStatusCandidate>(),
-                    err,
-                ) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
-                a.u[0] = n as u64;
-                SiftStatus::Ok
-            }
-            OP_SQL_ACTIVE_IDXS => {
-                let mut la = SiftCrtLeafArgs::default();
-                st_try!(leaf_sub(264, 7, &mut la, err));
-                let ld = la.ret as usize as *mut c_void;
-                let ne = sift_crt_leaf_query(200, ld, ptr::null(), 16) as usize;
-                let mut oids = std::vec::Vec::<u32>::new();
-                for idx in 0..ne {
-                    let oid = sift_crt_leaf_query(200, ld, idx as *const c_void, 16) as u32;
-                    if oid != 0 && !oids.contains(&oid) {
-                        oids.push(oid);
-                    }
-                }
-                if !ld.is_null() {
-                    pfree(ld);
-                }
-                let n = oids.len();
-                a.p[0] = match super::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
-                a.u[0] = n as u64;
-                SiftStatus::Ok
-            }
-            OP_SQL_STATUS_GUARDED => {
-                let cand = a.p[0];
-                let row = a.p[1];
-                let scratch = a.p[2];
-                let mut sa = SiftCrtLeafArgs::new(&[cand, row, scratch], &[], &[]);
-                sa.u[0] = 34; // sift_crt_status_one
-                st_try!(sift_crt_leaf_op(72, &mut sa, err));
-                if !sa.p[3].is_null() {
-                    let ed = &*sa.p[3].cast::<CErrorDataHead>();
-                    let msg = if ed.message.is_null() {
-                        c"".as_ptr()
-                    } else {
-                        ed.message.cast_const()
-                    };
-                    let _ = super::sql_host::sift_crt_status_row_unreadable(
-                        row.cast(),
-                        cand.cast(),
-                        msg,
-                        err,
-                    );
-                    FreeErrorData(sa.p[3]);
-                    a.ret = 1;
-                } else {
-                    a.ret = sa.u[1];
-                }
-                SiftStatus::Ok
-            }
-            OP_SQL_STATUS_EMIT => {
-                let rsi = a.p[0];
-                let row = &mut *a.p[1].cast::<CStatusResult>();
-                let with_health = a.u[0] != 0;
-                let mut ta = SiftCrtLeafArgs::default();
-                ta.i[0] = 3; // tuplestore_putvalues
-                ta.p[0] = rsi;
-                if with_health {
-                    const N: usize = crate::csys::sql_status::ST_NCOLS;
-                    let mut v = [0usize; N + 1];
-                    let mut nulls = [false; N + 1];
-                    v[..N].copy_from_slice(&row.v);
-                    nulls[..N].copy_from_slice(&row.nulls);
-                    if row.derived_lag.is_null() {
-                        nulls[N] = true;
-                    } else {
-                        let mut da = SiftCrtLeafArgs::default();
-                        da.i[0] = 0; // CStringGetTextDatum
-                        da.p[0] = row.derived_lag.cast_mut().cast();
-                        st_try!(sift_crt_leaf_op(25, &mut da, err));
-                        v[N] = da.ret as usize;
-                    }
-                    ta.p[1] = v.as_mut_ptr().cast();
-                    ta.p[2] = nulls.as_mut_ptr().cast();
-                    sift_crt_leaf_op(21, &mut ta, err)
-                } else {
-                    ta.p[1] = row.v.as_mut_ptr().cast();
-                    ta.p[2] = row.nulls.as_mut_ptr().cast();
-                    sift_crt_leaf_op(21, &mut ta, err)
-                }
-            }
-            OP_SQL_DESC_EXTRACT => {
-                if a.i[0] == 1 {
-                    a.ret = sift_crt_leaf_query(260, a.p[0], ptr::null(), 0);
-                } else {
-                    let natts = sift_crt_leaf_query(260, a.p[0], a.p[1], 1);
-                    a.i[0] = natts as i64;
-                }
-                SiftStatus::Ok
-            }
-            OP_SQL_LOCK_BUSY => {
-                a.i[1] = a.i[0];
-                a.i[0] = 5; // GetLockConflicts
-                sift_crt_leaf_op(264, a, err)
-            }
-            OP_SQL_MAINT_TBL_ACL => {
-                let rel = a.p[0];
-                let relid = super::sift_r3_host_rel_oid(rel);
-                let mut ca = SiftCrtLeafArgs::default();
-                ca.i[0] = 9; // pg_class_aclcheck
-                ca.u[0] = u64::from(super::pg_syms::GetUserId());
-                ca.u[1] = u64::from(relid);
-                ca.u[2] = 1 << 14; // ACL_MAINTAIN
-                st_try!(sift_crt_leaf_op(205, &mut ca, err));
-                if ca.ret == 0 {
-                    let mut ea = SiftCrtLeafArgs::default();
-                    ea.i[0] = 4; // aclcheck_error(NO_PRIV)
-                    ea.u[0] = u64::from(relid);
-                    return sift_crt_leaf_op(201, &mut ea, err);
-                }
-                SiftStatus::Ok
-            }
-            OP_SQL_REL_OPEN_SHARE => {
-                a.i[0] = 0; // relation_open
-                a.i[1] = i64::from(ACCESS_SHARE_LOCK);
-                sift_crt_leaf_op(205, a, err)
-            }
-
-            // ---- Store & Qual Host ----
-            OP_STORE_CALL_OWNS => leaf_sub(290, 0, a, err),
-            OP_QUAL_EXPR_TYPE => leaf_sub(290, 1, a, err),
-            OP_QUAL_NUMERIC_EXACT => leaf_sub_shift(290, 2, a, err),
-            OP_QUAL_BOOL_QUAL => leaf_sub(290, 3, a, err),
-            OP_QUAL_COPY_OPEXPR => {
-                a.i[0] = 4;
-                st_try!(sift_crt_leaf_op(290, a, err));
-                a.i[0] = a.i[1];
-                SiftStatus::Ok
-            }
-            OP_QUAL_COMMUTE_OPEXPR => leaf_sub(290, 5, a, err),
-            OP_QUAL_DECONSTRUCT_ARR => {
-                a.i[1] = a.i[0];
-                a.i[0] = 6;
-                st_try!(sift_crt_leaf_op(290, a, err));
-                a.i[0] = a.i[1];
-                SiftStatus::Ok
-            }
-            OP_QUAL_COPY_SAOP_STRIP => leaf_sub(290, 7, a, err),
-            OP_QUAL_COPY_NT_STRIP => leaf_sub(290, 8, a, err),
-
-            // ---- Par Host ----
-            OP_PAR_CALL_FEED => leaf_sub(320, 0, a, err),
-            OP_PAR_CALL_RELEASE => leaf_sub(320, 1, a, err),
-            OP_PAR_CALL_MAY_FEED => leaf_sub(320, 2, a, err),
-            OP_PAR_CALL_FALLBACK => leaf_sub(320, 1, a, err),
-            OP_PAR_CALL_SEAL => leaf_sub(320, 3, a, err),
-            OP_PAR_CALL_FINISH => leaf_sub(320, 4, a, err),
-            OP_PAR_CALL_OVF_DRAIN => leaf_sub(320, 5, a, err),
-            OP_PAR_ERR_RETHROW => leaf_sub(320, 6, a, err),
-
-            // ---- Hybrid Driver ----
-            OP_HYB_SCAN_QUALS => leaf_sub(330, 0, a, err),
-            OP_HYB_SCAN_BRIDGE => leaf_sub(330, 1, a, err),
-            OP_HYB_HEAP_CHECK => leaf_sub(330, 2, a, err),
-            OP_HYB_BATCH_CHECK => leaf_sub(330, 3, a, err),
-            OP_HYB_HIT_NEXT => leaf_sub(330, 4, a, err),
-            OP_HYB_PAGE_NEXT => leaf_sub(330, 5, a, err),
-            OP_HYB_SINK_CALL => leaf_sub(330, 6, a, err),
-            _ => SiftStatus::Ok,
+            ta_p1 = v.as_mut_ptr().cast();
+            ta_p2 = nulls.as_mut_ptr().cast();
+            pg::sift_crt_pg_put_values(ta_p0, ta_p1, ta_p2, err)
+        } else {
+            ta_p1 = row.v.as_mut_ptr().cast();
+            ta_p2 = row.nulls.as_mut_ptr().cast();
+            pg::sift_crt_pg_put_values(ta_p0, ta_p1, ta_p2, err)
         }
+    }
+}
+
+pub(super) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe {
+        let rel = a_p0;
+        let relid = super::sift_r3_host_rel_oid(rel);
+        let mut ca_ret: u64 = 0;
+
+        st_try!(pg::sift_crt_pg_acl_check(
+            u64::from(super::pg_syms::GetUserId()),
+            u64::from(relid),
+            1 << 14,
+            &mut ca_ret,
+            err
+        ));
+        if ca_ret == 0 {
+            return pg::sift_crt_pg_access_denied(u64::from(relid), err);
+        }
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn qual_copy_opexpr(
+    a_p0: *mut c_void,
+    out_i0: &mut i64,
+    out_p0: &mut *mut c_void,
+    out_p1: &mut *mut c_void,
+    out_p2: &mut *mut c_void,
+    out_u0: &mut u64,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let mut a_i1: i64 = 0;
+        *out_p0 = a_p0;
+        *out_i0 = 4;
+        st_try!(pg::sift_crt_pg_copy_opexpr(
+            *out_p0, out_p0, out_p1, out_p2, out_u0, &mut a_i1, err
+        ));
+        *out_i0 = a_i1;
+        SiftStatus::Ok
+    }
+}
+
+pub(super) unsafe fn qual_deconstruct_arr(
+    a_p0: *mut c_void,
+    a_u0: u64,
+    a_u1: u64,
+    a_i0: i64,
+    out_i0: &mut i64,
+    out_p0: &mut *mut c_void,
+    out_p1: &mut *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        *out_p0 = a_p0;
+        *out_i0 = a_i0;
+        let mut a_i1: i64 = *out_i0;
+        *out_i0 = 6;
+        st_try!(pg::sift_crt_pg_deconstruct_array(
+            *out_p0, a_u0, a_u1, a_i1, out_p0, out_p1, &mut a_i1, err
+        ));
+        *out_i0 = a_i1;
+        SiftStatus::Ok
     }
 }

@@ -8,10 +8,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 pub use sift_pg_agg_exec::shared::sys_crt_host_shm_budget_host::PgOnExitCb;
 
-use super::{
-    OP_INIT_SUBSYS, Q_GUC_MAX_SRV_MEM, Q_PHASE_VISIT, Q_SHM_BUDGET_REG_XACT, Q_SHM_ENSURE_EXIT,
-    Q_SHM_EXIT_AFTER_CONN, Q_SHM_LEDGER_GET, crt_q, crt_q_ptr, crt_void, set_invariant,
-};
+use super::set_invariant;
 use crate::abi::sift_types::CAdmitLedger;
 use crate::crt::pg_rs_call;
 use crate::runtime::shm_budget::{
@@ -70,7 +67,7 @@ thread_local! {
 
 #[inline]
 unsafe fn ledger_get() -> *mut CAdmitLedger {
-    unsafe { crt_q_ptr(Q_SHM_LEDGER_GET, ptr::null(), ptr::null(), 0).cast() }
+    unsafe { (super::leaf_queries::shm_ledger_get() as usize as *mut core::ffi::c_void).cast() }
 }
 
 #[inline]
@@ -86,7 +83,7 @@ fn ensure_exit_hook() {
     });
     if let Some(g) = need {
         unsafe {
-            crt_q(Q_SHM_ENSURE_EXIT, ptr::null(), ptr::null(), i64::from(g));
+            super::leaf_queries::shm_ensure_exit(i64::from(g));
         }
     }
 }
@@ -109,12 +106,7 @@ pub extern "C" fn sift_shm_exit_after_connect() {
     });
     if let Some(g) = next {
         unsafe {
-            crt_q(
-                Q_SHM_EXIT_AFTER_CONN,
-                ptr::null(),
-                ptr::null(),
-                i64::from(g),
-            );
+            super::leaf_queries::shm_exit_after_conn(i64::from(g));
         }
     }
 }
@@ -278,16 +270,12 @@ pub(crate) unsafe extern "C" fn sift_crt_shm_max_mem_assign(newval: c_int) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_budget_define_gucs() {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crt_void(OP_INIT_SUBSYS, &[], &[], &[9], eb)
-        })
-    };
+    unsafe { super::leaf_op_par::init_shm_budget() };
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_shm_server_memory_limit() -> usize {
-    let kb = unsafe { crt_q(Q_GUC_MAX_SRV_MEM, ptr::null(), ptr::null(), 0) as i32 };
+    let kb = unsafe { super::pg_syms::sift_max_server_memory_usage };
     sift_rs_admit_limit_bytes(kb)
 }
 
@@ -334,12 +322,12 @@ unsafe fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool 
     if need_reg {
         unsafe {
             sift_shm_register_before_exit(return_credits_exit_cb, 1);
-            crt_q(Q_SHM_BUDGET_REG_XACT, ptr::null(), ptr::null(), 0);
+            super::leaf_queries::shm_budget_reg_xact();
         }
     }
     unsafe {
         super::runtime::sift_r3_host_xact_touch();
-        crt_q(Q_PHASE_VISIT, ptr::null(), ptr::null(), 29); // take_bytes_visits
+        super::leaf_q::phase_visit(29); // take_bytes_visits
         sift_rs_admit_take_bytes(
             (&raw const (*l).committed).cast_mut().cast(),
             (&raw const (*l).admit_spills).cast_mut().cast(),

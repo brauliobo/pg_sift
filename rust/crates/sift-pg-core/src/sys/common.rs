@@ -45,7 +45,7 @@ pub struct CFullTransactionId {
     pub value: u64,
 }
 
-/// Shared DSA attachment request passed to `sift_crt_leaf_query` (`Q_SHM_*`).
+/// Shared DSA attachment request.
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Debug)]
