@@ -144,9 +144,22 @@ pub(crate) unsafe fn call_op_ok(
     c
 }
 
+#[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg::mcxt::{
     mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch,
 };
+
+#[cfg(not(feature = "host-pg"))]
+#[inline]
+pub(crate) unsafe fn pg_mcxt_current() -> *mut c_void {
+    unsafe { call_op_ok(0, 0, |_| {}) }.p[0]
+}
+
+#[cfg(not(feature = "host-pg"))]
+#[inline]
+pub(crate) unsafe fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+    unsafe { call_op_ok(0, 1, |c| c.p[0] = cx) }.p[0]
+}
 
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_create"]
