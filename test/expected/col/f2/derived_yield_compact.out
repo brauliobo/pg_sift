@@ -14,6 +14,22 @@ BEGIN
 	END LOOP;
 	RETURN false;
 END $$;
+-- Retry non-blocking sift.status() across brief AccessExclusiveLock tail-shrink truncation windows on the base or derived index.
+CREATE FUNCTION status_unlocked(idx regclass) RETURNS TABLE (state text, maint_failures int) LANGUAGE plpgsql AS $$
+DECLARE
+	stop timestamptz := clock_timestamp() + interval '5 seconds';
+	st text;
+	mf int;
+BEGIN
+	LOOP
+		SELECT s.state, s.maint_failures INTO st, mf FROM sift.status(idx) s;
+		IF st IS DISTINCT FROM 'locked' OR clock_timestamp() >= stop THEN
+			RETURN QUERY SELECT st, mf;
+			RETURN;
+		END IF;
+		PERFORM pg_sleep(0.01);
+	END LOOP;
+END $$;
 SET sift.async_maintenance = off;
 CREATE TABLE dyc_items (id bigint, grp int, val int);
 CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
@@ -59,7 +75,7 @@ SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
 -- Status while derived index is behind its base exercises derived_dirty_exact.
 SET sift.async_maintenance = off;
 INSERT INTO dyc_items SELECT 13 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 10) i;
-SELECT state, maint_failures FROM sift.status('dyc_preagg');
+SELECT state, maint_failures FROM status_unlocked('dyc_preagg');
  state | maint_failures 
 -------+----------------
  ready |              0
@@ -76,7 +92,7 @@ WHERE arm = 'sift_preagg';
  t
 (1 row)
 
-SELECT state FROM sift.status('dyc_preagg_async');
+SELECT state FROM status_unlocked('dyc_preagg_async');
   state   
 ----------
  building
@@ -106,7 +122,7 @@ SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
  t
 (1 row)
 
-SELECT state, maint_failures FROM sift.status('dyc_preagg');
+SELECT state, maint_failures FROM status_unlocked('dyc_preagg');
  state | maint_failures 
 -------+----------------
  ready |              0
@@ -138,5 +154,5 @@ SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
 
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
 DROP TABLE dyc_exp, dyc_exp_caught_up, dyc_items;
-DROP FUNCTION wait_caught_up(regclass, int);
+DROP FUNCTION wait_caught_up(regclass, int), status_unlocked(regclass);
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;

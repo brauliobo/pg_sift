@@ -15,6 +15,23 @@ BEGIN
 	RETURN false;
 END $$;
 
+-- Retry non-blocking sift.status() across brief AccessExclusiveLock tail-shrink truncation windows on the base or derived index.
+CREATE FUNCTION status_unlocked(idx regclass) RETURNS TABLE (state text, maint_failures int) LANGUAGE plpgsql AS $$
+DECLARE
+	stop timestamptz := clock_timestamp() + interval '5 seconds';
+	st text;
+	mf int;
+BEGIN
+	LOOP
+		SELECT s.state, s.maint_failures INTO st, mf FROM sift.status(idx) s;
+		IF st IS DISTINCT FROM 'locked' OR clock_timestamp() >= stop THEN
+			RETURN QUERY SELECT st, mf;
+			RETURN;
+		END IF;
+		PERFORM pg_sleep(0.01);
+	END LOOP;
+END $$;
+
 SET sift.async_maintenance = off;
 CREATE TABLE dyc_items (id bigint, grp int, val int);
 CREATE INDEX dyc_base ON dyc_items USING sift_col (id, grp, val) WITH (key_order = 'id', preagg = 'off');
@@ -50,7 +67,7 @@ SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
 -- Status while derived index is behind its base exercises derived_dirty_exact.
 SET sift.async_maintenance = off;
 INSERT INTO dyc_items SELECT 13 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 10) i;
-SELECT state, maint_failures FROM sift.status('dyc_preagg');
+SELECT state, maint_failures FROM status_unlocked('dyc_preagg');
 
 -- explain_why against an unpopulated derived preagg exercises sift_derived_note_unusable.
 CREATE INDEX dyc_preagg_async ON dyc_items USING sift_preagg (grp) INCLUDE (val)
@@ -58,7 +75,7 @@ CREATE INDEX dyc_preagg_async ON dyc_items USING sift_preagg (grp) INCLUDE (val)
 SELECT bool_or(NOT used) AS saw_unusable
 FROM sift.explain_why('SELECT grp, sum(val), count(*) FROM dyc_items GROUP BY grp')
 WHERE arm = 'sift_preagg';
-SELECT state FROM sift.status('dyc_preagg_async');
+SELECT state FROM status_unlocked('dyc_preagg_async');
 DROP INDEX dyc_preagg_async;
 
 -- Make the refresh due and start the compaction again: one more part refreshes in a few claims even though compaction
@@ -70,7 +87,7 @@ SELECT sift._test_maint_rel_stats('dyc_preagg', true, 'derived_refresh') IS NOT 
 INSERT INTO dyc_items SELECT 14 * 1000 + i, i % 500, i % 97 FROM generate_series(1, 1000) i;
 
 SELECT wait_caught_up('dyc_preagg'::regclass, 15) AS derived_caught_up;
-SELECT state, maint_failures FROM sift.status('dyc_preagg');
+SELECT state, maint_failures FROM status_unlocked('dyc_preagg');
 SELECT attempts BETWEEN 1 AND 4 AS bounded_claims FROM sift._test_maint_rel_stats('dyc_preagg', false, 'derived_refresh');
 
 SET sift.enable_agg = off;
@@ -84,5 +101,5 @@ SELECT count(*) AS check_issues FROM sift.check('dyc_preagg');
 
 ALTER INDEX dyc_base RESET (maintenance_cost_delay, maintenance_wal_rate);
 DROP TABLE dyc_exp, dyc_exp_caught_up, dyc_items;
-DROP FUNCTION wait_caught_up(regclass, int);
+DROP FUNCTION wait_caught_up(regclass, int), status_unlocked(regclass);
 DROP EXTENSION pg_sift_test, pg_sift CASCADE;
