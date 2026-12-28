@@ -694,7 +694,7 @@ mod x86 {
 }
 #[cfg(not(all(not(feature = "simd-none"), target_arch = "x86_64")))]
 mod x86_fallback {
-    use super::{range_w8_sc, vblock_scan_sc};
+    use super::{VblockScanScArgs, range_w8_sc, vblock_scan_sc};
     use core::ptr;
     pub unsafe extern "C" fn sift_cf_range_w8_avx2(
         p: *const u8,

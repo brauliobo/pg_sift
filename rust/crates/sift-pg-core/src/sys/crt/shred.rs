@@ -18,7 +18,7 @@ pub unsafe extern "C" fn sift_rs_shred_arr_elem_meta(
             *o = m.typbyval;
         }
         if let Some(o) = typalign_out.as_mut() {
-            *o = m.typalign as c_char;
+            *o = c_char::from_ne_bytes([m.typalign]);
         }
     }
 }

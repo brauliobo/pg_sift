@@ -957,7 +957,7 @@ pub const fn synopsis_cube_wire_size(
     ncubes: u16,
     tail_len: usize,
     hdr_len: usize,
-    v1_sz: usize,
+    base_cell_sz: usize,
     v2_sz: usize,
     v3_sz: usize,
 ) -> usize {
@@ -973,8 +973,8 @@ pub const fn synopsis_cube_wire_size(
         };
     }
     if version == 1 {
-        if tail_len == hdr_len + nc * v1_sz {
-            v1_sz
+        if tail_len == hdr_len + nc * base_cell_sz {
+            base_cell_sz
         } else {
             0
         }

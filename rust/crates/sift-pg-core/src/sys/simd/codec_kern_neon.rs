@@ -6,7 +6,6 @@ use super::codec_kern::{
     cc_for_sel_u64_sc, cc_gather_u32_sc, cc_i64_stats_delta_sc, cc_pack32_sc, cc_prefix32_sc,
     cc_prefix64_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc, cc_rle_expand32_sc,
     cc_scale32_sc, cc_scale64_sc, cc_sub_base_u32_sc, cc_unpack_range32_sc, cc_unpack32_sc,
-    zero_pad_bits,
 };
 use core::ffi::c_void;
 use core::slice;

@@ -89,6 +89,10 @@ pub struct SiftBm25Kernels {
         c: *const SiftAttrCodes,
     ),
 }
+#[cfg(all(
+    not(feature = "simd-none"),
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
     let mut table = [[0x80u8; 8]; 256];
     let mut m = 0usize;
@@ -106,6 +110,7 @@ pub(crate) const LUT_EXPAND: [[u8; 8]; 256] = {
     }
     table
 };
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
     let mut m = 0usize;
@@ -123,6 +128,7 @@ pub(crate) const LUT_COMPRESS: [[u8; 8]; 256] = {
     }
     table
 };
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) const LUT_SHIFT16: [[u8; 16]; 8] = {
     let mut table = [[0x80u8; 16]; 8];
     let mut sh = 0usize;
@@ -147,6 +153,7 @@ pub(crate) unsafe fn ld64(p: *const u8) -> u64 {
     unsafe { ptr::read_unaligned(p.cast::<u64>()) }
 }
 #[inline(always)]
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) unsafe fn bits64(p: *const u8, pos: u64) -> u64 {
     unsafe {
         let q = p.add((pos >> 3) as usize);

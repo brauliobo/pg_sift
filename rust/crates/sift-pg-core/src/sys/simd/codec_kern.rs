@@ -177,6 +177,7 @@ pub(crate) unsafe fn call_range_u<T>(
         zero_pad_bits(bits, n);
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn unpack_range32_rows(
     mut src: *const u32,
@@ -215,6 +216,7 @@ pub(crate) unsafe fn unpack_range32_rows(
         }
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn scale_vec<T, const STEP: usize>(
     a: *mut T,

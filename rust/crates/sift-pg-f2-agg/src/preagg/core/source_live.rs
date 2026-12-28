@@ -217,7 +217,14 @@ unsafe fn packed_granule_current(
             return dead == 0;
         }
         let Some(dg) = gran_baseline_inner(stored, record, o, err) else {
-            return false;
+            if has_err(err) {
+                return false;
+            }
+            // A SIFT_DERIVED_BATCH_DV slice with 0 dead rows in its own granule range
+            // omits SEC_DELVEC even when the source part has dead rows in other granules.
+            return (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0
+                && rr.part.ndead == 0
+                && dead == 0;
         };
         if dg.is_null() {
             return dead == 0;

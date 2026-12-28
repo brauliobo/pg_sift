@@ -387,6 +387,7 @@ pub(crate) unsafe fn upd_minmax_f64(mn: *mut f64, mx: *mut f64, g: usize, v: f64
         }
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn mask_op_vec<V: Copy, A, const STEP: usize>(
     dst: *mut u64,
@@ -500,6 +501,7 @@ pub(crate) unsafe fn call_in_set(
         );
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn call_hash_i64_sel(
     h: *mut u64,
@@ -761,6 +763,7 @@ macro_rules! def_sbbf_slots {
         }
     };
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub(crate) use def_sbbf_slots;
 def_sbbf_slots!(
     sbbf_sc,

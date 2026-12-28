@@ -98,7 +98,7 @@ pub fn copy_cstr(dst: &mut [c_char], src: &str) -> u32 {
         n -= 1;
     }
     for (i, &b) in bytes[..n].iter().enumerate() {
-        dst[i] = b as c_char;
+        dst[i] = c_char::from_ne_bytes([b]);
     }
     dst[n] = 0;
     n as u32

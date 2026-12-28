@@ -220,6 +220,7 @@ pub(crate) unsafe fn call_zone_notnull(
         );
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
     end: *const u32,
@@ -241,6 +242,7 @@ pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
         }
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn str_contains_vec<const W: usize>(
     out: *mut u64,
@@ -292,6 +294,7 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
         search.finish(out, s);
     }
 }
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(always)]
 pub(crate) unsafe fn anc_match_vec<T: Copy, const STEP: usize>(
     a: *const T,
