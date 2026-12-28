@@ -1,35 +1,5 @@
 //! Unit tests for `sift_scope_plan::{window_core, scan_core, union_probe_core}`.
 
-use sift_scope_plan::scan::SAGG_AVG;
-use sift_scope_plan::scan::SAGG_BOOL_AND;
-use sift_scope_plan::scan::SAGG_COUNT;
-use sift_scope_plan::scan::SAGG_COUNT_DISTINCT;
-use sift_scope_plan::scan::SAGG_COUNT_STAR;
-use sift_scope_plan::scan::SAGG_GROUPING;
-use sift_scope_plan::scan::SAGG_MAX;
-use sift_scope_plan::scan::SAGG_MIN;
-use sift_scope_plan::scan::SAGG_SUM;
-use sift_scope_plan::scan::ScanGroupCell;
-use sift_scope_plan::scan::ScanRunVerdict;
-use sift_scope_plan::scan::ScanSerialReason;
-use sift_scope_plan::scan::ScanWeightMode;
-use sift_scope_plan::scan::build_extra_sel;
-use sift_scope_plan::scan::decrement_weights;
-use sift_scope_plan::scan::fmix64;
-use sift_scope_plan::scan::fold_agg_plan;
-use sift_scope_plan::scan::member_pairs_count;
-use sift_scope_plan::scan::scale_fsum_cols;
-use sift_scope_plan::scan::scale_i64_to_i128;
-use sift_scope_plan::scan::scan_begin_parallel_cfg;
-use sift_scope_plan::scan::scan_spec_scalable;
-use sift_scope_plan::scan::scan_weight_mode;
-use sift_scope_plan::scan::sorted_member_contains;
-use sift_scope_plan::scan::use_hash_filter;
-use sift_scope_plan::scan::weight_capacity;
-use sift_scope_plan::scan::{EvalScanGroupsArgs, eval_scan_groups};
-use sift_scope_plan::scan::{ScanRunVerdictArgs, scan_run_verdict};
-use sift_scope_plan::scan::{SourceScanPriceArgs, source_scan_price};
-use sift_scope_plan::scan::{WeighRowsSortedArgs, weigh_rows_sorted};
 use sift_scope_plan::union_probe::FN_INT2EQ;
 use sift_scope_plan::union_probe::FN_INT4EQ;
 use sift_scope_plan::union_probe::FN_INT8EQ;

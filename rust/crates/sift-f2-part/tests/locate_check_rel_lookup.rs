@@ -1,6 +1,3 @@
-use sift_f2_part::f2_check::{
-    HeapTidAction, HeapTidTracker, PartKeyChecker, PartKeyErr, encode_int_key_bound,
-};
 use sift_f2_part::lookup::dict::LookupDictBuilder;
 use sift_f2_part::lookup::dict::btree_last_distinct_key;
 use sift_f2_part::lookup::dict::collect_granule_prefetch_fks;
@@ -9,21 +6,6 @@ use sift_f2_part::lookup::dict::lookup_hdr_attrs_mask;
 use sift_f2_part::lookup::dict::lookup_ref_outputs_match;
 use sift_f2_part::lookup::dict::raw_cube_within_limit;
 use sift_f2_part::lookup::dict::score_lookup_btree;
-use sift_f2_part::probe_write::{
-    GranuleScanRunC, PendDelRecC, ProbeDeadHitC, ProbeEntryC, ProbeSlotRunC,
-    cic_should_defer_slabs, plan_granule_scan_runs, probe_same_tid_end, probe_stream_next_span,
-    should_probe_part, sort_and_group_probe_hits,
-};
-use sift_f2_part::rel_view::{
-    LeafCensusC, TimeLeafMetaC, cell_tag, census_granule_hdrs, collect_exc_rows, def_hint,
-    def_kind, def_map_key, def_top_key, expand_keyp_mask, parse_skip_decl, scatter_copy,
-    select_time_leaves,
-};
-use sift_f2_part::tid_locate::{
-    GranSlotC, POINT_MULTIPLE_GRANULES, POINT_NO_GRANULE, TidHashHitC, TidIndexEntryC, TidSlotC,
-    build_tid_index_slots, fill_tid_slots_tree, pack_order_key, point_granule, query_gran_interval,
-    tid_block_bit,
-};
 
 #[test]
 fn lookup_dict_prefetch_btree_score_and_read_helpers() {

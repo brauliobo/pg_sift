@@ -4,13 +4,6 @@ use sift_abi::agg::{
     SAGG_C_I32, SAGG_C_TEXT, SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE,
 };
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
-use sift_agg_exec::join_exec_driver::{
-    JDRV_DONE, JDRV_FINISH_PROBE, JDRV_PROBE_ROW, JDRV_PULL_OBATCH, JDRV_START,
-    JDRV_TRY_DRAIN_NEXT, JDRV_TRY_PROBE_NEXT, JEV_DRAIN_EOF, JEV_OBATCH_EOF, JEV_OBATCH_OK,
-    JEV_PROBE_NEXT_MISS, JEV_PROBED_ROW, JEV_STARTED, JOIN_TYPE_FULL, JOIN_TYPE_LEFT,
-    JoinExecDriver, JoinPlanHeader, decode_join_plan_ints, grow_side_buf_cap, join_type_label,
-    next_active_row,
-};
 use sift_agg_exec::unnest::dead::RecFnLayout;
 use sift_agg_exec::unnest::dead::TwoFilterDimMeta;
 use sift_agg_exec::unnest::dead::classify_two_filter_dims;

@@ -1,8 +1,7 @@
-use std::collections::HashMap;
 use std::sync::Mutex;
 
 use sift_host::SiftError;
-use sift_ht::{HtConfig, InlineKey16, SaltedHt, UpsertOutcome, hash_bytes, hash_lenpfx, hash1};
+use sift_ht::{HtConfig, InlineKey16, SaltedHt, hash_bytes, hash_lenpfx};
 use sift_simd::{SimdMode, rebind_mode};
 
 static SIMD_LOCK: Mutex<()> = Mutex::new(());

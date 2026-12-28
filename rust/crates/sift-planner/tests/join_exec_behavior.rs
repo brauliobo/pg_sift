@@ -57,28 +57,7 @@ use sift_planner::join::batch_agg::bagg_mask_direct_valid;
 use sift_planner::join::batch_agg::bagg_plan_gate_ok;
 use sift_planner::join::batch_agg::{BaggCompileColArgs, bagg_compile_col};
 use sift_planner::join::batch_agg::{BaggPlanCostsArgs, bagg_plan_costs};
-use sift_planner::join::empty_reads::PKF_ACCEPT;
-use sift_planner::join::empty_reads::PKF_RECURSE_INNER;
-use sift_planner::join::empty_reads::PKF_RECURSE_OUTER;
-use sift_planner::join::empty_reads::PKF_REJECT;
-use sift_planner::join::empty_reads::SAGG_EMPTY_ALL;
-use sift_planner::join::empty_reads::SAGG_EMPTY_FIRST;
-use sift_planner::join::empty_reads::SAGG_EMPTY_NONE;
-use sift_planner::join::empty_reads::SAGG_EMPTY_NULLS;
-use sift_planner::join::empty_reads::SAGG_EMPTY_UNKNOWN;
-use sift_planner::join::empty_reads::STEP_GATHER;
-use sift_planner::join::empty_reads::STEP_JOIN;
-use sift_planner::join::empty_reads::STEP_SCAN;
-use sift_planner::join::empty_reads::decode_empty_step;
-use sift_planner::join::empty_reads::eval_empty_reads_all;
-use sift_planner::join::empty_reads::lateral_arm_precheck;
-use sift_planner::join::empty_reads::{
-    ClassifyProbeKeyFirstJoinArgs, classify_probe_key_first_join,
-};
 use sift_planner::join::exec::CSiftAsofStats;
-use sift_planner::join::order_plan::JOIN_KIND_HASH;
-use sift_planner::join::order_plan::JOIN_KIND_MERGE;
-use sift_planner::join::order_plan::JOIN_KIND_NEST;
 use sift_planner::join::order_plan::PG_JOIN_ANTI;
 use sift_planner::join::order_plan::PG_JOIN_FULL;
 use sift_planner::join::order_plan::PG_JOIN_LEFT;

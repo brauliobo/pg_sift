@@ -6,10 +6,6 @@ use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts,
     pg_hash_combine,
 };
-use sift_table_am::gcache::{
-    BlockCacheKey, BlockSlot, FrameCacheKey, FrameSlot, GCacheCore, GranuleCacheKey, GranuleSlot,
-    PagePdelLru,
-};
 use sift_table_am::lock_ovf::{
     OVF_ROOT_INLINE_CHUNKS, find_tagged_index, ovf_hash, root_can_drop_dir, root_chunk_cap,
     root_dir_coords, root_max_entries, root_needs_dir_spare, root_needs_hash_spare,

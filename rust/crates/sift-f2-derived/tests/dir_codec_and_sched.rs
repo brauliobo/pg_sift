@@ -3,13 +3,12 @@
 //! idle-tail relocation helpers, refresh resume cursor, and superseded retention.
 
 use sift_f2_derived::dir_codec::{
-    BatchTailMetaNeedArgs, ComputeRefreshResumeArgs, ComputeStepCapArgs, EncodeV3RootArgs,
-    RawRootV3, TailExtent, V3BranchReusableArgs, batch_tail_meta_need, check_dir_record,
-    check_v3_branch, claim_worker_cap, compute_refresh_resume, compute_step_cap,
-    compute_tree_shape_levels, compute_unchanged_source_gens, dirty_range_bisect_mid,
-    encode_v3_root, fence_compare, filter_retained_previous_gens, is_budget_hit,
-    least_loaded_worker, next_tail_shrink_cut, part_hi_block, plan_split_claims, range_count_dirty,
-    range_has_dirty, summarize_v3_branch, take_tail_extents, v3_branch_bsearch, v3_branch_reusable,
+    ComputeStepCapArgs, EncodeV3RootArgs,
+    RawRootV3, V3BranchReusableArgs, check_dir_record,
+    check_v3_branch, compute_step_cap,
+    compute_tree_shape_levels, dirty_range_bisect_mid,
+    encode_v3_root, fence_compare, is_budget_hit, range_count_dirty,
+    range_has_dirty, summarize_v3_branch, v3_branch_bsearch, v3_branch_reusable,
     validate_v3_root_fields, validate_v3_root_header, validate_v4_root, wants_v4_dir,
 };
 use sift_f2_derived::record::{DerivedRecord, INVALID_BLOCK_NUMBER, PartDesc};

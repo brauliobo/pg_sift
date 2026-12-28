@@ -7,17 +7,7 @@ use sift_f2_agg::agg_topn::{
     drop_worse_than_theta_i64,
 };
 use sift_f2_agg::preagg::source_rank::{
-    LateStatsBank, LivePartCheck, LivePartEligibleArgs, PartBindSlotAction, PartbindSlotActionArgs,
-    PreaggCandBeatsBestArgs, SIFT_COLT_DATE, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH,
-    SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_YEAR, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GLOBAL_MEMBER,
-    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS, SIFT_EL_COUNT, SIFT_PART_FLAG_UNFROZEN,
-    SIFT_PCUBE_PER_FACT, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32,
-    SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SPV_CLEAN, SPV_LIVE_DV, SPV_SETTLED_DV, StoredRankKey,
-    VisiblePartCand, analyze_lookup_cubes, collect_global_member_skips, cube_has_cal_leaf,
-    cube_has_req_leaf, cube_time_grain, dv_masks_equal, find_lookup_raw_leaf, live_part_eligible,
-    live_parts_need_overlay, partbind_slot_action, preagg_base_scan_rows, preagg_cand_beats_best,
-    preagg_cand_matches_query, rank_stored_preaggs, select_and_sort_visible_parts,
-    stored_try_precheck_reason, whole_part_record_ok,
+    SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32, SIFT_PDIM_MONTH,
 };
 use sift_f2_agg::scan::plan::AGG_DCAP_BLOCK;
 use sift_f2_agg::scan::plan::AGG_DCAP_COUNT;
@@ -52,11 +42,6 @@ use sift_f2_agg::two_preagg::derived_bind::{
     SVEC_STRVIEW, bind_derived_agg_item, bind_derived_dims, bind_nn_check_cube,
     build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat, dead_slot,
     derived_list_elem_leaf, derived_outputs_match, output_for_col, output_for_pay,
-};
-use sift_f2_agg::two_preagg::derived_keys::{
-    ConstEqPred, DerivedKeySlotInput, EntityKeyPlan, PG_TEXT_OID, PlanEntityKeyMatchArgs,
-    SAGG_J_INNER_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_COL_CMP_EQ, const_entity_pred_matches,
-    match_derived_key_slots, plan_entity_key_match,
 };
 use sift_f2_agg::unnest::dict_pair::{
     ComputeDictMapNeedsArgs, DictPairFinishBatchArgs, DictPairLookupBatchArgs, DictPairSlot,

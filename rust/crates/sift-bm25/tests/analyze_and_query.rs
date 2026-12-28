@@ -1,12 +1,9 @@
 //! Analyzer, Unicode 16.0 folding, Snowball English stemmer, and SiftQL query engine tests.
 
-use sift_bm25::analyze::stem::stem_en_in_place;
 use sift_bm25::analyze::{
-    Analyzer, AnalyzerConfig, SIFT_FIELD_GAP, SIFT_TERM_HEAD, SIFT_TERM_TAIL, Stemmer, field_byte,
+    Analyzer, AnalyzerConfig, Stemmer,
     utf8_decode,
 };
-use sift_bm25::query::{QKind, match_doc, wild_match};
-use sift_bm25::{SIFT_FIELD_SEP, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 
 #[test]
 fn unicode16_tokenization_case_and_accent_folding() {

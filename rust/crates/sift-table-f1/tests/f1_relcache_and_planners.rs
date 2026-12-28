@@ -1,15 +1,7 @@
 use sift_abi::SIFT_RS_BLCKSZ;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_f1_store::enc::{
-    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_OVF, SIFT_TBL_REC_SPEC,
-};
+use sift_f1_store::enc::SIFT_TBL_PAGE_OVFDATA;
 use sift_f1_store::wire::SiftPageType;
-use sift_table_f1::relcache::{
-    F1AutoDefragTickInput, F1AutoDefragWatermark, F1CopyKeepAction, F1RelCache,
-    SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_SELF, SIFT_TBL_DEL_UPDATED, classify_copy_row,
-    eval_auto_defrag_tick, find_page_rec_offset, match_wbuf_gens, pass_found_work, plan_append_rec,
-    plan_overflow_write, vac_runs_room, vers_offmask_rank,
-};
+use sift_table_f1::relcache::find_page_rec_offset;
 
 fn make_wbuf_page(gen_id: u64, nrows: u16, flags: u16, slot1: u16, inline_len: u16) -> Vec<u8> {
     let mut pg = vec![0u8; SIFT_RS_BLCKSZ];

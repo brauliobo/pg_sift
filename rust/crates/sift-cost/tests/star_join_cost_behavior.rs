@@ -2,47 +2,21 @@
 //! `sift-cost`: `dim_guard`, `star_plan`, `join_plan`, `star_lazy`,
 //! `join_push`, and `star_leaves`.
 
-use sift_abi::agg::SAGG_C_I32;
-use sift_abi::agg::SAGG_C_I64;
-use sift_abi::agg::SVEC_BOOL;
-use sift_abi::agg::SVEC_DATUM;
 use sift_abi::pg::DATEOID;
 use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::INT2OID;
 use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
-use sift_abi::pg::NUMERICOID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::TIMESTAMPOID;
 use sift_cost::dim_guard::{
-    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, ConstRangeNonEmptyArgs,
-    GF_BLOCK_IF_FALSE, GF_BLOCK_IF_TRUE, GF_GUARD_NON_EMPTY, GF_HASH_OUTER_FIRST, GF_KEEPS_INNER,
-    GF_KEEPS_OUTER, GF_KIND_HASH, GF_KIND_MERGE, GF_KIND_NEST, GF_KIND_SCAN, GF_MERGE_HAS_CLAUSES,
-    GF_MERGE_INNERSORT_NIL, GF_MERGE_SORTS_OUTER, GF_SCAN_SUBQ_BLOCK, GF_SCAN_TARGET,
-    GF_STRICT_COVERED, GuardPathNode, MODE_ANTI_EQUI, MODE_FULL_EQUI, MODE_INNER_EQUI,
-    MODE_LEFT_EQUI, MODE_RANGE_SMALL, MODE_RIGHT_EQUI, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP,
+    BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL, ConstRangeNonEmptyArgs, MODE_INNER_EQUI,
+    MODE_LEFT_EQUI, MODE_RANGE_SMALL, PG_DATERANGEOID, PG_F_DATE_TIMESTAMP,
     PG_F_JSONB_BUILD_ARRAY_ANY, PG_FIRST_NORMAL_OID, PG_INT4RANGEOID, PG_TSRANGEOID,
     bounds_row_non_empty, classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind,
-    eq_builtin_oids_ok, eval_dim_guards, guard_effective_fraction, guard_keep_sorted,
+    eq_builtin_oids_ok, guard_effective_fraction, guard_keep_sorted,
     is_date_ts_cast_func, nest_bounds_non_empty, range_ctor_of, strict_clauses_cover,
     values_query_header_ok,
-};
-use sift_cost::join_plan::{
-    EcMemberIr, JDF_CLOSING, JDF_HAS_ON, JDF_IS_BASEREL, JDF_KEY_NEEDS_LOOKUP, JDF_REL_OK,
-    JSF_ELEM_NEST_OK, JSF_HAS_AGGS, JSF_HAS_RESID, JSF_OUTER_COVERED_OK, JSF_SEMI,
-    JoinCanPlaceKeyArgs, JoinDimIr, JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask,
-    classify_other_clause, eval_equivalence_class, join_add_total_cost, join_can_place_key,
-    join_int_key, join_key_prune_eligible, join_subqual_cost_ok, jsonb_array_key_types_ok,
-    validate_join_shape,
-};
-use sift_cost::join_push::{
-    PG_END_TIMESTAMP, PG_F_INTERVAL_PL_TIMESTAMPTZ, PG_F_NOW, PG_F_TIMESTAMPTZ_MI_INTERVAL,
-    PG_F_TIMESTAMPTZ_PL_INTERVAL, PG_MIN_TIMESTAMP, PUSH_SORTED_MIN_VALS, PushChargeProbeCostArgs,
-    PushKeyCollector, PushPathCostsArgs, PushProbeStep, PushQueryEligibleArgs,
-    push_charge_probe_cost, push_classify_join_vars, push_key_type_ok, push_now_fn_ok,
-    push_now_ts_bounds_ok, push_now_ts_op_kind, push_path_costs, push_probe_step,
-    push_query_eligible, push_rows_max, push_scan_chunk_plan, push_skew_charge,
-    push_sort_unique_i64,
 };
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
 use sift_cost::star::dim_cost::STAR_SSC_INT;
@@ -81,31 +55,6 @@ use sift_cost::star::lazy::lazy_shared_merge_pay;
 use sift_cost::star::lazy::lazy_spec_equal;
 use sift_cost::star::lazy::{IndexMatchesTiebreakArgs, index_matches_tiebreak};
 use sift_cost::star::lazy::{LazyTryEligibleArgs, lazy_try_eligible};
-use sift_cost::star::leaves::leaves_bit_set;
-use sift_cost::star::leaves::leaves_ios_target_var_ok;
-use sift_cost::star::leaves::leaves_ios_var_action;
-use sift_cost::star::leaves::leaves_next_active_row;
-use sift_cost::star::leaves::leaves_order_candidates;
-use sift_cost::star::leaves::leaves_qual_push_step;
-use sift_cost::star::leaves::leaves_scan_atts_ok;
-use sift_cost::star::leaves::leaves_table_col_ok;
-use sift_cost::star::plan::SAGG_SRC_ATTR;
-use sift_cost::star::plan::SIFT_AGG_SCALE_DATUM;
-use sift_cost::star::plan::star_add_key_slot;
-use sift_cost::star::plan::star_allow_row_tests;
-use sift_cost::star::plan::star_dim_fits;
-use sift_cost::star::plan::star_dim_of;
-use sift_cost::star::plan::star_empty_none_mask_bits;
-use sift_cost::star::plan::star_hoist_dim_ok;
-use sift_cost::star::plan::star_hoist_param_ok;
-use sift_cost::star::plan::star_hoist_pick_dim;
-use sift_cost::star::plan::star_join_step;
-use sift_cost::star::plan::star_path_dominates;
-use sift_cost::star::plan::star_sort_facts;
-use sift_cost::star::plan::{StarAddCostsArgs, star_add_costs};
-use sift_cost::star::plan::{StarClassifyClauseKeyArgs, star_classify_clause_key};
-use sift_cost::star::plan::{StarJoinedColPlanArgs, star_joined_col_plan};
-use sift_cost::star::plan::{StarResolveColumnArgs, star_resolve_column};
 
 #[test]
 fn dim_guard_ranges_bounds_and_clauses() {

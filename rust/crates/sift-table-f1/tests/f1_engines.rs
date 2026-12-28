@@ -2,62 +2,11 @@
 //! `vac_engine`, `gcache_engine`, `promote_gscan_engine`, `scan_engine`,
 //! and `core_gscan_engine`.
 
-use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_table_f1::core_gscan_engine::{
-    ChainEndAction, EvalTombClaimArgs, F1LoadRegistry, F1XidFinalMemo, LOCK_WAIT_ERROR,
-    SIFT_COL_FORMAT_VERS, SIFT_SEG_VERS, SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_INPROGRESS,
-    SIFT_TBL_DEL_NONE, SIFT_TBL_DEL_UPDATED, TM_DELETED, TombClaimAction, apply_freeze_groups,
-    build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid,
-    reader_pick_min_sb_part,
-};
-use sift_table_f1::gcache_engine::{
-    F1BulkPlan, F1FateMemo, F1GroupCache, F1VerGroup, PromoteCheckOutcome, SIFT_TBL_REC_DEAD,
-    SIFT_TBL_REC_SPEC, promote_fate,
-};
-use sift_table_f1::mvcc::VerSum;
 use sift_table_f1::promote_gscan_engine::{
     F1DirSegMeta, F1GScanNav, F1GScanNavHost, SIFT_TBL_SEG_WBUF, plan_bulk_copy_segments,
     plan_verify_segments,
 };
-use sift_table_f1::scan_engine::{
-    F1IndexDelItem, key_from_tid, offmask_set, offmask_test, run_get_latest_tid,
-    run_index_delete_tuples,
-};
-use sift_table_f1::vac_engine::{
-    F1DelLookup, F1MaintRuntime, F1VacBatch, F1VacOracle, F1ValidateTidSet,
-};
-
-struct MockOracle {
-    committed: u32,
-    in_prog: u32,
-}
-
-impl F1VacOracle for MockOracle {
-    fn xid_did_commit(&mut self, xid: u32) -> bool {
-        xid == self.committed
-    }
-    fn xid_aborted(&mut self, _xid: u32) -> bool {
-        false
-    }
-    fn xid_in_progress(&mut self, xid: u32) -> bool {
-        xid == self.in_prog
-    }
-    fn xid_is_current(&mut self, _xid: u32) -> bool {
-        false
-    }
-    fn del_state(&mut self, _key: u64) -> F1DelLookup {
-        F1DelLookup {
-            state: SIFT_TBL_DEL_NONE,
-            xid: 0,
-            succ: 0,
-            hot: false,
-        }
-    }
-    fn hot_member(&mut self, _key: u64) -> bool {
-        false
-    }
-}
 
 #[test]
 fn f1_promote_gscan_nav_and_plans() {

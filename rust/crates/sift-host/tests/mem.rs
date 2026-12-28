@@ -1,6 +1,6 @@
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_alloc::ArenaFull;
-use sift_host::{Host, MemHost, RelHandle, SiftError, check_interrupts};
+use sift_host::SiftError;
 
 #[test]
 fn error_roundtrips_through_err_buf() {

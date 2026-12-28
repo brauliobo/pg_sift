@@ -1,5 +1,9 @@
+[build]
+rustflags = ["-D", "warnings"]
+
 [target.x86_64-unknown-linux-gnu]
 rustflags = [
+    "-D", "warnings",
     "-C", "target-cpu=x86-64",
     "-C", "relocation-model=pic",
     "-C", "symbol-mangling-version=v0",
@@ -8,6 +12,7 @@ rustflags = [
 
 [target.aarch64-unknown-linux-gnu]
 rustflags = [
+    "-D", "warnings",
     "-C", "target-cpu=generic",
     "-C", "relocation-model=pic",
     "-C", "symbol-mangling-version=v0",
@@ -16,6 +21,7 @@ rustflags = [
 
 [target.aarch64-apple-darwin]
 rustflags = [
+    "-D", "warnings",
     "-C", "relocation-model=pic",
     "-C", "symbol-mangling-version=v0",
     "-C", "llvm-args=-fp-contract=off",

@@ -1,5 +1,4 @@
 use core::ffi::{CStr, c_char, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;

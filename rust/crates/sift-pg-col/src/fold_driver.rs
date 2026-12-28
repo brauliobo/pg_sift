@@ -209,7 +209,7 @@ unsafe fn srcfold_batch_driver(
             return pg_leaf!(
                 granules::sift_cm_fold_count,
                 f,
-                u64::from({ (*bs).n_active })
+                u64::from((*bs).n_active)
             );
         }
         let fold_columns = granules::sift_cm_fold_columns(f, b);

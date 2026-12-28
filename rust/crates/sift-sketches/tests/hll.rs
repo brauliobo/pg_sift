@@ -1,9 +1,8 @@
 use sift_host::MemHost;
 use sift_sketches::hll::{
-    HLL_DENSE_BLOB_LEN, HLL_FORM_DENSE, HLL_FORM_LIST, HLL_HDR_LEN, HLL_SPARSE_LIMIT, Hll,
+    Hll,
     hash_bytes, hash_i32, hash_i64,
 };
-use sift_sketches::sbbf::hash_i64 as sbbf_hash_i64;
 
 #[inline]
 const fn pack_ent(reg: u32, rank: u8) -> u32 {

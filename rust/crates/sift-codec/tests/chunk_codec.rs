@@ -1,17 +1,7 @@
 mod common;
 
-use common::{MockCompressHost, Rng};
-use sift_abi::SiftStatus;
-use sift_codec::kernels::{cc_words, pack32, rows_for};
+use common::Rng;
 use sift_codec::*;
-use sift_host::MemHost;
-
-fn pad8_vec(out: &mut Vec<u8>) {
-    let rem = out.len() & 7;
-    if rem != 0 {
-        out.resize(out.len() + (8 - rem), 0);
-    }
-}
 
 #[test]
 fn float_key_order_and_roundtrip() {

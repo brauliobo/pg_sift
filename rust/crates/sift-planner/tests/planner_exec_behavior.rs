@@ -1,7 +1,3 @@
-use sift_planner::analytical_plan::{
-    FormatLackCode, SingleFormatLacksArgs, single_adjust_dead_dim_cost, single_format_lacks,
-    single_prune_share_ppm,
-};
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_tiered::{
     SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredAcc, TieredSetCore, tiered_finalize,
@@ -26,23 +22,6 @@ use sift_planner::join::exec::jpar_worker_budget;
 use sift_planner::join::exec::series_expand;
 use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays};
 use sift_planner::join::exec::{AsofProbeStepArgs, asof_probe_step};
-use sift_planner::join::order_plan::JOIN_KIND_HASH;
-use sift_planner::join::order_plan::JOIN_KIND_MERGE;
-use sift_planner::join::order_plan::JOIN_KIND_NEST;
-use sift_planner::join::order_plan::PG_JOIN_ANTI;
-use sift_planner::join::order_plan::PG_JOIN_LEFT;
-use sift_planner::join::order_plan::PG_JOIN_RIGHT;
-use sift_planner::join::order_plan::TdEmptyKind;
-use sift_planner::join::order_plan::join_side_whole;
-use sift_planner::join::order_plan::td_schedule_dims;
-use sift_planner::join::order_plan::topo_sort_main_dims;
-use sift_planner::join::order_plan::{TdClassifyAboveJoinArgs, td_classify_above_join};
-use sift_planner::star_run_plan::{
-    StarDimBudgetArgs, StarDimRunInfo, StarFiltersFactArgs, StarJoinsNoneArgs,
-    StarOrderBuildDimsArgs, StarPassDim, star_budget, star_dim_budget, star_filters_fact,
-    star_guards_ok, star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims,
-    star_pass_mode, star_scan_end_masks,
-};
 use sift_planner::tourn_sched::{
     STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec,
     TieEffect, TournamentCore, Verdict, best_of,

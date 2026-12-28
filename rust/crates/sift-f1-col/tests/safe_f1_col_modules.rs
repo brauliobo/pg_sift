@@ -1,14 +1,3 @@
-use sift_f1_col::f1_c_logic::{
-    HistSubtractGroupsArgs, MeasColsMut, MeasColsRef, RollupDimRef, RollupSubtractTuplesArgs,
-    float_net, hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish,
-    rollup_find_pop, rollup_is_done, rollup_subtract_tuples, spool_dict_cap, spool_layer_gain_ok,
-    spool_plan_chunk_rows,
-};
-use sift_f1_col::maint::DvMove;
-use sift_f1_col::maint_pick::{
-    SettledCut, SettledState, cheapest_window_start, dv_rekey_lookup, relocated_moves_from_recut,
-    share_superblock, span_cover, spans_apart,
-};
 use sift_f1_col::wide_codec::{
     NumImgDigits, SIFT_W128_ABOVE, SIFT_W128_BAD, SIFT_W128_INEXACT, decimal_to_w128,
     numimg_digits, numimg_from_text, numimg_to_text, numimg_valid, w128_to_decimal,

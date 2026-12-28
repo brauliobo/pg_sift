@@ -42,7 +42,7 @@ SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_OUT)/libsift_rs.a)
 SIFT_RS_FLAGS_STAMP := $(SIFT_CARGO_TARGET)/.rs-flags-$(SIFT_CARGO_PROFILE)$(if $(SIFT_RUST_TRIPLE),-tsan)
 
 # Lazy (=) so `make build-inputs` does not invoke $(CC) via SIFT_TARGET.
-SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. $(if $(filter 1,$(SIFT_LTO)),--remap-path-prefix=crates=c --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))/rust/crates=c )-C relocation-model=pic -C symbol-mangling-version=v0 -C llvm-args=-fp-contract=off$(if $(findstring x86_64,$(SIFT_TARGET)), -C target-cpu=x86-64,$(if $(SIFT_LINUX_ARM64), -C target-cpu=generic))$(if $(filter 0,$(SIFT_FAST_DEBUG)), -C debuginfo=2)$(if $(SIFT_RUST_SAN_FLAGS), $(SIFT_RUST_SAN_FLAGS))
+SIFT_RUSTFLAGS = --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))=. $(if $(filter 1,$(SIFT_LTO)),--remap-path-prefix=crates=c --remap-path-prefix=$(abspath $(SIFT_RUST_ROOT))/rust/crates=c )-D warnings -C relocation-model=pic -C symbol-mangling-version=v0 -C llvm-args=-fp-contract=off$(if $(findstring x86_64,$(SIFT_TARGET)), -C target-cpu=x86-64,$(if $(SIFT_LINUX_ARM64), -C target-cpu=generic))$(if $(filter 0,$(SIFT_FAST_DEBUG)), -C debuginfo=2)$(if $(SIFT_RUST_SAN_FLAGS), $(SIFT_RUST_SAN_FLAGS))
 
 # Link-time flags on Linux keep libsift_rs.a and libgcc_eh.a hidden and avoid DT_NEEDED: libgcc_s.so.
 ifeq ($(shell uname -s),Linux)

@@ -5,28 +5,12 @@
 //! host matching, `DictMerge`, and `CorrRowBuf` / `TRMC` wire codec.
 
 use sift_f2_compact::{HybClassItem, hyb_class_close};
-use sift_f2_manifest::SiftPartDesc;
 
 fn make_key(v: u64) -> [u8; 40] {
     let mut b = [0u8; 40];
     b[0] = 1;
     b[1..9].copy_from_slice(&v.to_be_bytes());
     b
-}
-
-fn make_part(gen_id: u64, level: u8, nbytes: u64, lo: u64, hi: u64) -> SiftPartDesc {
-    SiftPartDesc {
-        part_gen: gen_id,
-        header_blk: (gen_id as u32) + 10,
-        level,
-        nrows: 1000,
-        ndead: 0,
-        nbytes,
-        key_lo: make_key(lo),
-        key_hi: make_key(hi),
-        ngranules: 1,
-        ..SiftPartDesc::default()
-    }
 }
 
 #[test]

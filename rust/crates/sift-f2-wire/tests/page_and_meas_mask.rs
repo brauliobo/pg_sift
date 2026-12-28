@@ -1,5 +1,3 @@
-use sift_abi::SiftStatus;
-use sift_f2_wire::meas_mask::*;
 use sift_f2_wire::page::*;
 
 fn ref_crc32c(bytes: &[u8]) -> u32 {

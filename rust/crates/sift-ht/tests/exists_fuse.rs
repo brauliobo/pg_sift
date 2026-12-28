@@ -1,7 +1,6 @@
 //! Unit tests for the safe Rust modules in `sift-ht`:
 //! `exists_plan`, `exists_driver`, `fuse_safety`, and `fuse_plan`.
 
-use std::collections::BTreeMap;
 
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
@@ -15,20 +14,6 @@ use sift_ht::exists_plan::{
     ExValidateTestDimsArgs, ex_classify_sub_rels, ex_disjoint_date_ranges, ex_extend_precheck,
     ex_join_clause_ok, ex_main_unique, ex_plain_sub_ok, ex_route_join_qual, ex_sub_counts_check,
     ex_validate_test_dims,
-};
-use sift_ht::fuse_plan::{
-    FPF_HAS_PART_PRUNE, FPF_IS_JOIN_FULL, FPF_SELF_UNSAFE, FPK_APPEND, FPK_CTE_SCAN, FPK_HASHJOIN,
-    FPK_MATERIAL, FPK_RESULT, FPK_SCAN_BASIC, FPK_SINGLE_CHILD, FuseIndexMetaRaisesArgs,
-    FusePlanHost, FusePlanWalker, InitPlanView, PlanId, PlanNodeView, fuse_index_meta_raises,
-    fuse_win_op_raises,
-};
-use sift_ht::fuse_safety::{
-    FS_AGG_SUM, FS_E_EACH, FS_E_RECORDSET, FS_OID_FLOAT8, FS_OID_NUMERIC, FS_OID_TEXT,
-    FS_PATHS_DONE, FS_PATHS_EXACT_OK, FS_PATHS_F8_BOUNDED, FS_RAISE_DATE, FS_RAISE_OVF,
-    FS_RAISE_UNNEST, FS_SRC_ELEM, FS_V_CAST, FuseAggIr, FuseBoundsState, FuseColIr, FuseElemIr,
-    FuseSafetyHost, FuseSourceBoundsOut, FuseSpecSummary, fuse_cursor_exec_check,
-    fuse_probe_recordset_leaves, fuse_run_arm_ok, fuse_run_const_params, fuse_run_plan_paths,
-    fuse_scan_casts,
 };
 
 #[test]

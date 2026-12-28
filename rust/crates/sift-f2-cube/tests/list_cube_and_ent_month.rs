@@ -1,12 +1,10 @@
 mod common;
 
 use common::TestLz4Host;
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SLC_CELL_SIZE, SLC_GROUP_SIZE, SLC_HDR_SIZE,
     SLC_KEY_ENTRY_SIZE, SiftScopeListCubeGroup, merge_list_cubes,
 };
-use sift_f2_cube::shape::scope_day_start;
 
 #[test]
 fn slc1_list_cube_build_read_invalidate_and_merge() {

@@ -1,12 +1,9 @@
 use sift_abi::varint::put_varint;
 use sift_abi::varint::unzigzag;
 use sift_abi::varint::zigzag;
-use sift_bm25::analyze::encode_pos_record;
-use sift_bm25::dict::fst::{FstBuilder, FstHeader, SIFT_FST_MAGIC, SIFT_FST_VERSION};
 use sift_bm25::posting::SiftBmw128;
 use sift_bm25::posting::postw_logic::{CGroupScore, CListRestart, CTfCkpt, CWinDirEnt};
 use sift_bm25::segment::live::{Live2BoundEntry, live2_bounds_checksum};
-use sift_bm25::segment::{dl_row_bytes, encode_dl_row, expand_dl};
 use sift_bm25::varint::{fnv1a_32, get_u24, get_varint64_n, put_u24, term_hash, term_hash64};
 
 #[test]

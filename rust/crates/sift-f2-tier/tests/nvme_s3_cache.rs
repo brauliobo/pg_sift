@@ -1,9 +1,6 @@
 //! Unit tests for safe Rust `sift-f2-tier` NVMe segment, S3 range/Content-Range,
 //! and cache chunk helpers.
 
-use sift_f2_tier::cache::{
-    TierReadReq, chunk_bytes_of, chunk_hash, chunk_shard, format_chunk_path, next_covered_chunk,
-};
 use sift_f2_tier::nvmeseg::{
     NVME_SEG_MAGIC, NVME_SEG_MIN_BYTES, NVME_SEG_UNIT, NVME_SEG_VERSION, NvmeSegCache,
     NvmeSegEntry, NvmeSegHeader, encode_entries, parse_tmp_pid,

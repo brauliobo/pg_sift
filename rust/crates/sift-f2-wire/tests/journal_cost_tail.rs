@@ -7,16 +7,8 @@ use sift_f2_wire::key_journal::dirty::{
     CaptureHashMode, DirtyCollector, FL_PREDICATE_CHANGED, MULTI_SPEC, MapSpecMemo, MapSpecSet,
     capture_map_mode, classify_map_edit, make_kind, make_spec, spec_key_mask,
 };
-use sift_f2_wire::key_journal::identity::{
-    JournalIdStatus, named_att_conflicts, peek_jrnl_bound_att, peek_meta_jrnl_blk,
-    resolve_sole_unique, select_named_att,
-};
 use sift_f2_wire::key_journal::{
     DOM_ENTITY, DOM_MAPPING, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, FL_COMPLETE, MAP, MAP_COV,
-};
-use sift_f2_wire::page::{
-    BLCKSZ, PgPageHeader, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_SPECIAL_OFFSET, SiftPageOpaque, SiftPageType, crc32c,
 };
 use sift_f2_wire::tail_pass::collect::{
     RehomeListAction, TAIL_MOVE_BLOCKS, admit_holder_step, dv_extents_hi, holder_hi,

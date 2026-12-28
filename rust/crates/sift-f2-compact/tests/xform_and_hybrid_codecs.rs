@@ -1,23 +1,8 @@
 //! Unit tests for Wave-13B safe Rust `xform_wire`, `hybrid_codecs`, and `skip_splice`.
 
-use sift_f2_compact::hybrid_codecs::{
-    HybColStatsBuilder, PassPartColStat, SIFT_CENC_DICT_CODE, SIFT_CENC_INT_FOR,
-    SIFT_CENC_STR_BLOCK, SIFT_ENC_PART_DICT, UnionDictOutcome, build_union_str_dict,
-    hyb_granule_codec_bad, prune_compact_out_idx, sort_hyb_class_order, splice_key_marks_bytes,
-};
-use sift_f2_compact::lineage_codec::{LineageBlobCheck, validate_lineage_blob};
-use sift_f2_compact::skip_splice::{
-    BuildLineageSectionWireArgs, GenericDraftPartIn, LineageDictInput, LineageGranInput,
-    LineageSrcInput, SIFT_SKIP_DICT_BITSET, SIFT_SKIP_GRAN_PRESENT, SIFT_SKIP_MAGIC,
-    SIFT_SKIP_VERSION, SkipInPart, SkipOutGran, SpliceSkipIndexSectionArgs,
-    build_lineage_section_wire, capture_generic_draft_parts, splice_skip_index_section,
-};
-use sift_f2_compact::vacuum::{
-    VacClassifyCompactRequestArgs, VacCompactReqClass, vac_classify_compact_request,
-};
 use sift_f2_compact::xform_wire::{
-    BuildRootPartWireArgs, CompactSliceRowsArgs, EncodeEventWireBytesArgs, OutIdxEntry,
-    XformEvCache, build_root_part_wire, compact_par_share_slices, compact_slice_rows,
+    BuildRootPartWireArgs, EncodeEventWireBytesArgs, OutIdxEntry,
+    XformEvCache, build_root_part_wire,
     encode_event_wire_bytes, find_output_entry, merge_out_idx_entries, parse_event_bytes_layout,
     parse_root_bytes_layout,
 };

@@ -1,39 +1,11 @@
-use std::cell::RefCell;
-
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::{
-    AllocatedExtent, BlockNo, ExtentRange, ExtentReleaser, Host, LeasedPage,
-    MAX_GENERIC_XLOG_PAGES, MemHost, QuarantinedExtent, RelHandle, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META, SiftError, SiftPageValidator, XlogGuard,
-    init_sift_page, set_page_used,
+    BlockNo, ExtentRange, MemHost, RelHandle, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META,
+    SiftPageValidator, XlogGuard, init_sift_page,
 };
 
 fn write_u16_le(page: &mut [u8; SIFT_RS_BLCKSZ], off: usize, val: u16) {
     page[off..off + 2].copy_from_slice(&val.to_le_bytes());
-}
-
-struct RecordingReleaser {
-    released_extents: RefCell<Vec<ExtentRange>>,
-    released_leased: RefCell<Vec<(BlockNo, u32)>>,
-}
-
-impl RecordingReleaser {
-    fn new() -> Self {
-        Self {
-            released_extents: RefCell::new(Vec::new()),
-            released_leased: RefCell::new(Vec::new()),
-        }
-    }
-}
-
-impl ExtentReleaser for RecordingReleaser {
-    fn release_uncommitted_extent(&self, ext: AllocatedExtent) {
-        self.released_extents.borrow_mut().push(ext.into_released());
-    }
-
-    fn release_uncommitted_leased(&self, page: LeasedPage) {
-        self.released_leased.borrow_mut().push(page.into_returned());
-    }
 }
 
 #[test]

@@ -16,16 +16,11 @@ use sift_planner::plan_rewrites::{
         SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, UnnestMemberAllowedArgs,
         piped_dims_keep_fact, unnest_member_allowed, unnest_member_type_ok,
     },
-    lateral_union::lateral_union_within_budget,
     left_partials::{LeftAggMeta, LeftPartKind, classify_left_agg},
     part::{PartSigCache, leaf_visit_index},
-    qual::{
-        BTEQUAL_STRAT, BTGREATER_STRAT, BTLESS_STRAT, COL_STRAT_LIKE, COL_STRAT_NE,
-        COL_STRAT_NOT_LIKE, CompareStrategyIn, QualStageState, SAGG_C_F64, SAGG_C_TEXT,
-        SIFT_BQ_PGX, SIFT_BQ_SCAN, SIFT_BQ_VX, decide_compare_strategy,
-    },
+    qual::SAGG_C_TEXT,
     rewrite::{
-        SAGG_C_I32, SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast,
+        SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast,
         offset_sum_delta_valid, run_affine_of,
     },
     rewrite_derive::{

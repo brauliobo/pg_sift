@@ -1,9 +1,5 @@
 //! Integration tests for F2 F2 Agg Scan/Preagg/TwoPreagg/Proj/Store safe Rust engines.
 
-use sift_f2_agg::proj::{
-    DrainPartCandidate, FirstKeyIntPred, SPO_EQ, SPO_GE, SPO_LE, first_key_bounds, limit_rows,
-    rest_leaves_union, sort_drain_candidates, vet_cache_idx,
-};
 use sift_f2_agg::scan::{
     FrontierBound, FrontierGran, FrontierPart, PrefetchSpans, RescanBound, attr_num64_scale,
     dyn_int_range, init_live_mask, jtype_name, live_any, live_rows_mask, live_slice_any,

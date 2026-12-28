@@ -1,7 +1,6 @@
 //! Unit tests for fused build planning, refresh policies, decode/overlay helpers,
 //! hook execution utilities, scope cfg parsing, and journal validation planners.
 
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::cfg_plan::{
     CfgColMeta, SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_HAS_OVERFLOW,
     SIFT_COLD_CODED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLS_STR,
@@ -12,24 +11,10 @@ use sift_f2_scope_store::cfg_plan::{
     is_measure_leaf, is_member_ok, is_path_leaf, is_plain_leaf, parse_measure_token,
     select_auto_cfg_cols, validate_measures_option,
 };
-use sift_f2_scope_store::delta_plan::SpanBounds;
-use sift_f2_scope_store::dims_slot_ent_exec::{
-    DecodeSelInput, SIFT_F2S_NEED_MEAS, SIFT_F2S_NEED_MEMBER, ent_owns_count_mem,
-    invert_nulls_to_excluded, plan_decode_sel,
-};
 use sift_f2_scope_store::fuse_plan::{
     FuseCanUsePhase3ShardsArgs, FuseSpecHoldCheck, compute_flush_order, fuse_builder_budget,
     fuse_can_use_phase3_shards, fuse_header_layout, fuse_part_align, fuse_spec_holds,
     plan_dim_pack_layout, verify_fuse_parts_covered,
-};
-use sift_f2_scope_store::hooks_exec2::{
-    ScopeRefId, SelectDeltaPatchRowsArgs, build_group_estart, cow_dir_any_moved,
-    cow_dir_patch_headers, filter_live_replaced_rows, merge_unique_i64, pair_cache_entry_bytes,
-    pair_pages_bsearch_span, replacement_row_limit, scope_refs_cas_match,
-    scope_refs_superseded_pairs, select_delta_patch_rows,
-};
-use sift_f2_scope_store::over_exec::{
-    SlabBoundsMeetsSpanArgs, filter_added_granule_members, slab_bounds_meets_span, slab_row_in_span,
 };
 use sift_f2_scope_store::refresh_exec::{
     RefreshDeltaJournalOkArgs, RefreshObjMode, RefreshSchemaCompatibleArgs, SIFT_SCOPE_FRESH,

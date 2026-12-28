@@ -3,28 +3,13 @@
 //! Wire-format ABI parity, slab hysteresis, bit-51 struct-queue state machine,
 //! `rc18` standby/rehome fixes, skew-binary directory, and orphan-sweep tests.
 
-use core::mem::{offset_of, size_of};
 
 use sift_abi::SiftStatus;
-use sift_f2_wire::caps::{
-    SIFT_COMPAT_FSM_STRUCT_Q, SIFT_F2_FMT_2_4, SIFT_F24_FSM_STRUCT_HEAD, SIFT_ROCOMPAT_FSM_ROOT_V2,
-    SiftAmKind,
-};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET};
-use sift_host::{BlockNo, ExtentRange, Host, MemHost, RelHandle, SiftPageValidator, XlogGuard};
+use sift_host::BlockNo;
 
 use sift_f2_fsm::{
-    EvaluateStructHeadDrainArgs, FsmChainPage, FsmHorizons, FsmListPage, FsmRootPage,
-    INVALID_FULL_XID, OrphanHints, QuarantinePeek, RelLocator, SIFT_FSM_CHAIN_SLABS,
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_PAGE_CAP, SIFT_FSM_PAGE_DEFERRED,
-    SIFT_FSM_QUEUE_CAP, SIFT_FSM_ROOT_SLABS, SIFT_FSM_ROOT_V2_OFF, SIFT_FSM_SLAB_FIRST,
-    SIFT_FSM_STAMP_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF, SiftFsmExtent,
-    SiftFsmMetaPageData, SiftFsmRootV2, SiftFsmSlab, SiftFsmStructFence, SiftFsmStructQueue,
-    SiftQueueDirectory, SiftShrinkBlock, SlabDirectory, StructQueueDrainDecision, SweepAbortReason,
-    SweepPlan, check_orphans_safe, class_blocks, class_floor, coalesce_extents,
-    evaluate_struct_head_drain, high_water_check, meta_reserve, reclaim_blocker,
-    record_replay_fence, release_guard_check_batch, release_guard_check_unheld, slab_init,
-    slab_rehome_start, standby_feedback_pinned,
+    FsmRootPage, SIFT_FSM_ROOT_V2_OFF, SIFT_FSM_STRUCT_FENCE_OFF, SIFT_FSM_STRUCT_OFF, SiftFsmStructFence,
 };
 
 #[test]

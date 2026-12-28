@@ -1,6 +1,4 @@
-use sift_f2_wire::caps::*;
 use sift_f2_wire::epoch_wire::*;
-use sift_f2_wire::synopses::*;
 
 #[test]
 fn trme_base_and_v2_roundtrip_alignment_and_corruption() {

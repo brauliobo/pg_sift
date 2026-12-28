@@ -1,12 +1,9 @@
-mod common;
 
-use common::TestLz4Host;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_cube::map_meas::{
-    SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins, decode_map_meas,
-    encode_base_bins, encode_map_meas,
+    base_bins_of, decode_base_bins,
+    encode_base_bins,
 };
-use sift_f2_cube::shape::{SIFT_SCOPE_ROLLUPS_CAP, USECS_PER_DAY, scope_day_start, scope_month_of};
 
 fn make_cuts(nmeas: usize) -> Vec<[f64; 2]> {
     (0..nmeas)

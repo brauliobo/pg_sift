@@ -1,12 +1,10 @@
 //! Behavioral and parity tests for `sift-cost`.
 
 use sift_cost::{
-    CSTAT_HAS_HIST, CSTAT_HAS_MCV, CSTAT_HAS_MSTATS, CSTAT_HAS_NDV, CSTAT_HAS_RANGE, CTE_COST_FUZZ,
-    CardJoint, CardMcv, CardPartition, CardPred, CardPredKind, CardQuery, CardScopeRoot,
-    CardStatsView, CardZone, ColCardStats, CostInputs, HybridDir, HybridEst, PartitionLeafPrice,
+    CSTAT_HAS_RANGE, CTE_COST_FUZZ, ColCardStats, CostInputs, HybridDir, HybridEst, PartitionLeafPrice,
     PeriodRange, PlanCostSummary, SIFT_HYB_WIN, SIFT_L2_EST_BYTES, SIFT_LLC_EST_BYTES,
-    SIFT_LLC_MISS_FACTOR, SampleGranule, StarColClass, StarDimCostInput, StarJoinMode, StarShape,
-    cache_miss_factor, card_estimate, card_mean, card_ndv, card_ndv_multi, card_scope_rows,
+    SIFT_LLC_MISS_FACTOR, StarColClass, StarDimCostInput, StarJoinMode, StarShape,
+    cache_miss_factor,
     choose_workers, estimate_cost, group_spill_cost, hybrid_choose, hybrid_or_cost, key_skew,
     lookup_keys_guess, plan_equiv_cost, plan_no_costlier_plain, price_partitioned_scan,
     range_join_period_selectivity, star_pass_cost,

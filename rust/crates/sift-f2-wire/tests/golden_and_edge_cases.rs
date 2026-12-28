@@ -1,12 +1,7 @@
 use sift_abi::SiftStatus;
 use sift_f2_wire::caps::*;
 use sift_f2_wire::daymask::*;
-use sift_f2_wire::epoch_wire::*;
-use sift_f2_wire::key_marks::*;
-use sift_f2_wire::meas_mask::*;
 use sift_f2_wire::page::*;
-use sift_f2_wire::synopses::*;
-use sift_f2_wire::tags::*;
 
 #[test]
 fn retired_enums_and_page_slice_bounds_rejected() {

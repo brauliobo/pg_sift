@@ -1,8 +1,6 @@
-use sift_abi::SiftStatus;
 use sift_abi::hash::fmix64;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_shred::{
-    JsonbContainer, JsonbValueRef, PgNumeric, PgNumericSpecial, crc32c, shred_held_int,
+    crc32c,
     sift_term_hash64,
 };
 

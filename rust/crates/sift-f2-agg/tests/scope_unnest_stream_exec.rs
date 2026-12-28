@@ -1,22 +1,10 @@
 //! Unit tests for F2 pure safe Rust execution kernels (`scope::merge_lookup`, `unnest::parallel_streams`).
 
-use sift_f2_agg::scope::merge_lookup::{
-    SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
-    SCOPE_COL_DIM, SCOPE_COL_LOOKUP, SCOPE_FCLAUSE_ARR_FLAG, SCOPE_FCLAUSE_DIM_EQ_INT,
-    SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_NULL, SCOPE_FCLAUSE_DIST_NOTNULL,
-    SDFLT_ARR_FLAG_HAS, SDFLT_EQ_INT, SDFLT_EQ_STR, SDFLT_IS_NULL, SDFLT_JOIN_KEYS,
-    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT,
-    ScopeAggAccState, ScopeAggPlanItem, ScopeLeafMergeView, check_dim_slots_present,
-    eval_dim_fclause_cell, eval_dim_filter_cell, lookup_table_array_bytes, merge_slot_leaf_view,
-    plan_scope_merge_shape, plan_scope_open_measures, scope_col_decode, scube_f8_add,
-    sorted_has_i64,
-};
 use sift_f2_agg::unnest::parallel_streams::{
     ApplyTwoCovDatesArgs, ArmGranSet, ParThreadsFitArgs, active_elem_span, apply_two_cov_dates,
     copy_bits_shifted, copy_valid_bits, hash_words_key, intersect_skip_gens, outer_key_hash_words,
     par_threads_fit, two_stream_par_budget, words_equal_mask,
 };
-use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
 #[test]
 fn unnest_r3_bitops_par_budget_cov_mask_and_arm_gset_parity() {

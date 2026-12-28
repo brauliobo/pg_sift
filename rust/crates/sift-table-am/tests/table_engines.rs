@@ -3,7 +3,6 @@
 //! and `vm_plan`.
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::xid::xid_follows;
@@ -13,12 +12,10 @@ use sift_table_am::cache_util_engine::{
     mark_dense_vblock_seen, vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
 };
 use sift_table_am::ddl_vac_engine::{
-    CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
+    CurColSpec, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_F4, SIFT_CMAP_DIRECT, SIFT_CMAP_MISSING, SIFT_CMAP_RECAST,
-    SIFT_CMAP_WIDEN_N64, VacPartInput, analyze_block_granule_range, build_col_map_plan,
-    coalesce_tid_block_runs, ddl_is_time_oid, ddl_type_storage_compat, filter_vblock_granule_rows,
-    plan_compact_chunks, sample_granule_is_dense, scan_next_selected, slice_blob_extents,
-    snap_key_matches,
+    SIFT_CMAP_WIDEN_N64, VacPartInput, build_col_map_plan, ddl_is_time_oid, ddl_type_storage_compat,
+    plan_compact_chunks,
 };
 use sift_table_am::f2_vac_orch::{
     F2VacFullHost, F2VacSettleHost, F2VacStageHost, StageWindowShouldFlushArgs,

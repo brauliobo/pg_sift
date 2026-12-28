@@ -1,24 +1,6 @@
 //! Unit tests for `sip`, `distinct::fused_ops`, `distinct::genkey`, and `spill_plan` in `sift-ht`.
 
-use sift_ht::distinct::fused::FUSED_BUCKETS;
-use sift_ht::distinct::fused::FusedSlot;
-use sift_ht::distinct::fused::du_pack_h32;
-use sift_ht::distinct::fused::fused_bucket_hash_dedup;
-use sift_ht::distinct::fused::fused_bucket_of;
-use sift_ht::distinct::fused::fused_bucket_of_h32;
-use sift_ht::distinct::fused::fused_bucket_sort_dedup;
-use sift_ht::distinct::fused::fused_flat_insert_fresh;
-use sift_ht::distinct::fused::fused_flat_rehash;
-use sift_ht::distinct::fused::fused_plan_bucket_caps;
 use sift_ht::distinct::genkey::GenKeyTable;
-use sift_ht::hash::{du64_pair_hash, hash1};
-use sift_ht::sip::{
-    SIP_FLAG_EMPTY, SIP_FLAG_HAS_BLOOM, SIP_FLAG_HAS_EXACT, SIP_FLAG_HAS_RANGE, SIP_FLAG_READY,
-    SipAdaptFinishGranuleArgs, SipAdaptUpdateBatchArgs, SipProbeGranuleEvalArgs, exact_keys_insert,
-    sbbf_insert_words, sbbf_measure_fpr, sbbf_probe_words, sip_adapt_finish_granule,
-    sip_adapt_update_batch, sip_blocks_for, sip_budget_for_kb, sip_finalize_flags,
-    sip_probe_granule_eval, sip_probe_ints_mask,
-};
 use sift_ht::spill_plan::{
     SpillHtPeakBytesArgs, SpillOrderKeyCmpArgs, prev_power2_u32, spill_ht_peak_bytes,
     spill_order_key_cmp, spill_part_of, spill_rec_hash, spill_rec_len, spill_root_partitions,

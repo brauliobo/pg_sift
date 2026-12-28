@@ -14,33 +14,6 @@ use sift_agg_vexpr::datebin::{
     DATEBIN_INTERVAL_RANGE, DATEBIN_MONTH, DATEBIN_TS_RANGE, DatebinBatchFixedArgs,
     datebin_batch_calendar, datebin_batch_fixed, datebin_fixed_row, fast_mod64, recip_of,
 };
-use sift_agg_vexpr::ext::CMP_EQ;
-use sift_agg_vexpr::ext::CMP_GT;
-use sift_agg_vexpr::ext::CMP_LE;
-use sift_agg_vexpr::ext::CMP_LT;
-use sift_agg_vexpr::ext::CMP_NE;
-use sift_agg_vexpr::ext::SubstrPlan;
-use sift_agg_vexpr::ext::check_affine_range;
-use sift_agg_vexpr::ext::cmp_bytes_with_op;
-use sift_agg_vexpr::ext::concat_strict_valid;
-use sift_agg_vexpr::ext::copy_valid_masked;
-use sift_agg_vexpr::ext::drop_dead_valid;
-use sift_agg_vexpr::ext::eval_derive_extract;
-use sift_agg_vexpr::ext::extract_time_unit;
-use sift_agg_vexpr::ext::fail_live_word;
-use sift_agg_vexpr::ext::fold_ascii_upper_in_place;
-use sift_agg_vexpr::ext::fold_ascii_upper_into;
-use sift_agg_vexpr::ext::like_ascii_ic;
-use sift_agg_vexpr::ext::lookup_extract_field;
-use sift_agg_vexpr::ext::lookup_trunc_unit;
-use sift_agg_vexpr::ext::mask_before_fail;
-use sift_agg_vexpr::ext::murmurhash64;
-use sift_agg_vexpr::ext::plan_substr;
-use sift_agg_vexpr::ext::prepare_strlen_valid;
-use sift_agg_vexpr::ext::scatter_masked_slice;
-use sift_agg_vexpr::ext::substr_ascii_slice;
-use sift_agg_vexpr::ext::val_cache_must_freeze;
-use sift_agg_vexpr::ext::val_cache_should_disable;
 use sift_agg_vexpr::num_affine::{
     AffineCol, AffineIsProperPrefixArgs, DeriveVecBits, affine_is_proper_prefix,
     combine_derive_validity, decode_i256_mag, encode_i256, eval_affine_64, eval_affine_128,

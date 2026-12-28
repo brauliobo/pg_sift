@@ -54,20 +54,6 @@ use sift_agg_exec::unnest::test::bitset_or_range;
 use sift_agg_exec::unnest::test::find_first_pass_or_late_err;
 use sift_agg_exec::unnest::test::init_chunk_mask;
 use sift_agg_exec::unnest::test::rebase_offsets;
-use sift_agg_exec::win::plan::WinZoneEntry;
-use sift_agg_exec::win::plan::topn_index_key_type_ok;
-use sift_agg_exec::win::plan::topn_int_order_type;
-use sift_agg_exec::win::plan::topn_table_key_type_ok;
-use sift_agg_exec::win::plan::win_func_arg_vec_ok;
-use sift_agg_exec::win::plan::win_func_is_value_kind;
-use sift_agg_exec::win::plan::win_prefix_func_ok;
-use sift_agg_exec::win::plan::win_tail_tie_first;
-use sift_agg_exec::win::plan::winx_arg_oid_ok;
-use sift_agg_exec::win::plan::winx_kind_by_name;
-use sift_agg_exec::win::plan::winx_order_free;
-use sift_agg_exec::win::plan::winx_pow10;
-use sift_agg_exec::win::plan::winx_result_oid;
-use sift_agg_exec::win::plan::winx_value_oid_ok;
 
 #[test]
 fn par_exec_helpers_roundtrip() {

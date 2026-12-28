@@ -2,19 +2,6 @@
 //! `f2a_cube_ffi` into `sift-f2-cube`: `heap_alg`, `pairmap`, `read_mask`,
 //! and `absorbed_alg`.
 
-use sift_f2_cube::absorbed_alg::{
-    absorbed_cell_digest, absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows,
-    ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
-};
-use sift_f2_cube::heap_alg::{
-    MaxHeapView, NOT_IN_HEAP, TOPK_COMPACT_GRANS, TopKNewest, TopKOrderView, newest_cmp,
-    topk_encode_wire, topk_excl_mask, topk_insert_sift_up, topk_offer_full, topk_truncated,
-    topk_wants,
-};
-use sift_f2_cube::pairmap::{
-    CsrPairMapView, MemberKeyPair, SMETA_CLUSTERED_11, SMETA_CLUSTERED_PP, build_csr,
-    cluster_auto_flags, diff_pair_maps, group_pairs_by_key, sort_dedup_keys,
-};
 use sift_f2_cube::read_mask::{
     DictProbeResult, ScopeTimeSpan, rmask_count_ones, rmask_set_bit, rmask_want_span, rmask_words,
     sdict_probe_slots, sdict_rehash_into, sdict_validate_entry, sorted_members_hit,

@@ -2,57 +2,21 @@
 //! from `src/col/f2/scope/`, `src/col/scope/`, and `f2b_scope_ffi/` into
 //! `sift-f2-scope-store`.
 
-use core::cmp::Ordering;
-use core::convert::Infallible;
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_cube::shape::{scope_day_start, scope_year_end, scope_year_start};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, SpanBounds, build_key_run_index, collect_htab_tids,
     decompose_range_periods, distinct_candidate_months, dv_match_prefix_granule,
     sorted_granules_hit,
 };
-use sift_f2_scope_store::fuse_plan::fuse_clustering_decide;
 use sift_f2_scope_store::lineage::{
     SIFT_LINEAGE_F_FOLDED_DEL, SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_F_GRANULE_MAP,
     SIFT_LINEAGE_F_PURE,
 };
 use sift_f2_scope_store::lineage_handoff::{
     GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot,
-    PlanHandoffMapCoreArgs, PlanHandoffV3RunsArgs, V3GenRun, adjust_v3_pdir_offsets,
-    coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core, plan_handoff_v3_runs,
+    PlanHandoffMapCoreArgs, V3GenRun, adjust_v3_pdir_offsets,
+    coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
 };
-use sift_f2_scope_store::list_meas::{
-    EnumCandSet, check_list_slab_exact, compute_elem_offsets, fold_list_row_range, kahan_list_add,
-    kahan_list_avg, list_entry_slot_mask, pack_enum_candidates,
-};
-use sift_f2_scope_store::over_exec::{
-    collect_added_months, compute_live_dv_sig, compute_run_first, count_cached_slab_matches,
-    find_member_run, live_granule_rows, overlay_row_cap, permute_column_in_place, rowset_sort_perm,
-    select_key_runs, slab_meas_null_code, slab_path_tags_exact, span_meets_scaled,
-};
-use sift_f2_scope_store::route_reader::{
-    ROUTE_PACK_CHUNKED, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
-    sort_route_parts,
-};
-use sift_f2_scope_store::scope_journal::{
-    MergeTwoPathChangedArgs, merge_two_path_changed, order_dedup_start_journals,
-    scope_floor_lineage_changed,
-};
-use sift_f2_scope_store::sibling_preagg_exec::{
-    PlanMapGranAssemblyArgs, PreaggGroupInput, plan_map_gran_assembly, step_preagg_gran_record,
-    validate_preagg_group,
-};
-use sift_f2_scope_store::sibling_preagg_match::{
-    CmpSiblingCandArgs, PCUBE_ELEMENTS, PDIM_DATE_DAY, PDIM_DICT32, PDIM_INT64, PMEAS_F8,
-    PMEAS_INT64, PREAGG_PART, PreaggCubeDescInput, SDIM_DICT, SDIM_INT, ScopeMapMeasCheck,
-    ScopeMatchTarget, cmp_sibling_cand, match_sibling_preagg_cube, row_group_hash,
-};
-use sift_f2_scope_store::slot_dims::{
-    IntDimCardTracker, compute_exact_mask, gen_map_capacity, gen_map_find, gen_map_put,
-    plan_dict_binary_search,
-};
-use sift_f2_scope_store::spill::JoinStep::{EmitKeys, NextGroup};
-use sift_f2_scope_store::spill::{SpoolStream, join_via_spools};
 
 #[test]
 fn delta_plan_calendar_key_runs_and_dv_prefix() {
@@ -247,39 +211,4 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
     assert_eq!(delta, -4);
     assert_eq!(offs, [100, 148, 196]);
     assert_eq!(cnts, [2, 2, 1]);
-}
-
-struct MemSpool {
-    rows: Vec<(i64, i64)>,
-    at: usize,
-}
-
-impl SpoolStream for MemSpool {
-    type Error = Infallible;
-
-    fn sort(&mut self) -> Result<(), Infallible> {
-        self.rows.sort_unstable();
-        self.at = 0;
-        Ok(())
-    }
-
-    fn next_pair(&mut self) -> Result<Option<(i64, i64)>, Infallible> {
-        if self.at < self.rows.len() {
-            let r = self.rows[self.at];
-            self.at += 1;
-            Ok(Some(r))
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn seek(&mut self, pos: u64) -> Result<(), Infallible> {
-        self.at = pos as usize;
-        Ok(())
-    }
-
-    fn put_pair(&mut self, a: i64, b: i64) -> Result<(), Infallible> {
-        self.rows.push((a, b));
-        Ok(())
-    }
 }

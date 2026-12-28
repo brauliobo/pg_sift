@@ -1,32 +1,16 @@
 //! Safe-crate unit tests covering C-to-Rust engine migrations in `sift-agg-exec`.
 
 use sift_abi::agg::SAGG_AVG;
-use sift_abi::agg::SAGG_C_BOOL;
-use sift_abi::agg::SAGG_C_F64;
-use sift_abi::agg::SAGG_C_I32;
-use sift_abi::agg::SAGG_C_I64;
-use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::agg::SAGG_COUNT;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_abi::agg::SAGG_COUNT_ROWS;
 use sift_abi::agg::SAGG_COUNT_STAR;
-use sift_abi::agg::SAGG_GROUPING;
 use sift_abi::agg::SAGG_MAX;
 use sift_abi::agg::SAGG_MIN;
 use sift_abi::agg::SAGG_SUM;
 use sift_abi::agg::SIFT_STR_NULL;
-use sift_abi::pg::BOOLOID;
-use sift_abi::pg::DATEOID;
 use sift_abi::pg::FLOAT8OID;
-use sift_abi::pg::INT2OID;
 use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
-use sift_abi::pg::TEXTOID;
-use sift_agg_exec::par::dsm::AGGREC_DIST_FUSED;
-use sift_agg_exec::par::radix_buf::{
-    ParDistBatcher, RadixSinkBuf, RadixStageBuf, decode_dist_rec, hash_radix_part,
-    unpack_framed_chunk,
-};
 use sift_agg_exec::par::threads_pack::{
     PackFsumActiveArgs, UnpackedAcc, decode_dist_keys, fsum_of_double, grp_agg_words,
     is_par_plain_col, pack_dist_i64_active, pack_fsum_active, pack_minmax_active,
@@ -34,43 +18,6 @@ use sift_agg_exec::par::threads_pack::{
     par_distinct_why_code, prep_ts_bin_slice, unpack_dist_accs, unpack_grp_accs, unpack_grp_keys,
     unpack_pin_fold_accs, unpack_pin_word_keys,
 };
-use sift_agg_exec::par::win_slots::{ParWinSlotRing, ParWinWantedArgs, par_win_wanted};
-use sift_agg_exec::topn_scan::{
-    TopnColData, TopnColView, datum_order_i64, f64_order_i64, lead_may_win, scan_table_batch,
-};
-use sift_agg_exec::unnest::emit::ARITH_ADD;
-use sift_agg_exec::unnest::emit::ARITH_COL;
-use sift_agg_exec::unnest::emit::ARITH_CONST;
-use sift_agg_exec::unnest::emit::ChunkStep;
-use sift_agg_exec::unnest::emit::UNNEST_GATHER_NONE;
-use sift_agg_exec::unnest::emit::UNNEST_VEC_STRVIEW;
-use sift_agg_exec::unnest::emit::UnnestPairBuf;
-use sift_agg_exec::unnest::emit::drive_unnest_chunk;
-use sift_agg_exec::unnest::emit::{EvalArithPairsArgs, eval_arith_pairs};
-use sift_agg_exec::unnest::plan::COLD_ASTEXT;
-use sift_agg_exec::unnest::plan::COLD_LOSSY;
-use sift_agg_exec::unnest::plan::COLK_SCALAR;
-use sift_agg_exec::unnest::plan::COLS_F8;
-use sift_agg_exec::unnest::plan::COLS_INT;
-use sift_agg_exec::unnest::plan::COLS_STR;
-use sift_agg_exec::unnest::plan::COLT_BOOL;
-use sift_agg_exec::unnest::plan::COLT_FLOAT8;
-use sift_agg_exec::unnest::plan::COLT_INT4;
-use sift_agg_exec::unnest::plan::COLT_TEXT;
-use sift_agg_exec::unnest::plan::CellsDimMeta;
-use sift_agg_exec::unnest::plan::SAGG_E_EACH;
-use sift_agg_exec::unnest::plan::SAGG_J_INNER_EQUI;
-use sift_agg_exec::unnest::plan::SAGG_J_LEFT_EQUI;
-use sift_agg_exec::unnest::plan::SAGG_J_RANGE_SMALL;
-use sift_agg_exec::unnest::plan::SAGG_SRC_ATTR;
-use sift_agg_exec::unnest::plan::SAGG_SRC_ELEM;
-use sift_agg_exec::unnest::plan::cells_filter_dims_f2_ok;
-use sift_agg_exec::unnest::plan::cells_filter_dims_ok;
-use sift_agg_exec::unnest::plan::leaf_holds_type;
-use sift_agg_exec::unnest::plan::leaf_stored_type;
-use sift_agg_exec::unnest::plan::two_fact_probe_ok;
-use sift_agg_exec::unnest::plan::{CellsAggOkArgs, cells_agg_ok};
-use sift_agg_exec::unnest::plan::{CellsAttrColOkArgs, cells_attr_col_ok};
 use sift_agg_exec::win::regroup::{
     CELL_NULL, CELL_VALUE, RegroupOrdKey, VEC_F64, VEC_I64, VEC_STRVIEW, WinRegroup, regroup_fits,
     regroup_type_ok, seal_cell_states,

@@ -1,4 +1,3 @@
-use sift_f2_wire::daymask::*;
 use sift_f2_wire::key_marks::*;
 
 #[test]

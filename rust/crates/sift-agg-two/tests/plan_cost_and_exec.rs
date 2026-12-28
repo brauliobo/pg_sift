@@ -1,7 +1,7 @@
 //! Unit tests for `sift_agg_two::{plan_cost, exec_plan}`.
 
 use sift_abi::agg::{
-    SAGG_ARG_MAX, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT_DISTINCT,
+    SAGG_ARG_MAX, SAGG_COUNT_DISTINCT,
     SAGG_COUNT_STAR, SAGG_SUM,
 };
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
@@ -15,19 +15,10 @@ use sift_agg_two::exec_plan::{
     solve_disjoint_arms, stream_fallback_eligible, two_arm_stored_cells,
 };
 use sift_agg_two::plan_cost::{
-    AGG_ACT_GEN, AGG_ACT_NATIVE, AGG_ACT_NATIVE_FUSE_DIST, AGG_ACT_REJECT, ARM_CELL_AGGREF,
-    ARM_CELL_GROUPED, ARM_CELL_MISSING, ARM_CELL_NULL_CONST, ARM_CELL_ROW_ID, ARM_READ_STORED,
-    ARM_SHAPE_NOT_AGG, ARM_SHAPE_OFFSET_FENCE, ARM_SHAPE_OK, ARM_SHAPE_UNORDERED_LIMIT,
-    CELL_READ_EXPR, CELL_READ_INNER, CELL_READ_KEY, CELL_READ_ROW, CheckArmQueryShapeArgs,
-    CombineArmAndDimCostsArgs, DIM_KIND_ANTI, DIM_KIND_INNER, DIM_KIND_LEFT, DIM_KIND_SEMI,
-    DIM_KIND_SPINE_LEFT, FinalizeTwoPathCostArgs, IsNumericGenAggArgs, JOIN_TAG_ANTI,
-    JOIN_TAG_INNER, JOIN_TAG_LEFT, JOIN_TAG_RIGHT, JOIN_TAG_RIGHT_ANTI, JOIN_TAG_RIGHT_SEMI,
-    JOIN_TAG_SEMI, SORT_CLEAR, SORT_KEEP_GROUP, SORT_USE_QUERY, TwoArmCostEntry, TwoDimCostEntry,
-    TwoFoldCostInput, accumulate_two_arm_costs, build_grouping_set_mask, check_arm_query_shape,
-    classify_join_dim_kind, classify_two_agg_arg, combine_arm_and_dim_costs, compute_fold_cost,
-    dist_fuse_class_ok, finalize_two_path_cost, format_agg_label, is_numeric_gen_agg,
-    join_dims_within_budget, plan_sort_decision, reduce_cell_read, resolve_vars_side,
-    two_agg_kind_shape_ok, vars_in_step_rels,
+    AGG_ACT_GEN, AGG_ACT_NATIVE, AGG_ACT_NATIVE_FUSE_DIST, AGG_ACT_REJECT,
+    ARM_SHAPE_NOT_AGG, ARM_SHAPE_OFFSET_FENCE, ARM_SHAPE_OK, ARM_SHAPE_UNORDERED_LIMIT, CheckArmQueryShapeArgs, DIM_KIND_INNER, DIM_KIND_LEFT,
+    DIM_KIND_SPINE_LEFT, IsNumericGenAggArgs, build_grouping_set_mask, check_arm_query_shape, classify_two_agg_arg, is_numeric_gen_agg,
+    two_agg_kind_shape_ok,
 };
 
 #[test]

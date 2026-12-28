@@ -1,30 +1,20 @@
 //! Unit tests for safe-Rust FSM slab, directory, queue, sweep, and
 //! bulk-run state machines (`sift-f2-fsm`).
 
-use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
-use sift_f2_fsm::quarantine::{
-    EvalStructHeadBlockArgs, eval_struct_head_block, eval_tail_blocker, summarize_queue_extents,
-};
 use sift_f2_fsm::slab::{
-    SlabDirectory, bitmap_set_lowest, meta_below_reserve_raw, slab_dir_choose_take,
-    slab_first_free, slab_flip_checked, slab_free_class, slab_init, slab_mark_allocated,
-    slab_take_window, table_first_free,
+    SlabDirectory, slab_init, slab_mark_allocated,
 };
 use sift_f2_fsm::slab_reclaim::{
     build_relocated_chain_page, pending_meta_reclaimable_blocks, plan_host_move,
     plan_sparse_repack_floor, plan_tail_slab_move, slabs_drop_in_table, slabs_idle_from_table,
     spills_into_empty_tail_slab,
 };
-use sift_f2_fsm::struct_queue::{append_entries_to_page_buf, validate_struct_queue_entries};
-use sift_f2_fsm::sweep::RelLocator;
 use sift_f2_fsm::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES,
-    SIFT_FSM_PAGE_DEFERRED, SIFT_FSM_PAGE_STRUCT_BATCH, SIFT_FSM_SLAB_FIRST, SiftFsmExtent,
-    SiftFsmSlab, SiftShrinkBlock,
+    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SiftFsmExtent,
 };
 use sift_f2_wire::page::BLCKSZ;
-use sift_host::{BlockNo, ExtentRange};
+use sift_host::BlockNo;
 
 #[test]
 fn slab_reclaim_host_move_tail_and_idle_drop() {

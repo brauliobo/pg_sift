@@ -1,24 +1,9 @@
 #![forbid(unsafe_code)]
 
 use sift_f1_store::tomb::{
-    SIFT_DV_BITMAP, SIFT_TOMB_CAP, SIFT_TOMB_HOT, SIFT_TOMB_SIZE, SiftTomb, SiftTombKind,
+    SIFT_DV_BITMAP,
     dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of, sift_dv_key,
 };
-use sift_f1_store::wire::{SiftPageType, WireCursor};
-use sift_host::{
-    BlockNo, BlockOwnerKind, RelHandle, ShadowDisk, SiftPageValidator, XlogGuard, init_sift_page,
-};
-
-fn alloc_live_block(disk: &ShadowDisk) -> BlockNo {
-    let ext = disk.alloc_extent(1).unwrap();
-    let blk = ext.start();
-    let mut tx = XlogGuard::start(disk, RelHandle::null()).unwrap();
-    let s = tx.register_full(blk).unwrap();
-    init_sift_page(tx.page_mut(s), SiftPageType::Free as u16, 0, 0, 0);
-    let proof = tx.commit(&SiftPageValidator).unwrap();
-    disk.promote_to_live(ext, &proof, BlockOwnerKind::Custom(2), 0);
-    blk
-}
 
 #[test]
 fn dvec_adaptive_list_vs_bitmap_rekey_and_corruption_rejection() {

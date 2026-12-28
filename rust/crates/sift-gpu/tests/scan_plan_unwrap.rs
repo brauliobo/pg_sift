@@ -1,11 +1,5 @@
 //! Unit tests for safe Rust GPU scan planner and blob unwrapper in `sift-gpu`.
 
-use sift_gpu::scan_plan::{
-    ChooseAggKernelArgs, GpuTopnCand, VK_AK_COUNT_STAR, VK_AK_MIN_F, VK_AK_SUM_I, VK_MODE_DENSE,
-    VK_MODE_HASH, VK_MODE_UNGROUPED, choose_agg_kernel, decode_gpu_acc, estimate_distinct_pairs,
-    gpu_host_budget, hash_table_bytes, job_cache_bytes, job_end, kernel_label, plan_dense_groups,
-    resident_share, select_top_k_cands, sort_topn_cands, status_reason, take_distinct_count,
-};
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
 
 #[test]

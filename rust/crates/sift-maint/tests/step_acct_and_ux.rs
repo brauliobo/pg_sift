@@ -10,44 +10,10 @@ use sift_maint::format_ux::{
     format_vacuum_line, should_emit_build, took_long, write_bytes, write_count, write_duration,
     write_ratio, write_size_summary,
 };
-use sift_maint::step_acct::{
-    EvalRequestWorkerArgs, SEG_IMMUTABLE, SEG_SCOPE_FLAG, STEP_RES_BUSY, STEP_RES_FAILED,
-    SegEntryMeta, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
-    f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
-};
-use sift_maint::step_policy::pg_sqlstate;
 use sift_maint::tomb_alg::{
     TOMB_LOCK_KIND, TombRec, drop_spent_locks, find_tomb_run, merge_tombs_in_place, tomb_gallop,
     tomb_radix_sort, tomb_range_span, tomb_run_in_range,
 };
-use sift_maint::types::{SkipReason, StepOutcome, UnconnectedReason};
-
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-struct FakeSeg {
-    generation: u64,
-    kind: u8,
-    flags: u16,
-    ndocs: u64,
-    sum_dl: u64,
-}
-
-impl SegEntryMeta for FakeSeg {
-    fn seg_gen(&self) -> u64 {
-        self.generation
-    }
-    fn seg_kind(&self) -> u8 {
-        self.kind
-    }
-    fn seg_flags(&self) -> u16 {
-        self.flags
-    }
-    fn seg_ndocs(&self) -> u64 {
-        self.ndocs
-    }
-    fn seg_sum_dl(&self) -> u64 {
-        self.sum_dl
-    }
-}
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 struct FakeTomb {
