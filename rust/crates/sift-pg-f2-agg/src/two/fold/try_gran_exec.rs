@@ -101,6 +101,7 @@ unsafe fn prep_partial_months(
 unsafe fn two_preagg_try_cube(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
+    dry_run: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
@@ -203,13 +204,15 @@ unsafe fn two_preagg_try_cube(
             nmatch = if ctx.range_dim >= 0 { 0 } else { 1 };
         }
         if pruned {
-            two_preagg_pair_note_gran(ctx, o);
-            let delta = if offer.gd.is_null() {
-                u64::from((*offer.desc.cast::<CSiftPartDesc>()).ngranules)
-            } else {
-                1
-            };
-            (*(*ctx.u).stats).grans_preagg += delta;
+            if !dry_run {
+                two_preagg_pair_note_gran(ctx, o);
+                let delta = if offer.gd.is_null() {
+                    u64::from((*offer.desc.cast::<CSiftPartDesc>()).ngranules)
+                } else {
+                    1
+                };
+                (*(*ctx.u).stats).grans_preagg += delta;
+            }
             return true;
         }
         let sync = two_preagg_batch_is_sync(ctx);
@@ -483,19 +486,23 @@ unsafe fn two_preagg_try_cube(
                                 && two_preagg_verify_jexpr_gran(ctx, o)
                                 && two_preagg_verify_month_unit(ctx, cd, &gran, nmatch, sel, nsel)
                             {
-                                queued = two_preagg_batch_add(TwoPreaggBatchAddArgs {
-                                    ctx,
-                                    offer: &*o,
-                                    gran: &gran,
-                                    nmatch,
-                                    pass,
-                                    sel,
-                                    nsel,
-                                    shared_sel: ssel,
-                                    err,
-                                });
-                                if !err_failed(err) {
+                                if dry_run {
                                     done = true;
+                                } else {
+                                    queued = two_preagg_batch_add(TwoPreaggBatchAddArgs {
+                                        ctx,
+                                        offer: &*o,
+                                        gran: &gran,
+                                        nmatch,
+                                        pass,
+                                        sel,
+                                        nsel,
+                                        shared_sel: ssel,
+                                        err,
+                                    });
+                                    if !err_failed(err) {
+                                        done = true;
+                                    }
                                 }
                             }
                         }
@@ -504,7 +511,7 @@ unsafe fn two_preagg_try_cube(
             }
         }
         sift_f2pg_two_mcxt_switch(old);
-        if done && !err_failed(err) {
+        if done && !err_failed(err) && !dry_run {
             ctx.gran_partial = ctx.mplan.partial && ctx.mplan.any_boundary;
             two_preagg_pair_note_gran(ctx, o);
             sift_f2pg_two_note_elem_hit(ctx.pb.stored, o, ctx.pb.cube, (*ctx.u).stats);
@@ -516,9 +523,10 @@ unsafe fn two_preagg_try_cube(
         done && !err_failed(err)
     }
 }
-unsafe fn two_preagg_try_bound(
+unsafe fn two_preagg_try_bound_ex(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
+    dry_run: bool,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
@@ -532,7 +540,7 @@ unsafe fn two_preagg_try_bound(
                     && ((*offer.gd.cast::<sift_abi::ffi::CSiftGranuleDesc>()).flags
                         & TWO_GDESC_HAS_PREAGG)
                         != 0);
-            return ctx.pb.usable && has_cube && two_preagg_try_cube(ctx, o, err);
+            return ctx.pb.usable && has_cube && two_preagg_try_cube(ctx, o, dry_run, err);
         }
         if !(*ctx.derived_cubes).derived.is_null()
             && !sift_derived_list_gran_ok(
@@ -546,7 +554,7 @@ unsafe fn two_preagg_try_bound(
         let mut cand = ctx.derived_cubes;
         while !cand.is_null() {
             ctx.pb = *cand;
-            let ok = two_preagg_try_cube(ctx, o, err);
+            let ok = two_preagg_try_cube(ctx, o, dry_run, err);
             *cand = ctx.pb;
             return_on_error!(err, false);
             if ok {
@@ -556,6 +564,20 @@ unsafe fn two_preagg_try_bound(
         }
         false
     }
+}
+pub(crate) unsafe fn two_preagg_validate_bound(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe { two_preagg_try_bound_ex(ctx, o, true, err) }
+}
+unsafe fn two_preagg_try_bound(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe { two_preagg_try_bound_ex(ctx, o, false, err) }
 }
 pub(crate) unsafe fn two_preagg_try_granule_rs(
     ctx: &mut CTwoPreaggCtx,

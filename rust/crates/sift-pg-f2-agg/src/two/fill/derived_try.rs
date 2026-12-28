@@ -25,6 +25,7 @@ use crate::two::core::pg::{
     sift_preagg_record_section,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
+use crate::two::fold::try_gran_exec::two_preagg_validate_bound;
 use crate::two::shared::cache::{
     TwoPreaggSharedOpenPartArgs, two_preagg_bind_part, two_preagg_has_viable_stored,
     two_preagg_shared_flush_all, two_preagg_shared_open_part,
@@ -34,7 +35,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_f2_agg::two_preagg::derived_bind::{
-    build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
+    MonthDaySubSpan, build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
 };
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -468,6 +469,43 @@ unsafe fn bind_payload_cb(
         false
     }
 }
+unsafe fn filter_month_day_spans_by_zone(
+    o: *const CSiftF2GranOffer,
+    preds: *const SiftColPred,
+    lo_idx: i32,
+    spans: &mut [MonthDaySubSpan; 3],
+    nspans: usize,
+) -> usize {
+    unsafe {
+        if (*o).gd.is_null()
+            || !(*o).patch.is_null()
+            || (*o).preds != preds
+            || lo_idx < 0
+            || lo_idx >= (*o).npreds
+            || (*o).zones.is_null()
+        {
+            return nspans;
+        }
+        if !(*o).exceptions.is_null() && *(*o).exceptions.add(lo_idx as usize) {
+            return nspans;
+        }
+        let zp = *(*o).zones.add(lo_idx as usize);
+        if zp.is_null() || ((*zp).flags & 0x31) != 0 {
+            return nspans;
+        }
+        let zmin = (*zp).min_bits as i64;
+        let zmax = (*zp).max_bits as i64;
+        let mut kept = 0usize;
+        for i in 0..nspans {
+            let sp = spans[i];
+            if zmax >= i64::from(sp.lo) && zmin <= i64::from(sp.hi) {
+                spans[kept] = sp;
+                kept += 1;
+            }
+        }
+        kept
+    }
+}
 unsafe fn two_try_combine_month_day(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -528,9 +566,13 @@ unsafe fn two_try_combine_month_day(
         let nb = split.nboundary.clamp(0, 2) as usize;
         let blo = [split.boundary[0].lo, split.boundary[1].lo];
         let bhi = [split.boundary[0].hi, split.boundary[1].hi];
-        let (spans, nspans) =
+        let (mut spans, raw_nspans) =
             build_month_day_spans(split.interior_lo, split.interior_hi, &blo[..nb], &bhi[..nb]);
         let preds = (*ctx.u).ps.pred as *mut SiftColPred;
+        let nspans = filter_month_day_spans_by_zone(o, preds, lo_idx, &mut spans, raw_nspans);
+        if nspans == 0 {
+            return false;
+        }
         let orig_lo = *preds.add(lo_idx as usize);
         let orig_hi = *preds.add(hi_idx as usize);
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
@@ -542,11 +584,17 @@ unsafe fn two_try_combine_month_day(
         (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
         (*preds.add(hi_idx as usize)).vals = hi_p;
         let mut ok = true;
-        for pass in 0..2 {
+        // Validate every overlapping span before folding any so a later failure cannot double-count.
+        let start_pass = usize::from(nspans <= 1);
+        for pass in start_pass..2 {
             if !ok {
                 break;
             }
-            let cb_fn = if pass == 0 { None } else { try_fn };
+            let cb_fn = if pass == 0 {
+                Some(two_preagg_validate_bound as _)
+            } else {
+                try_fn
+            };
             for sp in &spans[..nspans] {
                 let st = if sp.want_month {
                     month_stored
