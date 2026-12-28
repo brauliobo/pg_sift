@@ -83,7 +83,6 @@ pg_request!(CtePlanLateralShareAlternative, sift_pg_plan_cte_plan_lateral_share_
 pg_request!(CtePlanPlainIn, sift_pg_plan_cte_plan_plain_in, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::handles::Query, in arg2: *mut sift_abi::PgNode, in arg3: *mut sift_abi::PgNode, in arg4: *mut sift_abi::PgNode, in arg6: *mut sift_abi::PgNode, out value0: u64, in value1: u64);
 pg_request!(CtePlanQuery, sift_pg_plan_cte_plan_root, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::handles::Query, out value0: u64);
 pg_request!(CtePlanUnionBucketsAlternative, sift_pg_plan_cte_plan_union_buckets_alternative, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::handles::Query, in arg3: *mut sift_abi::PgNode, out value0: u64);
-pg_request!(CtePrepareCteVariant, sift_pg_plan_cte_prepare_cte_variant, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, in arg3: *mut sift_abi::PgNode, out arg5: *mut sift_abi::HostMemCtx, out value0: u64, in value1: u64);
 pg_request!(CteRestoreJoinOrigins, sift_pg_plan_cte_restore_join_origins, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode);
 pg_request!(CteScanMemoTable, sift_pg_plan_cte_scan_memo_table, out value0: u64);
 pg_request!(DateToTs, sift_pg_plan_date_to_ts, in number0: i64, out number1: i64, out number2: i64, out value0: u64);
