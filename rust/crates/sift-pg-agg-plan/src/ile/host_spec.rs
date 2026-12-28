@@ -47,7 +47,30 @@ fn int_at(list: *const PgList, index: i32) -> i32 {
     list_int(list, i64::from(index)) as i32
 }
 fn list_to_ints(l: *const PgList) -> Vec<i32> {
-    (0..list_length(l) as i32).map(|i| int_at(l, i)).collect()
+    if l.is_null() {
+        return Vec::new();
+    }
+    let layout = sift_pg_sys::pg_layout();
+    // SAFETY: `l` is a live PostgreSQL integer `List` and `layout` provides its field offsets.
+    unsafe {
+        let len = *(l.cast::<u8>()).add(layout.list_length).cast::<i32>();
+        if len <= 0 {
+            return Vec::new();
+        }
+        let n = len as usize;
+        let elems = *(l.cast::<u8>())
+            .add(layout.list_elements)
+            .cast::<*const u8>();
+        let stride = layout.size_listcell;
+        let int_off = layout.cell_int;
+        let mut out: Vec<i32> = Vec::with_capacity(n);
+        let dst = out.as_mut_ptr();
+        for i in 0..n {
+            *dst.add(i) = *elems.add(i * stride + int_off).cast::<i32>();
+        }
+        out.set_len(n);
+        out
+    }
 }
 fn list_make_ptrs(items: &[*mut c_void]) -> Result<*mut c_void, SiftError> {
     let mut l: *mut PgList = ptr::null_mut();

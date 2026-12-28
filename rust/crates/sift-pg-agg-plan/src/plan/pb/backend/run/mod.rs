@@ -31,7 +31,6 @@ use crate::plan::order::latest::{sift_agg_first_value_distinct, sift_agg_window_
 use crate::plan::pb::backend::{op_d, pb_cb, u2p};
 use crate::plan::pb::{sift_rs_pb_mut_step, sift_rs_pb_walk_step};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
-use crate::plan::rewrites::pk_strip::sift_agg_pk_strip;
 use crate::plan::scope::route_plan::{
     sift_agg_scope_placed, sift_agg_scope_planned, sift_agg_scope_scan_planned,
     sift_agg_scope_unread, sift_plan_extra_children,

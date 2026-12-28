@@ -126,10 +126,6 @@ pub(crate) mod read {
         var_location => pg_var_location;
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
-        saop_args => pg_saop_args;
-        coalesce_args => pg_coalesce_args;
-        phv_expr => pg_phv_expr;
-        grouping_args => pg_grouping_args;
         cte_query => pg_cte_query;
         winfunc_args => pg_winfunc_args;
         winfunc_aggfilter => pg_winfunc_aggfilter;
@@ -138,11 +134,6 @@ pub(crate) mod read {
         case_defresult => pg_case_defresult;
         casewhen_expr => pg_casewhen_expr;
         casewhen_result => pg_casewhen_result;
-        coerceio_arg => pg_coerceio_arg;
-        fieldselect_arg => pg_fieldselect_arg;
-        rinfo_clause => pg_rinfo_clause;
-        collate_arg => pg_collate_arg;
-        row_args => pg_row_args;
         rte_tablefunc => pg_rte_tablefunc;
     }
     pointers! { sift_abi::PgList;
@@ -252,19 +243,57 @@ pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
 }
 #[inline(always)]
 pub fn fd_ptrs<const N: usize>(p: *const c_void, ids: [u16; N]) -> [*mut c_void; N] {
-    ids.map(|id| fd_ptr(p, id))
+    if p.is_null() {
+        return [ptr::null_mut(); N];
+    }
+    let (fields, _, _) = pg::pg_ap_tables();
+    let nfields = fields.len();
+    let fptr = fields.as_ptr();
+    ids.map(|id| {
+        let idx = usize::from(id);
+        let f = if idx < nfields {
+            unsafe { *fptr.add(idx) }
+        } else {
+            pg::ApField::element(0, false)
+        };
+        unsafe { f.read_pointer(p) }
+    })
 }
 #[inline]
 pub fn fd_flags<const N: usize>(p: *const c_void, ids: [u16; N]) -> u32 {
+    if p.is_null() {
+        return 0;
+    }
+    let (fields, _, _) = pg::pg_ap_tables();
+    let nfields = fields.len();
+    let fptr = fields.as_ptr();
     ids.iter().enumerate().fold(0, |flags, (bit, &id)| {
-        flags | (u32::from(fd_get(p, id) != 0) << bit)
+        let idx = usize::from(id);
+        let f = if idx < nfields {
+            unsafe { *fptr.add(idx) }
+        } else {
+            pg::ApField::element(0, false)
+        };
+        flags | (u32::from(unsafe { f.read(p) } != 0) << bit)
     })
 }
 #[inline(always)]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
     let mut values = [0; N];
+    if p.is_null() {
+        return values;
+    }
+    let (fields, _, _) = pg::pg_ap_tables();
+    let nfields = fields.len();
+    let fptr = fields.as_ptr();
     for (value, id) in values.iter_mut().zip(ids) {
-        *value = fd_get(p, id);
+        let idx = usize::from(id);
+        let f = if idx < nfields {
+            unsafe { *fptr.add(idx) }
+        } else {
+            pg::ApField::element(0, false)
+        };
+        *value = unsafe { f.read(p) };
     }
     values
 }
@@ -406,6 +435,9 @@ pub(crate) fn try_visit_expr_children<E>(
     }
     let np = node.cast_const();
     let ast = node_tags(np, false).1;
+    let l = pg::pg_layout();
+    // SAFETY: `node` is non-null and `off` is a valid pointer field offset from `sift_pg_layout`.
+    let ptr_at = |off: usize| unsafe { *node.cast::<u8>().add(off).cast::<*mut c_void>() };
     let stopped = match ast {
         2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => false,
         20 => {
@@ -418,59 +450,52 @@ pub(crate) fn try_visit_expr_children<E>(
             }
             hit
         }
-        9 | 38 | 39 => emit_list(read::op_args(node), mutate, &mut visit)?,
-        10 => emit_list(read::func_args(node), mutate, &mut visit)?,
-        12 => emit_list(read::bool_args(node), mutate, &mut visit)?,
-        19 => emit_node(
-            read::tle_expr(node).cast::<core::ffi::c_void>(),
-            mutate,
-            &mut visit,
-        )?,
-        16 => {
-            let arg = unsafe { pg::pg_relabel_arg(node.cast()).cast::<core::ffi::c_void>() };
-            emit_node(arg, mutate, &mut visit)?
-        }
-        11 => emit_node(read::null_arg(node), mutate, &mut visit)?,
-        13 => emit_node(read::boolean_arg(node), mutate, &mut visit)?,
+        9 | 38 | 39 => emit_list(ptr_at(l.op_args).cast(), mutate, &mut visit)?,
+        10 => emit_list(ptr_at(l.func_args).cast(), mutate, &mut visit)?,
+        12 => emit_list(ptr_at(l.bool_args).cast(), mutate, &mut visit)?,
+        19 => emit_node(ptr_at(l.tle_expr), mutate, &mut visit)?,
+        16 => emit_node(ptr_at(l.relabel_arg), mutate, &mut visit)?,
+        11 => emit_node(ptr_at(l.null_arg), mutate, &mut visit)?,
+        13 => emit_node(ptr_at(l.boolean_arg), mutate, &mut visit)?,
         3 => {
-            emit_list(read::from_list(node), mutate, &mut visit)?
-                || emit_node(read::from_quals(node), mutate, &mut visit)?
+            emit_list(ptr_at(l.from_list).cast(), mutate, &mut visit)?
+                || emit_node(ptr_at(l.from_quals), mutate, &mut visit)?
         }
         4 => {
-            emit_node(read::join_left(node), mutate, &mut visit)?
-                || emit_node(read::join_right(node), mutate, &mut visit)?
-                || emit_node(read::join_quals(node), mutate, &mut visit)?
+            emit_node(ptr_at(l.join_left), mutate, &mut visit)?
+                || emit_node(ptr_at(l.join_right), mutate, &mut visit)?
+                || emit_node(ptr_at(l.join_quals), mutate, &mut visit)?
         }
         15 => {
-            emit_node(read::sublink_test(node), mutate, &mut visit)?
-                || emit_node(read::sublink_select(node), mutate, &mut visit)?
+            emit_node(ptr_at(l.sublink_test), mutate, &mut visit)?
+                || emit_node(ptr_at(l.sublink_select), mutate, &mut visit)?
         }
         14 | 18 | 22 | 46 | 51 => {
-            let list = match ast {
-                14 => read::saop_args(node),
-                18 => read::coalesce_args(node),
-                22 => read::grouping_args(node),
-                46 => u64_p(read::array_elements(node)),
-                _ => read::row_args(node),
+            let off = match ast {
+                14 => l.saop_args,
+                18 => l.coalesce_args,
+                22 => l.grouping_args,
+                46 => l.array_elements,
+                _ => l.row_args,
             };
-            emit_list(list as usize as *mut sift_abi::PgList, mutate, &mut visit)?
+            emit_list(ptr_at(off).cast(), mutate, &mut visit)?
         }
         21 | 33 | 36 | 50 => {
-            let child = match ast {
-                21 => read::phv_expr(node),
-                33 => read::coerceio_arg(node),
-                36 => read::fieldselect_arg(node),
-                _ => read::collate_arg(node),
+            let off = match ast {
+                21 => l.phv_expr,
+                33 => l.coerceio_arg,
+                36 => l.fieldselect_arg,
+                _ => l.collate_arg,
             };
-            emit_node(child as usize as *mut c_void, mutate, &mut visit)?
+            emit_node(ptr_at(off), mutate, &mut visit)?
         }
         25 | 42 if !mutate => {
-            let child = if ast == 25 {
-                read::cte_query(node)
+            let off = if ast == 25 {
+                l.cte_query
             } else {
-                read::rinfo_clause(node)
+                l.rinfo_clause
             };
-            emit_node(child as usize as *mut c_void, false, &mut visit)?
+            emit_node(ptr_at(off), false, &mut visit)?
         }
         29 if !mutate => {
             emit_list(

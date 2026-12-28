@@ -588,32 +588,6 @@ pub unsafe extern "C" fn keyed_sup_cb(attrs: *const c_void, arg: *mut c_void) ->
     })
 }
 pub use super::lat_run::*;
-pub unsafe extern "C" fn sift_agg_lateral_join_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    home: *mut c_void,
-    map: *const u32,
-    lateral: *mut c_void,
-    relid: u32,
-    sh: *mut crate::plan::abi::join::CSiftAggJoinShape,
-    at: core::ffi::c_int,
-) -> bool {
-    ile_pg_entry!(false, {
-        let nd = unsafe { (*sh).nd };
-        lateral_join_dim_impl(LateralJoinDimImplArgs {
-            root,
-            home,
-            map,
-            lateral,
-            relid,
-            sh,
-            at,
-            check_raise: false,
-            sp: ptr::null(),
-            outer_resid_len: 0,
-            ndims: nd,
-        })
-    })
-}
 pub unsafe extern "C" fn sift_agg_lateral_adopt(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const PgList,

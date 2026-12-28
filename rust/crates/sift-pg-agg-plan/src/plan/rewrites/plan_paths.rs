@@ -33,7 +33,6 @@ use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
 use crate::plan::ir::emit_cost::{sift_agg_plan_scan_cost, sift_agg_star_pass_cost};
 use crate::plan::ir::extract_grain::sift_agg_distinct_paths;
-use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
 use crate::plan::join::push::sift_agg_join_push_paths;
 use crate::plan::node::misc::sift_agg_numeric_paths;
 use crate::plan::pb::exports::card::{
@@ -656,13 +655,12 @@ pub fn upper_paths_impl(
                 (&raw mut prev_skip).cast(),
             )?;
             let res = (|| -> Result<(), SiftError> {
-                let _ = invoke::void_ptr_ptr_ptr_ptr_ptr(
-                    sift_agg_lookup_paths as *mut c_void,
-                    root,
-                    input_rel,
-                    output_rel,
+                crate::plan::join::plan::lookup::lookup_paths_impl(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
                     extra,
-                    group_exprs,
+                    group_exprs.cast(),
                 )?;
                 let _ = invoke::void_ptr_ptr_ptr_ptr(
                     sift_agg_unnest_upper_paths as *mut c_void,
@@ -729,13 +727,12 @@ pub fn upper_paths_impl(
                 extra,
                 group_exprs,
             )?;
-            let _ = invoke::void_ptr_ptr_ptr_ptr_ptr(
-                sift_agg_lookup_paths as *mut c_void,
-                root,
-                input_rel,
-                output_rel,
+            crate::plan::join::plan::lookup::lookup_paths_impl(
+                root.cast(),
+                input_rel.cast(),
+                output_rel.cast(),
                 extra,
-                group_exprs,
+                group_exprs.cast(),
             )?;
             scan_paths_impl(root, input_rel, output_rel, extra, group_exprs)?;
         }

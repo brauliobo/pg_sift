@@ -194,9 +194,6 @@ sql_entry!(sift_require_select_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc);
     sql_inspect::sift_crt_require_select(isnull, relid, err)
 });
-sql_entry!(sift_json_build_object_entry, |fc, d, n, err| unsafe {
-    sql_inspect::sift_crt_json_build_object(fc.cast(), d, n, err)
-});
 sql_entry!(sift_argmax_trans_entry, |fc, d, n, err| unsafe {
     sql_inspect::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MAX, d, n, err)
 });

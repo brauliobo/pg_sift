@@ -207,7 +207,6 @@ CRT_SQL(sift_may_inspect_sql)
 CRT_SQL(sift_may_inspect_outer)
 CRT_SQL(sift_require_owner)
 CRT_SQL(sift_require_select)
-CRT_SQL_BODY(sift_json_build_object)
 CRT_SQL(sift_argmax_trans)
 CRT_SQL(sift_argmin_trans)
 CRT_SQL(sift_argmax_combine)
@@ -354,23 +353,11 @@ CRT_BEGIN(SiftStatus sift_crt_pg_check_trigger(void *p0, const char *p1, uint64 
 	}
 	*out_ret = RelationGetNamespace(td->tg_relation) != get_namespace_oid("sift", false) || strcmp(RelationGetRelationName(td->tg_relation), strchr(p1, '.') + 1) != 0 ? 2 : 0;
 done: ; CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_variadic_args(FunctionCallInfo p0, Datum **p1, Oid **p2, bool **p3, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (int64) extract_variadic_args(p0, 0, true, p1, p2, p3);)
-CRT_BEGIN(SiftStatus sift_crt_pg_categorize(JsonTypeCategory *p0, Oid *p1, FmgrInfo *p2, MemoryContext p3, uint64 u0, SiftErrBuf *err))
-	json_categorize_type((Oid) u0, false, p0, p1);
-	if (OidIsValid(*p1))
-		fmgr_info_cxt(*p1, p2, p3);
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_append_json(StringInfo p0, uint64 u0, uint64 u1, uint64 u2, SiftErrBuf *err))
-	text *t = DatumGetTextPP(datum_to_json((Datum) u0, (JsonTypeCategory) u1, (Oid) u2));
-	appendBinaryStringInfo(p0, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
-CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_escape_json(StringInfo p0, const char *p1, SiftErrBuf *err), escape_json(p0, p1);)
 CRT_BEGIN(SiftStatus sift_crt_pg_append_text(StringInfo p0, uint64 u0, SiftErrBuf *err))
 	text *t = DatumGetTextPP((Datum) u0);
 	appendBinaryStringInfo(p0, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_text_len(const char *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) PointerGetDatum(cstring_to_text_with_len(p1, (int) u0));)
-CRT_ACTION(SiftStatus sift_crt_pg_output_call(FmgrInfo *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) OutputFunctionCall(p1, (Datum) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_json_calls(Node *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (OidIsValid(sift_catalog()->json_build_object_func) && crt_jb_calls(p0, NULL));)
 CRT_BEGIN(SiftStatus sift_crt_pg_json_swap(Query *p0, SiftErrBuf *err))
 	Oid sw = sift_catalog()->json_build_object_func;

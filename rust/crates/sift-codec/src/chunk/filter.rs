@@ -353,7 +353,7 @@ impl DbyteInt for u64 {
 fn filter_dbyte_w<const B: usize, T: DbyteInt>(
     words: &[u8],
     bits: &mut [u64],
-    mut run: T,
+    run: T,
     add: T,
     lo: T,
     span: T,
@@ -364,10 +364,11 @@ fn filter_dbyte_w<const B: usize, T: DbyteInt>(
         return;
     }
     let end0 = total.min(64);
-    let mut w0 = u64::from(run.wsub(lo) <= span);
+    let mut rel = run.wsub(lo);
+    let mut w0 = u64::from(rel <= span);
     for (j, chunk) in chunks[1..end0].iter().enumerate() {
-        run = run.wadd(T::from_u32(read_dbyte_one(chunk)).wadd(add));
-        w0 |= u64::from(run.wsub(lo) <= span) << (j + 1);
+        rel = rel.wadd(T::from_u32(read_dbyte_one(chunk)).wadd(add));
+        w0 |= u64::from(rel <= span) << (j + 1);
     }
     bits[0] = w0;
     if end0 == total {
@@ -386,15 +387,15 @@ fn filter_dbyte_w<const B: usize, T: DbyteInt>(
             let s3 = T::from_u32(d[3]).wadd(add);
             let p01 = s0.wadd(s1);
             let p23 = s2.wadd(s3);
-            let r0 = run.wadd(s0);
-            let r1 = run.wadd(p01);
+            let r0 = rel.wadd(s0);
+            let r1 = rel.wadd(p01);
             let r2 = r1.wadd(s2);
-            let r3 = run.wadd(p01.wadd(p23));
-            run = r3;
-            let m = u64::from(r0.wsub(lo) <= span)
-                | (u64::from(r1.wsub(lo) <= span) << 1)
-                | (u64::from(r2.wsub(lo) <= span) << 2)
-                | (u64::from(r3.wsub(lo) <= span) << 3);
+            let r3 = rel.wadd(p01.wadd(p23));
+            rel = r3;
+            let m = u64::from(r0 <= span)
+                | (u64::from(r1 <= span) << 1)
+                | (u64::from(r2 <= span) << 2)
+                | (u64::from(r3 <= span) << 3);
             w |= m << (g * 4);
         }
         *dst = w;
@@ -403,8 +404,8 @@ fn filter_dbyte_w<const B: usize, T: DbyteInt>(
     if !tail.is_empty() && bit_idx < bits.len() {
         let mut w = 0u64;
         for (j, chunk) in tail.iter().enumerate() {
-            run = run.wadd(T::from_u32(read_dbyte_one(chunk)).wadd(add));
-            w |= u64::from(run.wsub(lo) <= span) << j;
+            rel = rel.wadd(T::from_u32(read_dbyte_one(chunk)).wadd(add));
+            w |= u64::from(rel <= span) << j;
         }
         bits[bit_idx] = w;
     }

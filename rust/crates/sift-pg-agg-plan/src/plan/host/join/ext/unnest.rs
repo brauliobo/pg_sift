@@ -6,11 +6,8 @@ pub fn series_cost(a: u64) -> Result<u64, SiftError> {
     Ok(invoke::f64_f64(sift_agg_series_cost as *mut c_void, a)?)
 }
 pub fn unnest_pairs_cost(a: *mut c_void, b: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::f64_ptr_ptr(
-        sift_agg_unnest_pairs_cost as *mut c_void,
-        a,
-        b,
-    )?)
+    // SAFETY: `a` is a live `CAggPlan` and `b` is a live `RelOptInfo`.
+    Ok(unsafe { crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(a, b.cast()) }?.to_bits())
 }
 pub fn unnest_rte_joined(
     a: *mut c_void,
@@ -88,7 +85,10 @@ pub fn unnest_seed_test_dims(a: *mut c_void, b: *mut c_void) -> Result<u64, Sift
     )?)
 }
 pub fn unnest_ready(a: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_agg_unnest_ready as *mut c_void, a)?)
+    // SAFETY: `a` is a live `CAggPlan`.
+    Ok(u64::from(unsafe {
+        crate::plan::unnest::plan::unnest_ready_inner(a)
+    }?))
 }
 pub fn unnest_column(
     a: *mut c_void,
@@ -258,12 +258,11 @@ pub fn rows_compile(a: *mut c_void, b: u64) -> Result<u64, SiftError> {
     )?)
 }
 pub fn compile_on(a: *mut c_void, b: *mut c_void, value0: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_compile_on as *mut c_void,
-        a,
+    Ok(u64::from(crate::plan::rewrites::plan::compile_on_impl(
+        a.cast(),
         b,
         value0,
-    )?)
+    )?))
 }
 pub fn compile_fact(
     a: *mut c_void,

@@ -871,11 +871,14 @@ pub fn probe_once_stats_hook_rs(
         return Ok(false);
     }
     let indexes = read::relopt_indexlist(rel as usize as *mut c_void);
+    let f_sortop = sift_pg_sys::pg_ap_field(FD_IDXOPT_SORTOPFAM);
+    let f_indpred = sift_pg_sys::pg_ap_field(FD_IDXOPT_INDPRED);
     let has_ordered = crate::plan::host::client::ptr_list_slice(indexes.cast_const())
         .iter()
         .any(|&idx| {
             let idx = idx as usize as *mut c_void;
-            fd_get(idx, FD_IDXOPT_SORTOPFAM) != 0 && fd_get(idx, FD_IDXOPT_INDPRED) == 0
+            // SAFETY: `idx` is a live `IndexOptInfo` from `rel->indexlist`.
+            unsafe { f_sortop.read(idx) != 0 && f_indpred.read(idx) == 0 }
         });
     if !has_ordered {
         return Ok(false);

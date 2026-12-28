@@ -38,7 +38,6 @@ use crate::plan::bridge::pg::make_null_test;
 use crate::plan::bridge::pg::query_kids;
 use crate::plan::bridge::pg::query_replace_kids;
 use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
 use crate::plan::bridge::pg::tag_of;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
@@ -627,14 +626,9 @@ fn pk_ext_dispatch(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_pk_strip(q: *mut c_void) -> bool {
+pub(crate) fn pk_strip_impl(q: *mut c_void) -> Result<bool, SiftError> {
     if q.is_null() || (nodes::query(q)[0] & 1) == 0 {
-        return false;
+        return Ok(false);
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            PlanRestHost::run_query_entry(6, &pk_ext_dispatch, q)
-        })
-    }
+    PlanRestHost::run_query_entry(6, &pk_ext_dispatch, q)
 }

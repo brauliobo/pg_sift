@@ -93,43 +93,85 @@ pub fn unnest_expand(
     let cap = parent_idx.len().min(elem_idx.len()) as u32;
     let mut out = 0u32;
     while cur.parent < n_parents && out < cap {
-        let p = cur.parent;
-        if !opt_bit_at(parent_mask, p) {
-            cur.parent += 1;
-            continue;
-        }
+        let p = if cur.in_parent {
+            cur.parent
+        } else {
+            let next_p = next_elem(parent_mask, cur.parent, n_parents);
+            if next_p >= n_parents {
+                cur.parent = n_parents;
+                break;
+            }
+            cur.parent = next_p;
+            next_p
+        };
         if poison.is_some() && opt_bit_at(poison, p) {
             if let Some(fb) = fallback.as_deref_mut() {
                 fb[(p >> 6) as usize] |= 1u64 << (p & 63);
             }
-            cur.parent += 1;
+            cur.parent = p + 1;
+            cur.in_parent = false;
             continue;
-        }
-        if !cur.in_parent {
-            cur.elem = if opt_bit_at(doc_valid, p) {
-                offsets[p as usize]
-            } else {
-                offsets[(p + 1) as usize]
-            };
-            cur.in_parent = true;
-            cur.emitted = false;
         }
         let to = offsets[(p + 1) as usize];
-        cur.elem = next_elem(elem_mask, cur.elem, to);
-        if cur.elem < to {
-            parent_idx[out as usize] = p;
-            elem_idx[out as usize] = cur.elem;
-            out += 1;
-            cur.elem += 1;
-            cur.emitted = true;
-            continue;
+        let mut elem = if cur.in_parent {
+            cur.elem
+        } else {
+            cur.in_parent = true;
+            cur.emitted = false;
+            if opt_bit_at(doc_valid, p) {
+                offsets[p as usize]
+            } else {
+                to
+            }
+        };
+        let mut emitted = cur.emitted;
+        if let Some(em) = elem_mask {
+            while elem < to && out < cap {
+                let mut e = elem;
+                while e < to {
+                    let w = em[(e >> 6) as usize] >> (e & 63);
+                    if w != 0 {
+                        e = to.min(e + w.trailing_zeros());
+                        break;
+                    }
+                    e = (e | 63) + 1;
+                }
+                if e >= to {
+                    elem = to;
+                    break;
+                }
+                parent_idx[out as usize] = p;
+                elem_idx[out as usize] = e;
+                out += 1;
+                elem = e + 1;
+                emitted = true;
+            }
+        } else if elem < to {
+            let take = (to - elem).min(cap - out);
+            let o = out as usize;
+            let t = take as usize;
+            parent_idx[o..o + t].fill(p);
+            for (dst, e) in elem_idx[o..o + t].iter_mut().zip(elem..elem + take) {
+                *dst = e;
+            }
+            out += take;
+            elem += take;
+            emitted = true;
         }
-        if left && !cur.emitted {
+        cur.elem = elem;
+        cur.emitted = emitted;
+        if elem < to {
+            break;
+        }
+        if left && !emitted {
+            if out >= cap {
+                break;
+            }
             parent_idx[out as usize] = p;
             elem_idx[out as usize] = SIFT_UNNEST_NONE;
             out += 1;
         }
-        cur.parent += 1;
+        cur.parent = p + 1;
         cur.in_parent = false;
     }
     out

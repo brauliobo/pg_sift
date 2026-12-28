@@ -350,15 +350,14 @@ pub fn add_join_path(
     } else {
         ptr::null_mut::<c_void>()
     };
-    invoke::void_ptr_ptr_ptr_ptr_f64_f64_f64(
-        sift_agg_add_join_path as *mut c_void,
-        a,
+    crate::plan::rewrites::plan_paths::add_join_path_impl(
+        a.cast(),
         b,
         hv,
         value1,
-        value2,
-        value3,
-        value4,
+        f64::from_bits(value2),
+        f64::from_bits(value3),
+        f64::from_bits(value4),
     )?;
     Ok(0)
 }

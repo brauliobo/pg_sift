@@ -325,57 +325,63 @@ const fn opfunc_trivially_safe(fid: u32) -> bool {
             | 1086..=1091 | 2052..=2057
     )
 }
-fn node_trivially_safe(n: *const c_void) -> bool {
+fn node_trivially_safe(mut n: *const c_void) -> bool {
     use crate::plan::host::client::{node_tags, ptr_list_slice, read};
-    if n.is_null() {
-        return true;
-    }
-    let u = n.cast_mut();
-    match node_tags(n, false).1 {
-        6 | 7 => true,
-        8 => read::param_kind(u) as u32 == PARAM_EXTERN,
-        16 => {
-            // SAFETY: `n` is a live `RelabelType`.
-            let arg = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<c_void>() };
-            node_trivially_safe(arg)
+    loop {
+        if n.is_null() {
+            return true;
         }
-        19 => node_trivially_safe(read::tle_expr(u).cast::<c_void>()),
-        12 => node_trivially_safe(read::bool_args(u).cast::<c_void>()),
-        9 => {
-            let opno = read::op_no(u) as u32;
-            let opfid = read::op_funcid(u) as u32;
-            opno < FIRST_NORMAL_OID
-                && opfunc_trivially_safe(opfid)
-                && node_trivially_safe(read::op_args(u).cast::<c_void>())
-        }
-        17 => {
-            let fnoid = read::agg_fnoid(u) as u32;
-            if !read::agg_filter(u).is_null()
-                || !read::agg_distinct(u).is_null()
-                || !read::agg_order(u).is_null()
-                || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
-                || read::agg_variadic(u) != 0
-            {
-                return false;
+        let u = n.cast_mut();
+        match node_tags(n, false).1 {
+            6 | 7 => return true,
+            8 => return read::param_kind(u) as u32 == PARAM_EXTERN,
+            16 => {
+                // SAFETY: `n` is a live `RelabelType`.
+                n = unsafe { sift_pg_sys::pg_relabel_arg(n.cast()).cast::<c_void>() };
             }
-            if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
-                return node_trivially_safe(read::agg_args(u).cast::<c_void>());
-            }
-            false
-        }
-        20 => {
-            for &item in ptr_list_slice(n.cast()) {
-                if !node_trivially_safe(u64_ptr(item)) {
+            19 => n = read::tle_expr(u).cast::<c_void>(),
+            12 => n = read::bool_args(u).cast::<c_void>(),
+            9 => {
+                let opno = read::op_no(u) as u32;
+                let opfid = read::op_funcid(u) as u32;
+                if opno >= FIRST_NORMAL_OID || !opfunc_trivially_safe(opfid) {
                     return false;
                 }
+                n = read::op_args(u).cast::<c_void>();
             }
-            true
+            17 => {
+                let fnoid = read::agg_fnoid(u) as u32;
+                if !read::agg_filter(u).is_null()
+                    || !read::agg_distinct(u).is_null()
+                    || !read::agg_order(u).is_null()
+                    || read::agg_kind(u) != u64::from(AGGKIND_NORMAL)
+                    || read::agg_variadic(u) != 0
+                {
+                    return false;
+                }
+                if read::agg_star(u) != 0 || matches!(fnoid, 2147 | 2803 | 1841 | 1840) {
+                    n = read::agg_args(u).cast::<c_void>();
+                    continue;
+                }
+                return false;
+            }
+            20 => {
+                for &item in ptr_list_slice(n.cast()) {
+                    if !node_trivially_safe(u64_ptr(item)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            42 => {
+                let w = fields::restriction(u.cast());
+                if w[1] != 0 {
+                    return false;
+                }
+                n = u64_ptr(w[2]);
+            }
+            _ => return false,
         }
-        42 => {
-            let w = fields::restriction(u.cast());
-            w[1] == 0 && node_trivially_safe(u64_ptr(w[2]))
-        }
-        _ => false,
     }
 }
 pub fn list_to_u64s(l: *const PgList) -> Result<Vec<u64>, SiftError> {
@@ -750,24 +756,25 @@ pub unsafe extern "C" fn agg_node_quiet(n: *mut c_void) -> bool {
             && !node_may_raise_impl(n)?)
     })
 }
-pub unsafe extern "C" fn agg_cte_query_may_raise_except(n: *mut c_void, qc: *const PgList) -> bool {
-    ile_pg_entry!(true, {
-        let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
-        run_raises(RunRaisesArgs {
-            inits: ptr::null_mut(),
-            planned: ptr::null_mut(),
-            glob: ptr::null_mut(),
-            quals: ptr::null_mut(),
-            queries: &[],
-            quiet_ctes: qc_sl,
-            base_queries: 0,
-            flags: RAISE_OUTER_CTES,
-            node: n,
-        })
-    })
+pub(crate) fn cte_query_may_raise_impl(n: *mut c_void) -> Result<bool, SiftError> {
+    run_node_raises(RAISE_OUTER_CTES, n)
 }
-pub unsafe extern "C" fn agg_cte_query_may_raise(n: *mut c_void) -> bool {
-    ile_pg_entry!(true, { run_node_raises(RAISE_OUTER_CTES, n) })
+pub(crate) fn cte_query_may_raise_except_impl(
+    n: *mut c_void,
+    qc: *const PgList,
+) -> Result<bool, SiftError> {
+    let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
+    run_raises(RunRaisesArgs {
+        inits: ptr::null_mut(),
+        planned: ptr::null_mut(),
+        glob: ptr::null_mut(),
+        quals: ptr::null_mut(),
+        queries: &[],
+        quiet_ctes: qc_sl,
+        base_queries: 0,
+        flags: RAISE_OUTER_CTES,
+        node: n,
+    })
 }
 pub fn planned_support_call_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,

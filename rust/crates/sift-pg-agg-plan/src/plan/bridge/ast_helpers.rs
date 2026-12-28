@@ -688,6 +688,24 @@ pub(super) fn collect_node_tag(
                 WalkCtrl::Recurse
             })
         }
+
+        #[inline(always)]
+        fn visit_tagged(&mut self, node: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
+            let hit = match self.target {
+                TAG_QUERY => ast == 1,
+                TAG_SUBLINK => ast == 15,
+                _ => tag_of(node as usize as *mut c_void) == self.target,
+            };
+            if hit {
+                *self.out = lappend(*self.out, node)?;
+                return Ok(WalkCtrl::Skip);
+            }
+            Ok(if ast == 1 {
+                WalkCtrl::Skip
+            } else {
+                WalkCtrl::Recurse
+            })
+        }
     }
     crate::plan::cte::tree_walk::deep_walk_with(
         n as usize as u64,

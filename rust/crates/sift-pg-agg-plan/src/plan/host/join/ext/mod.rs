@@ -61,7 +61,6 @@ pub use crate::ile::keys_src::sift_agg_rel_scannable;
 pub use crate::ile::keys_src::sift_agg_rescan_child;
 pub use crate::ile::keys_src::sift_agg_source_enter;
 pub use crate::ile::keys_src::sift_agg_table_spec_cost;
-pub use crate::ile::lat_plan::sift_agg_lateral_join_dim;
 pub use crate::ile::safety::agg_planned_qual_may_raise;
 pub use crate::ile::safety::agg_planned_rinfos_may_raise;
 pub use crate::ile::safety::agg_query_has_rls;
@@ -212,7 +211,6 @@ pub use crate::plan::unnest::jsonb_seed::sift_agg_unnest_seed;
 pub use crate::plan::unnest::plan::sift_agg_quals_in_order;
 pub use crate::plan::unnest::plan::sift_agg_unnest_ready;
 pub use crate::plan::unnest::plan::sift_agg_unnest_where_order_unsafe;
-pub use crate::plan::unnest::plan_cost::sift_agg_unnest_pairs_cost;
 pub use crate::plan::unnest::test_dim_plan::sift_agg_unnest_seed_test_dims;
 pub use crate::plan::unnest::test_dim_plan::sift_agg_unnest_test_elem_col;
 
@@ -704,16 +702,24 @@ pub fn lateral_join_dim(
     value1: *mut c_void,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr_ptr_u32_ptr_int(
-        sift_agg_lateral_join_dim as *mut c_void,
-        a,
-        a,
-        ptr::null_mut(),
-        b,
-        value0,
-        value1,
-        value2,
-    )?)
+    let sh = value1.cast::<crate::plan::abi::join::CSiftAggJoinShape>();
+    // SAFETY: `sh` is a live `CSiftAggJoinShape` from the caller.
+    let nd = unsafe { (*sh).nd };
+    Ok(u64::from(crate::ile::lat_plan::lateral_join_dim_impl(
+        crate::ile::lat_plan::LateralJoinDimImplArgs {
+            root: a.cast(),
+            home: a,
+            map: ptr::null(),
+            lateral: b,
+            relid: value0 as u32,
+            sh,
+            at: value2 as i32,
+            check_raise: false,
+            sp: ptr::null(),
+            outer_resid_len: 0,
+            ndims: nd,
+        },
+    )?))
 }
 pub fn dim_join_paths(
     a: *mut c_void,

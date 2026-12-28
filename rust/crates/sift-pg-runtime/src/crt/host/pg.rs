@@ -176,13 +176,8 @@ pg_actions! {
     sift_crt_pg_acl_check(u0: u64, u1: u64, u2: u64, out_ret: *mut u64);
     sift_crt_pg_inspect_target(u0: u64, out_p0: *mut *mut c_void, out_p1: *mut *mut c_void, out_u0: *mut u64, out_u1: *mut u64, out_ret: *mut u64);
     sift_crt_pg_check_trigger(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_variadic_args(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_categorize(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, p3: *mut c_void, u0: u64);
-    sift_crt_pg_append_json(p0: *mut c_void, u0: u64, u1: u64, u2: u64);
-    sift_crt_pg_escape_json(p0: *mut c_void, p1: *mut c_void);
     sift_crt_pg_append_text(p0: *mut c_void, u0: u64);
     sift_crt_pg_text_len(p1: *mut c_void, u0: u64, out_ret: *mut u64);
-    sift_crt_pg_output_call(p1: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_json_calls(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_json_swap(p0: *mut c_void);
     sift_crt_pg_arg_meta(p0: *mut c_void, u0: u64, u1: u64, u2: u64, out_ret: *mut u64);

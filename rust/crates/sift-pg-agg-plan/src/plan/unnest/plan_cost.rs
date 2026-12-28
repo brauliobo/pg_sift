@@ -314,12 +314,6 @@ pub unsafe fn unnest_pairs_cost_inner(
         }))
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_pairs_cost(
-    p: *mut c_void,
-    input_rel: *const sift_abi::HostRelOptInfo,
-) -> f64 {
-    pg_call_ret(0.0, || unsafe { unnest_pairs_cost_inner(p, input_rel) })
-}
 pub unsafe extern "C" fn sift_agg_unnest_native_wins(p: *const c_void, startup_cost: f64) -> bool {
     pg_call_ret(false, || {
         let mp = p.cast_mut();

@@ -118,6 +118,12 @@ pub fn pg_tag_code(tag: usize) -> u64 {
 }
 
 #[inline(always)]
+pub fn pg_rewrite_codes() -> &'static [u8; 1024] {
+    // SAFETY: the host exports an immutable array with this extent.
+    unsafe { &sift_pg_rewrite_codes }
+}
+
+#[inline(always)]
 pub fn pg_rewrite_tag_code(tag: usize) -> u64 {
     // SAFETY: the host exports an immutable array with this extent.
     unsafe { tag_code(&sift_pg_rewrite_codes, tag) }
@@ -150,11 +156,14 @@ pub fn pg_ap_tables() -> (&'static [ApField], &'static [[u8; 3]], u8) {
 #[inline(always)]
 pub fn pg_ap_field(id: u16) -> ApField {
     // SAFETY: the immutable host table and length come from the same C array.
-    let fields = unsafe { slice::from_raw_parts(sift_ap_layout.fields, sift_ap_layout.nfields) };
-    fields
-        .get(usize::from(id))
-        .copied()
-        .unwrap_or(ApField::element(0, false))
+    let layout = unsafe { &sift_ap_layout };
+    let idx = usize::from(id);
+    if idx < layout.nfields {
+        // SAFETY: `idx < layout.nfields` and `layout.fields` is static immutable storage.
+        unsafe { *layout.fields.add(idx) }
+    } else {
+        ApField::element(0, false)
+    }
 }
 
 #[inline(always)]

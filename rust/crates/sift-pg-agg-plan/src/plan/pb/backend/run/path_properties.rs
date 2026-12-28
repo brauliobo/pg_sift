@@ -455,7 +455,7 @@ pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
         17 => invoke::bool_ptr(sift_agg_window_cut as *mut core::ffi::c_void, q)?,
         18 => invoke::bool_ptr(sift_agg_first_value_distinct as *mut core::ffi::c_void, q)?,
         19 => invoke::bool_ptr(sift_agg_key_push as *mut core::ffi::c_void, q)?,
-        20 => invoke::bool_ptr(sift_agg_pk_strip as *mut core::ffi::c_void, q)?,
+        20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(q)?),
         22 => invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut core::ffi::c_void, q)?,
         99 => invoke::bool_ptr(
             sift_cte_prune_materialized_outputs as *mut core::ffi::c_void,

@@ -73,9 +73,8 @@ use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use safety_pred::{
-    agg_cte_query_may_raise, agg_cte_query_may_raise_except, agg_node_alone, agg_node_quiet,
-    agg_op_strategy, agg_query_dropped_may_raise, agg_query_has_outer_refs,
-    agg_unplanned_node_may_raise, initplan_of, initplan_ok,
+    agg_node_alone, agg_node_quiet, agg_op_strategy, agg_query_dropped_may_raise,
+    agg_query_has_outer_refs, agg_unplanned_node_may_raise, initplan_of, initplan_ok,
 };
 use sift_host::SiftError;
 pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {

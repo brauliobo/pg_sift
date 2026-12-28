@@ -28,10 +28,10 @@ unsafe fn pg_rs_call_raw(
     data: *mut c_void,
     call: unsafe fn(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) {
-    let mut frame = CSiftFfiFrame::default();
-    // SAFETY: `pg_call_with_err_buf` pushes/pops `frame`, leases a pooled `SiftErrBuf`,
-    // and raises via `sift_pg_raise_status` on error after releasing the lease.
-    unsafe { crate::guard::pg_call_with_err_buf(&mut frame, rel, data, call) };
+    let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
+    // SAFETY: `pg_call_with_err_buf` pushes (initializing all fields) and pops `frame`,
+    // leases a pooled `SiftErrBuf`, and raises via `sift_pg_raise_status` on error after releasing the lease.
+    unsafe { crate::guard::pg_call_with_err_buf(frame.as_mut_ptr(), rel, data, call) };
 }
 
 #[inline(never)]
@@ -40,20 +40,21 @@ unsafe fn pg_result_raw(
     data: *mut c_void,
     call: unsafe fn(*mut c_void) -> Result<(), sift_host::SiftError>,
 ) {
-    let mut frame = CSiftFfiFrame::default();
+    let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
+    let frame_ptr = frame.as_mut_ptr();
     let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
     let eb_ptr = eb_slot.as_mut_ptr().cast::<SiftErrBuf>();
-    // SAFETY: pushes frame, catches panics/errors into `eb_ptr` (only written on Err/panic by
-    // `write_error`/`report_panic`, which fully initialize header + NUL-terminated fields), pops, then raises.
+    // SAFETY: `sift_ffi_frame_push` initializes every field of `frame_ptr`, `run_ffi_raw` catches
+    // panics/errors into `eb_ptr` (only written on Err/panic), `sift_ffi_frame_pop` pops, then raises.
     let st = unsafe {
-        sift_ffi_frame_push(&mut frame, rel);
+        sift_ffi_frame_push(frame_ptr, rel);
         let st = crate::guard::run_ffi_raw(eb_ptr, data, call);
-        sift_ffi_frame_pop(&mut frame);
+        sift_ffi_frame_pop(frame_ptr);
         st
     };
     if st != SiftStatus::Ok {
         // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb_ptr) };
+        unsafe { sift_pg_raise_status(frame_ptr.cast::<c_void>(), st, eb_ptr) };
     }
 }
 

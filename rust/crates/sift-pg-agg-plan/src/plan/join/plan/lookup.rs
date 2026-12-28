@@ -613,6 +613,54 @@ pub extern "C" fn sift_agg_join_rows_paths(
         try_facts(root.cast(), output_rel.cast(), &stmt)
     });
 }
+pub(crate) fn lookup_paths_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    output_rel: *mut sift_abi::HostRelOptInfo,
+    extra: *mut c_void,
+    group_exprs: *mut sift_abi::PgList,
+) -> Result<(), SiftError> {
+    let r = root.cast::<c_void>();
+    let in_r = input_rel.cast::<c_void>();
+    let out_r = output_rel.cast::<c_void>();
+    let ex = extra;
+    let ge = group_exprs.cast::<c_void>();
+    let is_jrel = (join_host::structs::relation(in_r)?[0] & 0xff) == 1;
+    if !is_jrel && join_host::ext::exists_in_stmt(in_r, out_r, ex)? == 0 {
+        return Ok(());
+    }
+    let sz = join_host::structs::planner(r)?[2] as usize;
+    let need = sz.max(1);
+    let mut stack_charge = [1.0f64; 64];
+    let mut heap_charge = if need > 64 {
+        vec![1.0f64; need]
+    } else {
+        Vec::new()
+    };
+    let charge_ptr = if need > 64 {
+        heap_charge.as_mut_ptr()
+    } else {
+        stack_charge.as_mut_ptr()
+    };
+    let cut = join_cut_rels(u64_p(r), u64_p(out_r))? as usize as *mut c_void;
+    if is_jrel {
+        join_host::ext::tail::star_upper_paths(r, in_r, out_r, ex, ge, charge_ptr.cast(), cut)?;
+    }
+    if join_host::ext::plan_query_ok(r, out_r)? != 0 {
+        let stmt = JoinStmt {
+            input_rel: in_r,
+            extra: ex,
+            group_exprs: ge,
+            sh: ptr::null(),
+            topk: 0,
+            charge: charge_ptr,
+            lift_rows: 0.0,
+            cut,
+        };
+        try_facts(r, out_r, &stmt)?;
+    }
+    Ok(())
+}
 pub extern "C" fn sift_agg_lookup_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -620,43 +668,5 @@ pub extern "C" fn sift_agg_lookup_paths(
     extra: *mut c_void,
     group_exprs: *mut sift_abi::PgList,
 ) {
-    pg_call(|| {
-        let r = root.cast::<c_void>();
-        let in_r = input_rel.cast::<c_void>();
-        let out_r = output_rel.cast::<c_void>();
-        let ex = extra;
-        let ge = group_exprs.cast::<c_void>();
-        let is_jrel = (join_host::structs::relation(in_r)?[0] & 0xff) == 1;
-        if !is_jrel && join_host::ext::exists_in_stmt(in_r, out_r, ex)? == 0 {
-            return Ok(());
-        }
-        let sz = join_host::structs::planner(r)?[2] as usize;
-        let mut charge = vec![1.0f64; sz.max(1)];
-        let cut = join_cut_rels(u64_p(r), u64_p(out_r))? as usize as *mut c_void;
-        if is_jrel {
-            join_host::ext::tail::star_upper_paths(
-                r,
-                in_r,
-                out_r,
-                ex,
-                ge,
-                charge.as_mut_ptr().cast(),
-                cut,
-            )?;
-        }
-        if join_host::ext::plan_query_ok(r, out_r)? != 0 {
-            let stmt = JoinStmt {
-                input_rel: in_r,
-                extra: ex,
-                group_exprs: ge,
-                sh: ptr::null(),
-                topk: 0,
-                charge: charge.as_mut_ptr(),
-                lift_rows: 0.0,
-                cut,
-            };
-            try_facts(r, out_r, &stmt)?;
-        }
-        Ok(())
-    });
+    pg_call(|| lookup_paths_impl(root, input_rel, output_rel, extra, group_exprs));
 }

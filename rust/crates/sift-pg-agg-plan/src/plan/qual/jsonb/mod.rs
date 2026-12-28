@@ -133,10 +133,76 @@ pub struct VarsState {
     pub member_arg: u64,
     unguarded_members: u64,
 }
-pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
-    if root == 0 {
+fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
+    loop {
+        if n == 0 {
+            return Ok(false);
+        }
+        let tag = pg_fields::tag(n as *const _);
+        if tag == TAG_VAR {
+            let att = ((pg_fields::var_info(n as *const _) >> 16) & 0xffff) as i16;
+            let vt = pg_fields::var_type(n as *const _) as u32;
+            return Ok(vt == JSONBOID || att > MAX_TUPLE_ATTR || att < 0);
+        } else if tag == TAG_CONST {
+            return Ok((pg_fields::const_info(n as *const _) as u32) == JSONBOID);
+        } else if tag == TAG_PARAM {
+            return Ok(((native_ast::param(n as *const _) >> 32) as u32) == JSONBOID);
+        } else if tag == TAG_FUNCEXPR {
+            if (pg_fields::result_type(n as *const _) as u32) == JSONBOID {
+                return Ok(true);
+            }
+        } else if tag == 54 && jsonb::subscriptingref_refcontainertype(n)? != 0 {
+            return Ok(true);
+        }
+        if depth >= 64 {
+            return expr_has_jsonb_iter(n);
+        }
+        let mut found = false;
+        let mut single: u64 = 0;
+        let mut count = 0u32;
+        if let Some(stopped) = crate::plan::host::client::try_visit_expr_children::<SiftError>(
+            n as usize as *mut c_void,
+            false,
+            |ch| {
+                let c = crate::plan::join::pg::u64_p(ch);
+                if count == 0 {
+                    single = c;
+                    count = 1;
+                    return Ok(false);
+                }
+                if count == 1 {
+                    if expr_has_jsonb_rec(single, depth + 1)? {
+                        found = true;
+                        return Ok(true);
+                    }
+                    count = 2;
+                }
+                if expr_has_jsonb_rec(c, depth + 1)? {
+                    found = true;
+                    return Ok(true);
+                }
+                Ok(false)
+            },
+        )? {
+            if stopped || found {
+                return Ok(true);
+            }
+            if count == 1 {
+                n = single;
+                continue;
+            }
+            return Ok(false);
+        }
+        for ch in pg_children_iter(n, 0, 0, false)? {
+            if expr_has_jsonb_rec(ch, depth + 1)? {
+                return Ok(true);
+            }
+        }
         return Ok(false);
     }
+}
+#[cold]
+fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     let mut stack = sift_host::StackVec::<u64, 32>::new();
     stack.push(root);
     while let Some(n) = stack.pop() {
@@ -182,6 +248,9 @@ pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
         }
     }
     Ok(false)
+}
+pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
+    expr_has_jsonb_rec(root, 0)
 }
 pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     let v = pg_fields::strip(e as *const _).cast::<PgNode>();

@@ -117,8 +117,6 @@ impl RawKeysCore {
             return self.insert(p, hash, at, inl);
         }
         let bytes = self.bytes.as_slice();
-        let p_lo = u64::from_ne_bytes(p[..8].try_into().unwrap());
-        let p_hi = u64::from_ne_bytes(p[plen - 8..].try_into().unwrap());
         loop {
             let slot = tab[at];
             if slot == 0 {
@@ -128,11 +126,7 @@ impl RawKeysCore {
             let e = &self.ent[idx];
             if e.hash == hash && e.len as usize == plen {
                 let start = e.at as usize;
-                let s = &bytes[start..start + plen];
-                if u64::from_ne_bytes(s[..8].try_into().unwrap()) == p_lo
-                    && u64::from_ne_bytes(s[plen - 8..].try_into().unwrap()) == p_hi
-                    && (plen <= 16 || s[8..plen - 8] == p[8..plen - 8])
-                {
+                if &bytes[start..start + plen] == p {
                     return Ok(&mut self.ent[idx].code);
                 }
             }

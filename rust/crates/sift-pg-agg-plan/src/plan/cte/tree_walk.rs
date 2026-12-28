@@ -22,16 +22,26 @@ pub enum WalkCtrl {
 /// Visitor trait for monomorphized hot tree walks (zero `&mut dyn FnMut` dispatch).
 pub(crate) trait WalkVisitor {
     fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError>;
+
+    #[inline(always)]
+    fn visit_tagged(&mut self, node: u64, _ast: u8) -> Result<WalkCtrl, SiftError> {
+        self.visit(node)
+    }
+}
+
+struct FnVisitor<'a, F>(&'a mut F);
+
+impl<F> WalkVisitor for FnVisitor<'_, F>
+where
+    F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
+{
+    #[inline(always)]
+    fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
+        (self.0)(node)
+    }
 }
 
 type WalkFn<'a> = &'a mut dyn FnMut(u64) -> Result<WalkCtrl, SiftError>;
-
-impl WalkVisitor for WalkFn<'_> {
-    #[inline(always)]
-    fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
-        (*self)(node)
-    }
-}
 
 struct DynVisitor<'a> {
     f: WalkFn<'a>,
@@ -45,6 +55,8 @@ struct DeepWalkState<V> {
     tags_ptr: *const [u8; 3],
     tags_len: usize,
     invalid_tag: u8,
+    layout: &'static sift_pg_sys::SiftPgLayout,
+    rewrite_codes: &'static [u8; 1024],
     err: Option<SiftError>,
 }
 
@@ -61,6 +73,12 @@ impl<V> DeepWalkState<V> {
             0
         };
         (raw, if ast == 0 { self.invalid_tag } else { ast })
+    }
+
+    #[inline(always)]
+    fn read_u64(&self, node: u64, off: usize) -> u64 {
+        // SAFETY: `node` is non-zero and `off` is a valid pointer/u64 field offset from `sift_pg_layout`.
+        unsafe { *(node as *const u8).add(off).cast::<u64>() }
     }
 }
 
@@ -119,7 +137,19 @@ fn walk_list_rs<V: WalkVisitor>(list: u64, depth: u32, cx: &mut DeepWalkState<V>
     if list == 0 {
         return false;
     }
-    for &item in crate::plan::host::client::ptr_list_slice(p_u64::<sift_abi::PgList>(list)) {
+    // SAFETY: `list` is a live PostgreSQL `List` and `cx.layout` holds its field offsets.
+    let (len, elems) = unsafe {
+        let base = list as *const u8;
+        let len = *base.add(cx.layout.list_length).cast::<i32>();
+        if len <= 0 {
+            return false;
+        }
+        let elems = *base.add(cx.layout.list_elements).cast::<*const u64>();
+        (len as usize, elems)
+    };
+    for i in 0..len {
+        // SAFETY: `i < len` within the live PostgreSQL `List` element array.
+        let item = unsafe { *elems.add(i) };
         if item != 0 && deep_walk_rs(item, depth, cx) {
             return true;
         }
@@ -131,8 +161,6 @@ fn walk_list_rs<V: WalkVisitor>(list: u64, depth: u32, cx: &mut DeepWalkState<V>
 /// reading direct `sift_pg_sys` compile-time struct offsets with no `catch_unwind`
 /// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
 fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalkState<V>) -> bool {
-    use crate::plan::host::client::read;
-
     loop {
         if node == 0 {
             return false;
@@ -141,12 +169,20 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
         if cx.skip_const_list && ast == 46 && pg::ast_const_list(node as *mut _) != 0 {
             return false;
         }
-        if cx.target == 0
-            || ast == NK_QUERY
-            || ast == NK_RTE
-            || sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) == cx.target
-        {
-            match cx.v.visit(node) {
+        let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
+            true
+        } else {
+            let idx = raw_tag as usize;
+            let code = if idx < 1024 {
+                // SAFETY: `idx < 1024 == cx.rewrite_codes.len()`.
+                unsafe { *cx.rewrite_codes.as_ptr().add(idx) }
+            } else {
+                0
+            };
+            u64::from(if code == 0 { 99 } else { code }) == cx.target
+        };
+        if should_visit {
+            match cx.v.visit_tagged(node, ast) {
                 Ok(WalkCtrl::Stop) => return true,
                 Ok(WalkCtrl::Skip) => return false,
                 Ok(WalkCtrl::Recurse) => {}
@@ -158,78 +194,72 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
         }
         if depth <= 64 {
             let next = depth + 1;
-            let np = p_u64::<c_void>(node);
+            let l = cx.layout;
             node = match ast {
                 2 | 6 | 7 | 8 | 32 | 41 | 60 | 61 | 62 => return false,
                 20 => return walk_list_rs(node, next, cx),
-                9 | 38 | 39 => return walk_list_rs(u64_p(read::op_args(np)), next, cx),
-                10 => return walk_list_rs(u64_p(read::func_args(np)), next, cx),
-                12 => return walk_list_rs(u64_p(read::bool_args(np)), next, cx),
-                14 => return walk_list_rs(read::saop_args(np), next, cx),
-                18 => return walk_list_rs(read::coalesce_args(np), next, cx),
-                22 => return walk_list_rs(read::grouping_args(np), next, cx),
-                46 => return walk_list_rs(u64_p(read::array_elements(np)), next, cx),
-                51 => return walk_list_rs(read::row_args(np), next, cx),
-                19 => u64_p(read::tle_expr(np)),
-                // SAFETY: node is a live RelabelType.
-                16 => unsafe { sift_pg_sys::pg_relabel_arg(node as *const _) as u64 },
-                11 => u64_p(read::null_arg(np)),
-                13 => u64_p(read::boolean_arg(np)),
-                21 => read::phv_expr(np),
-                25 => read::cte_query(np),
-                33 => read::coerceio_arg(np),
-                36 => read::fieldselect_arg(np),
-                42 => read::rinfo_clause(np),
-                50 => read::collate_arg(np),
-                3 => {
-                    if walk_list_rs(u64_p(read::from_list(np)), next, cx) {
+                9 | 38 | 39 => return walk_list_rs(cx.read_u64(node, l.op_args), next, cx),
+                10 => return walk_list_rs(cx.read_u64(node, l.func_args), next, cx),
+                12 => return walk_list_rs(cx.read_u64(node, l.bool_args), next, cx),
+                14 => return walk_list_rs(cx.read_u64(node, l.saop_args), next, cx),
+                18 => return walk_list_rs(cx.read_u64(node, l.coalesce_args), next, cx),
+                22 => return walk_list_rs(cx.read_u64(node, l.grouping_args), next, cx),
+                46 => return walk_list_rs(cx.read_u64(node, l.array_elements), next, cx),
+                51 => return walk_list_rs(cx.read_u64(node, l.row_args), next, cx),
+                19 => cx.read_u64(node, l.tle_expr),
+                16 => cx.read_u64(node, l.relabel_arg),
+                11 => cx.read_u64(node, l.null_arg),
+                13 => cx.read_u64(node, l.boolean_arg),
+                21 => cx.read_u64(node, l.phv_expr),
+                25 => cx.read_u64(node, l.cte_query),
+                33 => cx.read_u64(node, l.coerceio_arg),
+                36 => cx.read_u64(node, l.fieldselect_arg),
+                42 => cx.read_u64(node, l.rinfo_clause),
+                50 => cx.read_u64(node, l.collate_arg),
+                3 | 15 | 29 | 31 => {
+                    let (first_off, tail_off, first_is_list) = match ast {
+                        3 => (l.from_list, l.from_quals, true),
+                        29 => (l.winfunc_args, l.winfunc_aggfilter, true),
+                        15 => (l.sublink_test, l.sublink_select, false),
+                        _ => (l.casewhen_expr, l.casewhen_result, false),
+                    };
+                    let first = cx.read_u64(node, first_off);
+                    let hit = if first_is_list {
+                        walk_list_rs(first, next, cx)
+                    } else {
+                        deep_walk_rs(first, next, cx)
+                    };
+                    if hit {
                         return true;
                     }
-                    u64_p(read::from_quals(np))
+                    cx.read_u64(node, tail_off)
                 }
-                4 => {
-                    if deep_walk_rs(u64_p(read::join_left(np)), next, cx)
-                        || deep_walk_rs(u64_p(read::join_right(np)), next, cx)
-                    {
+                4 | 30 => {
+                    let (a_off, b_off, tail_off, b_is_list) = if ast == 4 {
+                        (l.join_left, l.join_right, l.join_quals, false)
+                    } else {
+                        (l.case_arg, l.case_args, l.case_defresult, true)
+                    };
+                    if deep_walk_rs(cx.read_u64(node, a_off), next, cx) {
                         return true;
                     }
-                    u64_p(read::join_quals(np))
-                }
-                15 => {
-                    if deep_walk_rs(u64_p(read::sublink_test(np)), next, cx) {
+                    let b = cx.read_u64(node, b_off);
+                    if if b_is_list {
+                        walk_list_rs(b, next, cx)
+                    } else {
+                        deep_walk_rs(b, next, cx)
+                    } {
                         return true;
                     }
-                    u64_p(read::sublink_select(np))
-                }
-                31 => {
-                    if deep_walk_rs(read::casewhen_expr(np), next, cx) {
-                        return true;
-                    }
-                    read::casewhen_result(np)
-                }
-                29 => {
-                    if walk_list_rs(read::winfunc_args(np), next, cx) {
-                        return true;
-                    }
-                    read::winfunc_aggfilter(np)
-                }
-                30 => {
-                    if deep_walk_rs(read::case_arg(np), next, cx)
-                        || walk_list_rs(read::case_args(np), next, cx)
-                    {
-                        return true;
-                    }
-                    read::case_defresult(np)
+                    cx.read_u64(node, tail_off)
                 }
                 17 => {
-                    if walk_list_rs(u64_p(read::agg_directargs(np)), next, cx)
-                        || walk_list_rs(u64_p(read::agg_args(np)), next, cx)
-                        || walk_list_rs(u64_p(read::agg_order(np)), next, cx)
-                        || walk_list_rs(u64_p(read::agg_distinct(np)), next, cx)
-                    {
-                        return true;
+                    for off in [l.agg_directargs, l.agg_args, l.agg_order, l.agg_distinct] {
+                        if walk_list_rs(cx.read_u64(node, off), next, cx) {
+                            return true;
+                        }
                     }
-                    u64_p(read::agg_filter(np))
+                    cx.read_u64(node, l.agg_filter)
                 }
                 _ => break,
             };
@@ -371,7 +401,6 @@ fn deep_query_fallback(
 
 /// Runs a monomorphized `WalkVisitor` over an expression or query tree with a single
 /// outer `catch_unwind` covering any C walker fallback.
-#[inline]
 pub(crate) fn deep_walk_with<V: WalkVisitor>(
     node: u64,
     flags: Option<i32>,
@@ -390,6 +419,8 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
         tags_ptr: tags.as_ptr(),
         tags_len: tags.len(),
         invalid_tag,
+        layout: sift_pg_sys::pg_layout(),
+        rewrite_codes: sift_pg_sys::pg_rewrite_codes(),
         err: None,
     };
     let Some(flags) = flags else {
@@ -409,16 +440,6 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
     deep_query_fallback(node, flags, target, skip_const_list, &mut cb)
 }
 
-fn deep_walk_dyn(
-    node: u64,
-    flags: Option<i32>,
-    target: u64,
-    skip_const_list: bool,
-    f: WalkFn<'_>,
-) -> Result<bool, SiftError> {
-    deep_walk_with(node, flags, target, skip_const_list, f)
-}
-
 /// Runs `f` over a tree: pure Rust for expression trees and SELECT queries,
 /// falling back to C `SIFT_HOST_TRY` only for DML/DDL queries or rare node tags.
 #[inline]
@@ -432,7 +453,7 @@ pub(crate) fn deep_walk<F>(
 where
     F: FnMut(u64) -> Result<WalkCtrl, SiftError>,
 {
-    deep_walk_dyn(u64_p(node), flags, target, skip_const_list, f)
+    deep_walk_with(u64_p(node), flags, target, skip_const_list, FnVisitor(f))
 }
 
 struct MutVisitor<'a, F> {

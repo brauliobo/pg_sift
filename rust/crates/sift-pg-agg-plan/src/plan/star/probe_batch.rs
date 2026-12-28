@@ -645,6 +645,41 @@ unsafe fn probe_dict_single(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mu
         })
     }
 }
+unsafe fn probe_single_int<T: Copy>(
+    d: &CSiftStarDim,
+    p: &CSiftStarProbe,
+    match_out: *mut u32,
+    to_i64: impl Fn(T) -> i64,
+) -> u32 {
+    unsafe {
+        let v = &*p.key[0];
+        let dp = v.data.cast::<T>();
+        let n = usize::from(p.n);
+        let mut hits = 0u32;
+        let all_active = p.active.is_null();
+        let all_valid = v.all_valid || v.valid.is_null();
+        if all_active && all_valid {
+            for r in 0..n {
+                let row = sift_star_probe_i64(d, to_i64(*dp.add(r)), true);
+                *match_out.add(r) = row;
+                hits += u32::from(row != 0);
+            }
+        } else {
+            for r in 0..n {
+                let row = if !all_active && !bit_at(p.active, r as u32) {
+                    0
+                } else if !all_valid && !v.valid_at(r) {
+                    sift_star_probe_i64(d, 0, false)
+                } else {
+                    sift_star_probe_i64(d, to_i64(*dp.add(r)), true)
+                };
+                *match_out.add(r) = row;
+                hits += u32::from(row != 0);
+            }
+        }
+        hits
+    }
+}
 pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
         if !star_period(d.shape.mode) && d.shape.nkeys == 1 {
@@ -653,26 +688,11 @@ pub unsafe fn sift_rs_star_probe(d: &CSiftStarDim, p: &CSiftStarProbe, match_out
                 && matches!(v.r#type, SVEC_I32 | SVEC_I64)
                 && d.shape.kcls[0] != SSC_STR
             {
-                let mut hits = 0;
-                for r in 0..usize::from(p.n) {
-                    {
-                        let row = if !bit_at(p.active, r as u32) {
-                            0
-                        } else if !v.valid_at(r) {
-                            sift_star_probe_i64(d, 0, false)
-                        } else {
-                            let key = if v.r#type == SVEC_I32 {
-                                i64::from(*v.data.cast::<i32>().add(r))
-                            } else {
-                                *v.data.cast::<i64>().add(r)
-                            };
-                            sift_star_probe_i64(d, key, true)
-                        };
-                        *match_out.add(r) = row;
-                        hits += u32::from(row != 0);
-                    }
-                }
-                return hits;
+                return if v.r#type == SVEC_I32 {
+                    probe_single_int::<i32>(d, p, match_out, i64::from)
+                } else {
+                    probe_single_int::<i64>(d, p, match_out, |x| x)
+                };
             }
         }
         if !star_period(d.shape.mode) && !d.dense {

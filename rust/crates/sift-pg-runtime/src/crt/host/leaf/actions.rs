@@ -4,18 +4,14 @@ use crate::crt::host::leaf::op;
 use crate::crt::host::leaf::q_rt;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, appendBinaryStringInfo, initStringInfo, pfree,
-    relation_close,
+    ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, initStringInfo, pfree, relation_close,
 };
 use crate::crt::host::shm;
 use crate::crt::host::sql_inspect;
-use crate::crt::host::{
-    CastPtrExt, ERRCODE_INVALID_PARAM, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_TRIGGER_VIOLATED,
-    set_pg_err,
-};
+use crate::crt::host::{CastPtrExt, ERRCODE_TRIGGER_VIOLATED, set_pg_err};
 use crate::pg::externs;
 use crate::root::filter;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::ffi::CStringInfoData;
@@ -44,48 +40,6 @@ unsafe fn read_fc_text_arg(
         }
     }
     Ok(buf)
-}
-fn append_str(si: &mut CStringInfoData, s: &[u8]) {
-    unsafe {
-        appendBinaryStringInfo(ptr::from_mut(si).cast(), s.as_ptr().cast(), s.len() as i32);
-    }
-}
-unsafe fn json_categorize(
-    typid: u32,
-    finfo: &mut [u64; 8],
-    err: &mut SiftErrBuf,
-) -> Result<(c_int, u32), SiftStatus> {
-    let mut cat: c_int = 0;
-    let mut outfn_oid: u32 = 0;
-    let ca_p0: *mut c_void = (&raw mut cat).cast();
-    let ca_p1: *mut c_void = (&raw mut outfn_oid).cast();
-    let ca_p2: *mut c_void = finfo.as_mut_ptr().cast();
-    let ca_p3: *mut c_void = unsafe { crate::crt::host::pg_syms::CurrentMemoryContext.cast() };
-    let ca_u0: u64 = u64::from(typid);
-    let st = unsafe { pg::sift_crt_pg_categorize(ca_p0, ca_p1, ca_p2, ca_p3, ca_u0, err) };
-    if st == SiftStatus::Ok {
-        Ok((cat, outfn_oid))
-    } else {
-        Err(st)
-    }
-}
-unsafe fn jb_escape(out: &mut CStringInfoData, s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    let esc_p0: *mut c_void = core::ptr::from_mut(out).cast();
-    let esc_p1: *mut c_void = s;
-    unsafe { pg::sift_crt_pg_escape_json(esc_p0, esc_p1, err) }
-}
-unsafe fn jb_datum_json(
-    out: &mut CStringInfoData,
-    val: u64,
-    cat: c_int,
-    out_oid: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let va_p0: *mut c_void = ptr::from_mut(out).cast();
-    let va_u0: u64 = val;
-    let va_u1: u64 = cat as u64;
-    let va_u2: u64 = u64::from(out_oid);
-    unsafe { pg::sift_crt_pg_append_json(va_p0, va_u0, va_u1, va_u2, err) }
 }
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
@@ -220,177 +174,6 @@ pub(crate) unsafe fn inspect_cat_trig_chk(
             ),
             _ => SiftStatus::Ok,
         }
-    }
-}
-pub(crate) unsafe fn jsonb_build_obj(
-    a_p0: *mut c_void,
-    out_ret: &mut u64,
-    out_u0: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        use crate::abi::consts::UNKNOWNOID;
-        let fc = a_p0;
-        let mut args_p: *mut usize = ptr::null_mut();
-        let mut types_p: *mut u32 = ptr::null_mut();
-        let mut nulls_p: *mut bool = ptr::null_mut();
-        let mut ea_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_variadic_args(
-            fc,
-            (&raw mut args_p).cast(),
-            (&raw mut types_p).cast(),
-            (&raw mut nulls_p).cast(),
-            &mut ea_ret,
-            err
-        ));
-        let nargs = ea_ret as i64;
-        if nargs < 0 {
-            *out_u0 = 1;
-            *out_ret = 0;
-            return SiftStatus::Ok;
-        }
-        if (nargs & 1) != 0 {
-            return set_pg_err(
-                err,
-                ERRCODE_INVALID_PARAM,
-                "sift.json_build_object: argument list must have even number of elements",
-                None,
-                Some(
-                    "The arguments of json_build_object() must consist of alternating keys and values.",
-                ),
-            );
-        }
-        let mut out = CStringInfoData {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-            pad: 0,
-        };
-        initStringInfo((&raw mut out).cast());
-        append_str(&mut out, b"{");
-        let nargs_u = nargs as usize;
-        let mut i = 0usize;
-        while i < nargs_u {
-            if i > 0 {
-                append_str(&mut out, b", ");
-            }
-            if *nulls_p.add(i) {
-                return set_pg_err(
-                    err,
-                    ERRCODE_NULL_NOT_ALLOWED,
-                    "sift.json_build_object: null value not allowed for object key",
-                    None,
-                    None,
-                );
-            }
-            let ktype = *types_p.add(i);
-            let kval = *args_p.add(i) as u64;
-            if ktype == UNKNOWNOID {
-                st_try!(jb_escape(&mut out, kval as usize as *mut c_void, err));
-            } else {
-                let mut finfo = [0u64; 8];
-                let (kcat, kout_oid) =
-                    sift_pg_base::try_status!(value, json_categorize(ktype, &mut finfo, err));
-                match kcat {
-                    1 => {
-                        append_str(&mut out, if kval != 0 { b"\"true\"" } else { b"\"false\"" });
-                    }
-                    2 => {
-                        let mut oa_ret: u64 = 0;
-                        st_try!(pg::sift_crt_pg_output_call(
-                            finfo.as_mut_ptr().cast(),
-                            kval,
-                            &mut oa_ret,
-                            err
-                        ));
-                        append_str(&mut out, b"\"");
-                        let s = CStr::from_ptr(oa_ret as usize as *const c_char);
-                        append_str(&mut out, s.to_bytes());
-                        append_str(&mut out, b"\"");
-                    }
-                    6..=10 => {
-                        return set_pg_err(
-                            err,
-                            ERRCODE_INVALID_PARAM,
-                            "sift.json_build_object: key value must be scalar, not array, composite, or json",
-                            None,
-                            None,
-                        );
-                    }
-                    11 => {
-                        let mut oa_ret: u64 = 0;
-                        st_try!(pg::sift_crt_pg_output_call(
-                            finfo.as_mut_ptr().cast(),
-                            kval,
-                            &mut oa_ret,
-                            err
-                        ));
-                        st_try!(jb_escape(&mut out, oa_ret as usize as *mut c_void, err));
-                    }
-                    _ => {
-                        st_try!(jb_datum_json(&mut out, kval, kcat, kout_oid, err));
-                    }
-                }
-            }
-            append_str(&mut out, b" : ");
-            if *nulls_p.add(i + 1) {
-                append_str(&mut out, b"null");
-            } else {
-                let vtype = *types_p.add(i + 1);
-                let vval = *args_p.add(i + 1) as u64;
-                if vtype == UNKNOWNOID {
-                    st_try!(jb_escape(&mut out, vval as usize as *mut c_void, err));
-                } else {
-                    const BUILTIN_OID_MAX: u32 = 16384;
-                    sift_pg_base::pg_backend_local! {
-                        static JCAT_CACHE: std::cell::RefCell<[(u32, i32, u32); 16]> =
-                            const { std::cell::RefCell::new([(0, 0, 0); 16]) };
-                    }
-                    let cached = if vtype < BUILTIN_OID_MAX {
-                        JCAT_CACHE.with(|c| {
-                            let tab = c.borrow();
-                            tab.iter()
-                                .find(|(t, _, _)| *t == vtype)
-                                .map(|&(_, cat, oid)| (cat, oid))
-                        })
-                    } else {
-                        None
-                    };
-                    let (vcat, vout_oid) = if let Some(hit) = cached {
-                        hit
-                    } else {
-                        let mut vfinfo = [0u64; 8];
-                        let res = sift_pg_base::try_status!(
-                            value,
-                            json_categorize(vtype, &mut vfinfo, err)
-                        );
-                        if vtype < BUILTIN_OID_MAX {
-                            JCAT_CACHE.with(|c| {
-                                let mut tab = c.borrow_mut();
-                                if let Some(slot) = tab.iter_mut().find(|(t, _, _)| *t == 0) {
-                                    *slot = (vtype, res.0, res.1);
-                                }
-                            });
-                        }
-                        res
-                    };
-                    st_try!(jb_datum_json(&mut out, vval, vcat, vout_oid, err));
-                }
-            }
-            i += 2;
-        }
-        append_str(&mut out, b"}");
-        let mut ra_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_text_len(
-            out.data.cast(),
-            out.len as u64,
-            &mut ra_ret,
-            err
-        ));
-        *out_u0 = 0;
-        *out_ret = ra_ret;
-        SiftStatus::Ok
     }
 }
 pub(crate) unsafe fn argext_state_set(

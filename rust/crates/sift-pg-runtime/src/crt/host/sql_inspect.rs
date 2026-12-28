@@ -417,25 +417,6 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 ) {
     unsafe { crate::crt::host::crt_pg_void3_inspect_cat_trig_chk(fcinfo.cast(), fn_name, catalog) };
 }
-pub(crate) unsafe fn sift_crt_json_build_object(
-    fcinfo: *mut HostCallInfo,
-    out_datum: *mut usize,
-    out_isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match crate::crt::host::outputs(|(result_ret, result_u0)| {
-            actions::jsonb_build_obj(fcinfo.cast(), result_ret, result_u0, &mut *err)
-        }) {
-            Ok((result_ret, result_u0)) => {
-                *out_datum = result_ret as usize;
-                *out_isnull = result_u0 != 0;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
-}
 pub unsafe fn sift_json_build_object_calls(q: *mut c_void) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {

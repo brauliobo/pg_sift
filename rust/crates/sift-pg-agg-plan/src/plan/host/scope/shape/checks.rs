@@ -73,18 +73,14 @@ pub(crate) fn query_extern_param(node: PgPtr) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn query_raises(node: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        agg_cte_query_may_raise as *mut c_void,
-        node,
-    )?)
+    Ok(u64::from(safety_pred::cte_query_may_raise_impl(node)?))
 }
 
 pub(crate) fn query_raises_except(node: *mut c_void, other: *mut c_void) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        agg_cte_query_may_raise_except as *mut c_void,
+    Ok(u64::from(safety_pred::cte_query_may_raise_except_impl(
         node,
-        other,
-    )?)
+        other.cast(),
+    )?))
 }
 
 pub(crate) fn body_raises(
