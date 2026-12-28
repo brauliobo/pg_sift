@@ -22,7 +22,7 @@ unsafe extern "C" fn cc_max32_neon(a: *const u32, n: u32) -> u32 {
     unsafe { max32_neon(slice::from_raw_parts(a, n as usize)) }
 }
 #[inline(never)]
-pub(crate) unsafe fn cc_range_u8_neon(
+pub(crate) unsafe extern "C" fn cc_range_u8_neon(
     a: *const c_void,
     n: u32,
     lo: u64,
@@ -36,7 +36,12 @@ pub(crate) unsafe fn cc_range_u8_neon(
     };
 }
 #[inline(never)]
-pub(crate) unsafe fn cc_for_i64_u32_neon(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(
+    a: *const c_void,
+    n: u32,
+    base: i64,
+    dst: *mut i64,
+) {
     if n == 0 {
         return;
     }
@@ -49,7 +54,12 @@ pub(crate) unsafe fn cc_for_i64_u32_neon(a: *const c_void, n: u32, base: i64, ds
     }
 }
 #[inline(never)]
-pub(crate) unsafe fn cc_for_i64_u64_neon(a: *const c_void, n: u32, base: i64, dst: *mut i64) {
+pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
+    a: *const c_void,
+    n: u32,
+    base: i64,
+    dst: *mut i64,
+) {
     if n == 0 {
         return;
     }
