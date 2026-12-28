@@ -222,10 +222,10 @@ pub(crate) unsafe fn sift_em_drop_unwind(a: *mut SiftEntityMonthAccC) {
 }
 #[inline]
 fn em_spill_codec() -> u8 {
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-        SIFT_CC_ALG_LZ4
-    } else {
+    if unsafe { sift_host_colz_available(SIFT_CC_ALG_ZSTD) } {
         SIFT_CC_ALG_ZSTD
+    } else {
+        SIFT_CC_ALG_LZ4
     }
 }
 pub unsafe fn sift_rs_f2a_em_flush_frame(
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
                 sift_host_zstd_compress(
                     fb.data.cast::<u8>(),
                     raw_len,
-                    1,
+                    5,
                     packed.as_mut_ptr(),
                     cap,
                     &mut clen,

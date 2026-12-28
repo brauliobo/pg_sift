@@ -445,7 +445,7 @@ spill_write(SiftScopeSpill *s, const char *src, uint32 bytes)
 static inline int
 sift_scope_spill_codec(void)
 {
-	return sift_colz_available(SIFT_CC_ALG_LZ4) ? SIFT_CC_ALG_LZ4 : SIFT_CC_ALG_ZSTD;
+	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
 }
 static inline void
 sift_scope_spill_flush(SiftScopeSpill *s)
@@ -464,7 +464,8 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 	{
 		const Size cap = sift_colz_bound(codec, s->wlen);
 		packed = palloc(cap);
-		const int	level = 1;
+		const int	level = codec != SIFT_CC_ALG_ZSTD ? 1
+						  : (s->wlen <= BLCKSZ ? 1 : (maintenance_work_mem <= 4096 ? 12 : 1));
 		const Size	clen = sift_colz_compress(codec, level, src, s->wlen, packed, cap);
 		if (clen > 0 && clen < bytes)
 		{
