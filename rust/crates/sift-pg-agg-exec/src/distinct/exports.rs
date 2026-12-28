@@ -11,12 +11,6 @@ use crate::spill::set::{sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
-#[inline]
-pub fn next_staged<'a, T>(items: &'a [T], pos: &mut usize) -> Option<&'a T> {
-    let e = items.get(*pos)?;
-    *pos += 1;
-    Some(e)
-}
 #[derive(Debug)]
 pub struct SpillReadBuf {
     pub ptr: *mut u8,
@@ -167,54 +161,26 @@ pub unsafe fn sift_rs_distinct_reset(p: *mut c_void) {
             d.tab.fill(None);
         }
         d.nent = 0;
-        d.arena_bytes = 0;
+        if d.arena.capacity() > DIST_RESET_CAP * 32 {
+            d.arena = Vec::new();
+        } else {
+            d.arena.clear();
+        }
         d.count.fill(0);
         d.st = CSiftDistinctFullStats::default();
-        d.group_emits.clear();
-        d.group_pos = 0;
-        d.value_emits.clear();
-        d.value_pos = 0;
     }
 }
-pub(crate) unsafe fn distinct_finish(p: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn distinct_finish<FG, FV>(
+    p: *mut c_void,
+    on_group: &mut FG,
+    on_value: &mut FV,
+) -> Result<(), sift_host::SiftError>
+where
+    FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
+    FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
+{
     let d = unsafe { &mut *p.cast::<RsDistinct>() };
-    d.finish_all()
-}
-pub unsafe fn sift_rs_distinct_next_group(
-    p: *mut c_void,
-    slot_out: &mut u32,
-    prefix_out: &mut *const u8,
-    plen_out: &mut u32,
-    count_out: &mut u64,
-) -> bool {
-    unsafe {
-        let d = &mut *p.cast::<RsDistinct>();
-        let Some(e) = next_staged(&d.group_emits, &mut d.group_pos) else {
-            return false;
-        };
-        *slot_out = e.slot;
-        *prefix_out = e.prefix.as_ptr();
-        *plen_out = e.prefix.len() as u32;
-        *count_out = e.count;
-        true
-    }
-}
-pub unsafe fn sift_rs_distinct_next_value(
-    p: *mut c_void,
-    slot_out: &mut u32,
-    key_out: &mut *const u8,
-    len_out: &mut u32,
-) -> bool {
-    unsafe {
-        let d = &mut *p.cast::<RsDistinct>();
-        let Some(e) = next_staged(&d.value_emits, &mut d.value_pos) else {
-            return false;
-        };
-        *slot_out = e.slot;
-        *key_out = e.key.as_ptr();
-        *len_out = e.key.len() as u32;
-        true
-    }
+    d.finish_all(on_group, on_value)
 }
 pub unsafe fn sift_rs_distinct_count(p: *const c_void, slot: u32) -> u64 {
     let d = unsafe { &*p.cast::<RsDistinct>() };

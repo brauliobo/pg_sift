@@ -246,12 +246,22 @@ pub(super) fn write_rows_impl(
             let mut eb = SiftErrBuf::default();
             (*w).single_rows = rows;
             (*w).single_memory = memory;
-            let rc =
-                sift_r3_gpw_buf_reserve_try(&mut (*w).gstart_buf, ((n as u64) + 1) * 4, &mut eb);
+            let mut gcap: usize = 16;
+            let rc = sift_r3_gpw_buf_reserve_try(&mut (*w).gstart_buf, (gcap as u64) * 4, &mut eb);
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             (*w).gstart = (*w).gstart_buf.data.cast();
             let (mut from, mut ng) = (0, 0);
             while from < n {
+                if (ng as usize) + 2 > gcap {
+                    gcap *= 2;
+                    let rc = sift_r3_gpw_buf_reserve_try(
+                        &mut (*w).gstart_buf,
+                        (gcap as u64) * 4,
+                        &mut eb,
+                    );
+                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    (*w).gstart = (*w).gstart_buf.data.cast();
+                }
                 *(*w).gstart.add(ng as usize) = from;
                 from += rows_granule_len_impl(input, from)?;
                 ng += 1;

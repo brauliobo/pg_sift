@@ -7,7 +7,7 @@ use crate::f2::manifest::fsm::page::sift_fsm_root_seal;
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::manifest::fsm::release_guard::sift_rs_fsm_release_guard;
 use crate::f2::manifest::fsm::rt::{
-    CtxGuard, ctx_lock_inner, ctx_open_shared_inner, read_root_inner,
+    CtxGuard, ctx_lock_inner, ctx_open_exclusive_inner, read_root_inner,
 };
 use crate::f2::manifest::fsm::rt_lists::{
     push_class_in_inner, slab_can_put_inner, slab_contains_in_inner, slab_put_inner,
@@ -393,7 +393,7 @@ pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u
         {
             return Ok(blk);
         }
-        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
+        let mut cg = CtxGuard(ctx_open_exclusive_inner(rel)?);
         let mut grew = false;
         blk = alloc_meta_page_inner(&mut cg.0, &mut grew)?;
         drop(cg);
@@ -436,7 +436,7 @@ pub(crate) fn prepare_release_inner(
     if release_room_inner(rel, n)? {
         return Ok(());
     }
-    let mut cg = CtxGuard(unsafe { ctx_open_shared_inner(rel)? });
+    let mut cg = CtxGuard(ctx_open_exclusive_inner(rel)?);
     queue_new_head_inner(&mut cg.0)
 }
 pub(crate) fn reserve_release_inner(

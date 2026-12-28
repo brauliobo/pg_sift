@@ -229,14 +229,16 @@ pub(crate) fn part_rows_writer_open_impl(
         let create_ctx = |parent: *mut HostMemCtx,
                           name: &core::ffi::CStr|
          -> Result<*mut HostMemCtx, SiftError> {
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                crate::f2::storage::build::core::sift_r3_bs_allocset_create_try(
-                    parent,
-                    name.as_ptr(),
-                    output,
-                    eb,
-                )
-            })
+            let mut eb = SiftErrBuf::default();
+            let cx = crate::f2::storage::root::stor::hooks::sift_f2d_mcxt_create_exact(
+                parent,
+                name.as_ptr(),
+                &mut eb,
+            );
+            if cx.is_null() {
+                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
+            }
+            Ok(cx)
         };
         let cx = create_ctx(
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(),

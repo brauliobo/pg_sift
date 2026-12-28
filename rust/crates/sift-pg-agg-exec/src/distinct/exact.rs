@@ -12,6 +12,7 @@ use crate::spill::set::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::num::NonZeroU32;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
@@ -77,23 +78,14 @@ pub fn dist_unpack<'a>(input: &'a [u8], scratch: &'a mut [u8; DIST_PACK_MAX]) ->
     }
     &scratch[..n]
 }
-#[derive(Clone, Debug)]
+#[derive(Copy, Clone, Debug)]
 pub struct DistEntry {
     hash: u64,
     slot: u32,
-    key: Vec<u8>,
+    off: u32,
+    len1: NonZeroU32,
 }
-#[derive(Debug)]
-pub struct GroupEmit {
-    pub slot: u32,
-    pub prefix: Vec<u8>,
-    pub count: u64,
-}
-#[derive(Debug)]
-pub struct ValueEmit {
-    pub slot: u32,
-    pub key: Vec<u8>,
-}
+const _: () = assert!(size_of::<Option<DistEntry>>() == 24);
 #[derive(Debug)]
 pub struct RsDistinct {
     pub cx: *mut HostMemCtx,
@@ -101,7 +93,7 @@ pub struct RsDistinct {
     pub budget: u64,
     pub tab: Vec<Option<DistEntry>>,
     pub nent: u64,
-    pub arena_bytes: u64,
+    pub arena: Vec<u8>,
     pub count: Vec<u64>,
     pub spill: *mut c_void,
     pub cache: Vec<CSiftDistCache>,
@@ -115,10 +107,6 @@ pub struct RsDistinct {
     pub st: CSiftDistinctFullStats,
     pub pack_tmp: Vec<u8>,
     pub rec_tmp: Vec<u8>,
-    pub group_emits: Vec<GroupEmit>,
-    pub group_pos: usize,
-    pub value_emits: Vec<ValueEmit>,
-    pub value_pos: usize,
 }
 impl Drop for RsDistinct {
     fn drop(&mut self) {
@@ -137,7 +125,7 @@ impl RsDistinct {
             budget: budget.max(DIST_MIN_BUDGET),
             tab: Vec::new(),
             nent: 0,
-            arena_bytes: 0,
+            arena: Vec::new(),
             count: Vec::new(),
             spill: ptr::null_mut(),
             cache: Vec::new(),
@@ -151,11 +139,13 @@ impl RsDistinct {
             st: CSiftDistinctFullStats::default(),
             pack_tmp: Vec::new(),
             rec_tmp: Vec::new(),
-            group_emits: Vec::new(),
-            group_pos: 0,
-            value_emits: Vec::new(),
-            value_pos: 0,
         }
+    }
+    #[inline]
+    fn entry_key(&self, e: &DistEntry) -> &[u8] {
+        let off = e.off as usize;
+        let len = (e.len1.get() - 1) as usize;
+        &self.arena[off..off + len]
     }
     pub fn bytes_used(&self) -> u64 {
         let spill_b = if self.spill.is_null() {
@@ -166,7 +156,7 @@ impl RsDistinct {
             m.max(np * 8192 + np.min(4) * 8200)
         };
         (self.tab.len() as u64) * 24
-            + self.arena_bytes
+            + (self.arena.capacity() as u64)
             + (self.count.len() as u64) * 8
             + spill_b
             + if self.cache.is_empty() {
@@ -238,7 +228,7 @@ impl RsDistinct {
         let mut keys = [0u64; SIFT_SPILL_MAX_PARTS as usize];
         let mut fullest = 0u64;
         for e in self.tab.iter().flatten() {
-            let p = self.group_part(&e.key) as usize;
+            let p = self.group_part(self.entry_key(e)) as usize;
             keys[p] += 1;
             fullest = fullest.max(keys[p]);
         }
@@ -331,9 +321,10 @@ impl RsDistinct {
         let mut kept = 0u64;
         let mut kept_bytes = 0u64;
         for e in self.tab.iter().flatten() {
-            if self.part_of(e.hash, &e.key) == keep {
+            let k = self.entry_key(e);
+            if self.part_of(e.hash, k) == keep {
                 kept += 1;
-                kept_bytes += e.key.len() as u64;
+                kept_bytes += k.len() as u64;
             }
         }
         if kept > 0 && (kept == self.nent || kept_bytes + kept * 48 > self.budget / 2) {
@@ -341,15 +332,18 @@ impl RsDistinct {
             self.resident = DIST_NO_PART;
         }
         let old_tab = core::mem::take(&mut self.tab);
+        let old_arena = core::mem::take(&mut self.arena);
         self.nent = 0;
-        self.arena_bytes = 0;
         let mut survivors: Vec<DistEntry> = Vec::new();
         for e in old_tab.into_iter().flatten() {
-            let p = self.part_of(e.hash, &e.key);
+            let off = e.off as usize;
+            let len = (e.len1.get() - 1) as usize;
+            let k = &old_arena[off..off + len];
+            let p = self.part_of(e.hash, k);
             if p == keep {
                 survivors.push(e);
             } else {
-                self.put_spill(p, e.hash, e.slot, &e.key)?;
+                self.put_spill(p, e.hash, e.slot, k)?;
                 if !self.has_emit {
                     self.count[e.slot as usize] -= 1;
                 }
@@ -362,8 +356,13 @@ impl RsDistinct {
                 ncap <<= 1;
             }
             self.tab = vec![None; ncap];
-            for e in survivors {
-                self.arena_bytes += e.key.len() as u64;
+            self.arena = Vec::with_capacity(kept_bytes as usize);
+            for mut e in survivors {
+                let off = e.off as usize;
+                let len = (e.len1.get() - 1) as usize;
+                let new_off = self.arena.len() as u32;
+                self.arena.extend_from_slice(&old_arena[off..off + len]);
+                e.off = new_off;
                 let mut i = (e.hash as usize) & (ncap - 1);
                 while self.tab[i].is_some() {
                     i = (i + 1) & (ncap - 1);
@@ -392,7 +391,7 @@ impl RsDistinct {
             let mut i = (h as usize) & mask;
             while let Some(e) = &self.tab[i] {
                 if e.hash == h && e.slot == slot {
-                    if self.same_key(&e.key, key)? {
+                    if self.same_key(self.entry_key(e), key)? {
                         return Ok(());
                     }
                 }
@@ -405,7 +404,11 @@ impl RsDistinct {
                 ((self.tab.len() * 2).max(DIST_MIN_CAP) as u64) * 24
             } else {
                 0
-            } + (key.len() as u64);
+            } + if self.arena.len() + key.len() > self.arena.capacity() {
+                (self.arena.capacity().max(key.len()).max(256)) as u64
+            } else {
+                0
+            };
             if self.level < SIFT_DISTINCT_MAX_LEVEL
                 && self.nent > 0
                 && self.bytes_used() + extra > self.budget
@@ -435,11 +438,13 @@ impl RsDistinct {
         while self.tab[i].is_some() {
             i = (i + 1) & mask;
         }
-        self.arena_bytes += key.len() as u64;
+        let off = self.arena.len() as u32;
+        self.arena.extend_from_slice(key);
         self.tab[i] = Some(DistEntry {
             hash: h,
             slot,
-            key: key.to_vec(),
+            off,
+            len1: NonZeroU32::new((key.len() as u32) + 1).unwrap_or(NonZeroU32::MIN),
         });
         self.nent += 1;
         self.note_peak();
@@ -453,14 +458,25 @@ impl RsDistinct {
         }
         Ok(())
     }
-    fn emit_in_memory(&mut self) {
-        if self.has_emit {
-            let mut gmap: Vec<(u64, u32, Vec<u8>, u64)> = Vec::new();
+    fn emit_in_memory<FG, FV>(
+        &mut self,
+        on_group: &mut FG,
+        on_value: &mut FV,
+    ) -> Result<(), sift_host::SiftError>
+    where
+        FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
+        FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
+    {
+        if self.has_emit && self.nent > 0 {
+            // (gh, slot, pfx_off, pfx_len, count) referencing self.arena directly.
+            let mut gmap: Vec<(u64, u32, usize, usize, u64)> = Vec::new();
             let mut cap = 512usize;
             let mut idx_tab: Vec<usize> = vec![usize::MAX; cap];
             for e in self.tab.iter().flatten() {
-                let plen = u32::from_ne_bytes([e.key[0], e.key[1], e.key[2], e.key[3]]) as usize;
-                let pfx = &e.key[4..4 + plen];
+                let k = self.entry_key(e);
+                let plen = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]) as usize;
+                let poff = (e.off as usize) + 4;
+                let pfx = &self.arena[poff..poff + plen];
                 let gh = unsafe { sift_host_hash_bytes_ext(pfx.as_ptr(), plen, u64::from(e.slot)) };
                 if (gmap.len() + 1) * 10 > cap * 7 {
                     cap *= 2;
@@ -477,37 +493,35 @@ impl RsDistinct {
                 let mut hit = None;
                 while idx_tab[s] != usize::MAX {
                     let gi = idx_tab[s];
-                    if gmap[gi].0 == gh && gmap[gi].1 == e.slot && gmap[gi].2.as_slice() == pfx {
+                    let item = &gmap[gi];
+                    if item.0 == gh
+                        && item.1 == e.slot
+                        && &self.arena[item.2..item.2 + item.3] == pfx
+                    {
                         hit = Some(gi);
                         break;
                     }
                     s = (s + 1) & (cap - 1);
                 }
                 if let Some(gi) = hit {
-                    gmap[gi].3 += 1;
+                    gmap[gi].4 += 1;
                 } else {
                     idx_tab[s] = gmap.len();
-                    gmap.push((gh, e.slot, pfx.to_vec(), 1));
+                    gmap.push((gh, e.slot, poff, plen, 1));
                 }
             }
-            for (_, slot, prefix, count) in gmap {
-                self.group_emits.push(GroupEmit {
-                    slot,
-                    prefix,
-                    count,
-                });
+            for (_, slot, poff, plen, count) in gmap {
+                on_group(slot, &self.arena[poff..poff + plen], count)?;
             }
         }
         if self.has_value_visit && !self.value_slots.is_empty() {
             for e in self.tab.iter().flatten() {
                 if self.slot_is_valued(e.slot) {
-                    self.value_emits.push(ValueEmit {
-                        slot: e.slot,
-                        key: e.key.clone(),
-                    });
+                    on_value(e.slot, self.entry_key(e))?;
                 }
             }
         }
+        Ok(())
     }
     pub fn group_hash_of(&self, g: &[u8]) -> u64 {
         if !self.key_set.is_null() {
@@ -516,14 +530,18 @@ impl RsDistinct {
             unsafe { sift_host_hash_bytes_ext(g.as_ptr(), g.len(), 0) }
         }
     }
-    fn flush_sorted_block(&mut self, slot0: u32, block_groups: &mut Vec<(Vec<u8>, u64, u64)>) {
+    fn flush_sorted_block<FG>(
+        &mut self,
+        slot0: u32,
+        block_groups: &mut Vec<(Vec<u8>, u64, u64)>,
+        on_group: &mut FG,
+    ) -> Result<(), sift_host::SiftError>
+    where
+        FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
+    {
         for (g_bytes, cnt, _) in block_groups.drain(..) {
             if self.has_emit {
-                self.group_emits.push(GroupEmit {
-                    slot: slot0,
-                    prefix: g_bytes[4..].to_vec(),
-                    count: cnt,
-                });
+                on_group(slot0, &g_bytes[4..], cnt)?;
             } else {
                 let su = slot0 as usize;
                 if su >= self.count.len() {
@@ -533,13 +551,20 @@ impl RsDistinct {
                 self.count[su] += cnt;
             }
         }
+        Ok(())
     }
-    fn finish_sorted_partition(
+    fn finish_sorted_partition<FG, FV>(
         &mut self,
         p: u32,
         child_budget: u64,
         buf: &mut crate::distinct::exports::SpillReadBuf,
-    ) -> Result<(), sift_host::SiftError> {
+        on_group: &mut FG,
+        on_value: &mut FV,
+    ) -> Result<(), sift_host::SiftError>
+    where
+        FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
+        FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
+    {
         unsafe {
             let mut sort_raw = ptr::null_mut();
             host_result!(sift_rs_bsort_begin_raw(
@@ -572,6 +597,7 @@ impl RsDistinct {
             let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
             let mut run = 0u64;
             let mut prev_val: Vec<u8> = Vec::new();
+            let mut val_tmp: Vec<u8> = Vec::new();
             let mut has_val = false;
             loop {
                 let raw = match sort.next_raw()? {
@@ -591,7 +617,7 @@ impl RsDistinct {
                 let gh = self.group_hash_of(g_bytes);
                 if cur_head != Some((slot, gh)) {
                     if let Some((slot0, _)) = cur_head {
-                        self.flush_sorted_block(slot0, &mut block_groups);
+                        self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
                     }
                     cur_head = Some((slot, gh));
                     has_val = false;
@@ -620,34 +646,42 @@ impl RsDistinct {
                     block_groups[gi].2 = run;
                     block_groups[gi].1 += 1;
                     if self.has_value_visit && self.slot_is_valued(slot) {
-                        let mut full = Vec::with_capacity(block_groups[gi].0.len() + v_bytes.len());
-                        full.extend_from_slice(&block_groups[gi].0);
-                        full.extend_from_slice(v_bytes);
-                        self.value_emits.push(ValueEmit { slot, key: full });
+                        val_tmp.clear();
+                        val_tmp.extend_from_slice(&block_groups[gi].0);
+                        val_tmp.extend_from_slice(v_bytes);
+                        on_value(slot, &val_tmp)?;
                     }
                 }
             }
             if let Some((slot0, _)) = cur_head {
-                self.flush_sorted_block(slot0, &mut block_groups);
+                self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
             }
             self.st.spilled_bytes += sort.spilled_bytes();
             self.st.passes += 1;
             Ok(())
         }
     }
-    pub fn finish_all(&mut self) -> Result<(), sift_host::SiftError> {
+    pub fn finish_all<FG, FV>(
+        &mut self,
+        on_group: &mut FG,
+        on_value: &mut FV,
+    ) -> Result<(), sift_host::SiftError>
+    where
+        FG: FnMut(u32, &[u8], u64) -> Result<(), sift_host::SiftError>,
+        FV: FnMut(u32, &[u8]) -> Result<(), sift_host::SiftError>,
+    {
         unsafe {
             if self.finished {
                 return Ok(());
             }
             self.finished = true;
-            self.emit_in_memory();
+            self.emit_in_memory(on_group, on_value)?;
             if self.spill.is_null() {
                 return Ok(());
             }
             self.tab = Vec::new();
             self.nent = 0;
-            self.arena_bytes = 0;
+            self.arena = Vec::new();
             self.cache = Vec::new();
             spill_flush(self.spill)?;
             let nparts = sift_rs_spill_nparts_of(self.spill);
@@ -674,7 +708,7 @@ impl RsDistinct {
                     || part_need > child_budget
                     || (self.by_group && records >= total - total / 4 && pbytes > self.budget)
                 {
-                    self.finish_sorted_partition(p, child_budget, &mut buf)?;
+                    self.finish_sorted_partition(p, child_budget, &mut buf, on_group, on_value)?;
                     continue;
                 }
                 let mut child =
@@ -692,7 +726,7 @@ impl RsDistinct {
                     child.add_key(slot, &k[4..])?;
                 }
                 sift_rs_spill_drop_part(self.spill, p);
-                child.finish_all()?;
+                child.finish_all(on_group, on_value)?;
                 for (s, &c_val) in child.count.iter().enumerate() {
                     if c_val == 0 {
                         continue;
@@ -708,8 +742,6 @@ impl RsDistinct {
                 self.st.spilled_records += child.st.spilled_records;
                 self.st.spilled_bytes += child.st.spilled_bytes;
                 self.st.peak_bytes = self.st.peak_bytes.max(child.st.peak_bytes);
-                self.group_emits.append(&mut child.group_emits);
-                self.value_emits.append(&mut child.value_emits);
             }
             sift_rs_spill_drop(self.spill);
             self.spill = ptr::null_mut();

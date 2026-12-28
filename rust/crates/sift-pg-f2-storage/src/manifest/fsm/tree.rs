@@ -4,8 +4,8 @@ use crate::f2::manifest::{CSiftExtent, sift_r3_pfree};
 use crate::manifest::fsm::core::sift_fsm_slab_used;
 use crate::manifest::fsm::page::sift_fsm_root_seal;
 use crate::manifest::fsm::rt::{
-    CtxGuard, ctx_lock_inner, ctx_open_shared_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut,
-    read_list_page_inner, read_root_inner, sift_fsm_init_list_page, sift_fsm_list_seal,
+    CtxGuard, ctx_lock_inner, fsm_meta_mut, fsm_v2_mut, list_page_mut, read_list_page_inner,
+    read_root_inner, sift_fsm_init_list_page, sift_fsm_list_seal,
 };
 use crate::manifest::fsm::rt_chain::{
     dir_put_inner, dir_read_inner, dir_take_inner, sift_fsm_dir_find, sift_fsm_dir_fits,
@@ -573,7 +573,12 @@ pub(crate) fn tail_cut(
 ) -> Result<(u32, u64), SiftError> {
     unsafe {
         let mut cut = 0u32;
-        let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
+        let mut c = CFsmCtx {
+            rel,
+            ..CFsmCtx::default()
+        };
+        ctx_lock_inner(&mut c)?;
+        let mut cg = CtxGuard(c);
         cg.0.exclusive = exclusive;
         cg.0.trim_inner_slabs = relocated && sift_f2_pg_rel_is_index(rel);
         cg.0.standby_horizon = standby;
@@ -595,7 +600,12 @@ pub(crate) fn drain_meta_pool(rel: *mut sift_abi::HostRel) -> Result<(), SiftErr
     meta_pool_drain_inner(rel)
 }
 pub(crate) fn reopen_ctx_box(rel: *mut sift_abi::HostRel) -> Result<Box<CFsmCtx>, SiftError> {
-    Ok(Box::new(unsafe { ctx_open_shared_inner(rel)? }))
+    let mut c = CFsmCtx {
+        rel,
+        ..CFsmCtx::default()
+    };
+    ctx_lock_inner(&mut c)?;
+    Ok(Box::new(c))
 }
 pub(crate) fn close_ctx_box(ctx: Box<CFsmCtx>) {
     let _guard = CtxGuard(*ctx);

@@ -74,6 +74,20 @@ pub unsafe fn sift_f2d_mcxt_create(
         ptr::null_mut()
     }
 }
+pub unsafe fn sift_f2d_mcxt_create_exact(
+    parent: *mut HostMemCtx,
+    name: *const c_char,
+    err: *mut SiftErrBuf,
+) -> *mut HostMemCtx {
+    let mut r = SiftF2StorReq::default()
+        .with_i32s([2, 1])
+        .ptrs((parent, name.cast_mut()));
+    if unsafe { st_op(1, &mut r, err) } == SiftStatus::Ok {
+        r.p[2].cast()
+    } else {
+        ptr::null_mut()
+    }
+}
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, slen])

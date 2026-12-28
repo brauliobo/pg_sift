@@ -6,6 +6,7 @@ use sift_host::SiftError;
 use crate::tiered::{SIFT_L2_TARGET_PARTS, SIFT_MAX_PART_LEVEL};
 
 pub(crate) const SIFT_COMPACT_FLUSH_SHARE: usize = 2;
+pub(crate) const SIFT_COMPACT_FOLD_FLUSH_SHARE: usize = 3;
 pub(crate) const SIFT_COMPACT_FLOOR_BYTES: u64 = 256 * 1024;
 pub const SIFT_EPOCH_JOIN_MAX: usize = 16;
 pub(crate) const SIFT_COMPACT_PAR_MIN_GRANULES: u64 = 2;
@@ -380,9 +381,34 @@ pub const fn sink_flush_due_should_flush(
     largest_rb_n: i32,
     granule_rows: i32,
 ) -> bool {
+    sink_flush_due_should_flush_share(
+        held,
+        used,
+        budget,
+        least_held,
+        incoming,
+        nsort,
+        largest_rb_n,
+        granule_rows,
+        SIFT_COMPACT_FLUSH_SHARE,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) const fn sink_flush_due_should_flush_share(
+    held: usize,
+    used: usize,
+    budget: usize,
+    least_held: usize,
+    incoming: usize,
+    nsort: i32,
+    largest_rb_n: i32,
+    granule_rows: i32,
+    flush_share: usize,
+) -> bool {
     let other = used.saturating_sub(held);
     let avail = budget.saturating_sub(other);
-    let limit = avail / SIFT_COMPACT_FLUSH_SHARE;
+    let limit = avail / flush_share;
     if held < least_held || (held < limit && used.saturating_add(incoming) < budget) {
         return false;
     }

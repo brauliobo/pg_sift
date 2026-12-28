@@ -4,9 +4,8 @@ use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
 use crate::distinct::exports::{
     sift_rs_distinct_bytes, sift_rs_distinct_count, sift_rs_distinct_create, sift_rs_distinct_drop,
-    sift_rs_distinct_drop_mem, sift_rs_distinct_next_group, sift_rs_distinct_next_value,
-    sift_rs_distinct_reset, sift_rs_distinct_set_budget, sift_rs_distinct_stats,
-    sift_rs_distinct_visit_values,
+    sift_rs_distinct_drop_mem, sift_rs_distinct_reset, sift_rs_distinct_set_budget,
+    sift_rs_distinct_stats, sift_rs_distinct_visit_values,
 };
 use crate::distinct::fused_spill::{
     sift_rs_fused_spill_drop, sift_rs_fused_spill_drop_mem, sift_rs_fused_spill_stats,
@@ -343,32 +342,32 @@ pub unsafe fn sift_r3_dist_finish_d(d: *mut c_void, err: &mut SiftErrBuf) -> Sif
 pub(crate) unsafe fn dist_finish_d(d: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &mut *d.cast::<DistinctWrap>();
-        crate::distinct::exports::distinct_finish(w.rs)?;
         let set = w.set;
         let g = (*set).owner;
-        if w.grouped {
-            let (mut slot, mut ptr_p, mut len, mut cnt) = (0u32, ptr::null(), 0u32, 0u64);
-            while sift_rs_distinct_next_group(w.rs, &mut slot, &mut ptr_p, &mut len, &mut cnt) {
-                if dist_valued(&*g, slot) {
-                    continue;
+        let grouped = w.grouped;
+        let has_visit = w.has_visit;
+        crate::distinct::exports::distinct_finish(
+            w.rs,
+            &mut |slot, pfx, cnt| {
+                if !grouped || dist_valued(&*g, slot) {
+                    return Ok(());
                 }
                 let mut state = ptr::null_mut();
-                dist_group_state(set, ptr_p, len, &mut state)?;
+                dist_group_state(set, pfx.as_ptr(), pfx.len() as u32, &mut state)?;
                 if slot < (*g).ndist as u32 {
                     let agg_i = *(*g).dagg.add(slot as usize) as usize;
                     let acc = state.add(*(*g).off.add(agg_i) as usize).cast::<CAggAcc>();
                     (*acc).v0 = (*acc).v0.wrapping_add(cnt);
                 }
-                crate::spill::group_ops::native_group_spill_if_over(g)?;
-            }
-        }
-        if w.has_visit {
-            let (mut slot, mut ptr_k, mut len) = (0u32, ptr::null(), 0u32);
-            while sift_rs_distinct_next_value(w.rs, &mut slot, &mut ptr_k, &mut len) {
-                try_value_visit_one(g, set, slot, ptr_k)?;
-            }
-        }
-        Ok(())
+                crate::spill::group_ops::native_group_spill_if_over(g)
+            },
+            &mut |slot, key| {
+                if !has_visit {
+                    return Ok(());
+                }
+                try_value_visit_one(g, set, slot, key.as_ptr())
+            },
+        )
     }
 }
 unsafe fn try_value_visit_one(
