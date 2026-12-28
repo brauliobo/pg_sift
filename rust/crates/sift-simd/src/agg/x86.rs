@@ -139,7 +139,7 @@ unsafe fn read_tail_lt8(p: *const u8, rem: usize) -> u64 {
     }
 }
 
-#[inline(always)]
+#[inline]
 #[target_feature(enable = "sse4.2")]
 unsafe fn agg_hash_core_raw(w0: u64, mut p: *const u8, mut rem: usize, total: u32) -> u64 {
     use core::arch::x86_64::_mm_crc32_u64;
